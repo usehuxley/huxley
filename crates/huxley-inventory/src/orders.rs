@@ -1093,9 +1093,13 @@ pub struct Suggestion {
     #[serde(serialize_with = "crate::plain")]
     #[schema(value_type = String)]
     pub quantity: Decimal,
-    /// The vendor whose name matches the catalog product's.
+    /// The catalog product's vendor, if it can be ordered from.
     pub vendor_id: Option<Uuid>,
     pub vendor_name: Option<String>,
+    /// Why it can't be reordered (no `vendorId`): the item isn't from the
+    /// catalog, its product has no vendor, or the vendor is turned off or
+    /// not this organization's.
+    pub no_vendor: Option<String>,
 }
 
 /// What's at or under its reorder point at `org_id`'s locations.
@@ -1110,7 +1114,14 @@ pub async fn suggestions(
                   greatest(CASE WHEN v.reorder_qty > 0 THEN v.reorder_qty \
                                 ELSE v.reorder_point - coalesce(s.available, 0) + 1 END \
                            - coalesce(oo.qty, 0), 0) AS quantity, \
-                  pv.id AS vendor_id, pv.name AS vendor_name \
+                  CASE WHEN pv.active AND pv.org_id = huxley_provider_of(i.org_id) THEN pv.id END AS vendor_id, \
+                  pv.name AS vendor_name, \
+                  CASE WHEN p.id IS NULL THEN 'not in the catalog' \
+                       WHEN p.vendor_id IS NULL AND p.vendor_unmatched IS NOT NULL \
+                            THEN 'no vendor picked (\"' || p.vendor_unmatched || '\" matches no vendor)' \
+                       WHEN p.vendor_id IS NULL THEN 'no vendor picked' \
+                       WHEN pv.org_id IS DISTINCT FROM huxley_provider_of(i.org_id) THEN 'vendor of another provider' \
+                       WHEN NOT pv.active THEN pv.name || ' is turned off' END AS no_vendor \
              FROM inventory_levels v JOIN inventory_items i ON i.id = v.item_id \
              JOIN inventory_locations l ON l.id = v.location_id \
              LEFT JOIN (SELECT item_id, location_id, sum(on_hand - allocated) AS available \
@@ -1121,8 +1132,7 @@ pub async fn suggestions(
                          WHERE o.status IN ('draft', 'submitted', 'approved', 'ordered', 'partially_received') \
                          GROUP BY x.item_id) oo ON oo.item_id = v.item_id \
              LEFT JOIN catalog_products p ON p.id = i.product_id \
-             LEFT JOIN vendors pv ON pv.org_id = huxley_provider_of(i.org_id) AND pv.active \
-                    AND lower(pv.name) = lower(p.vendor) \
+             LEFT JOIN vendors pv ON pv.id = p.vendor_id \
             WHERE v.low_since IS NOT NULL AND v.org_id = $1) x \
           WHERE x.quantity > 0 ORDER BY x.vendor_name NULLS LAST, x.name",
     )
@@ -1131,17 +1141,36 @@ pub async fn suggestions(
     .await?)
 }
 
+/// What reordering did.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Reordered {
+    /// The orders drafted.
+    pub orders: Vec<Order>,
+    /// What's low but couldn't be ordered: `name at location: why`.
+    pub no_vendor: Vec<String>,
+}
+
 /// Drafts an order per vendor from the suggestions that have one (each
-/// shipped to the location running low). Returns the orders made.
+/// shipped to the location running low), and says what had none.
 pub async fn draft_reorders(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     org_id: Uuid,
-) -> InventoryResult<Vec<Order>> {
+) -> InventoryResult<Reordered> {
     let all = suggestions(&mut *conn, org_id).await?;
+    let mut out = Reordered::default();
     let mut groups: Vec<(Uuid, Uuid, Vec<&Suggestion>)> = Vec::new();
-    for s in all.iter().filter(|s| s.vendor_id.is_some()) {
-        let vendor = s.vendor_id.unwrap_or_default();
+    for s in &all {
+        let Some(vendor) = s.vendor_id else {
+            out.no_vendor.push(format!(
+                "{} at {}: {}",
+                s.name,
+                s.location_name,
+                s.no_vendor.as_deref().unwrap_or("no vendor")
+            ));
+            continue;
+        };
         match groups
             .iter_mut()
             .find(|(v, l, _)| *v == vendor && *l == s.location_id)
@@ -1150,7 +1179,6 @@ pub async fn draft_reorders(
             None => groups.push((vendor, s.location_id, vec![s])),
         }
     }
-    let mut made = Vec::new();
     for (vendor, location, lines) in groups {
         let input = OrderInput {
             vendor_id: vendor,
@@ -1173,7 +1201,8 @@ pub async fn draft_reorders(
                 .collect(),
             version: None,
         };
-        made.push(create(&mut *conn, ctx, org_id, &input).await?);
+        out.orders
+            .push(create(&mut *conn, ctx, org_id, &input).await?);
     }
-    Ok(made)
+    Ok(out)
 }

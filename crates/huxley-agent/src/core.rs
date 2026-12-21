@@ -36,6 +36,9 @@ const CERTIFICATE_VERIFY_PREFIX: &[u8] = b"TLS 1.3, client CertificateVerify\0";
 
 /// Where the core gets device facts: the real device, or a test's.
 pub type FactSource = Box<dyn Fn() -> crate::facts::Facts + Send + Sync>;
+/// Where the core gets the TPM endorsement key's public part (read once
+/// per enrolment): the real device's, or a test's.
+pub type EndorsementSource = Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>;
 /// Where the core gets the inventory: the real device, or a test's.
 pub type InventorySource =
     Box<dyn Fn(&str) -> huxley_agent_proto::inventory::Inventory + Send + Sync>;
@@ -52,6 +55,7 @@ pub struct Core {
     state: Mutex<State>,
     log: Mutex<LocalLog>,
     facts: FactSource,
+    endorsement: EndorsementSource,
     inventory: InventorySource,
     /// Wakes an exec process waiting for a run.
     runs_ready: tokio::sync::Notify,
@@ -199,6 +203,7 @@ impl Core {
             state: Mutex::new(state),
             log: Mutex::new(log),
             facts: Box::new(crate::facts::collect),
+            endorsement: Box::new(crate::identity::platform_endorsement_key),
             inventory: Box::new(crate::inventory::collect),
             runs_ready: tokio::sync::Notify::new(),
             platform: crate::update::platform(),
@@ -206,10 +211,20 @@ impl Core {
     }
 
     /// Uses `facts` instead of the device's own (tests: several "devices" on
-    /// one host would otherwise look like clones of each other).
+    /// one host would otherwise look like clones of each other). A device
+    /// made up this way has no TPM endorsement key either, unless
+    /// [`Self::with_endorsement_key`] gives it one.
     #[must_use]
     pub fn with_facts(mut self, facts: FactSource) -> Self {
         self.facts = facts;
+        self.endorsement = Box::new(|| None);
+        self
+    }
+
+    /// Uses `endorsement` instead of the device's TPM endorsement key.
+    #[must_use]
+    pub fn with_endorsement_key(mut self, endorsement: EndorsementSource) -> Self {
+        self.endorsement = endorsement;
         self
     }
 
@@ -341,6 +356,9 @@ impl Core {
                     Err(e) => return error(e.to_string()),
                 };
                 let facts = (self.facts)();
+                let tpm_ek = (self.endorsement)()
+                    .map(|ek| URL_SAFE_NO_PAD.encode(ek))
+                    .unwrap_or_default();
                 Response::EnrollRequest {
                     token,
                     csr_pem,
@@ -351,6 +369,7 @@ impl Core {
                     arch: facts.arch,
                     serial: facts.serial,
                     hardware: facts.hardware,
+                    tpm_ek,
                     agent_version: env!("CARGO_PKG_VERSION").to_owned(),
                     ceiling: self.config.ceiling.as_str().to_owned(),
                     suites: SUITES.iter().map(|s| (*s).to_owned()).collect(),

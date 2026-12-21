@@ -78,6 +78,53 @@ test.describe('Huxley Agent settings', () => {
 		await expect(page.getByText('0 devices enrolled.')).toBeVisible();
 	});
 
+	test('the signing root, policy and update rollout are set from Settings', async ({ page }) => {
+		await signInPage(page, email, password);
+		await page.goto('/settings/agents');
+		await expect(
+			page.getByRole('heading', { name: /^Signing Root and Policy · / }).first()
+		).toBeVisible();
+		// Without a registered root (a fresh database), a key that isn't one
+		// is refused with the reason; with one, the policy can be downloaded.
+		const register = page.getByRole('button', { name: 'Register Root' }).first();
+		if (await register.isVisible()) {
+			await page.getByLabel('Root public key').first().fill('not-a-key');
+			await register.click();
+			await expect(page.getByText('Could not register the root.')).toHaveCount(0);
+			await expect(page.getByText(/key/i).and(page.getByRole('status'))).toBeVisible();
+			await expect(page.getByTestId('agent-root-fingerprint')).toHaveCount(0);
+		} else {
+			await expect(page.getByTestId('agent-root-fingerprint').first()).toBeVisible();
+			await expect(
+				page.getByRole('link', { name: 'Download Policy for Signing' }).first()
+			).toBeVisible();
+		}
+
+		// The rollout: saved, and shown again after a reload.
+		await expect(page.getByRole('heading', { name: /^Updates · / }).first()).toBeVisible();
+		const delay = String(30 + Math.floor(Math.random() * 600));
+		await page.getByLabel('Canary devices (%)').first().fill('25');
+		await page.getByLabel('Delay for everyone else (hours)').first().fill(delay);
+		await page.getByLabel('Pin to version').first().fill('1.2.3');
+		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
+		await expect(page.getByText('Saved the update settings.')).toBeVisible();
+		await page.reload();
+		await expect(page.getByLabel('Canary devices (%)').first()).toHaveValue('25');
+		await expect(page.getByLabel('Delay for everyone else (hours)').first()).toHaveValue(delay);
+		await expect(page.getByLabel('Pin to version').first()).toHaveValue('1.2.3');
+		// A version that isn't one is refused.
+		await page.getByLabel('Pin to version').first().fill('latest');
+		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
+		await expect(page.getByText(/pin a version like 1\.2\.3/i)).toBeVisible();
+		// Back to the defaults for other tests.
+		await page.reload();
+		await page.getByLabel('Canary devices (%)').first().fill('10');
+		await page.getByLabel('Delay for everyone else (hours)').first().fill('24');
+		await page.getByLabel('Pin to version').first().fill('');
+		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
+		await expect(page.getByText('Saved the update settings.')).toBeVisible();
+	});
+
 	test("a device that isn't there is a 404", async ({ page }) => {
 		await signInPage(page, email, password);
 		const response = await page.goto('/endpoints/00000000-0000-4000-8000-000000000000');

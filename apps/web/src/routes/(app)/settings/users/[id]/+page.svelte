@@ -78,7 +78,7 @@
 						use:enhance={(event) => {
 							if (
 								!confirm(
-									`Remove ${data.person.displayName}'s two-factor authentication? They'll be signed out and can sign in with just their password until they set it up again.`
+									`Remove ${data.person.displayName}'s two-factor authentication? They'll be signed out, and must add a new passkey at their next sign-in.`
 								)
 							) {
 								event.cancel();

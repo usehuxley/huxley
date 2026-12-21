@@ -262,7 +262,7 @@
 			<Field
 				label="Name in workflows"
 				for={id('name')}
-				hint="Workflows read the answer as trigger.answers.{field.name || '…'}."
+				hint="Workflows read the answer as inputs.{field.name || '…'}."
 			>
 				<Input
 					id={id('name')}

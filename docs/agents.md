@@ -102,7 +102,7 @@ On the device, as an administrator, run `huxley-agent status` (on Windows, `"C:\
 
 ## Approve a new device
 
-A new device appears on **Engine → Endpoints** with the status **Waiting for approval**, unless its token approved it. A device is **Quarantined** instead when its key or hardware matches a device already enrolled in the same organization. That usually means a cloned virtual machine or a re-imaged computer.
+A new device appears on **Engine → Endpoints** with the status **Waiting for approval**, unless its token approved it. A device is **Quarantined** instead when its key, its hardware or its TPM matches a device already enrolled in the same organization. That usually means a cloned virtual machine or a re-imaged computer. The reason says which one matched. The TPM check uses the TPM's endorsement key, which is different on every TPM: Linux and Windows devices with a TPM send it, and devices without one (and Macs, whose Secure Enclave has no endorsement key) are compared on their key and hardware only.
 
 1. Go to **Engine → Endpoints**. A banner says how many devices are waiting for a decision. Click **Show** to list them.
 2. Click the device's name.
@@ -165,10 +165,10 @@ What each platform reports:
 
 Before any device runs a script, you need a signing root, at least one approver, and a signed policy that lists them. You do this once per provider organization. It takes someone comfortable with a command line; the commands are in [The signing root and policy](#the-signing-root-and-policy).
 
-1. **Make the signing root** offline with `huxley-root init`, on at least two hardware security keys, and register its public key with Huxley.
+1. **Make the signing root** offline with `huxley-root init`, on at least two hardware security keys, and register its public key under **Settings → Huxley Agent → Signing Root and Policy**.
 2. **Install devices with the root pinned.** Tokens created after you register the root include it in the config (`root_key`). Devices installed before then need the new config.
 3. **Enrol approvers** (below).
-4. **Sign the policy** with `huxley-root sign` and upload it.
+4. **Sign the policy** with `huxley-root sign` and upload it on the same card.
 
 Each time the approvers or rules change, Huxley prepares a new draft policy. Devices follow only once the root holder signs it and uploads it.
 
@@ -355,6 +355,8 @@ Device certificates last 7 days. The agent renews its certificate with the same 
 
 The gateway gets only its own login and the KEK, never the server's database login, and sits on its own network with PostgreSQL.
 
+To serve agent updates, copy the release repository into `agent-updates/` next to `docker-compose.yml` (`install.sh` creates the folder). The gateway reads it read-only, so you can update it in place. While it's empty, devices are told no update is available. See [Updates](#updates).
+
 #### Kubernetes (Helm)
 
 ```yaml
@@ -367,6 +369,18 @@ agents:
 ```
 
 The chart adds a Deployment (two replicas), a `LoadBalancer` Service on 8444 (use a TCP load balancer, not the HTTP ingress), a NetworkPolicy that allows only DNS and PostgreSQL out, and a post-install Job that creates the gateway's login. If the KEK lives in a key service (Vault, Azure Key Vault or AWS KMS), add it to `agents.gateway.networkPolicy.extraEgress`. See [Kubernetes](kubernetes.md#the-huxley-agent).
+
+To serve agent updates, put the release repository on a volume and mount it read-only into the gateway:
+
+```yaml
+agents:
+  gateway:
+    updates:
+      enabled: true
+      existingClaim: huxley-agent-updates   # ReadOnlyMany or ReadWriteMany with several replicas
+      # or any volume source instead:
+      # volume: { nfs: { server: nfs.internal, path: /huxley/agent-updates } }
+```
 
 #### Elsewhere
 
@@ -470,9 +484,9 @@ The root's private key is **never on the Huxley server**. You keep it offline; H
 
 To set it up:
 
-1. **Register the root** under your provider organization: `POST /api/v1/agents/root` with `orgId`, `publicKey` and `custody` (`offline` or `kms`). This needs `agent:manage` and works once; after that, changing the root takes a rotation.
-2. **Sign the policy.** Save the JSON from `GET /api/v1/agents/policy?orgId=…` as `policy.json`. It holds the current policy and a draft of the next one: dispatch keys, approvers and their rules, revoked approvals and per-client limits. `huxley-root sign` checks the current policy against the root and prints what the draft changes. Security-relevant changes are marked `!`: a new dispatch key or approver, approvals without their post-quantum half, a new approval origin, a lower quorum, ad-hoc scripts turned on, CLI-only rules loosened, and so on. Type `sign`, then touch a key.
-3. **Upload** `upload.json` with `POST /api/v1/agents/policy`.
+1. **Register the root** under your provider organization: in **Settings → Huxley Agent → Signing Root and Policy**, paste the public key `huxley-root init` printed, choose how it's kept, and select **Register Root**. Compare the fingerprint shown with the one `huxley-root` printed. Or use `POST /api/v1/agents/root` with `orgId`, `publicKey` and `custody` (`offline` or `kms`). This needs `agent:manage` and works once; after that, changing the root takes a rotation.
+2. **Sign the policy.** Select **Download Policy for Signing** (or save the JSON from `GET /api/v1/agents/policy?orgId=…`) as `policy.json`. It holds the current policy and a draft of the next one: dispatch keys, approvers and their rules, revoked approvals and per-client limits. `huxley-root sign` checks the current policy against the root and prints what the draft changes. Security-relevant changes are marked `!`: a new dispatch key or approver, approvals without their post-quantum half, a new approval origin, a lower quorum, ad-hoc scripts turned on, CLI-only rules loosened, and so on. Type `sign`, then touch a key.
+3. **Upload** `upload.json` under **Upload Signed Policy**, or with `POST /api/v1/agents/policy`. The card then shows the policy version devices get.
 
 The server checks an uploaded policy as devices do, and devices check it again: it must be signed by the pinned root, be newer than the one held, and list only suites the agent supports. Devices ask for a new policy every five minutes. The policy's quorum rules decide whether authors may approve their own versions; the default allows it, so one person can run an MSP.
 
@@ -503,12 +517,14 @@ Every verdict goes in the device's local audit log, with the reason when a task 
 
 Agents update through **The Update Framework** (TUF) with hybrid post-quantum keys. The root is kept offline and signed with `huxley-root`; the timestamp, snapshot and targets keys are online `ed25519+ml-dsa-87` keys. Versions never go back, expired metadata is refused, and the metadata files can't be mixed and matched.
 
-**Rolling out.** Point the gateway at the repository with `agents.gateway.updates_dir`. Devices ask every 6 hours, over their own connection, and fetch a release in 512 KiB pieces. They verify every signature and hash themselves; the gateway only chooses **which** release. Each provider sets its rollout with `GET` and `PUT /api/v1/agents/updates` (`agent:manage`):
+**Rolling out.** Point the gateway at the repository with `agents.gateway.updates_dir` (in Docker Compose, the `agent-updates/` folder; in Helm, `agents.gateway.updates`; see [Turn the agent on](#turn-the-agent-on)). Devices ask every 6 hours, over their own connection, and fetch a release in 512 KiB pieces. They verify every signature and hash themselves; the gateway only chooses **which** release. Each provider sets its rollout under **Settings → Huxley Agent → Updates**, or with `GET` and `PUT /api/v1/agents/updates` (`agent:manage` to change it):
 
-- `canaryPercent` (default 10): a stable share of devices gets a new version first.
-- `delayHours` (default 24): everyone else waits this long after a version first appears, and until at least one of your devices reports running it.
-- `pinnedVersion`: stay at or below this version.
-- `paused`: nobody moves.
+- **Canary devices (%)** (`canaryPercent`, default 10): a stable share of devices gets a new version first.
+- **Delay for everyone else (hours)** (`delayHours`, default 24): everyone else waits this long after a version first appears, and until at least one of your devices reports running it.
+- **Pin to version** (`pinnedVersion`): stay at or below this version.
+- **Pause Updates** (`paused`): nobody moves.
+
+The same card shows which agent versions your active devices run.
 
 **Applying.** A device pins the update root at install (`update_root`, or `update-root.json` in its default place). Without it, the agent doesn't ask for updates. The packages will ship it once the project's release root exists; until then, update devices by redeploying the package. The core verifies the metadata, takes only a newer release listed for its own platform, and checks the file's length and SHA-384. The exec process then starts the installer apart from itself (`systemd-run` with `dpkg -i` or `rpm -U`, `installer -pkg`, or `msiexec /i /qn`), because the package restarts the agent. The local log records `update.verified`, `update.installing`, `update.install_started` or `update.install_failed`, and `update.refused`.
 

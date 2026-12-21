@@ -427,7 +427,6 @@
 						<Sparkles size={15} /> Ask the Assistant
 					</Button>
 				{/if}
-				<EscalateButton escalation={data.escalation} reference={ticket.reference} />
 				{#if !ticket.mergedIntoId && ticket.statusCategory !== 'closed'}
 					<Button size="sm" variant="secondary" onclick={() => (merging = true)}>
 						<Merge size={15} /> Merge
@@ -441,6 +440,9 @@
 					<Download size={15} /> PDF
 				</Button>
 			{/if}
+			<!-- Its own permissions (ticket:escalate, or ticket:write to ask), not
+			     ticket:write alone: it shows only what the API allows. -->
+			<EscalateButton escalation={data.escalation} reference={ticket.reference} />
 			<button
 				type="button"
 				class="grid size-9 place-items-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg"

@@ -35,6 +35,15 @@
 				].join('\n')
 			: ''
 	);
+	const canManage = $derived(data.user.grantedPermissions.includes('agent:manage'));
+	const CUSTODY = [
+		{ value: 'offline', label: 'Offline, on hardware security keys (recommended)' },
+		{ value: 'kms', label: 'In a key service (KMS), under its own identity' }
+	];
+	const custodyLabel = (c: string) =>
+		c === 'kms' ? 'In a key service (KMS)' : 'Offline, on hardware security keys';
+	const policyHref = (orgId: string) =>
+		`${resolve('/(app)/settings/agents/policy')}?${new URLSearchParams({ orgId })}`;
 	const needsAction = $derived(
 		data.devices.filter((d) => d.status === 'pending' || d.status === 'quarantined')
 	);
@@ -140,8 +149,9 @@
 					</Field>
 					{#if config}
 						<p class="text-fg-muted">
-							The agent's config: <code>/etc/huxley-agent/agent.toml</code> on Linux and macOS,
-							<code>huxley-agent.toml</code> next to the MSI on Windows.
+							Save this as the agent's config: <code>/etc/huxley-agent/agent.toml</code> on Linux,
+							<code>/Library/Application Support/Huxley Agent/agent.toml</code> on macOS and
+							<code>C:\ProgramData\Huxley\Agent\huxley-agent.toml</code> on Windows.
 						</p>
 						<pre
 							class="overflow-x-auto rounded-control bg-surface-sunken p-2 font-mono text-xs"
@@ -265,6 +275,183 @@
 					</form>
 				{/if}
 			</Card>
+			<Card
+				title="Signing Root and Policy · {provider.name}"
+				description="The signing root is kept offline and signs the policy devices follow: approvers, dispatch keys and rules. Huxley stores only its public key and the policies it signed."
+			>
+				{#if provider.root}
+					<dl class="grid gap-x-4 gap-y-2 text-sm md:grid-cols-[max-content_1fr]">
+						<dt class="text-fg-muted">Fingerprint</dt>
+						<dd class="font-mono text-xs break-all text-fg" data-testid="agent-root-fingerprint">
+							{provider.root.fingerprint}
+						</dd>
+						<dt class="text-fg-muted">Kept</dt>
+						<dd class="text-fg">{custodyLabel(provider.root.custody)}</dd>
+						<dt class="text-fg-muted">Registered</dt>
+						<dd class="text-fg">
+							{when(provider.root.registeredAt)}{#if provider.root.rotatedAt}, rotated {when(
+									provider.root.rotatedAt
+								)}{/if}
+						</dd>
+						{#if provider.policyVersion !== undefined}
+							<dt class="text-fg-muted">Signed policy</dt>
+							<dd class="text-fg" data-testid="agent-policy-version">
+								{provider.policyVersion === null
+									? 'None yet: devices can run no scripts'
+									: `Version ${provider.policyVersion}`}
+							</dd>
+						{/if}
+					</dl>
+					{#if canManage && provider.policyVersion !== undefined}
+						<div class="mt-4 flex flex-col gap-3 border-t border-border pt-4 text-sm">
+							<p class="text-fg-muted">
+								Download the policy, sign it offline with <code>
+									huxley-root sign --state policy.json
+								</code>, then upload the <code>upload.json</code> it writes. Devices pick up a new policy
+								within five minutes.
+							</p>
+							<div>
+								<Button
+									href={policyHref(provider.orgId)}
+									size="sm"
+									variant="secondary"
+									data-sveltekit-reload
+								>
+									Download Policy for Signing
+								</Button>
+							</div>
+							<form
+								method="POST"
+								action="?/uploadPolicy"
+								enctype="multipart/form-data"
+								use:enhance
+								class="flex flex-wrap items-end gap-3"
+							>
+								<input type="hidden" name="orgId" value={provider.orgId} />
+								<Field label="Signed policy (upload.json)" for="policy-{provider.orgId}">
+									<input
+										id="policy-{provider.orgId}"
+										name="policy"
+										type="file"
+										accept=".json,application/json"
+										required
+										class="text-sm text-fg"
+									/>
+								</Field>
+								<Button type="submit" size="sm">Upload Signed Policy</Button>
+							</form>
+						</div>
+					{/if}
+				{:else if canManage}
+					<form method="POST" action="?/registerRoot" use:enhance class="grid gap-4 md:grid-cols-2">
+						<input type="hidden" name="orgId" value={provider.orgId} />
+						<Field
+							label="Root public key"
+							for="root-key-{provider.orgId}"
+							hint="As huxley-root init printed it. This works once: changing the root later takes a rotation."
+						>
+							<Input id="root-key-{provider.orgId}" name="publicKey" required maxlength={20000} />
+						</Field>
+						<Field label="Where the root is kept" for="root-custody-{provider.orgId}">
+							<Select
+								id="root-custody-{provider.orgId}"
+								name="custody"
+								required
+								options={CUSTODY}
+							/>
+						</Field>
+						<div class="md:col-span-2">
+							<Button type="submit">Register Root</Button>
+						</div>
+					</form>
+				{:else}
+					<p class="text-sm text-fg-muted">No signing root yet.</p>
+				{/if}
+			</Card>
+			{#if provider.updates}
+				{@const updates = provider.updates}
+				<Card
+					title="Updates · {provider.name}"
+					description="How new agent versions reach this organization's devices. Devices verify every update themselves; these settings only choose which release they're offered."
+				>
+					{#if updates.versions.length}
+						<ul class="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Agent versions">
+							{#each updates.versions as v (v.version ?? '')}
+								<li>
+									<Badge tone="neutral">{v.version ?? 'Unknown'} · {v.devices}</Badge>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if canManage}
+						<form method="POST" action="?/setUpdates" use:enhance class="grid gap-4 md:grid-cols-3">
+							<input type="hidden" name="orgId" value={provider.orgId} />
+							<Field
+								label="Canary devices (%)"
+								for="canary-{provider.orgId}"
+								hint="A stable share of devices that gets a new version first."
+							>
+								<Input
+									id="canary-{provider.orgId}"
+									name="canaryPercent"
+									type="number"
+									min={0}
+									max={100}
+									value={String(updates.settings.canaryPercent)}
+								/>
+							</Field>
+							<Field
+								label="Delay for everyone else (hours)"
+								for="delay-{provider.orgId}"
+								hint="And until a canary reports running it."
+							>
+								<Input
+									id="delay-{provider.orgId}"
+									name="delayHours"
+									type="number"
+									min={0}
+									max={720}
+									value={String(updates.settings.delayHours)}
+								/>
+							</Field>
+							<Field
+								label="Pin to version"
+								for="pin-{provider.orgId}"
+								hint="Stay at or below it, e.g. 1.2.3. Empty: the newest."
+							>
+								<Input
+									id="pin-{provider.orgId}"
+									name="pinnedVersion"
+									maxlength={64}
+									value={updates.settings.pinnedVersion ?? ''}
+								/>
+							</Field>
+							<label class="flex items-center gap-2 text-sm text-fg md:col-span-3">
+								<input type="checkbox" name="paused" checked={updates.settings.paused} />
+								Pause Updates
+								<span class="text-fg-muted">(no device moves to a new version)</span>
+							</label>
+							<div class="md:col-span-3">
+								<Button type="submit" variant="secondary" size="sm">Save Update Settings</Button>
+							</div>
+						</form>
+					{:else}
+						<p class="text-sm text-fg-muted">
+							{updates.settings.paused
+								? 'Updates are paused.'
+								: `${updates.settings.canaryPercent}% of devices first, everyone else after ${updates.settings.delayHours} hours`}{updates
+								.settings.pinnedVersion
+								? `, pinned to ${updates.settings.pinnedVersion}`
+								: ''}.
+						</p>
+					{/if}
+					<p class="mt-3 text-xs text-fg-subtle">
+						Updates are offered only when the agent gateway has a release repository (<code>
+							agents.gateway.updates_dir
+						</code>) and the device has an update root pinned.
+					</p>
+				</Card>
+			{/if}
 		{/each}
 	{/if}
 </div>

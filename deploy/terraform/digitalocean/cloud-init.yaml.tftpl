@@ -12,7 +12,7 @@ write_files:
       HUXLEY_PORTAL_DOMAIN=${portal_host}
       HUXLEY_VERSION=latest
       HUXLEY_ENVIRONMENT=production
-      HUXLEY_OTLP_ENDPOINT=
+      HUXLEY_OTLP_ENDPOINT=${otlp}
       HUXLEY_CLIENT_IP_HEADER=
 runcmd:
   - systemctl enable --now docker

@@ -16,6 +16,7 @@ resource "digitalocean_droplet" "compose" {
     ref         = var.droplet.ref
     host        = var.host
     portal_host = var.portal_host
+    otlp        = var.otlp_endpoint
   })
 }
 

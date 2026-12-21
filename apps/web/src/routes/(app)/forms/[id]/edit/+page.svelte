@@ -555,7 +555,8 @@
 			<p class="text-fg-muted">
 				Workflows start when it's submitted with the trigger
 				<code class="font-mono text-fg">{`{ type: form, form: ${item.key} }`}</code>, and read each
-				answer as <code class="font-mono text-fg">trigger.answers.&lt;name&gt;</code>.
+				answer as <code class="font-mono text-fg">inputs.&lt;name&gt;</code> (the record it was run
+				from, if any, is <code class="font-mono text-fg">trigger.context</code>).
 			</p>
 		</section>
 	</div>

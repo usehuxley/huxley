@@ -135,7 +135,7 @@ Change modules any time under **Settings → Modules**.
 | `HUXLEY_CLIENT_IP_HEADER` | (empty) | Behind a CDN: the header with the client's address; see [Behind a CDN](operations.md#behind-a-cdn) |
 | `HUXLEY_SCAN_PROVIDER` | `off` | Malware scanning of uploads: `off`, `clamav` or `metadefender`; see [Malware scanning](attachment-scanning.md) |
 | `HUXLEY_SCAN_WHILE_PENDING` | `hold` | `hold` or `allow`: whether files can be downloaded before their scan |
-| `HUXLEY_CLAMAV_ADDRESS` | `tcp://clamav:3310` | The ClamAV server to use (not in `.env.example`; add it to use your own) |
+| `HUXLEY_CLAMAV_ADDRESS` | `tcp://clamav:3310` | The ClamAV server to use: the one `--profile clamav` starts, or your own |
 | `HUXLEY_METADEFENDER_URL`, `HUXLEY_METADEFENDER_API_KEY` | MetaDefender Cloud, (empty) | The MetaDefender server and its API key |
 | `HUXLEY_UPDATE_CHECK` | `true` | `false` stops the daily check for a new release; see [Updates](operations.md#updates) |
 | `HUXLEY_PACK_REGISTRIES`, `HUXLEY_PACK_TRUSTED_KEYS` | `[]` | Pack registries to browse, and publisher keys to trust; see [Packs](packs.md#from-a-registry) |

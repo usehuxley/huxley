@@ -1,6 +1,7 @@
 <!--
 	The start node's panel: what starts the workflow. Add, change, switch off
-	and remove triggers. Changes take effect when the draft is published.
+	and remove triggers, and edit the inputs runs take. Changes take effect
+	when the draft is published.
 -->
 <script lang="ts">
 	import { Badge, Button } from '@usehuxley/ui';
@@ -16,6 +17,7 @@
 	import type { EditorContext } from './context.ts';
 	import { Play } from '@lucide/svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
+	import InputsEditor from './InputsEditor.svelte';
 	import SidePanel from './SidePanel.svelte';
 	import { TRIGGERS, newTrigger, triggerId, triggerSpec } from './triggers.ts';
 
@@ -293,4 +295,6 @@
 			</Button>
 		</div>
 	{/if}
+
+	<InputsEditor {editor} />
 </SidePanel>

@@ -7,6 +7,10 @@
 //! 4. File-backed environment variables: `HUXLEY_<SECTION>__<KEY>_FILE` holds a
 //!    path whose contents become the value. This is how Docker and Kubernetes
 //!    secrets are passed without putting them in the environment.
+//!
+//! Settings whose own names end in `_file` (see [`PATH_SETTINGS`]) are paths:
+//! `HUXLEY_RUNNERS__CLIENT_CA_FILE` sets `runners.client_ca_file`, it doesn't
+//! read `runners.client_ca` from a file.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -25,6 +29,25 @@ use serde::Deserialize;
 
 const ENV_PREFIX: &str = "HUXLEY_";
 const FILE_SUFFIX: &str = "_FILE";
+
+/// Settings whose names end in `_file`, dotted and lowercase. Their
+/// environment variables are plain values, not file indirection.
+const PATH_SETTINGS: &[&str] = &[
+    "runners.client_ca_file",
+    "crypto.vault.ca_cert_file",
+    "crypto.vault.kubernetes.jwt_file",
+    "crypto.azure_key_vault.auth.federated_token_file",
+];
+
+/// The dotted setting an environment variable name (without the prefix) maps
+/// to: `RUNNERS__CLIENT_CA_FILE` → `runners.client_ca_file`.
+fn setting_path(key: &str) -> String {
+    key.to_lowercase().replace("__", ".")
+}
+
+fn is_path_setting(key: &str) -> bool {
+    PATH_SETTINGS.contains(&setting_path(key).as_str())
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
@@ -249,19 +272,20 @@ fn figment(
         Env::prefixed(ENV_PREFIX)
             .split("__")
             .ignore(&["config", "roles"])
-            .filter(|key| !key.as_str().ends_with("_file")),
+            .filter(|key| !key.as_str().ends_with("_file") || is_path_setting(key.as_str())),
     );
 
     for (name, file) in env {
         let Some(key) = name
             .strip_prefix(ENV_PREFIX)
+            .filter(|k| !is_path_setting(k))
             .and_then(|k| k.strip_suffix(FILE_SUFFIX))
         else {
             continue;
         };
         let contents = std::fs::read_to_string(&file)
             .with_context(|| format!("{name}: failed to read {file}"))?;
-        let path = key.to_lowercase().replace("__", ".");
+        let path = setting_path(key);
         figment = figment.merge(Serialized::default(&path, contents.trim_end()));
     }
 
@@ -492,6 +516,83 @@ mod tests {
             assert_eq!(
                 config.ui.portal_custom_css.as_deref(),
                 Some(Path::new("/etc/huxley/portal.css"))
+            );
+            Ok(())
+        });
+    }
+
+    /// Settings whose own names end in `_file` are paths, not secrets: their
+    /// environment variables set the path, they aren't file indirection.
+    #[test]
+    fn settings_named_file_come_from_env() {
+        figment::Jail::expect_with(|jail| {
+            jail.create_file("secret-id", "approle-secret\n")?;
+            let secret = jail.directory().join("secret-id");
+            jail.set_env(
+                "HUXLEY_RUNNERS__CLIENT_CA_FILE",
+                "/etc/huxley/runner-ca.pem",
+            );
+            jail.set_env("HUXLEY_CRYPTO__VAULT__ADDRESS", "https://bao.internal:8200");
+            jail.set_env(
+                "HUXLEY_CRYPTO__VAULT__CA_CERT_FILE",
+                "/etc/huxley/vault-ca.pem",
+            );
+            jail.set_env("HUXLEY_CRYPTO__VAULT__KUBERNETES__ROLE", "huxley");
+            jail.set_env(
+                "HUXLEY_CRYPTO__VAULT__KUBERNETES__JWT_FILE",
+                "/var/run/token",
+            );
+            jail.set_env(
+                "HUXLEY_CRYPTO__AZURE_KEY_VAULT__VAULT_URL",
+                "https://kv.vault.azure.net",
+            );
+            jail.set_env(
+                "HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__FEDERATED_TOKEN_FILE",
+                "/var/run/azure-token",
+            );
+            let env = [
+                (
+                    "HUXLEY_RUNNERS__CLIENT_CA_FILE".to_owned(),
+                    "/etc/huxley/runner-ca.pem".to_owned(),
+                ),
+                (
+                    "HUXLEY_CRYPTO__VAULT__CA_CERT_FILE".to_owned(),
+                    "/etc/huxley/vault-ca.pem".to_owned(),
+                ),
+                (
+                    "HUXLEY_CRYPTO__VAULT__KUBERNETES__JWT_FILE".to_owned(),
+                    "/var/run/token".to_owned(),
+                ),
+                (
+                    "HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__FEDERATED_TOKEN_FILE".to_owned(),
+                    "/var/run/azure-token".to_owned(),
+                ),
+                // Indirection still works for the rest.
+                (
+                    "HUXLEY_CRYPTO__VAULT__TOKEN_FILE".to_owned(),
+                    secret.display().to_string(),
+                ),
+            ];
+            let config = Config::from_figment(&figment(None, env.into_iter()).unwrap()).unwrap();
+            assert_eq!(
+                config.runners.client_ca_file.as_deref(),
+                Some(Path::new("/etc/huxley/runner-ca.pem"))
+            );
+            let vault = config.crypto.vault.as_ref().unwrap();
+            assert_eq!(
+                vault.ca_cert_file.as_deref(),
+                Some(Path::new("/etc/huxley/vault-ca.pem"))
+            );
+            let kubernetes = vault.kubernetes.as_ref().unwrap();
+            assert_eq!(kubernetes.jwt_file, Path::new("/var/run/token"));
+            assert_eq!(
+                vault.token.as_ref().unwrap().expose_secret(),
+                "approle-secret"
+            );
+            let azure = config.crypto.azure_key_vault.as_ref().unwrap();
+            assert_eq!(
+                azure.auth.federated_token_file.as_deref(),
+                Some(Path::new("/var/run/azure-token"))
             );
             Ok(())
         });

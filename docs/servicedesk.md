@@ -234,7 +234,7 @@ Each tier has a queue, a team, or both. **Escalating** a ticket moves it up one 
 
 ### Escalate a ticket
 
-If you're allowed to escalate (`ticket:escalate`), you'll see **Escalate** in the ticket's top bar:
+If you're allowed to escalate (`ticket:escalate`), you'll see **Escalate** in the ticket's top bar, even if you can't otherwise edit the ticket:
 
 1. Click **Escalate**.
 2. Under **Reason**, say what's been tried and why the ticket needs the next tier.
@@ -254,7 +254,7 @@ The request shows in a banner at the top of the ticket, and the people who can a
 
 ### Approve or decline a request
 
-Requests reach the people who can escalate, starting with those in the next tier's team or queue. To see every request waiting, open the **Escalation Requests** view on **Desk → Tickets**.
+Requests reach the people who can escalate who are in the next tier's team or queue. If none of them can, the request goes to everyone who can escalate at your MSP (the provider that owns the ticket's client, or the MSP itself for its own tickets). People who can escalate everywhere only because of a role given above your MSP aren't told. To see every request waiting, open the **Escalation Requests** view on **Desk → Tickets**.
 
 1. Open the ticket. The banner at the top says who asked, and when.
 2. Click **Approve** to escalate the ticket now, or click **Decline**, write a **Note** (for example, what to try first) and click **Decline**.
@@ -414,7 +414,7 @@ Automatic dispatch needs the built-in **Service desk dispatch** pack. Its *Dispa
 3. Choose its **Queue** (where escalated tickets go) and its **Team** (who escalated tickets are assigned to). You can choose one or both. With **No queue**, an escalated ticket keeps its queue; with **No team**, it has no team.
 4. Click **Add Tier**. A new tier goes on top of the others.
 
-Tiers are listed lowest first. Use the up and down arrows to change the order, **Edit** to change a tier and **Delete** to remove one. A tier's queue must belong to its organization or one above it.
+Tiers are listed lowest first. Use the up and down arrows to change the order, **Edit** to change a tier and **Delete** to remove one. A tier's queue must belong to the tier's organization or an organization above it: for tiers at your MSP, one of your MSP's queues (or, if your MSP sits under another provider, one of theirs). A client's tiers can use the client's queues or your MSP's.
 
 Tickets use the tiers of the nearest organization at or above their own that has any, so tiers set up at your MSP apply to all your clients.
 
@@ -576,6 +576,8 @@ A ticket's title and description (the first 8,000 characters) are embedded, and 
 ### Escalating from workflows
 
 The `core.ticket.escalate` workflow step escalates a ticket just as **Escalate** does, so a workflow can escalate, for example, every P1 ticket that misses its SLA (trigger it on `ticket.sla_breached`). See [Workflows](workflows.md).
+
+Each escalate step in a run escalates a ticket once. If the same step runs again, for example because the server restarted just after it escalated or because of a retry policy, it doesn't move the ticket up another tier: it returns the same result as the first time. A new run of the workflow escalates again.
 
 ## Technical details
 

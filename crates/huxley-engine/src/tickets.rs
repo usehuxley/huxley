@@ -83,13 +83,15 @@ fn context() -> RequestContext {
 }
 
 impl Engine {
-    /// Runs one of the ticket steps.
+    /// Runs one of the ticket steps: `step` is the run and step key it
+    /// runs as.
     pub(crate) async fn ticket_step(
         &self,
         step_type: &str,
         org_id: Uuid,
         input: &Json,
         tainted: bool,
+        step: (Uuid, &str),
     ) -> Result<Json, Json> {
         if tainted && step_type != "core.ticket.get" && step_type != "core.ticket.find" {
             return Err(error(
@@ -129,7 +131,7 @@ impl Engine {
                     return self.dispatch(&found, input).await;
                 }
                 if other == "core.ticket.escalate" {
-                    return self.escalate(found.id, input).await;
+                    return self.escalate(found.id, input, step).await;
                 }
                 let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
                     .await
@@ -147,8 +149,16 @@ impl Engine {
     }
 
     /// `core.ticket.escalate` for a ticket the run can see: in system scope,
-    /// since the tiers belong to the organizations above it.
-    async fn escalate(&self, ticket: Uuid, input: &Json) -> Result<Json, Json> {
+    /// since the tiers belong to the organizations above it. Keyed on the
+    /// run's step: run again (its worker died after committing, or a retry
+    /// policy), it returns what it did the first time instead of moving
+    /// the ticket up another tier.
+    async fn escalate(
+        &self,
+        ticket: Uuid,
+        input: &Json,
+        (run_id, step_key): (Uuid, &str),
+    ) -> Result<Json, Json> {
         let reason = text(input, "reason")?;
         let if_possible = match &input["if_possible"] {
             Json::Null => false,
@@ -158,10 +168,21 @@ impl Engine {
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(internal)?;
+        if let Some(first) = escalation::claim_step(&mut tx, run_id, step_key, ticket)
+            .await
+            .map_err(desk_error)?
+        {
+            tx.commit().await.map_err(internal)?;
+            return Ok(first);
+        }
         match escalation::escalate(&mut tx, &context(), ticket, reason.as_deref(), None).await {
             Ok(escalated) => {
+                let output = json!({ "escalated": true, "ticket": escalated, "reason": null });
+                escalation::remember_step(&mut tx, run_id, step_key, &output)
+                    .await
+                    .map_err(desk_error)?;
                 tx.commit().await.map_err(internal)?;
-                Ok(json!({ "escalated": true, "ticket": escalated, "reason": null }))
+                Ok(output)
             }
             Err(huxley_servicedesk::DeskError::Invalid { field, message })
                 if if_possible && (field == "tier" || field == "ticket") =>

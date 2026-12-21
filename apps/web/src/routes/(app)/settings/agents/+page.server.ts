@@ -37,7 +37,17 @@ export const load: PageServerLoad = async (event) => {
 			// What the next policy draft proposes (provider admins only).
 			rules:
 				(await client.GET('/api/v1/agents/policy-rules', { params: { query: { orgId: p.id } } }))
-					.data ?? null
+					.data ?? null,
+			// The signing root (agent:read) and the signed policy's version
+			// (agent:manage: the policy endpoint is for the people who sign it).
+			root:
+				(await client.GET('/api/v1/agents/root', { params: { query: { orgId: p.id } } })).data ??
+				null,
+			policyVersion: await policyVersion(client, p.id),
+			// The update rollout and the versions devices run (agent:read).
+			updates:
+				(await client.GET('/api/v1/agents/updates', { params: { query: { orgId: p.id } } })).data ??
+				null
 		}))
 	);
 	return {
@@ -52,6 +62,16 @@ export const load: PageServerLoad = async (event) => {
 			.map((s) => ({ id: s.id, name: s.name, orgId: s.orgId }))
 	};
 };
+
+/** The version of the provider's signed policy: `undefined` when the
+ * caller can't see the policy, `null` before the first one. */
+async function policyVersion(
+	client: ReturnType<typeof api>,
+	orgId: string
+): Promise<number | null | undefined> {
+	const { data } = await client.GET('/api/v1/agents/policy', { params: { query: { orgId } } });
+	return data ? (data.currentVersion ?? null) : undefined;
+}
 
 function optionalInt(form: FormData, name: string): number | null {
 	const raw = formString(form, name).trim();
@@ -115,6 +135,89 @@ export const actions: Actions = {
 			message:
 				"Saved for the next policy draft. Devices follow once the org root signs it and it's uploaded."
 		};
+	},
+	registerRoot: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/root', {
+			body: {
+				orgId: formString(form, 'orgId'),
+				publicKey: formString(form, 'publicKey').trim(),
+				custody: formString(form, 'custody')
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not register the root.')
+			});
+		}
+		return {
+			message: `Registered the signing root. Check its fingerprint matches what huxley-root printed: ${data.fingerprint}`
+		};
+	},
+	uploadPolicy: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const file = form.get('policy');
+		if (!(file instanceof File) || file.size === 0) {
+			return fail(400, { message: 'Choose the upload.json file huxley-root sign wrote.' });
+		}
+		if (file.size > 2 * 1024 * 1024) {
+			return fail(400, { message: 'That file is too large to be a signed policy.' });
+		}
+		let upload: { orgId?: unknown; signed?: unknown };
+		try {
+			upload = JSON.parse(await file.text()) as typeof upload;
+		} catch {
+			return fail(400, {
+				message: "That file isn't JSON. Choose the upload.json huxley-root wrote."
+			});
+		}
+		if (typeof upload !== 'object' || upload === null || !upload.signed) {
+			return fail(400, { message: "That file isn't a signed policy from huxley-root sign." });
+		}
+		if (upload.orgId !== undefined && upload.orgId !== orgId) {
+			return fail(400, { message: 'That policy is for another organization.' });
+		}
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/policy', {
+			body: { orgId, signed: upload.signed as Record<string, never> }
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not upload the policy.')
+			});
+		}
+		return {
+			message: `Uploaded policy version ${data.currentVersion ?? ''}. Devices pick it up within five minutes.`
+		};
+	},
+	setUpdates: async (event) => {
+		const form = await event.request.formData();
+		const pinned = formString(form, 'pinnedVersion').trim();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/agents/updates', {
+			body: {
+				orgId: formString(form, 'orgId'),
+				canaryPercent: optionalInt(form, 'canaryPercent') ?? 10,
+				delayHours: optionalInt(form, 'delayHours') ?? 24,
+				paused: formString(form, 'paused') === 'on',
+				pinnedVersion: pinned === '' ? null : pinned
+			}
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
+		}
+		return { message: 'Saved the update settings.' };
 	},
 	revokeApprover: async (event) => {
 		const id = formString(await event.request.formData(), 'id');

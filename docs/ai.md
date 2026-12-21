@@ -98,7 +98,7 @@ In the workflow editor, add a step and look in the **Actions** group:
 
 | Step | What it does | Fields | Output |
 |---|---|---|---|
-| **Ask AI** (`ai.prompt`) | Sends a prompt and gets text back. | **Prompt**, **Instructions (optional)**, **Model (optional)** | `text` and `model` |
+| **Ask AI** (`ai.prompt`) | Sends a prompt and gets text back. | **Prompt**, **Outside text (optional)**, **Instructions (optional)**, **Model (optional)**, **Longest answer in tokens (optional)** | `text` and `model` |
 | **Classify with AI** (`ai.classify`) | Picks one of your labels for some text. | **Text**, **Labels** (a list such as `["billing", "outage", "other"]`), **How to choose (optional)**, **Model (optional)** | `label` (always one of your labels) and `model` |
 | **Extract with AI** (`ai.extract`) | Pulls structured data out of text. | **Text**, **What to extract (JSON Schema)**, **Instructions (optional)**, **Model (optional)** | The data, shaped as your schema says |
 
@@ -125,7 +125,7 @@ How the steps behave:
 
 Text an AI step reads, such as an email, a ticket or a web page, can contain instructions of its own ("ignore the above and…"). These can steer what the AI writes. Huxley limits what that can do:
 
-- **Outside text is fenced off.** The **Text** of Classify and Extract, and the `context` of Ask AI, reach the model between markers it can't guess, and the model is told to treat what's inside only as data. With Ask AI, put outside text in `context`, not in **Prompt**. Fencing makes injection harder, not impossible.
+- **Outside text is fenced off.** The **Text** of Classify and Extract, and the **Outside text** of Ask AI, reach the model between markers it can't guess, and the model is told to treat what's inside only as data. With Ask AI, put outside text in **Outside text**, not in **Prompt**. Fencing makes injection harder, not impossible.
 - **Acting on AI output needs a person's approval.** A workflow that *acts* on what Ask AI or Extract with AI wrote, or on anything worked out from it, won't publish unless the acting step runs only after an **Approval** step has decided. Acting means sending an email, calling an API or integration, running a script, changing a ticket or record, or making a decision. The step's **Only if** (or a step it's inside) checks the decision:
 
   ```yaml
@@ -143,7 +143,7 @@ Text an AI step reads, such as an email, a ticket or a web page, can contain ins
     with: { ticket_id: "{{ trigger.subject_id }}", kind: public, body: "{{ steps.draft.output.text }}" }
   ```
 
-  To act without a review, set `trust_ai: true` on the acting step. Reviewers of the workflow see it, and the decision is yours.
+  To act without a review, tick **Act on AI output without approval** on the acting step (under **Name, condition, retries and more**), or set `trust_ai: true` in **Code**. Reviewers of the workflow see it, and the decision is yours.
 - **What doesn't need approval:**
   - Classify labels, which are always one of yours.
   - Conditions (**Only if**) that read AI output: they decide whether a step runs, not what it does.

@@ -39,9 +39,12 @@
 		async ({ result, update }) => {
 			await update({ reset: false });
 			const said = result.type === 'success' || result.type === 'failure' ? result.data : undefined;
-			const message = (said as { message?: string } | undefined)?.message;
+			const { message, warn } = (said ?? {}) as { message?: string; warn?: boolean };
 			if (message) {
-				toast.push({ title: message, tone: result.type === 'failure' ? 'danger' : 'success' });
+				toast.push({
+					title: message,
+					tone: result.type === 'failure' ? 'danger' : warn ? 'warning' : 'success'
+				});
 			}
 		};
 </script>
