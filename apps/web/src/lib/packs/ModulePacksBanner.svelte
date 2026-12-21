@@ -1,0 +1,50 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { Button } from '@usehuxley/ui';
+
+	/** The built-in packs a module relies on, and whether they're set up. */
+	let {
+		module,
+		packs,
+		canInstall,
+		message = null
+	}: {
+		module: 'billing' | 'expenses';
+		packs: { key: string; name: string; active: boolean }[];
+		canInstall: boolean;
+		message?: string | null;
+	} = $props();
+
+	const what: Record<string, string> = {
+		'huxley/invoice-review':
+			'Invoices submitted for review wait, because nothing sends them to reviewers.',
+		'huxley/expense-approval':
+			'Submitted expense reports wait, because nothing sends them to be approved.',
+		'huxley/receipt-reading': 'Receipts added to expenses aren’t read by AI.'
+	};
+	let missing = $derived(packs.filter((p) => !p.active));
+</script>
+
+{#if message}
+	<p class="text-sm text-fg" role="status">{message}</p>
+{/if}
+{#each missing as pack (pack.key)}
+	<div
+		class="flex flex-wrap items-center justify-between gap-3 rounded-control bg-warning-soft p-3 text-sm text-warning"
+		role="alert"
+		aria-label="{pack.name} isn't set up"
+	>
+		<p>
+			<span class="font-medium">{pack.name} isn’t set up.</span>
+			{what[pack.key] ?? ''}
+			{#if !canInstall}Ask someone who can install packs to install it.{/if}
+		</p>
+		{#if canInstall}
+			<form method="POST" action="?/installModulePack" use:enhance>
+				<input type="hidden" name="module" value={module} />
+				<input type="hidden" name="key" value={pack.key} />
+				<Button type="submit" size="sm" aria-label="Install {pack.name}">Install</Button>
+			</form>
+		{/if}
+	</div>
+{/each}

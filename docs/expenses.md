@@ -46,7 +46,7 @@ You can change or delete your expenses while they're **Draft** or **Sent back**.
 
 ## Let Huxley read your receipt
 
-If your administrator has installed the **Receipt reading** pack, Huxley's AI reads each receipt you add: the total, tax, currency, date and vendor.
+With the **Receipt reading** pack (installed when Expenses is turned on) and an AI provider set up, Huxley's AI reads each receipt you add: the total, tax, currency, date and vendor.
 
 What it read appears under the expense as **From the receipt: …**. Click **Use These** to copy it into your draft. Nothing changes until you do. If the receipt couldn't be read, the expense says **The receipt couldn't be read.**
 
@@ -154,7 +154,7 @@ A new rate takes over from its day; earlier mileage keeps the rate that applied 
 
 ### Approval and receipt reading
 
-Expense approval and receipt reading run through built-in packs. Install them under **Settings → Packs → Built-in packs**: click **Review** next to **Expense approval** or **Receipt reading**, then **Install**. Receipt reading uses your organization's AI provider (see [AI](ai.md)). See [Packs](packs.md).
+Expense approval and receipt reading run through built-in packs. Huxley installs both at the top organization, with their triggers on, when **Expenses** is turned on. If one has been taken away since, the **Expenses** page says it isn't set up (for example **Expense approval isn't set up**), and people who can install packs click **Install** there to put it back. Receipt reading uses your organization's AI provider (see [AI](ai.md)). See [Packs](packs.md#built-in-packs).
 
 To make someone an approver, make them a lead of the person's team (see [Workforce](workforce.md)).
 

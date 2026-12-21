@@ -170,6 +170,8 @@ pub async fn modules(
         .map_err(crate::module_routes::map_set)?;
     let modules = huxley_modules::states(&mut tx).await.map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
+    // Billing and Expenses rely on built-in packs: installed now (sc-197).
+    crate::finance_packs::ensure(&state.db).await;
     Ok(Json(modules))
 }
 

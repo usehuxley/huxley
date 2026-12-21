@@ -122,6 +122,10 @@ pub struct InstallChoices {
     /// The connection chosen for each of the pack's connections, by alias.
     /// The rest get the suggested one (see [`crate::pack_connections`]).
     pub connections: BTreeMap<String, Uuid>,
+    /// Keep the workflows' triggers as the pack has them, instead of
+    /// switching them off: for built-in packs Huxley installs itself
+    /// ([`crate::finance_packs`]), which must work as soon as they're in.
+    pub triggers_on: bool,
 }
 
 /// The overlay installed for an integration a pack upgrades, to compare
@@ -1222,7 +1226,9 @@ impl Target<'_> {
             Some(id) => live_triggers(&mut *self.conn, id).await?,
             None => BTreeSet::new(),
         };
-        switch_off_triggers(&mut document, &live);
+        if !self.choices.triggers_on {
+            switch_off_triggers(&mut document, &live);
+        }
         let workflow = match current {
             Some(id) => {
                 let summary = huxley_workflows::summary(&mut *self.conn, id)

@@ -106,7 +106,9 @@ Huxley keeps the five most recent versions installed in each organization. Under
 
 ## Built-in packs
 
-These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-in packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
+These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them.
+
+Three are installed for you, at the top organization with their triggers on, because their module doesn't work without them: **Invoice review** when **Invoicing** is turned on, and **Expense approval** and **Receipt reading** when **Expenses** is turned on (for instances where the module was already on, when Huxley next starts). Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the Billing or Expenses page shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-in packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
 
 | Pack | What it does |
 |---|---|

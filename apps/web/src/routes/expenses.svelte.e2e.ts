@@ -197,6 +197,42 @@ test.describe('expenses', () => {
 		await expect(page.getByRole('list', { name: 'Comments' })).toContainText('Receipt to follow');
 	});
 
+	test('expense approval is installed with the module, and put back from the page', async ({
+		page
+	}) => {
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/expenses', { data: { enabled: true } }));
+		const setup = await ok<{ packs: { key: string; active: boolean }[] }>(
+			api.get('/api/v1/packs/module-packs/expenses')
+		);
+		expect(setup.packs.map((p) => [p.key, p.active])).toEqual([
+			['huxley/expense-approval', true],
+			['huxley/receipt-reading', true]
+		]);
+		// Taken away: its workflow archived.
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const workflows = await ok<{ id: string; key: string; orgId: string }[]>(
+			api.get('/api/v1/workflows')
+		);
+		const approval = workflows.find((w) => w.key === 'approve-expenses' && w.orgId === root)!;
+		await ok(api.post(`/api/v1/workflows/${approval.id}/archive`));
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto('/expenses');
+		const banner = page.getByRole('alert', { name: "Expense approval isn't set up" });
+		await expect(banner).toContainText('Submitted expense reports wait');
+		await expect(page.getByRole('alert', { name: "Receipt reading isn't set up" })).toBeHidden();
+		await banner.getByRole('button', { name: 'Install Expense approval' }).click();
+		await expect(page.getByText('Installed. It works from now on.')).toBeVisible();
+		await expect(banner).toBeHidden();
+	});
+
 	test('card charges are imported from a CSV and matched', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const today = new Date().toISOString().slice(0, 10);

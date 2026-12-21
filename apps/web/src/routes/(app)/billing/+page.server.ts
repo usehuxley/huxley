@@ -3,6 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { lastMonth } from '#lib/billing/labels.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const day = /^\d{4}-\d{2}-\d{2}$/;
@@ -41,11 +42,13 @@ export const load: PageServerLoad = async (event) => {
 		from,
 		to,
 		q,
-		canWrite: user.grantedPermissions.includes('billing:write')
+		canWrite: user.grantedPermissions.includes('billing:write'),
+		setup: await modulePacks(event, 'billing')
 	};
 };
 
 export const actions: Actions = {
+	installModulePack,
 	run: async (event) => {
 		const form = await event.request.formData();
 		const clients = form.getAll('clients').map(String);
