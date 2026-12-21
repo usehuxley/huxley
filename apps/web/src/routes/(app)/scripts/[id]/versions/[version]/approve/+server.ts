@@ -2,7 +2,7 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 
-/** Records the browser's approval of a script version for the Huxley agent. */
+/** Records the browser's approval of a script version for the Huxley Agent. */
 export const POST: RequestHandler = async (event) => {
 	const body = (await event.request.json().catch(() => null)) as {
 		approval?: Record<string, never>;

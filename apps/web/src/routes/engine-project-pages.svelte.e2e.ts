@@ -57,7 +57,7 @@ test.describe('engine project pages', () => {
 
 		// New Project: the key follows the name.
 		await page.getByRole('button', { name: 'New Project' }).click();
-		const dialog = page.getByRole('dialog', { name: 'New project' });
+		const dialog = page.getByRole('dialog', { name: 'New Project' });
 		await dialog.getByLabel('Name').fill(project);
 		await expect(dialog.getByLabel('Key')).toHaveValue(`launch-${stamp}`);
 		await dialog.getByLabel('Description').fill('Everything for the launch');
@@ -84,7 +84,7 @@ test.describe('engine project pages', () => {
 		// New Script opens Scripts' New dialog with the project chosen.
 		await scripts.getByRole('link', { name: 'New Script' }).click();
 		await expect(page).toHaveURL(/\/scripts\?.*project=/);
-		const newScript = page.getByRole('dialog', { name: 'New script' });
+		const newScript = page.getByRole('dialog', { name: 'New Script' });
 		await expect(newScript).toBeVisible();
 		await expect(newScript.getByLabel('Project')).toHaveValue(projectUrl.split('/').pop()!);
 		await newScript.getByLabel('Name').fill(script);

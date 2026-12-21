@@ -36,7 +36,7 @@
 	</div>
 
 	<Card
-		title="Who does what"
+		title="Who Does What"
 		description="The controls behind this program, and whose responsibility each one is. {yours.length} of {p
 			.matrix.length} are yours or shared."
 	>
@@ -72,7 +72,7 @@
 	</Card>
 
 	{#if form?.signed || signedNow}
-		<Card title="Signed off">
+		<Card title="Signed Off">
 			<p class="text-sm text-fg">
 				{#if p.signoff.last}
 					Signed off by {p.signoff.last.signerName} on
@@ -84,7 +84,7 @@
 		</Card>
 	{:else if p.matrix.length > 0}
 		<Card
-			title="Sign off"
+			title="Sign Off"
 			description={p.signoff.last
 				? 'Responsibilities have changed since the last sign-off. Read them again, then sign.'
 				: 'Agree that this is how responsibility for these controls is shared.'}

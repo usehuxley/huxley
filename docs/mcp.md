@@ -32,7 +32,7 @@ You get a security notice whenever an app connects to your account. The connecti
 ### See and disconnect apps
 
 1. Click your account button at the bottom of the rail and choose **Profile and Security**.
-2. Under **Connected apps**, you see each app with when it connected and was last used.
+2. Under **Connected Apps**, you see each app with when it connected and was last used.
 3. Click **Disconnect** to stop an app at once.
 
 <Screenshot alt="The Connected apps card on the profile page listing Claude Code, connected on a date and last used today, with its Disconnect button" />
@@ -41,7 +41,7 @@ You get a security notice whenever an app connects to your account. The connecti
 
 Use an API token for scripts, automated jobs, or AI apps that can't sign in through the browser.
 
-1. Go to **Profile and Security** and find **API tokens**.
+1. Go to **Profile and Security** and find **API Tokens**.
 2. Give the token a **Token name** and choose when it **Expires**.
 3. Under **Can use**, choose **Only selected permissions** and tick only what the app needs (see [Permissions to give a token](#permissions-to-give-a-token)).
 4. Click **Create Token** and copy the token (it starts `hxp_`). It's shown only once.

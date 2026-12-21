@@ -3,7 +3,7 @@
 	import { menuButton } from '#lib/lists/menu.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Archive, ArchiveRestore, History, Trash2, TriangleAlert } from '@lucide/svelte';
+	import { Archive, ArchiveRestore, History, Plus, Trash2, TriangleAlert, X } from '@lucide/svelte';
 	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
 	import { Badge, Button, CodeEditor, FormRenderer, tray } from '@usehuxley/ui';
 	import DraftBar from '#lib/library/DraftBar.svelte';
@@ -37,29 +37,53 @@
 
 	// What's being edited: the draft (again after a save; kept if a save fails).
 	let savedParameters = $derived(JSON.stringify(script.draft.parameters, null, 2));
+	type Slot = { name: string; description?: string | null };
+	const slotsText = (list: Slot[]) =>
+		JSON.stringify(list.map((s) => ({ name: s.name, description: s.description || null })));
+	let savedSecrets = $derived(slotsText(script.draft.secrets ?? []));
 	let source = $state('');
 	let parametersText = $state('');
+	let secrets = $state<Slot[]>([]);
 	$effect(() => {
 		const failed = form && 'source' in form;
 		source = failed && typeof form.source === 'string' ? form.source : script.draft.source;
 		parametersText =
 			failed && typeof form.parametersText === 'string' ? form.parametersText : savedParameters;
+		secrets =
+			failed && typeof form.secretsText === 'string'
+				? (JSON.parse(form.secretsText) as Slot[])
+				: (script.draft.secrets ?? []).map((s) => ({ ...s }));
 	});
-	let unsaved = $derived(source !== script.draft.source || parametersText !== savedParameters);
+	let secretsText = $derived(slotsText(secrets));
+	let unsaved = $derived(
+		source !== script.draft.source ||
+			parametersText !== savedParameters ||
+			secretsText !== savedSecrets
+	);
+	const SLOT_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+	let slotProblem = $derived.by(() => {
+		const names = secrets.map((s) => s.name.trim());
+		if (names.some((n) => !SLOT_NAME.test(n)))
+			return 'A secret’s name starts with a lowercase letter, then lowercase letters, digits or underscores.';
+		if (new Set(names).size !== names.length) return 'Two secrets have the same name.';
+		return undefined;
+	});
 	// Leaving the page keeps the edits; they're back when it opens again.
 	const kept = keepUnsaved({
 		key: () => `script:${script.id}`,
 		revision: () => script.revision,
 		unsaved: () => unsaved,
-		value: () => ({ source, parametersText }),
+		value: () => ({ source, parametersText, secretsText }),
 		restore: (v) => {
 			source = v.source;
 			parametersText = v.parametersText;
+			if (typeof v.secretsText === 'string') secrets = JSON.parse(v.secretsText) as Slot[];
 		}
 	});
 	function discard() {
 		source = script.draft.source;
 		parametersText = savedParameters;
+		secrets = (script.draft.secrets ?? []).map((s) => ({ ...s }));
 		kept.discard();
 	}
 	const tryParse = (text: string): unknown => {
@@ -80,7 +104,7 @@
 	);
 
 	// The source or the parameters, in the editor's place.
-	let tab = $state<'source' | 'parameters'>('source');
+	let tab = $state<'source' | 'parameters' | 'secrets'>('source');
 	let versionsOpen = $state(false);
 	let renameOpen = $state(false);
 	let deleteOpen = $state(false);
@@ -90,7 +114,7 @@
 	function onkeydown(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && canEdit) {
 			e.preventDefault();
-			if (unsaved && previewSchema !== undefined) saveForm?.requestSubmit();
+			if (unsaved && previewSchema !== undefined && !slotProblem) saveForm?.requestSubmit();
 		}
 	}
 </script>
@@ -113,6 +137,7 @@
 	<input type="hidden" name="revision" value={script.revision} />
 	<input type="hidden" name="source" value={source} />
 	<input type="hidden" name="parameters" value={parametersText} />
+	<input type="hidden" name="secrets" value={secretsText} />
 </form>
 
 <div class="flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-none">
@@ -144,7 +169,7 @@
 				role="tablist"
 				aria-label="Editor"
 			>
-				{#each [{ value: 'source', label: 'Source' }, { value: 'parameters', label: 'Parameters' }] as const as option (option.value)}
+				{#each [{ value: 'source', label: 'Source' }, { value: 'parameters', label: 'Parameters' }, { value: 'secrets', label: 'Secrets' }] as const as option (option.value)}
 					<button
 						type="button"
 						role="tab"
@@ -177,7 +202,11 @@
 				ondiscard={discard}
 				draftForm="draft-form"
 				what="Script steps run version {(script.currentVersion ?? 0) + 1} from then on."
-				blocked={previewSchema === undefined ? 'Fix the parameters first' : undefined}
+				blocked={previewSchema === undefined
+					? 'Fix the parameters first'
+					: slotProblem
+						? 'Fix the secrets first'
+						: undefined}
 				badges={false}
 			/>
 		{/snippet}
@@ -253,6 +282,74 @@
 						words={scriptWords(script.language, previewSchema)}
 						bind:value={source}
 					/>
+				</div>
+			{:else if tab === 'secrets'}
+				<div class="flex min-h-[24rem] flex-1 flex-col gap-4 overflow-y-auto p-5 lg:min-h-0">
+					<div class="max-w-2xl text-[13.5px] text-fg-muted">
+						<h2 class="text-[15px] font-bold text-fg">Secrets</h2>
+						<p class="mt-1">
+							Secrets a run on Huxley Agent devices fills from the vault, such as an admin password
+							or an API key. Each device gets the values encrypted to its own key; the script reads
+							them from the JSON file named in <code class="font-mono">HUXLEY_SECRETS</code>, and
+							they're hidden in its output. Approving a version approves these names, so adding one
+							needs a new approval.
+						</p>
+					</div>
+					{#if secrets.length === 0}
+						<p class="text-[13.5px] text-fg-subtle">This script asks for no secrets.</p>
+					{/if}
+					<ul class="flex max-w-2xl flex-col gap-2" aria-label="Secrets">
+						{#each secrets as slot, i (i)}
+							<li class="flex flex-wrap items-end gap-2">
+								<label class="flex flex-col gap-1 text-[12.5px] font-semibold text-fg-muted">
+									Name
+									<input
+										class="w-48 rounded-control border border-border-strong bg-surface px-2 py-1.5 font-mono text-[13px] text-fg"
+										bind:value={slot.name}
+										readonly={!canEdit}
+										placeholder="api_key"
+										aria-label="Secret {i + 1} name"
+									/>
+								</label>
+								<label
+									class="flex min-w-48 flex-1 flex-col gap-1 text-[12.5px] font-semibold text-fg-muted"
+								>
+									Description
+									<input
+										class="rounded-control border border-border-strong bg-surface px-2 py-1.5 text-[13px] text-fg"
+										bind:value={slot.description}
+										readonly={!canEdit}
+										placeholder="What to fill it with"
+										aria-label="Secret {i + 1} description"
+									/>
+								</label>
+								{#if canEdit}
+									<Button
+										variant="ghost"
+										size="sm"
+										aria-label="Remove secret {slot.name || i + 1}"
+										onclick={() => secrets.splice(i, 1)}
+									>
+										<X size={15} />
+									</Button>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+					{#if slotProblem}
+						<p class="text-[13px] text-danger" role="alert">{slotProblem}</p>
+					{/if}
+					{#if canEdit && secrets.length < 8}
+						<div>
+							<Button
+								variant="secondary"
+								size="sm"
+								onclick={() => secrets.push({ name: '', description: '' })}
+							>
+								<Plus size={15} /> Add Secret
+							</Button>
+						</div>
+					{/if}
 				</div>
 			{:else}
 				<div class="min-h-[24rem] flex-1 p-3 lg:min-h-0">
@@ -330,7 +427,7 @@
 				</section>
 
 				<section class="flex flex-col gap-2" aria-label="Parameters">
-					{@render sectionTitle('What a step asks for')}
+					{@render sectionTitle('What a Step Asks For')}
 					{#if previewSchema === undefined}
 						<p class="text-sm text-fg-muted">Not valid JSON yet.</p>
 					{:else}
@@ -349,6 +446,18 @@
 					{/if}
 				</section>
 
+				{#if script.draft.secrets?.length && !data.old}
+					<section class="flex flex-col gap-1.5 text-[13px]" aria-label="Secrets summary">
+						{@render sectionTitle('Secrets')}
+						<p class="text-fg-muted">
+							A run on devices fills
+							<span class="font-mono text-fg">
+								{script.draft.secrets.map((s) => s.name).join(', ')}
+							</span> from the vault.
+						</p>
+					</section>
+				{/if}
+
 				{#if data.agentApprovals}
 					<ScriptApprovals
 						state={data.agentApprovals}
@@ -361,6 +470,9 @@
 					<RunOnDevices
 						version={data.agentRun.version}
 						parameters={data.agentRun.parameters}
+						secrets={data.agentRun.secrets}
+						vaultItems={data.agentRun.vaultItems}
+						providerOrgId={data.agentRun.providerOrgId}
 						devices={data.agentRun.devices}
 						runs={data.agentRun.runs}
 						approved={data.agentApprovals.approvals.filter((a) => !a.revoked).length >=
@@ -369,7 +481,7 @@
 				{/if}
 
 				<section class="flex flex-col gap-1.5 text-[13px]">
-					{@render sectionTitle('In workflows')}
+					{@render sectionTitle('In Workflows')}
 					<p class="text-fg-muted">A Run script step runs the published version:</p>
 					<code class="rounded bg-surface-sunken px-2 py-1 font-mono text-xs break-all text-fg">
 						{`{ type: script, script: ${script.key}, with: { … } }`}

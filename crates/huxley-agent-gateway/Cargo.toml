@@ -18,6 +18,7 @@ huxley-cmdb.workspace = true
 huxley-core.workspace = true
 huxley-crypto.workspace = true
 huxley-db.workspace = true
+huxley-vault.workspace = true
 prost.workspace = true
 rcgen.workspace = true
 rustls.workspace = true

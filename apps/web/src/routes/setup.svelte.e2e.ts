@@ -23,13 +23,13 @@ test.describe('first-run setup', () => {
 		await page.getByLabel('Password').fill(given!);
 		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 		await expect(page).toHaveURL(/\/setup$/);
-		await expect(page.getByRole('heading', { name: 'Add a passkey' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Add a Passkey' })).toBeVisible();
 		await expect(page.getByLabel('Passkey name')).toHaveValue('Passkey');
 		await expect(page.getByRole('button', { name: 'Add a Passkey' })).toBeVisible();
 		for (const path of ['/profile', '/tickets', '/setup?step=company']) {
 			await page.goto(path);
 			await expect(page).toHaveURL(/\/setup/);
-			await expect(page.getByRole('heading', { name: 'Add a passkey' })).toBeVisible();
+			await expect(page.getByRole('heading', { name: 'Add a Passkey' })).toBeVisible();
 		}
 
 		// The owner's passkeys, known to the rest of the suite (adding one in
@@ -110,7 +110,7 @@ test.describe('first-run setup', () => {
 
 		// A built-in pack nothing else uses.
 		// Select All picks every pack, Clear All none.
-		const packs = page.getByRole('list', { name: 'Built-in packs' });
+		const packs = page.getByRole('list', { name: 'Built-In Packs' });
 		const packBoxes = packs.getByRole('checkbox').and(page.locator(':enabled'));
 		await page.getByRole('button', { name: 'Select All Built-in Packs' }).click();
 		for (const box of await packBoxes.all()) await expect(box).toBeChecked();
@@ -121,7 +121,7 @@ test.describe('first-run setup', () => {
 		await page.getByRole('button', { name: 'Continue' }).click();
 
 		// From a registry: listed (CI serves one), nothing picked.
-		await expect(page.getByRole('heading', { name: 'From a registry' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'From a Registry' })).toBeVisible();
 		if (process.env.E2E_PACK_REGISTRY) {
 			const listed = page.getByRole('list', { name: 'E2E packs packs' });
 			await expect(listed).toContainText('Microsoft Graph');

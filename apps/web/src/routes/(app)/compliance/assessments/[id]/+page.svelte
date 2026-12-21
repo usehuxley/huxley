@@ -39,7 +39,7 @@
 					· {a.assessorName}{/if}
 			</span>
 			<Badge tone={a.status === 'completed' ? 'success' : 'info'}>
-				{a.status === 'completed' ? 'Completed' : 'In progress'} · {a.score}%
+				{a.status === 'completed' ? 'Completed' : 'In Progress'} · {a.score}%
 			</Badge>
 			<span>
 				{a.counts.met} met, {a.counts.partiallyMet} partially, {a.counts.notMet} not met,
@@ -124,7 +124,7 @@
 	</form>
 
 	{#if open}
-		<Card title="Complete the assessment" description="Its score is frozen once it's complete.">
+		<Card title="Complete the Assessment" description="Its score is frozen once it's complete.">
 			<form method="POST" action="?/complete" class="flex flex-col gap-2" use:enhance={toasted()}>
 				<label class="flex items-center gap-2 text-sm text-fg">
 					<input type="checkbox" name="acceptSuggestions" /> Take the controls' suggestion for anything

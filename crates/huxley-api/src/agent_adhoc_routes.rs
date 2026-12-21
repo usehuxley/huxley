@@ -1,4 +1,4 @@
-//! `/api/v1/agents/adhoc`: ad-hoc scripts on Huxley agent devices, a
+//! `/api/v1/agents/adhoc`: ad-hoc scripts on Huxley Agent devices, a
 //! passkey tap per run (design §6.10.3.4). Writing a run needs `agent:run`
 //! at its organization; approving it needs `agent:approve`. Once the
 //! approvals meet the signed policy's quorum, the run is dispatched.

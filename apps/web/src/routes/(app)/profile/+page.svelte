@@ -117,7 +117,7 @@
 <div class="flex flex-col gap-6">
 	<div class="flex items-start justify-between gap-4">
 		<div>
-			<h1 class="text-2xl font-semibold text-fg">Your profile</h1>
+			<h1 class="text-2xl font-semibold text-fg">Your Profile</h1>
 			<p class="mt-1 text-fg-muted">
 				Manage your password, passkeys, recovery codes, notifications, API tokens, connected apps,
 				and where you're signed in.
@@ -145,7 +145,7 @@
 
 	{#if data.user.activeModules.includes('workforce')}
 		<Card
-			title="Skills and certifications"
+			title="Skills and Certifications"
 			description="Rate your skills and keep your certifications current: they help send you the right work."
 		>
 			<a
@@ -229,7 +229,7 @@
 		</div>
 	{/if}
 
-	<Card title="Change password" description="Changing it signs you out everywhere else.">
+	<Card title="Change Password" description="Changing it signs you out everywhere else.">
 		<form
 			method="POST"
 			action="?/changePassword"
@@ -346,7 +346,7 @@
 
 	{#if shownCodes || data.mfa.passkeys > 0}
 		<Card
-			title="Recovery codes"
+			title="Recovery Codes"
 			description="Each code signs you in once if you lose your passkeys."
 		>
 			{#if mfaForm.error}
@@ -398,7 +398,7 @@
 	{/if}
 
 	<Card
-		title="Connected apps"
+		title="Connected Apps"
 		description="Apps you approved to act as you, such as AI clients using Huxley's MCP server. Disconnecting one stops it at once."
 	>
 		{#if data.connectedApps.length === 0}
@@ -430,7 +430,7 @@
 		{/if}
 	</Card>
 
-	<Card title="Active sessions" description="Devices currently signed in to your account.">
+	<Card title="Active Sessions" description="Devices currently signed in to your account.">
 		<ul class="flex flex-col divide-y divide-border">
 			{#each data.sessions as session (session.id)}
 				<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">

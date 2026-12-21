@@ -147,7 +147,7 @@ test.describe('folders', () => {
 				'_blank'
 			);
 			await menu.getByRole('menuitem', { name: 'Move To…' }).click();
-			const moveTo = page.getByRole('dialog', { name: 'Move to folder' });
+			const moveTo = page.getByRole('dialog', { name: 'Move to Folder' });
 			await expect(moveTo).toContainText(name);
 			await moveTo.getByRole('button', { name: 'Cancel' }).click();
 			if (kind.archive) {

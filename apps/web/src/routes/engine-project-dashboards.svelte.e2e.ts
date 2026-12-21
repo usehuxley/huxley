@@ -85,7 +85,7 @@ test.describe('dashboards in engine projects', () => {
 		// Add to Project… on the shared one.
 		await row.getByRole('button', { name: `Actions for ${name}` }).click();
 		await menu.getByRole('menuitem', { name: 'Add to Project…' }).click();
-		const drawer = page.getByRole('dialog', { name: 'Add to project' });
+		const drawer = page.getByRole('dialog', { name: 'Add to Project' });
 		await drawer
 			.getByRole('list', { name: 'Projects' })
 			.getByRole('button', { name: project })

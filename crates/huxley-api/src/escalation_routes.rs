@@ -248,7 +248,9 @@ pub async fn escalate_ticket(
 }
 
 /// Asks for a ticket to be escalated: those who may (`ticket:escalate`)
-/// are told, and approve or decline it. One request waits per ticket.
+/// are told (those in the next tier's team or queue, or else those at the
+/// ticket's provider), and approve or decline it. One request waits per
+/// ticket.
 /// Needs `ticket:write`.
 #[utoipa::path(post, path = "/api/v1/tickets/{id}/escalation-request", tag = "servicedesk",
     params(("id" = Uuid, Path)), request_body = EscalateInput,
@@ -266,9 +268,22 @@ pub async fn request_escalation(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let approvers = huxley_authz::holders(&mut tx, permissions::TICKET_ESCALATE, org)
+    let provider = huxley_authz::provider_of(&mut tx, org)
         .await
         .map_err(db_err)?;
+    let approvers = escalation::Approvers {
+        all: huxley_authz::holders(&mut tx, permissions::TICKET_ESCALATE, org)
+            .await
+            .map_err(db_err)?,
+        provider: huxley_authz::holders_within(
+            &mut tx,
+            permissions::TICKET_ESCALATE,
+            org,
+            provider,
+        )
+        .await
+        .map_err(db_err)?,
+    };
     let request = escalation::request(&mut tx, &ctx, id, &body.reason, &approvers)
         .await
         .map_err(map)?;

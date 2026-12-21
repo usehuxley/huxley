@@ -409,7 +409,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={saving} title="Save this view">
+<Dialog bind:open={saving} title="Save This View">
 	<form
 		method="POST"
 		action="?/saveView"

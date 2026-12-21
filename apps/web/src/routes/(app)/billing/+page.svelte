@@ -201,7 +201,7 @@
 	{/if}
 
 	{#if data.runs.length}
-		<Card title="Billing runs">
+		<Card title="Billing Runs">
 			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Billing runs">
 				{#each data.runs as r (r.id)}
 					<li class="flex items-center justify-between py-2">

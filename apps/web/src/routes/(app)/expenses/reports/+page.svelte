@@ -9,13 +9,13 @@
 	const label = (s: string) => REPORT_STATUSES.find((x) => x.value === s)?.label ?? s;
 </script>
 
-<PageTitle title="Expense reports" />
+<PageTitle title="Expense Reports" />
 
 <div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/expenses')} class="text-sm text-fg-muted hover:text-fg">← Expenses</a>
 		<h1 class="mt-1 text-[26px] leading-tight font-extrabold tracking-tight text-fg">
-			Expense reports
+			Expense Reports
 		</h1>
 		<p class="mt-1 text-sm">
 			<a

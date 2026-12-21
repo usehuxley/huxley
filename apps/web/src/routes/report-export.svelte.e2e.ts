@@ -39,7 +39,7 @@ test.describe('report export', () => {
 		expect(pdf.toString('latin1')).toContain('/MediaBox [0 0 792 612]');
 
 		await page.getByRole('button', { name: 'Email Regularly' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Email this regularly' });
+		const dialog = page.getByRole('dialog', { name: 'Email This Regularly' });
 		await dialog.getByLabel('As').selectOption('xlsx');
 		await dialog.getByRole('button', { name: 'Schedule' }).click();
 		await expect(dialog.getByText('Scheduled. It runs as a workflow')).toBeVisible();

@@ -64,7 +64,7 @@ export function recTone(status: string): BadgeTone {
 export const INITIATIVE_STATUSES = [
 	{ value: 'proposed', label: 'Proposed' },
 	{ value: 'approved', label: 'Approved' },
-	{ value: 'in_progress', label: 'In progress' },
+	{ value: 'in_progress', label: 'In Progress' },
 	{ value: 'done', label: 'Done' },
 	{ value: 'deferred', label: 'Deferred' },
 	{ value: 'declined', label: 'Declined' }

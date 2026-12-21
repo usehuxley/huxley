@@ -140,7 +140,7 @@ test.describe('compliance in the portal', () => {
 		await page.getByRole('link', { name: 'Compliance' }).click();
 		await expect(page.getByText('Your sign-off is needed')).toBeVisible();
 		await page.getByRole('link', { name: 'Who Does What' }).click();
-		const matrix = page.getByRole('table', { name: 'Who does what' });
+		const matrix = page.getByRole('table', { name: 'Who Does What' });
 		await expect(matrix).toContainText(`Offsite backups ${stamp}`);
 		await expect(matrix).toContainText('Shared');
 

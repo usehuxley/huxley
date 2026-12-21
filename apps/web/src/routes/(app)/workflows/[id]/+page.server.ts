@@ -31,7 +31,7 @@ export const load: PageServerLoad = async (event) => {
 	const accounts = user.grantedPermissions.includes('service_account:manage')
 		? ((await client.GET('/api/v1/service-accounts')).data ?? [])
 		: [];
-	// Standing approvals for the Huxley agent: only for workflows that run
+	// Standing approvals for the Huxley Agent: only for workflows that run
 	// scripts on devices, for people who may run them (agent:run).
 	const runsScripts = JSON.stringify(workflow.data.draft ?? {}).includes('core.agent.run_script');
 	const standing =
@@ -42,8 +42,27 @@ export const load: PageServerLoad = async (event) => {
 					})
 				).data ?? null)
 			: null;
+	// Running scripts on devices: which scripts declare secrets, and vault
+	// items (with a secret) to fill them with. Only item IDs go into the
+	// workflow; the server checks vault:reveal when it runs.
+	const [scriptList, vaultList] = runsScripts
+		? await Promise.all([
+				client.GET('/api/v1/scripts').then((r) => r.data ?? []),
+				client.GET('/api/v1/vault/items').then((r) => r.data ?? [])
+			])
+		: [[], []];
+	const agentScripts = scriptList
+		.filter((s) => s.currentVersion && !s.archived)
+		.map((s) => ({ key: s.key, secrets: s.secretSlots }));
+	const vaultItems = agentScripts.some((s) => s.secrets.length)
+		? vaultList
+				.filter((i) => i.hasSecret)
+				.map((i) => ({ id: i.id, name: i.name, orgName: i.orgName }))
+		: [];
 	return {
 		standing,
+		agentScripts,
+		vaultItems,
 		actions: actions.data ?? [],
 		serviceAccounts: accounts
 			.filter((a) => a.status === 'active')

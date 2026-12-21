@@ -70,6 +70,10 @@ pub struct PendingRun {
     pub source_sha384: String,
     pub parameters: serde_json::Value,
     pub secrets: Option<huxley_agent_crypto::Sealed>,
+    /// The secret slots the approved statement declares: the only names
+    /// the opened secrets may carry.
+    #[serde(default)]
+    pub secret_slots: Vec<String>,
     pub limits: huxley_agent_proto::task::Limits,
     pub run_as: String,
     pub expires_at: i64,

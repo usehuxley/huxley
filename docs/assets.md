@@ -87,8 +87,8 @@ To add one:
 
 Assets can be related within one client, or between a client and your MSP.
 
-- **If it goes down** lists everything affected if this asset fails: what runs on it, depends on it, or is hosted or licensed by it, then what depends on those, nearest first. Backups and network links don't carry impact, and retired or disposed assets are left out.
-- **Dependency map** draws the assets up to two relationships away. Arrows point at what's depended on. Click an asset to open it. A map shows at most 150 assets.
+- **If It Goes Down** lists everything affected if this asset fails: what runs on it, depends on it, or is hosted or licensed by it, then what depends on those, nearest first. Backups and network links don't carry impact, and retired or disposed assets are left out.
+- **Dependency Map** draws the assets up to two relationships away. Arrows point at what's depended on. Click an asset to open it. A map shows at most 150 assets.
 
 <Screenshot alt="An asset's page for a hypervisor: the Details card, the Relationships card listing VMs it hosts, the If it goes down card listing affected assets, and the Dependency map with arrows" />
 
@@ -117,7 +117,7 @@ Built-in types (marked **Built in**) can have fields added but can't be removed.
 
 ### Asset tag prefix
 
-The prefix is an organization setting, **Asset tag prefix** (`ASSET` by default). Set it at your MSP for everyone, or per client: **Settings → Organizations**, pick the organization, then **Organization settings**. A number is never handed out twice, even after a tag is cleared, and numbers typed in by hand are skipped.
+The prefix is an organization setting, **Asset tag prefix** (`ASSET` by default). Set it at your MSP for everyone, or per client: **Settings → Organizations**, pick the organization, then **Organization Settings**. A number is never handed out twice, even after a tag is cleared, and numbers typed in by hand are skipped.
 
 ### Syncing from datasets
 
@@ -133,7 +133,7 @@ Assets can be kept in step with another system, such as an RMM's devices or Micr
 
 Both report rows created, updated, unchanged and skipped, with the first problems. To sync on a schedule, add a `core.asset.sync` step after the step that fills the dataset.
 
-Devices running the [Huxley agent](agents.md#inventory) are another source, `huxley_agent`, kept in step automatically. Each synced field is marked with its source on the asset's page.
+Devices running the [Huxley Agent](agents.md#inventory) are another source, `huxley_agent`, kept in step automatically. Each synced field is marked with its source on the asset's page.
 
 ## Technical details
 

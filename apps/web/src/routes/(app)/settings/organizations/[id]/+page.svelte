@@ -124,7 +124,7 @@
 	</Card>
 
 	<Card
-		title="Organization settings"
+		title="Organization Settings"
 		description="Values apply here and to every sub-organization unless they set their own. Lock a value to stop them."
 	>
 		<OrgSettings
@@ -141,9 +141,24 @@
 		{/if}
 	</Card>
 
+	{#if data.user.activeModules.includes('portal') && data.user.grantedPermissions.includes('dashboard:manage')}
+		<Card
+			title="Portal Home Page"
+			description="The widgets client admins see on the portal's home page, here and in the organizations below unless they set their own."
+		>
+			<div>
+				<Button
+					href="{resolve('/(app)/widget-layouts/[place]', { place: 'portal' })}?org={data.org.id}"
+				>
+					Edit Portal Home Widgets
+				</Button>
+			</div>
+		</Card>
+	{/if}
+
 	{#if data.variables}
 		<Card
-			title="Workflow variables"
+			title="Workflow Variables"
 			description="Values workflows read here and in every sub-organization, unless one sets its own. Secrets are encrypted and never shown again."
 		>
 			<OrgVariables
@@ -196,7 +211,7 @@
 	{#if data.sla}
 		{@const sla = data.sla}
 		<Card
-			title="SLA policy"
+			title="SLA Policy"
 			description="The service desk targets for tickets here and in the organizations below."
 		>
 			<form
@@ -236,7 +251,7 @@
 		</Card>
 	{/if}
 
-	<Card title="Custom fields" description="Fields your administrators defined for organizations.">
+	<Card title="Custom Fields" description="Fields your administrators defined for organizations.">
 		{#if data.fields.length === 0}
 			<p class="text-sm text-fg-muted">No custom fields apply to this organization.</p>
 		{:else}

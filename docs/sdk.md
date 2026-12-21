@@ -8,7 +8,7 @@ The TypeScript SDK lets developers write Huxley workflows as code, with an edito
 
 - Node.js 24 or later. It runs TypeScript directly, so there's no compile step or bundler.
 - The `huxley` command-line tool, for validating, testing and publishing.
-- An API token (your profile → **API tokens**) with **view workflows** (`workflow:read`), **edit workflows** (`workflow:write`) and, to publish, **publish workflows** (`workflow:publish`).
+- An API token (your profile → **API Tokens**) with **view workflows** (`workflow:read`), **edit workflows** (`workflow:write`) and, to publish, **publish workflows** (`workflow:publish`).
 - The SDK package, `@usehuxley/sdk`, lives in the Huxley repository under `packages/sdk`. It isn't published to npm yet, so reference it from a checkout of the repository.
 
 ## How it fits together

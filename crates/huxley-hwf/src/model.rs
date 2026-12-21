@@ -678,19 +678,19 @@ pub enum Step {
     /// Record a warranty a lookup found (the `cmdb` module).
     #[serde(rename = "core.asset.set_warranty")]
     AssetWarranty(AssetWarrantyStep),
-    /// Run an approved script on Huxley agent devices.
+    /// Run an approved script on Huxley Agent devices.
     #[serde(rename = "core.agent.run_script")]
     AgentRunScript(AgentRunScriptStep),
-    /// A Huxley agent task: its status and output.
+    /// A Huxley Agent task: its status and output.
     #[serde(rename = "core.agent.get_task")]
     AgentGetTask(AgentGetTaskStep),
-    /// Huxley agent devices in the run's organization and below.
+    /// Huxley Agent devices in the run's organization and below.
     #[serde(rename = "core.agent.list_devices")]
     AgentListDevices(AgentListDevicesStep),
-    /// A Huxley agent device's latest inventory.
+    /// A Huxley Agent device's latest inventory.
     #[serde(rename = "core.agent.get_inventory")]
     AgentGetInventory(AgentGetInventoryStep),
-    /// An organization's Huxley agent posture and runs, as evidence.
+    /// An organization's Huxley Agent posture and runs, as evidence.
     #[serde(rename = "core.agent.get_evidence")]
     AgentGetEvidence(AgentGetEvidenceStep),
     /// Email a public note to the ticket's requester (the `servicedesk`
@@ -2654,12 +2654,13 @@ pub struct AssetSync {
     pub dataset: Option<Value>,
 }
 
-/// Runs an approved library script on Huxley agent devices
+/// Runs an approved library script on Huxley Agent devices
 /// (`core.agent.run_script`, design §6.10.5.5): the script's published
 /// version (or `version`), which needs enough approvals in the org root's
 /// policy, on `devices` (a list of device IDs, at most 25 of one client),
-/// with `parameters` checked against the approved schema. Each device
-/// checks everything again before it runs anything. With `wait` (the
+/// with `parameters` checked against the approved schema and `secrets`
+/// filled from vault items. Each device checks everything again before it
+/// runs anything. With `wait` (the
 /// default) the step waits for every device to finish, up to the step's
 /// `timeout` (default the task timeout plus how long an offline device may
 /// still pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,
@@ -2674,6 +2675,13 @@ pub struct AgentRunScript {
     pub devices: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<Value>,
+    /// The vault item that fills each of the script's secret slots:
+    /// `{ slot: vault item id }`. Only the IDs pass through the workflow:
+    /// each device gets the values sealed to its own key. Whoever the run
+    /// acts as needs `vault:reveal` where each item is, and an item must
+    /// belong to each device's own client or the provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<Value>,
     /// Seconds each device lets the script run (default 300).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<Value>,
@@ -2685,7 +2693,7 @@ pub struct AgentRunScript {
     pub wait: Option<Value>,
 }
 
-/// A Huxley agent task (`core.agent.get_task`) in the run's organization or
+/// A Huxley Agent task (`core.agent.get_task`) in the run's organization or
 /// below: `{ id, deviceId, hostname, status, exitCode, stdout, stderr,
 /// reason, ... }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -2694,7 +2702,7 @@ pub struct AgentGetTask {
     pub task_id: Value,
 }
 
-/// Huxley agent devices (`core.agent.list_devices`) in the run's
+/// Huxley Agent devices (`core.agent.list_devices`) in the run's
 /// organization and below, optionally only those with a `status` (e.g.
 /// `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -2706,7 +2714,7 @@ pub struct AgentListDevices {
     pub os: Option<Value>,
 }
 
-/// A Huxley agent device's latest inventory (`core.agent.get_inventory`):
+/// A Huxley Agent device's latest inventory (`core.agent.get_inventory`):
 /// hardware, OS, disks, network, software. Output: the inventory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2714,7 +2722,7 @@ pub struct AgentGetInventory {
     pub device_id: Value,
 }
 
-/// An organization's Huxley agent posture and what ran on its devices
+/// An organization's Huxley Agent posture and what ran on its devices
 /// (`core.agent.get_evidence`), for GRC control tests and audits: the
 /// signing root, the signed policy's rules, the organization's controls,
 /// approvers, devices, and runs by script with who approved them, over the

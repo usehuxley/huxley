@@ -7,14 +7,14 @@ import { expect, test } from '@playwright/test';
 const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
 
-test.describe('Huxley agent settings', () => {
+test.describe('Huxley Agent settings', () => {
 	test.skip(!email || !password, 'set E2E_EMAIL and E2E_PASSWORD');
 
 	test('a token comes with an install config only once a ceiling is chosen', async ({ page }) => {
 		const name = `Agent token ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
-		await expect(page.getByRole('heading', { name: 'Huxley agent', level: 2 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Huxley Agent', level: 2 })).toBeVisible();
 
 		// The scheduler makes the agent CA as the API starts, long before this.
 		await page.getByLabel('Name', { exact: true }).fill(name);
@@ -36,7 +36,7 @@ test.describe('Huxley agent settings', () => {
 		// It's listed, and can be revoked.
 		await page.goto('/settings/agents');
 		const row = page
-			.getByRole('list', { name: 'Enrolment tokens' })
+			.getByRole('list', { name: 'Enrolment Tokens' })
 			.locator('li', { hasText: name });
 		await expect(row).toContainText('used 0 of 3');
 		await row.getByRole('button', { name: 'Revoke' }).click();
@@ -50,7 +50,7 @@ test.describe('Huxley agent settings', () => {
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
 		await page.getByRole('link', { name: 'Ad-Hoc Scripts' }).click();
-		await expect(page.getByRole('heading', { name: 'Ad-hoc scripts', level: 2 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Ad-Hoc Scripts', level: 2 })).toBeVisible();
 		// No organization, no devices; and no device here is installed with
 		// scripts+adhoc, so nothing can be asked for.
 		await expect(page.getByText('Choose an organization first.')).toBeVisible();
@@ -74,7 +74,7 @@ test.describe('Huxley agent settings', () => {
 		await page.reload();
 		await expect(page.getByRole('heading', { name: 'Endpoints', level: 1 })).toBeVisible();
 		await page.getByRole('link', { name: 'Enrolment and Approvers' }).click();
-		await expect(page.getByRole('heading', { name: 'Huxley agent', level: 2 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Huxley Agent', level: 2 })).toBeVisible();
 		await expect(page.getByText('0 devices enrolled.')).toBeVisible();
 	});
 
@@ -88,7 +88,7 @@ test.describe('Huxley agent settings', () => {
 		// is refused with the reason; with one, the policy can be downloaded.
 		const register = page.getByRole('button', { name: 'Register Root' }).first();
 		if (await register.isVisible()) {
-			await page.getByLabel('Root Public Key').first().fill('not-a-key');
+			await page.getByLabel('Root public key').first().fill('not-a-key');
 			await register.click();
 			await expect(page.getByText('Could not register the root.')).toHaveCount(0);
 			await expect(page.getByText(/key/i).and(page.getByRole('status'))).toBeVisible();
@@ -103,24 +103,24 @@ test.describe('Huxley agent settings', () => {
 		// The rollout: saved, and shown again after a reload.
 		await expect(page.getByRole('heading', { name: /^Updates · / }).first()).toBeVisible();
 		const delay = String(30 + Math.floor(Math.random() * 600));
-		await page.getByLabel('Canary Devices (%)').first().fill('25');
-		await page.getByLabel('Delay for Everyone Else (Hours)').first().fill(delay);
-		await page.getByLabel('Pin to Version').first().fill('1.2.3');
+		await page.getByLabel('Canary devices (%)').first().fill('25');
+		await page.getByLabel('Delay for everyone else (hours)').first().fill(delay);
+		await page.getByLabel('Pin to version').first().fill('1.2.3');
 		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
 		await expect(page.getByText('Saved the update settings.')).toBeVisible();
 		await page.reload();
-		await expect(page.getByLabel('Canary Devices (%)').first()).toHaveValue('25');
-		await expect(page.getByLabel('Delay for Everyone Else (Hours)').first()).toHaveValue(delay);
-		await expect(page.getByLabel('Pin to Version').first()).toHaveValue('1.2.3');
+		await expect(page.getByLabel('Canary devices (%)').first()).toHaveValue('25');
+		await expect(page.getByLabel('Delay for everyone else (hours)').first()).toHaveValue(delay);
+		await expect(page.getByLabel('Pin to version').first()).toHaveValue('1.2.3');
 		// A version that isn't one is refused.
-		await page.getByLabel('Pin to Version').first().fill('latest');
+		await page.getByLabel('Pin to version').first().fill('latest');
 		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
 		await expect(page.getByText(/pin a version like 1\.2\.3/i)).toBeVisible();
 		// Back to the defaults for other tests.
 		await page.reload();
-		await page.getByLabel('Canary Devices (%)').first().fill('10');
-		await page.getByLabel('Delay for Everyone Else (Hours)').first().fill('24');
-		await page.getByLabel('Pin to Version').first().fill('');
+		await page.getByLabel('Canary devices (%)').first().fill('10');
+		await page.getByLabel('Delay for everyone else (hours)').first().fill('24');
+		await page.getByLabel('Pin to version').first().fill('');
 		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
 		await expect(page.getByText('Saved the update settings.')).toBeVisible();
 	});

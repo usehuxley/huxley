@@ -10,7 +10,7 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	// 404 means agents are off (agents.enabled).
 	if (devices.response.status === 404) return { enabled: false as const, devices: [], orgs: [] };
-	if (devices.response.status === 403) error(403, 'You do not have access to the Huxley agent.');
+	if (devices.response.status === 403) error(403, 'You do not have access to the Huxley Agent.');
 	if (!devices.data) error(503, 'Could not load devices.');
 	return {
 		enabled: true as const,

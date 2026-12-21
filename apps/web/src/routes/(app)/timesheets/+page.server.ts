@@ -27,8 +27,7 @@ export const actions: Actions = {
 		const { error: problem, response } = await api(event).PUT('/api/v1/timesheets/settings', {
 			body: {
 				periodDays: Number(formString(form, 'periodDays')) || 7,
-				anchor: formString(form, 'anchor'),
-				billApprovedOnly: form.get('billApprovedOnly') === 'on'
+				anchor: formString(form, 'anchor')
 			}
 		});
 		if (response.status !== 200) {

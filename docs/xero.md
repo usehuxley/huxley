@@ -38,7 +38,7 @@ Install the pack at your MSP (the top organization), either way:
 - **Engine → Integrations → Add Integration**, find **Xero** in the catalog and click **Review**; or
 - **Settings → Packs**, under your registry.
 
-Check the review and click **Install**. The review lists the connection the pack needs under **Connections it needs**: you don't have one yet, so leave it. The pack uses the Xero connection you add next, since it's the only one. Without access to the registry, download `huxley-xero.hxpack` from [packs.usehuxley.io](https://packs.usehuxley.io) and upload it under **Settings → Packs → Install a pack**. See [Packs](packs.md#from-a-registry).
+Check the review and click **Install**. The review lists the connection the pack needs under **Connections It Needs**: you don't have one yet, so leave it. The pack uses the Xero connection you add next, since it's the only one. Without access to the registry, download `huxley-xero.hxpack` from [packs.usehuxley.io](https://packs.usehuxley.io) and upload it under **Settings → Packs → Install a Pack**. See [Packs](packs.md#from-a-registry).
 
 ### 3. Connect to Xero
 
@@ -87,7 +87,7 @@ You're ready. Approve an invoice and check its **Accounting** card says **Synced
 
 ## Reconcile day to day
 
-- **Check for failed syncs.** The **Accounting** button on **Business → Billing** shows a count when invoices have failed. Open **Accounting → Sync errors**, read Xero's validation messages, fix the cause, and click **Retry**. A common cause is an item with no sales account in Xero.
+- **Check for failed syncs.** The **Accounting** button on **Business → Billing** shows a count when invoices have failed. Open **Accounting → Sync Errors**, read Xero's validation messages, fix the cause, and click **Retry**. A common cause is an item with no sales account in Xero.
 - **New clients and products** need matching before their invoices can sync. An invoice with something unmatched fails straight away and says what to match. If the contact or item is new in Xero too, run **Fetch Xero lists** first, or wait for the nightly run.
 - **Payments.** Record payments in Xero as usual. Every hour Huxley reads what's still due, shows it on the invoice, marks paid invoices **Paid**, and keeps **Accounting → Receivables** up to date. See [Payment status and credit hold](billing.md#payment-status-and-credit-hold).
 - **Client payments online.** Huxley fetches each invoice's online invoice link, and clients see a **Pay** button in the portal.

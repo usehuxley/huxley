@@ -556,7 +556,7 @@ export async function portalLinkIn(
 			.getByLabel("Code from the app")
 			.fill(totpAt(base32Decode(secret), step));
 		await page.getByRole("button", { name: "Turn On" }).click();
-		const list = page.getByRole("list", { name: "Recovery codes" });
+		const list = page.getByRole("list", { name: "Recovery Codes" });
 		await list.waitFor();
 		const recoveryCodes = (await list.locator("li").allInnerTexts()).map((c) =>
 			c.trim(),

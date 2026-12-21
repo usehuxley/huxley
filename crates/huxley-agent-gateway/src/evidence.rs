@@ -1,5 +1,5 @@
 //! Evidence for audits and GRC (design §6.10.8, §8.18): an organization's
-//! Huxley agent posture and what ran on its devices, as one snapshot.
+//! Huxley Agent posture and what ran on its devices, as one snapshot.
 //! "Who can run code on our endpoints, and what did they run?" is a common
 //! questionnaire item; GRC control tests (workflows) read this through
 //! `core.agent.get_evidence` and record it as evidence.

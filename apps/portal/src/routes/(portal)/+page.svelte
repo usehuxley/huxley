@@ -55,7 +55,7 @@
 		<WidgetGrid cells={data.widgets} label="Your numbers" />
 	{/if}
 
-	<Card title="Your open tickets">
+	<Card title="Your Open Tickets">
 		{#if data.open.length === 0}
 			<EmptyState title="Nothing open" description="Raise a ticket when you need help.">
 				{#snippet icon()}<Ticket size={24} />{/snippet}

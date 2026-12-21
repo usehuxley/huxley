@@ -61,7 +61,7 @@
 		<div class="mt-2 flex flex-wrap items-start justify-between gap-3">
 			<div>
 				<p class="font-mono text-[12.5px] text-fg-subtle">{data.opportunity.orgName}</p>
-				<h1 class="mt-1 text-2xl font-extrabold tracking-tight text-fg">Scope of work</h1>
+				<h1 class="mt-1 text-2xl font-extrabold tracking-tight text-fg">Scope of Work</h1>
 				{#if s}
 					<div class="mt-2 flex flex-wrap items-center gap-2">
 						<Badge>{template?.name ?? s.template}</Badge>
@@ -108,7 +108,7 @@
 
 	{#if !s}
 		{#if data.canWrite}
-			<Card title="Start scoping">
+			<Card title="Start Scoping">
 				<form
 					method="POST"
 					action="?/open"
@@ -212,7 +212,7 @@
 					{/if}
 				</Card>
 
-				<Card title="Open questions">
+				<Card title="Open Questions">
 					{#if s.questions.length === 0}
 						<p class="text-sm text-fg-muted">
 							Questions for the client show here: the AI's, and yours.
@@ -282,7 +282,7 @@
 				</Card>
 
 				{#if s.versions.length}
-					<Card title="Approved versions">
+					<Card title="Approved Versions">
 						<ol class="flex flex-col gap-1 text-sm" aria-label="Approved versions">
 							{#each s.versions as v (v.id)}
 								<li>
@@ -325,7 +325,7 @@
 					</Card>
 				{/each}
 				{#if data.actuals}
-					<Card title="Estimate against actual">
+					<Card title="Estimate Against Actual">
 						<p class="text-sm text-fg-muted">
 							The project
 							<a

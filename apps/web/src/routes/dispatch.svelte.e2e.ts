@@ -102,8 +102,8 @@ test.describe('dispatch', () => {
 
 		// It's in My work, new, and the queue has nothing left waiting.
 		await openFromMenu(page, 'My Work');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('My work');
-		const mine = page.getByRole('list', { name: 'Assigned to me' });
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('My Work');
+		const mine = page.getByRole('list', { name: 'Assigned to Me' });
 		await expect(
 			mine.getByRole('listitem').filter({ hasText: title }).getByText('New')
 		).toBeVisible();
@@ -112,7 +112,7 @@ test.describe('dispatch', () => {
 
 		// And I was told: dispatch assigned it, not me.
 		const reference = await page
-			.getByRole('list', { name: 'Assigned to me' })
+			.getByRole('list', { name: 'Assigned to Me' })
 			.getByRole('listitem')
 			.filter({ hasText: title })
 			.locator('span.tabular-nums')

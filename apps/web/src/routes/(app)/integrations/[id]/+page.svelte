@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
-	import { fieldsFor } from '#lib/integrations/connections.ts';
+	import { describeAuth, fieldsFor } from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
 	import { describePagination } from '#lib/integrations/pagination.ts';
 	import type { PageProps } from './$types';
@@ -56,6 +56,10 @@
 	// How a connection's tenant is chosen (x-huxley-tenant), if it has one.
 	let tenant = $derived(definition.tenant ?? null);
 	let tenantNoun = $derived(tenant?.name ?? 'Tenant');
+	// For buttons: Title Case ("Choose Xero Organisation").
+	let tenantTitle = $derived(
+		tenantNoun.replace(/(^|\s)(\p{Ll})/gu, (_, space: string, c: string) => space + c.toUpperCase())
+	);
 	let tenantList = $derived(form && 'tenants' in form ? form.tenants : null);
 	let tenantFor = $derived(form && 'tenantFor' in form ? form.tenantFor : null);
 	const statusTone = (status: string) =>
@@ -85,24 +89,6 @@
 					? 'success'
 					: 'neutral';
 
-	function describeAuth(scheme: (typeof definition.authSchemes)[number]): string {
-		switch (scheme.type) {
-			case 'apiKey':
-				return `API key in ${scheme.location} ${scheme.name}`;
-			case 'basic':
-				return 'Username and password (HTTP basic)';
-			case 'bearer':
-				return `Bearer token${scheme.format ? ` (${scheme.format})` : ''}`;
-			case 'oAuth2ClientCredentials':
-				return 'OAuth 2.0 client credentials';
-			case 'oAuth2AuthorizationCode':
-				return 'OAuth 2.0 sign-in (authorization code)';
-			case 'openIdConnect':
-				return 'OpenID Connect';
-			case 'tokenExchange':
-				return `Sign in for a token (${scheme.path})`;
-		}
-	}
 	function when(value: string): string {
 		return new Date(value).toLocaleString();
 	}
@@ -134,7 +120,7 @@
 
 	{#if integration.warnings.length > 0}
 		<Card
-			title="Import notes"
+			title="Import Notes"
 			description="What the importer worked around in this spec. The actions still work."
 		>
 			<ul class="flex flex-col gap-1 text-sm" aria-label="Import warnings">
@@ -248,7 +234,7 @@
 
 	{#if canManage}
 		<Card
-			title="Rate limit"
+			title="Rate Limit"
 			description="At most this many calls per connection in each window, shared by every worker. Calls over it wait for the next window. Leave empty for none."
 		>
 			<form
@@ -411,14 +397,14 @@
 														</option>
 													{/each}
 												</select>
-												<Button type="submit" size="sm">Save {tenantNoun}</Button>
+												<Button type="submit" size="sm">Save {tenantTitle}</Button>
 											</form>
 										{/if}
 									{:else}
 										<form method="POST" action="?/tenants" use:enhance class="mt-1">
 											<input type="hidden" name="connectionId" value={connection.id} />
 											<Button type="submit" size="sm" variant="secondary">
-												{connection.tenantId ? `Change ${tenantNoun}` : `Choose ${tenantNoun}`}
+												{connection.tenantId ? `Change ${tenantTitle}` : `Choose ${tenantTitle}`}
 											</Button>
 										</form>
 									{/if}
@@ -440,6 +426,17 @@
 								</form>
 							{/if}
 							{#if canConnect}
+								<Button
+									href="{resolve('/(app)/integrations/[id]/connections/[connectionId]', {
+										id: integration.id,
+										connectionId: connection.id
+									})}#settings"
+									variant="ghost"
+									size="sm"
+									aria-label="Edit {connection.name}"
+								>
+									Edit
+								</Button>
 								<form method="POST" action="?/disconnect" use:enhance>
 									<input type="hidden" name="connectionId" value={connection.id} />
 									<Button type="submit" variant="ghost" size="sm">Delete</Button>
@@ -533,7 +530,7 @@
 		{@const preview = form.preview}
 		{@const diff = preview.diff}
 		<Card
-			title="Review the update"
+			title="Review the Update"
 			description="Compared with version {preview.baseVersion}. Nothing changes until you apply it."
 		>
 			<div class="flex flex-col gap-3 text-sm" aria-label="Update review" role="region">

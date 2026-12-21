@@ -144,14 +144,23 @@ pub fn check_script(
         sha384_b64(&serde_json::to_vec(parameters)?) == s.parameters_sha384,
         "the parameter schema the server sent isn't the one in the statement"
     );
+    let secrets = if s.secrets.is_empty() {
+        "Secret slots: none".to_owned()
+    } else {
+        format!(
+            "Secret slots (filled from the vault at run time): {}",
+            s.secrets.join(", ")
+        )
+    };
     let summary = format!(
-        "Script {} ({}), version {}, {} as {}\nSource SHA-384 {}\n\n{}\n\nParameter schema:\n{}",
+        "Script {} ({}), version {}, {} as {}\nSource SHA-384 {}\n{}\n\n{}\n\nParameter schema:\n{}",
         s.name,
         s.key,
         s.version,
         s.language,
         s.run_as,
         s.source_sha384,
+        secrets,
         source,
         serde_json::to_string_pretty(parameters)?
     );
@@ -264,7 +273,7 @@ fn read_line(prompt: &str) -> anyhow::Result<String> {
 fn approver(state: &Json) -> anyhow::Result<(String, Wrapped)> {
     let me = state.get("me").filter(|m| !m.is_null()).ok_or_else(|| {
         anyhow::anyhow!(
-            "you aren't an approver at this provider: enrol in Settings → Huxley agent first"
+            "you aren't an approver at this provider: enrol in Settings → Huxley Agent first"
         )
     })?;
     Ok((
@@ -593,6 +602,7 @@ mod tests {
             run_as: "system".into(),
             source_sha384: sha384_b64(source.as_bytes()),
             parameters_sha384: sha384_b64(&serde_json::to_vec(&schema).unwrap()),
+            secrets: vec![],
         };
         let bytes = serde_json::to_vec(&statement).unwrap();
         let (_, summary) = check_script(&bytes, script_id, 2, source, &schema).unwrap();

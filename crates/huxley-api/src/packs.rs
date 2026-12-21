@@ -441,6 +441,9 @@ struct ScriptMeta {
     language: huxley_scripts::Language,
     #[serde(default)]
     parameters: Option<Json>,
+    /// Secret slots a Huxley Agent run fills from the vault.
+    #[serde(default)]
+    secrets: Vec<huxley_scripts::SecretSlot>,
     /// Read by [`pack_tags`].
     #[serde(default, rename = "tags")]
     _tags: Vec<String>,
@@ -884,6 +887,7 @@ impl Target<'_> {
                 id,
                 &source,
                 meta.parameters.as_ref(),
+                &meta.secrets,
                 Some(&notes),
             )
             .await
@@ -895,6 +899,7 @@ impl Target<'_> {
                 language: meta.language,
                 source,
                 parameters: meta.parameters,
+                secrets: meta.secrets,
             };
             let created = huxley_scripts::create(&mut *self.conn, self.ctx, self.org_id, &input)
                 .await
@@ -1776,7 +1781,8 @@ pub async fn export(
         let tags = tag_names(&mut *conn, huxley_entity::SCRIPT, *id).await?;
         let meta = json!({ "name": summary.name, "description": summary.description,
                            "tags": tags, "language": summary.language,
-                           "parameters": script.parameters.as_ref().unwrap_or(&script.draft.parameters) });
+                           "parameters": script.parameters.as_ref().unwrap_or(&script.draft.parameters),
+                           "secrets": if summary.current_version.is_some() { &script.secrets } else { &script.draft.secrets } });
         files.insert(
             format!("scripts/{}.yaml", summary.key),
             item_bytes(ItemKind::Script, &summary.key, &meta)?,
@@ -2122,7 +2128,8 @@ async fn unpublished_draft(
         "scripts" => {
             "SELECT s.current_version IS NOT NULL \
                     AND (s.draft_source IS DISTINCT FROM v.source \
-                         OR s.draft_parameters IS DISTINCT FROM v.parameters) \
+                         OR s.draft_parameters IS DISTINCT FROM v.parameters \
+                         OR s.draft_secrets IS DISTINCT FROM v.secrets) \
                FROM scripts s \
                LEFT JOIN script_versions v ON v.script_id = s.id AND v.version = s.current_version \
               WHERE s.id = $1"

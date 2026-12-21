@@ -20,7 +20,7 @@ Find out how your clients feel about your service. **Satisfaction surveys** (CSA
 
 ### Choose who's asked
 
-Go to **Settings → Organizations**, open an organization, and find the **Customer experience** settings under **Organization settings**:
+Go to **Settings → Organizations**, open an organization, and find the **Customer experience** settings under **Organization Settings**:
 
 - **Satisfaction surveys:** on or off for this organization.
 - **Survey this share of tickets:** the percentage of resolved tickets to ask about, picked at random. 100 by default.
@@ -40,7 +40,7 @@ To ask only about some tickets (one queue, one type, or after a delay), edit the
 ## How requesters answer
 
 - **From the email:** there's one link per rating. The link opens a page with that rating chosen, where they can add a comment and press **Send**. Just opening a link doesn't answer, because email security scanners open links too.
-- **In the portal:** on the resolved ticket, under **Your rating**.
+- **In the portal:** on the resolved ticket, under **Your Rating**.
 
 Each survey takes one answer, within 30 days.
 
@@ -83,7 +83,7 @@ By the links in the email (the page records the score when they press **Send**),
 
 ### See the results
 
-- **On a contact:** the **Net promoter** card.
+- **On a contact:** the **Net Promoter** card.
 - **In dashboards:** the prebuilt **Net promoter score** dashboard shows the score, the mix of promoters, passives and detractors, and the score by client.
 
 <Video title="Setting up satisfaction surveys" summary="30–45s: install the Satisfaction surveys pack, switch on its two workflows, set Survey this share of tickets on a client, resolve a ticket, open the survey email and answer it, then see the rating on the ticket's Satisfaction card" />

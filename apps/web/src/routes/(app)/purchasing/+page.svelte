@@ -157,7 +157,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open title="New purchase order">
+<Dialog bind:open title="New Purchase Order">
 	<form id="new-po" method="POST" action="?/create" class="flex flex-col gap-4" use:enhance={done}>
 		{#if data.providers.length > 1}
 			<Field label="Bought by" for="po-org">

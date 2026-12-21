@@ -69,7 +69,7 @@
 </svelte:head>
 
 <div class="mx-auto flex max-w-2xl flex-col gap-6">
-	<h1 class="text-2xl font-semibold text-fg">Two-factor sign-in</h1>
+	<h1 class="text-2xl font-semibold text-fg">Two-Factor Sign-In</h1>
 	{#if data.me.mfaSetupRequired && !codes}
 		<p
 			class="rounded-card border border-warning/40 bg-warning/10 p-3 text-sm text-fg"
@@ -83,7 +83,7 @@
 
 	{#if codes}
 		<Card
-			title="Your recovery codes"
+			title="Your Recovery Codes"
 			description="Keep them somewhere safe. Each signs you in once if you lose your device. They won’t be shown again."
 		>
 			<ul class="grid grid-cols-2 gap-2 font-mono text-sm text-fg" aria-label="Recovery codes">
@@ -196,7 +196,7 @@
 	{/if}
 
 	{#if data.mfa.enabled}
-		<Card title="Recovery codes" description="Each signs you in once if you lose your device.">
+		<Card title="Recovery Codes" description="Each signs you in once if you lose your device.">
 			<p class="text-sm text-fg-muted">{data.mfa.recoveryCodesLeft} recovery codes left.</p>
 			<form method="POST" action="?/regenerate" class="mt-3" use:enhance>
 				<Button type="submit" variant="secondary" size="sm">Replace Recovery Codes</Button>

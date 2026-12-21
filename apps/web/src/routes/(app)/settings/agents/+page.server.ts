@@ -23,8 +23,8 @@ export const load: PageServerLoad = async (event) => {
 			scripts: []
 		};
 	}
-	if (devices.response.status === 403) error(403, 'You do not have access to the Huxley agent.');
-	if (!devices.data || !tokens.data) error(503, 'Could not load the Huxley agent.');
+	if (devices.response.status === 403) error(403, 'You do not have access to the Huxley Agent.');
+	if (!devices.data || !tokens.data) error(503, 'Could not load the Huxley Agent.');
 	// Approvers belong to provider organizations (their policy lists them).
 	const providers = (orgs.data ?? []).filter((o) => o.kind === 'provider');
 	const approvers = await Promise.all(
@@ -92,7 +92,7 @@ export const actions: Actions = {
 				orgId,
 				name: formString(form, 'name').trim(),
 				expiresInDays: optionalInt(form, 'expiresInDays') ?? 7,
-				maxUses: optionalInt(form, 'maxUses') ?? 1,
+				maxUses: optionalInt(form, 'maxUses') ?? 10,
 				autoApproveMax: optionalInt(form, 'autoApproveMax'),
 				hostnamePattern: pattern === '' ? null : pattern
 			}

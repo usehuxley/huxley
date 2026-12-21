@@ -19,11 +19,11 @@
 	}
 </script>
 
-<PageTitle title="Advised clients" />
+<PageTitle title="Advised Clients" />
 
 <div class="flex flex-col gap-5">
 	<div>
-		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Advised clients</h1>
+		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Advised Clients</h1>
 		<p class="mt-1 text-sm text-fg-subtle">
 			Each client's tier, advisors, and how well it lines up with your standards.
 		</p>

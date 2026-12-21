@@ -5,6 +5,8 @@
 	import { page } from '$app/state';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Badge, Button, Card, Tabs } from '@usehuxley/ui';
+	import ConnectionEditor from '#lib/integrations/ConnectionEditor.svelte';
+	import { describeAuth } from '#lib/integrations/connections.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -13,6 +15,9 @@
 	let granted = $derived(data.user.grantedPermissions);
 	let canReplay = $derived(granted.includes('workflow:run'));
 	let canManage = $derived(granted.includes('connection:manage'));
+	let scheme = $derived(
+		data.integration.definition.authSchemes.find((s) => s.key === connection.authScheme)
+	);
 	let tab = $state(page.url.searchParams.get('tab') === 'setup' ? 'setup' : 'events');
 	let copied = $state('');
 
@@ -127,6 +132,37 @@
 		<p class="text-sm text-fg" role="status">{form.message}</p>
 	{/if}
 
+	<div id="settings">
+		<Card
+			title="Settings and Credentials"
+			description="Change them here: workflows using this connection keep working. Secrets are never shown again."
+		>
+			{#if canManage}
+				<ConnectionEditor
+					{connection}
+					definition={data.integration.definition}
+					eventSecretField={endpoint.secret === 'field' ? (endpoint.secretField ?? null) : null}
+					message={form && 'editMessage' in form ? (form.editMessage ?? null) : null}
+				/>
+			{:else}
+				<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+					<dt class="text-fg-muted">Authentication</dt>
+					<dd class="text-fg">
+						{scheme ? describeAuth(scheme) : 'None'}
+					</dd>
+					<dt class="text-fg-muted">Secrets set</dt>
+					<dd class="text-fg">{connection.secretFields.join(', ') || 'None'}</dd>
+					<dt class="text-fg-muted">Base URL</dt>
+					<dd class="font-mono text-xs text-fg">
+						{connection.baseUrl ?? data.integration.definition.servers[0]?.url ?? ''}
+					</dd>
+					<dt class="text-fg-muted">Shared</dt>
+					<dd class="text-fg">{connection.shared ? 'Yes' : 'No'}</dd>
+				</dl>
+			{/if}
+		</Card>
+	</div>
+
 	{#if !endpoint.declared}
 		<Card title="Events">
 			<p class="text-sm text-fg-muted">
@@ -180,7 +216,7 @@
 						</form>
 
 						<div class="grid gap-4 lg:grid-cols-2">
-							<Card title="Received events">
+							<Card title="Received Events">
 								{#if data.events.length === 0}
 									<p class="text-sm text-fg-muted">
 										Nothing received{data.filters.type || data.filters.status
@@ -412,7 +448,7 @@
 							</Card>
 						{/if}
 
-						<Card title="Event types" description="What this integration sends.">
+						<Card title="Event Types" description="What this integration sends.">
 							{#if endpoint.types.length === 0}
 								<p class="text-sm text-fg-muted">The integration doesn’t list them.</p>
 							{:else}

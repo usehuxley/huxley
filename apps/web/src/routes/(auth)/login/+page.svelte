@@ -88,7 +88,7 @@
 	}
 </script>
 
-<PageTitle title="Sign in" />
+<PageTitle title="Sign In" />
 
 <main
 	class="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-bg px-4"

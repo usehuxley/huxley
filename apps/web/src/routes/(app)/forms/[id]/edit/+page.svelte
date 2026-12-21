@@ -269,7 +269,7 @@
 						type="button"
 						class="grid size-7 place-items-center rounded-control text-fg-subtle hover:bg-surface-sunken hover:text-fg"
 						aria-label="Rename or describe the form"
-						title="Name and description"
+						title="Name and Description"
 						onclick={() => (renameOpen = true)}
 					>
 						<Pencil size={14} />
@@ -434,7 +434,7 @@
 				aria-label="Preview"
 			>
 				<p class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">Preview</p>
-				<h2 class="mb-3 text-[17px] font-extrabold tracking-tight text-fg">As it's filled in</h2>
+				<h2 class="mb-3 text-[17px] font-extrabold tracking-tight text-fg">As It's Filled In</h2>
 				{#if schema === undefined}
 					<p class="text-sm text-fg-muted">
 						The YAML needs a <span class="font-mono">schema</span> map first.
@@ -551,11 +551,12 @@
 		</section>
 
 		<section class="flex flex-col gap-1.5 text-[13px]">
-			{@render sectionTitle('In workflows')}
+			{@render sectionTitle('In Workflows')}
 			<p class="text-fg-muted">
 				Workflows start when it's submitted with the trigger
 				<code class="font-mono text-fg">{`{ type: form, form: ${item.key} }`}</code>, and read each
-				answer as <code class="font-mono text-fg">trigger.answers.&lt;name&gt;</code>.
+				answer as <code class="font-mono text-fg">inputs.&lt;name&gt;</code> (the record it was run
+				from, if any, is <code class="font-mono text-fg">trigger.context</code>).
 			</p>
 		</section>
 	</div>
@@ -584,7 +585,7 @@
 	{/snippet}
 </Drawer>
 
-<Drawer bind:open={submissionsOpen} title="Recent submissions" description={item.name}>
+<Drawer bind:open={submissionsOpen} title="Recent Submissions" description={item.name}>
 	{#if data.submissions.length === 0}
 		<p class="text-sm text-fg-muted">None yet.</p>
 	{:else}
@@ -612,7 +613,7 @@
 
 <Drawer
 	bind:open={linksOpen}
-	title="Public links"
+	title="Public Links"
 	description="Anyone with a link can fill this form in without signing in. Their runs act as each workflow's run-as account."
 >
 	<div class="flex flex-col gap-4">
@@ -673,7 +674,7 @@
 
 <Dialog
 	bind:open={renameOpen}
-	title="Name and description"
+	title="Name and Description"
 	description="These change at once, not with the next version."
 >
 	<form

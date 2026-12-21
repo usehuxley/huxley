@@ -63,6 +63,11 @@ pub struct ScriptStatement {
     pub source_sha384: String,
     /// base64url SHA-384 of the parameter schema's JSON bytes.
     pub parameters_sha384: String,
+    /// The secret slots the script declares: the only names a run's
+    /// sealed secrets may carry. Left out when there are none, so a
+    /// statement without slots has the same bytes as before slots existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
 }
 
 pub const SCRIPT_KIND: &str = "script";
@@ -236,6 +241,10 @@ pub enum Rejected {
     Parameters(String),
     #[error("the secrets don't match the envelope")]
     Secrets,
+    #[error("the approved statement doesn't declare the secret {0:?}")]
+    UndeclaredSecret(String),
+    #[error("the task carries secrets, but the approved statement declares none")]
+    NoSecretSlots,
 }
 
 fn b64_sha384(bytes: &[u8]) -> String {
@@ -463,11 +472,17 @@ pub fn verify(
             return Err(Rejected::Parameters(first.to_string()));
         }
     }
-    // 8. Secrets are the ones the envelope names, or there are none.
+    // 8. Secrets are the ones the envelope names, or there are none; and
+    // only a script whose approved statement declares slots gets any
+    // (never an ad-hoc run). Their names are checked once they're opened
+    // ([`check_secrets`]).
     match (&task.secrets, &envelope.secrets_sha384) {
         (None, None) => {}
         (Some(s), Some(d)) if secrets_digest(s) == *d => {}
         _ => return Err(Rejected::Secrets),
+    }
+    if task.secrets.is_some() && secret_slots(&statement).is_empty() {
+        return Err(Rejected::NoSecretSlots);
     }
     Ok(Verified {
         statement,
@@ -477,6 +492,35 @@ pub fn verify(
         envelope,
         single_use,
     })
+}
+
+/// The secret slots a statement declares (none for ad-hoc runs).
+pub fn secret_slots(statement: &Statement) -> &[String] {
+    match statement {
+        Statement::Script(s) => &s.secrets,
+        Statement::AdHoc(_) => &[],
+    }
+}
+
+/// Checks opened secrets: a JSON object of strings, each named by one of
+/// the approved statement's slots.
+///
+/// # Errors
+/// [`Rejected::Secrets`] when they aren't an object of strings, or
+/// [`Rejected::UndeclaredSecret`] naming the first one the statement
+/// doesn't declare.
+pub fn check_secrets(opened: &str, slots: &[String]) -> Result<(), Rejected> {
+    let value: serde_json::Value = serde_json::from_str(opened).map_err(|_| Rejected::Secrets)?;
+    let object = value.as_object().ok_or(Rejected::Secrets)?;
+    for (name, value) in object {
+        if !slots.contains(name) {
+            return Err(Rejected::UndeclaredSecret(name.clone()));
+        }
+        if !value.is_string() {
+            return Err(Rejected::Secrets);
+        }
+    }
+    Ok(())
 }
 
 /// A script version's statement: for this provider and this device's

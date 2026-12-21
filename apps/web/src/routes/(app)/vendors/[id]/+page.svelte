@@ -77,7 +77,7 @@
 	>
 		{#snippet panel(value)}
 			{#if value === 'overview'}
-				<Card title="Contact and commercial details">
+				<Card title="Contact and Commercial Details">
 					<form
 						method="POST"
 						action="?/save"
@@ -186,7 +186,7 @@
 					{/if}
 				</Card>
 			{:else if value === 'clients'}
-				<Card title="Clients using it" description="Clients that depend on this vendor.">
+				<Card title="Clients Using It" description="Clients that depend on this vendor.">
 					{#if data.clients.length === 0}
 						<p class="text-sm text-fg-muted">No clients are marked as using it.</p>
 					{:else}

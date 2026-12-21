@@ -1,4 +1,4 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { serialList } from '#lib/inventory/labels.ts';
 import { api } from '#lib/server/api.ts';
@@ -63,6 +63,13 @@ export const actions: Actions = {
 		});
 		if (!data) return failed(response.status, problem, 'Could not save the order.');
 		return { message: 'Saved.' };
+	},
+	delete: async (event) => {
+		const { error: problem, response } = await api(event).DELETE('/api/v1/purchase-orders/{id}', {
+			params: { path: { id: event.params.id } }
+		});
+		if (response.status !== 204) return failed(response.status, problem, 'Could not delete it.');
+		redirect(303, '/purchasing');
 	},
 	step: async (event) => {
 		const form = await event.request.formData();

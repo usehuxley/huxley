@@ -99,7 +99,7 @@
 		</Card>
 	{/if}
 
-	<Card title="Requirements it meets">
+	<Card title="Requirements It Meets">
 		{#if groups.length === 0}
 			<p class="text-sm text-fg-muted">Not mapped to any requirement yet.</p>
 		{/if}
@@ -143,7 +143,7 @@
 
 	{#if data.canManage}
 		<Card
-			title="Map to requirements"
+			title="Map to Requirements"
 			description="Search the current version of every framework by ref or words."
 		>
 			<form method="GET" class="flex flex-wrap gap-2">

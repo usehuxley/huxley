@@ -102,7 +102,7 @@
 	{#snippet emptyIcon()}<Puzzle size={20} />{/snippet}
 </ItemList>
 
-<Dialog bind:open={creating} title="New report block">
+<Dialog bind:open={creating} title="New Report Block">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
 		<NameKeyFields />
 		<OrgProjectFields

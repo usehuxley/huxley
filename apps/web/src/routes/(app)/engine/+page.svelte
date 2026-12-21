@@ -129,7 +129,7 @@
 	}
 </script>
 
-<PageTitle title="Engine overview" />
+<PageTitle title="Engine Overview" />
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- links are resolve() plus a query string -->
 <div class="flex flex-col gap-5">
@@ -195,7 +195,7 @@
 		{/each}
 	</ul>
 
-	<Card title="Runs over time">
+	<Card title="Runs Over Time">
 		{#if s.totals.runs === 0}
 			<p class="text-sm text-fg-muted">No runs in this period.</p>
 		{:else}
@@ -209,7 +209,7 @@
 	</Card>
 
 	<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-		<Card title="Top failures" description="Failed runs grouped by the step that failed and why.">
+		<Card title="Top Failures" description="Failed runs grouped by the step that failed and why.">
 			{#snippet actions()}
 				<a
 					href={resolve('/(app)/runs') + `?view=failures&range=${data.range}`}
@@ -257,7 +257,7 @@
 			{/if}
 		</Card>
 
-		<Card title="Running now">
+		<Card title="Running Now">
 			{#if s.active.length === 0}
 				<p class="text-sm text-fg-muted">Nothing is running.</p>
 			{:else}
@@ -389,7 +389,7 @@
 		</Card>
 
 		<div class="flex min-w-0 flex-col gap-4">
-			<Card title="What starts runs">
+			<Card title="What Starts Runs">
 				{#if s.triggers.length === 0}
 					<p class="text-sm text-fg-muted">No runs in this period.</p>
 				{:else}
@@ -412,7 +412,7 @@
 				{/if}
 			</Card>
 			{#if data.failures.length > 0}
-				<Card title="Failures by cause">
+				<Card title="Failures by Cause">
 					<ul class="flex flex-col gap-2" aria-label="Failure trend by cause">
 						{#each data.failures.slice(0, 4) as g (g.key)}
 							<li class="flex items-center justify-between gap-3 text-xs">

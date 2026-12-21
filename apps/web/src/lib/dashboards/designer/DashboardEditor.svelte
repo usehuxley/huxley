@@ -440,7 +440,7 @@
 	</div>
 </div>
 
-<Dialog bind:open={picking} title="Add from the library">
+<Dialog bind:open={picking} title="Add From the Library">
 	<div class="flex flex-col gap-3">
 		<div class="relative">
 			<Search size={14} class="absolute top-2.5 left-2.5 text-fg-subtle" />

@@ -97,7 +97,7 @@
 </script>
 
 <div class="flex flex-col gap-6">
-	<Card title="Portal access" description="Contacts who can sign in to the client portal.">
+	<Card title="Portal Access" description="Contacts who can sign in to the client portal.">
 		{#if accounts.length === 0}
 			<EmptyState
 				title="Nobody yet"
@@ -135,7 +135,7 @@
 	</Card>
 
 	<Card
-		title="Sign-in with their organization"
+		title="Sign-In With Their Organization"
 		description="Let contacts sign in to the portal with their company's own accounts, such as their Microsoft Entra tenant, matched by email domain."
 	>
 		{#snippet actions()}

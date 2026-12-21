@@ -7,7 +7,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-	<Card title="What to act on">
+	<Card title="What to Act On">
 		{#if gaps.summary.length === 0}
 			<p class="text-sm text-fg-muted">
 				No gaps: every queue and ticket type with requirements has more than one qualified person,
@@ -21,7 +21,7 @@
 	</Card>
 
 	<Card
-		title="Who can do the work"
+		title="Who Can Do the Work"
 		description="Queues and ticket types with requirements, and who meets all of them."
 	>
 		{#if gaps.coverage.length === 0}
@@ -68,7 +68,7 @@
 
 	{#if gaps.unqualified.length > 0}
 		<Card
-			title="Work done without its requirements"
+			title="Work Done Without Its Requirements"
 			description="Of the last 200 tickets resolved in 90 days."
 		>
 			<ul class="flex flex-col gap-1 text-sm" aria-label="Unqualified work">
@@ -84,7 +84,7 @@
 	{/if}
 
 	{#if gaps.expiring.length > 0}
-		<Card title="Certifications expiring in 60 days">
+		<Card title="Certifications Expiring in 60 Days">
 			<ul class="flex flex-col gap-1 text-sm" aria-label="Expiring certifications">
 				{#each gaps.expiring as e (`${e.userId}:${e.certification}`)}
 					<li class="text-fg">

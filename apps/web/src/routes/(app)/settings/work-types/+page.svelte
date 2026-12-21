@@ -27,11 +27,11 @@
 		};
 </script>
 
-<PageTitle title="Work types · Settings" />
+<PageTitle title="Work Types · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card
-		title="Work types"
+		title="Work Types"
 		description="What kind of work time is logged as: on tickets (remote support, onsite) or not (admin, training)."
 	>
 		{#snippet actions()}

@@ -22,7 +22,7 @@ The pages are in the **Advisory** space on the rail, under **Compliance**: **Com
 
 ## See what needs attention
 
-**Advisory → Compliance Overview** shows every program's posture by framework, weakest first, and what needs attention: **Evidence expiring in 30 days**, **Findings overdue**, **Risks above appetite**, **Evidence requests open**, **Policies** due for review or not yet read by everyone asked, and **Vendors** due for review or with expired documents.
+**Advisory → Compliance Overview** shows every program's posture by framework, weakest first, and what needs attention: **Evidence Expiring in 30 Days**, **Findings Overdue**, **Risks Above Appetite**, **Evidence Requests Open**, **Policies** due for review or not yet read by everyone asked, and **Vendors** due for review or with expired documents.
 
 <Screenshot alt="Advisory → Compliance Overview: the Program posture list with framework scores, and cards for Evidence expiring in 30 days, Findings overdue, Risks above appetite, Evidence requests open, Policies and Vendors" />
 
@@ -45,7 +45,7 @@ Clients read theirs in the client portal under **Policies**.
 
 A client's programs are also on the **Compliance** tab of its client page.
 
-A program page has these tabs: **Overview**, **Requirements**, **Controls**, **Requests**, **Assessments**, **Findings** and **Details**. To follow another framework, use **Add a framework** on the **Overview** tab.
+A program page has these tabs: **Overview**, **Requirements**, **Controls**, **Requests**, **Assessments**, **Findings** and **Details**. To follow another framework, use **Add a Framework** on the **Overview** tab.
 
 <Screenshot alt="A compliance program's Overview tab: the framework card with its score and Met / Partly met / Not met / Gaps counts, the Statement of Applicability link, and the Add a framework card" />
 
@@ -93,7 +93,7 @@ Evidence isn't changed once it's kept. To update it, click **Replace** and add t
 
 Some evidence only the client has, such as training certificates or a report from their own systems.
 
-1. Open the **Requests** tab. Under **Ask for evidence**, choose the control in **For control**, who to **Ask** (a contact, or **Any approver or admin**), **What you need** (for example "Last month's backup report"), any **Instructions** and a **Due** date.
+1. Open the **Requests** tab. Under **Ask for Evidence**, choose the control in **For control**, who to **Ask** (a contact, or **Any approver or admin**), **What you need** (for example "Last month's backup report"), any **Instructions** and a **Due** date.
 2. Click **Ask**.
 
 The client answers under **Compliance** in the portal with a file, a note or both. An answer isn't evidence until you review it:
@@ -106,7 +106,7 @@ The client answers under **Compliance** in the portal with a file, a note or bot
 
 A control test is a workflow that checks a control on a schedule, for example every morning, and records the result as evidence.
 
-1. Open a control in the program. Under **Automated tests**, give it a **Test name** (for example "MFA registered for every user"), how many days a pass counts as evidence (**Valid for (days)**), and its **Workflow** (or **Choose later**).
+1. Open a control in the program. Under **Automated Tests**, give it a **Test name** (for example "MFA registered for every user"), how many days a pass counts as evidence (**Valid for (days)**), and its **Workflow** (or **Choose later**).
 2. Click **Add the Test**.
 3. If it has no workflow yet, **Start its workflow from a template:** with the test's ID filled in, or write your own ending in the **Record a control test** step.
 
@@ -137,26 +137,26 @@ An **assessment** evaluates a program against one framework at a point in time.
 1. On the program's **Assessments** tab, click **Start an Assessment**.
 2. Choose the **Framework**, give it a **Name** (for example "Q4 self-assessment"), choose the **Kind** (**Self-assessment**, **Internal audit**, **Readiness review** or **External audit**) and the **Assessor** (for example the audit firm), and click **Start It**.
 3. Mark each requirement **met**, **partially met**, **not met** or **not applicable**, with notes. Where the controls suggest a different answer, it shows as **The controls suggest:**. Click **Save Results** as you go.
-4. Under **Complete the assessment**, tick **Take the controls' suggestion for anything not answered** if you want, leave **Raise a finding for each requirement not met or partially met** ticked, and click **Complete It**.
+4. Under **Complete the Assessment**, tick **Take the controls' suggestion for anything not answered** if you want, leave **Raise a finding for each requirement not met or partially met** ticked, and click **Complete It**.
 
 The score is frozen when it's complete. Earlier assessments stay, so you can compare them.
 
 **Findings** are the program's plan of action and milestones (POA&M), on the **Findings** tab:
 
-- Click **Add a Finding**, or open one, to set its **Severity**, **Status** (**Open**, **In progress**, **Resolved** or **Covered by an accepted risk**), **Owner**, **Due** date, **Milestones** and **Resolution** (needed to mark it resolved). Overdue findings are marked.
+- Click **Add a Finding**, or open one, to set its **Severity**, **Status** (**Open**, **In Progress**, **Resolved** or **Covered by an accepted risk**), **Owner**, **Due** date, **Milestones** and **Resolution** (needed to mark it resolved). Overdue findings are marked.
 - **Raise a Risk** turns a finding into a risk on the register, linked to it.
 - **POA&M** downloads the findings as CSV.
 
 ## Give an auditor read-only access
 
-1. On the program's **Details** tab, under **Auditor access**, type who it's **For** (for example the audit firm) and how many **Days** it works (1 to 90).
+1. On the program's **Details** tab, under **Auditor Access**, type who it's **For** (for example the audit firm) and how many **Days** it works (1 to 90).
 2. Click **Make a Link** and copy the link. It's shown only once.
 
 Whoever opens the link, without signing in, sees each framework's score and Statement of Applicability, the controls with whose responsibility each is and how it's done, and the current evidence with files to download. **Turn Off** stops a link at once. Every view and download goes in the audit log, and the program shows how many views each link has had.
 
 ## Keep the risk register
 
-**Advisory → Risks** is the risk register: each client's risks, and your own. It shows a **Heat map** (likelihood up, impact across) and the list; risks over the appetite are marked **Above appetite**, and those due for review **Review due**.
+**Advisory → Risks** is the risk register: each client's risks, and your own. It shows a **Heat Map** (likelihood up, impact across) and the list; risks over the appetite are marked **Above appetite**, and those due for review **Review due**.
 
 ### Add a risk
 
@@ -184,10 +184,10 @@ Click **Save**. To link it to a program, set **Program**. When you've reviewed a
 
 When a client chooses not to fix a risk, record that it was their decision.
 
-1. On the risk, under **Client acceptance**, choose who to **Ask**, describe **The risk, in business terms** (what could happen, what it could cost, what fixing it would take), and set **Until** when the acceptance lasts.
+1. On the risk, under **Client Acceptance**, choose who to **Ask**, describe **The risk, in business terms** (what could happen, what it could cost, what fixing it would take), and set **Until** when the acceptance lasts.
 2. Click **Ask Them to Accept It**.
 
-The contact sees it under **Compliance** in the portal, in **Risks for you to decide**, and accepts by typing their full name, or declines. Accepting sets the risk to accepted and records who accepted it, when and from where. When the acceptance lapses, the risk goes back to **Identified** and its review is due. **Withdraw** cancels an acceptance, waiting or given.
+The contact sees it under **Compliance** in the portal, in **Risks for You to Decide**, and accepts by typing their full name, or declines. Accepting sets the risk to accepted and records who accepted it, when and from where. When the acceptance lapses, the risk goes back to **Identified** and its review is due. **Withdraw** cancels an acceptance, waiting or given.
 
 <Screenshot alt="A risk's page: the scores with an Above appetite badge, the Treatment and Treatment plan fields, Controls that treat it, and the Client acceptance card with Ask, The risk in business terms, Until and the Ask Them to Accept It button" />
 
@@ -198,9 +198,9 @@ The contact sees it under **Compliance** in the portal, in **Risks for you to de
 1. Click **Start a Policy**. Choose the **Organization**, give it a **Title**, and choose **Start from** a template (acceptable use, access control, incident response, backup, business continuity), filled in with the organization's name, or **A blank page**. Click **Start It**.
 2. Edit the **Policy text (Markdown)**, say **What changed**, and click **Save the Draft**.
 3. Click **Approve**, then **Publish** (both need `grc:manage`).
-4. To change a published policy, use **Revise it**: say **What changed** and click **Start a Revision**. The published version stays until the new one is published.
+4. To change a published policy, use **Revise It**: say **What changed** and click **Start a Revision**. The published version stays until the new one is published.
 
-**Who's read it.** Under **Who's read it**, tick **Everyone at** the organization **with portal access**, or chosen contacts, and **Me**, and click **Ask Them to Read It**. The list shows who has read it and who hasn't (**Not yet**).
+**Who's read it.** Under **Who's Read It**, tick **Everyone at** the organization **with portal access** or chosen contacts, and any **Staff teams** (everyone active in them) or **Staff** (including **Me**), and click **Ask Them to Read It**. Staff find it under **Advisory → Policies to Read**. The list shows who has read it and who hasn't (**Not yet**).
 
 Also on the policy: its **Category**, **Owner** and **Review every (days)** (a year by default), the **Controls it supports**, **Mark Reviewed** to set its next review, and **Retire** to stop using it.
 
@@ -249,7 +249,7 @@ Importing a new version of a framework adds it beside the old one and makes it *
 Go to **Advisory → Controls** (changes need `grc:manage`).
 
 1. Click **Add a Control**, give it a **Ref** (for example `IAM-01`), **Name**, **Category** (for example Identity) and **Description**, and click **Add It**.
-2. Open the control. Under **Map to requirements**, search by ref or wording (for example "multi-factor, PR.AA, 164.312"), tick the matching requirements in any framework, and click **Map the Chosen Ones**.
+2. Open the control. Under **Map to Requirements**, search by ref or wording (for example "multi-factor, PR.AA, 164.312"), tick the matching requirements in any framework, and click **Map the Chosen Ones**.
 
 One MFA control can meet CSF `PR.AA-03`, SP 800-53 `IA-2(1)` and HIPAA `164.312(d)` at once. You can also map from the other side: on a framework's page, tick **Only unmapped** and click **Show** to see what no control covers, then **Map to a control** beside a requirement. A requirement's own page shows its statement, guidance and mapped controls. Headings can't be mapped. A control that programs track can't be deleted, but you can make it **Inactive**.
 
