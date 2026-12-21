@@ -102,7 +102,7 @@ On the device, as an administrator, run `huxley-agent status` (on Windows, `"C:\
 
 ## Approve a new device
 
-A new device appears on **Engine → Endpoints** with the status **Waiting for approval**, unless its token approved it. A device is **Quarantined** instead when its key or hardware matches a device already enrolled in the same organization. That usually means a cloned virtual machine or a re-imaged computer.
+A new device appears on **Engine → Endpoints** with the status **Waiting for approval**, unless its token approved it. A device is **Quarantined** instead when its key, its hardware or its TPM matches a device already enrolled in the same organization. That usually means a cloned virtual machine or a re-imaged computer. The reason says which one matched. The TPM check uses the TPM's endorsement key, which is different on every TPM: Linux and Windows devices with a TPM send it, and devices without one (and Macs, whose Secure Enclave has no endorsement key) are compared on their key and hardware only.
 
 1. Go to **Engine → Endpoints**. A banner says how many devices are waiting for a decision. Click **Show** to list them.
 2. Click the device's name.
