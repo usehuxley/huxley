@@ -43,6 +43,7 @@ fn upload_routes(state: &AppState) -> Router<AppState> {
         .merge(crate::grc_evidence_routes::upload_routes(limit))
         .merge(crate::grc_vendor_routes::upload_routes(limit))
         .merge(crate::sign_routes::routes(limit))
+        .merge(crate::sign_sources::routes())
 }
 
 fn business_routes() -> Router<AppState> {

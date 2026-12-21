@@ -23,6 +23,7 @@ pub mod pdf;
 pub mod seal;
 pub mod settings;
 pub mod signer;
+pub mod sources;
 pub mod sweep;
 pub mod templates;
 pub mod trail;

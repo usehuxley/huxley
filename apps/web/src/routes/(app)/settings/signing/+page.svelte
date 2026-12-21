@@ -54,6 +54,14 @@
 				<Switch name="requireCode" checked={s.requireCode} />
 				Ask signers for an emailed code by default
 			</label>
+			<label class="flex items-center gap-3 text-sm text-fg md:col-span-2">
+				<Switch name="quoteSignature" checked={s.quoteSignature} />
+				Require a Signature to Accept Quotes
+			</label>
+			<p class="-mt-2 text-xs text-fg-muted md:col-span-2">
+				Clients accept a quote in the portal by signing it as a document (with a certificate of
+				completion), not by drawing a signature on the page.
+			</p>
 			<Field
 				label="Timestamp Authority"
 				for="tsaUrl"

@@ -226,13 +226,19 @@ pub async fn sign_document(
     Json(input): Json<SignInput>,
 ) -> ApiResult<Json<Signed>> {
     let fallback = state.config.portal_public_url.clone();
-    let (outcome, envelope) = with_session(&state, &ctx, &token, async |tx, s| {
+    let (outcome, envelope, after) = with_session(&state, &ctx, &token, async |tx, s| {
         let links = envelopes::links_for(tx, s.envelope.org_id, fallback.as_deref()).await?;
         let outcome = signer::sign(tx, &ctx, s, &input, &links).await?;
-        Ok((outcome, s.envelope.id))
+        let after = if outcome.completed {
+            crate::sign_sources::on_completed(tx, &ctx, s.envelope.id).await?
+        } else {
+            crate::sign_sources::After::default()
+        };
+        Ok((outcome, s.envelope.id, after))
     })
     .await?;
     send_mail(&state, outcome.mail);
+    after.run(&state);
     if outcome.completed {
         seal_later(&state, envelope);
     }

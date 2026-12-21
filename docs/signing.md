@@ -55,12 +55,22 @@ To send one, click **Use Template**, choose who it's **For**, and fill each role
 
 **Business → My Signatures** lists documents sent to you for signature. Click **Review and Sign** to open the signing page, or **Open** to see one you've signed.
 
+## Quotes
+
+There are two ways to have a quote signed (both need the **Sales** module):
+
+- **Send for Signature** on a sent quote opens a draft envelope: the quote's PDF as the client sees it (without your costs), with a **signature page** added where each signer's signature, name and date go, and the quote's contact as the signer. Check it and send it as any other envelope. When everyone has signed, the quote is accepted with the options that were selected when it was sent.
+- **Require a Signature to Accept Quotes** (in **Settings → Signing**) changes the portal: instead of drawing a signature on the quote page, the client chooses their options and clicks **Review and Sign**. Huxley makes an envelope for them and opens it. When they finish, the quote is accepted with the options they chose, and the quote page links to the signed copy.
+
+If the quote changes before it's signed (saved as a new revision, or accepted or declined another way), its envelopes are voided, and drafts are deleted. A client who declines the envelope leaves the quote **Sent**: they can still decline the quote itself.
+
 ## Settings
 
 **Settings → Signing** (needs `sign:configure`):
 
 - **Expire After (Days)** and **Remind Every (Days)** are the defaults for new envelopes.
 - **Ask signers for an emailed code by default** turns on the code for new envelopes.
+- **Require a Signature to Accept Quotes** has clients accept quotes in the portal by signing them as documents. See [Quotes](#quotes).
 - **Timestamp Authority** is an RFC 3161 server's address, such as `http://timestamp.digicert.com`. When it's set, every seal is timestamped, so the signature stays checkable after the sealing certificate expires.
 - **Consent** is what signers agree to before they sign. Leave it empty for the built-in wording.
 
@@ -105,4 +115,4 @@ Envelopes raise `envelope.sent`, `envelope.viewed`, `envelope.signed`, `envelope
 
 ### API
 
-Staff routes are under `/api/v1/sign`: envelopes, recipients, fields, sending, templates and settings. The signing link's routes are under `/api/portal/v1/sign/{token}`, and Verify is `POST /api/portal/v1/sign/verify`. See the [API reference](https://docs.usehuxley.io/api/reference/).
+Staff routes are under `/api/v1/sign`: envelopes, recipients, fields, sending, templates and settings. The signing link's routes are under `/api/portal/v1/sign/{token}`, and Verify is `POST /api/portal/v1/sign/verify`. `POST /api/v1/sign/from-quote/{id}` starts an envelope for a quote; in the portal, `GET /api/portal/v1/quotes/{id}/signing` says whether accepting means signing and `POST /api/portal/v1/quotes/{id}/sign` opens it for signing. See the [API reference](https://docs.usehuxley.io/api/reference/).

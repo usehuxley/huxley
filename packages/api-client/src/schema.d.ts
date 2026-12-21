@@ -1163,6 +1163,43 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/quotes/{id}/sign': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts accepting a quote by signing it: a quote PDF with a signature
+		 *     page, the contact signing; returns a link to the signing page. Opening
+		 *     it again with the same options reuses the envelope.
+		 */
+		post: operations['portal_sign_quote'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/quotes/{id}/signing': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['portal_quote_signing'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/recommendations/{id}/decision': {
 		parameters: {
 			query?: never;
@@ -14028,6 +14065,28 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post: operations['void_envelope'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/from-quote/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts a draft envelope for a sent quote: its PDF (as sent) with a
+		 *     signature page, the quote's contact as signer. When everyone has
+		 *     signed, the quote is accepted (with the options selected when it was
+		 *     sent), if it's still that revision and unanswered.
+		 */
+		post: operations['sign_quote'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -27157,6 +27216,16 @@ export interface components {
 			unit: string;
 			unitPrice: string;
 		};
+		/** @description Accepting a quote by signing it. */
+		PortalQuoteSign: {
+			/** @description The options taken. */
+			options?: string[];
+			/**
+			 * Format: int32
+			 * @description The revision being accepted.
+			 */
+			revision: number;
+		};
 		PortalQuoteTotals: {
 			firstYear: string;
 			monthly: string;
@@ -28340,6 +28409,14 @@ export interface components {
 			canDecide: boolean;
 			/** @description The caller may send it without an approved review. */
 			canOverride: boolean;
+		};
+		/** @description How a quote is accepted in the portal. */
+		QuoteSigning: {
+			/**
+			 * @description Accepting means signing the quote as a document, not drawing a
+			 *     signature on the page.
+			 */
+			required: boolean;
 		};
 		/** @enum {string} */
 		QuoteStatus: 'draft' | 'sent' | 'accepted' | 'declined';
@@ -30943,6 +31020,11 @@ export interface components {
 			 */
 			expiryDays: number;
 			/**
+			 * @description Clients accept quotes in the portal by signing them (a quote PDF
+			 *     with a signature page), not with the simple drawn signature.
+			 */
+			quoteSignature: boolean;
+			/**
 			 * Format: int32
 			 * @description Remind signers every this many days (none when empty).
 			 */
@@ -30961,6 +31043,7 @@ export interface components {
 			consentText?: string;
 			/** Format: int32 */
 			expiryDays: number;
+			quoteSignature?: boolean;
 			/** Format: int32 */
 			reminderDays?: number | null;
 			requireCode: boolean;
@@ -31062,6 +31145,12 @@ export interface components {
 			accepted: boolean;
 			contactName?: string | null;
 			documentSha256: string;
+			/**
+			 * Format: uuid
+			 * @description The envelope it was signed in, when it was signed as a document
+			 *     (ADR-136).
+			 */
+			envelopeId?: string | null;
 			/** @description A signature was drawn (fetch it from `…/signature.png`). */
 			hasImage: boolean;
 			ip?: string | null;
@@ -35510,6 +35599,60 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_sign_quote: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalQuoteSign'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalOpen'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_quote_signing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['QuoteSigning'];
 				};
 			};
 		};
@@ -61181,6 +61324,35 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	sign_quote: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

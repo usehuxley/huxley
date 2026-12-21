@@ -130,6 +130,7 @@ pub mod security_routes;
 pub mod session;
 pub mod setup_routes;
 pub mod sign_routes;
+pub mod sign_sources;
 mod snippet_routes;
 pub mod sso_routes;
 pub mod suggestion_routes;

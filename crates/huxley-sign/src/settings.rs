@@ -36,6 +36,9 @@ pub struct Settings {
     pub require_code: bool,
     /// The consent signers give; empty means the default.
     pub consent_text: String,
+    /// Clients accept quotes in the portal by signing them (a quote PDF
+    /// with a signature page), not with the simple drawn signature.
+    pub quote_signature: bool,
     /// The consent as shown (the default when not set).
     pub consent: String,
     pub seal: Option<SealView>,
@@ -62,6 +65,7 @@ struct Row {
     expiry_days: i32,
     require_code: bool,
     consent_text: String,
+    quote_signature: bool,
 }
 
 /// The settings (without the certificate).
@@ -70,7 +74,8 @@ struct Row {
 /// Database errors.
 pub async fn get(conn: &mut PgConnection) -> SignResult<Settings> {
     let row: Row = sqlx::query_as(
-        "SELECT tsa_url, reminder_days, expiry_days, require_code, consent_text FROM sign_settings",
+        "SELECT tsa_url, reminder_days, expiry_days, require_code, consent_text, quote_signature \
+         FROM sign_settings",
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -85,6 +90,7 @@ pub async fn get(conn: &mut PgConnection) -> SignResult<Settings> {
         expiry_days: row.expiry_days,
         require_code: row.require_code,
         consent_text: row.consent_text,
+        quote_signature: row.quote_signature,
         consent,
         seal: None,
     })
@@ -176,6 +182,8 @@ pub struct SettingsInput {
     pub require_code: bool,
     #[serde(default)]
     pub consent_text: String,
+    #[serde(default)]
+    pub quote_signature: bool,
 }
 
 /// Saves the settings.
@@ -217,13 +225,14 @@ pub async fn update(
     }
     sqlx::query(
         "UPDATE sign_settings SET tsa_url = $1, reminder_days = $2, expiry_days = $3, require_code = $4, \
-         consent_text = $5, updated_at = now()",
+         consent_text = $5, quote_signature = $6, updated_at = now()",
     )
     .bind(&tsa)
     .bind(input.reminder_days)
     .bind(input.expiry_days)
     .bind(input.require_code)
     .bind(input.consent_text.trim())
+    .bind(input.quote_signature)
     .execute(&mut *conn)
     .await?;
     audit::record(
@@ -231,7 +240,7 @@ pub async fn update(
         ctx,
         AuditRecord::new("sign_settings.updated").details(json!({
             "tsaUrl": tsa, "reminderDays": input.reminder_days, "expiryDays": input.expiry_days,
-            "requireCode": input.require_code,
+            "requireCode": input.require_code, "quoteSignature": input.quote_signature,
         })),
     )
     .await?;

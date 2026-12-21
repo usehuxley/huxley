@@ -927,3 +927,269 @@ async fn codes_and_expiry() {
         .await;
     assert_eq!(trail["valid"], true);
 }
+
+impl Setup {
+    /// A contact at `org` with portal access, signed in to the portal.
+    async fn portal_contact(&self, org: Uuid, first: &str) -> (String, String) {
+        let email = format!("{}@{}.example", first.to_lowercase(), org.simple());
+        let contact = self
+            .ok(
+                Some(&self.owner),
+                "POST",
+                &format!("/api/v1/orgs/{org}/contacts"),
+                json!({ "firstName": first, "lastName": "Client", "email": email }),
+                StatusCode::CREATED,
+            )
+            .await;
+        let contact = contact["id"].as_str().unwrap().to_owned();
+        let invited = self
+            .ok(
+                Some(&self.owner),
+                "POST",
+                &format!("/api/v1/contacts/{contact}/portal-access"),
+                json!({ "role": "client_user" }),
+                StatusCode::CREATED,
+            )
+            .await;
+        let account: Uuid = invited["account"]["id"].as_str().unwrap().parse().unwrap();
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let secret = huxley_portal::signin::issue_link(&mut tx, account)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let cookie = huxley_testkit::portal_redeem(&self.app, &email, &secret).await;
+        (cookie, contact)
+    }
+
+    /// A sent quote with a laptop line and an optional dock.
+    async fn sent_quote(&self, org: Uuid, title: &str, contact: &str) -> Value {
+        let q = self
+            .ok(
+                Some(&self.owner),
+                "POST",
+                "/api/v1/quotes",
+                json!({ "orgId": org, "quote": { "title": title, "contactId": contact, "lines": [
+                    { "name": "Laptop", "quantity": 2, "unitCost": "800", "unitPrice": "1000" },
+                    { "name": "Dock", "optional": true, "unitCost": "120", "unitPrice": "200" }
+                ] } }),
+                StatusCode::CREATED,
+            )
+            .await;
+        let id = q["id"].as_str().unwrap();
+        self.ok(
+            Some(&self.owner),
+            "POST",
+            &format!("/api/v1/quotes/{id}/send"),
+            json!({ "version": q["version"] }),
+            StatusCode::OK,
+        )
+        .await
+    }
+}
+
+/// Settings → Signing asks clients to sign quotes to accept them: the
+/// portal's Accept opens a quote PDF with a signature page, and signing it
+/// accepts the quote with the options chosen. Staff can send a quote for
+/// signature too; changing the quote drops its stale envelopes.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story, start to finish
+async fn quotes_are_accepted_by_signing_them() {
+    let Some(db) = isolated("signing_quotes").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    for module in ["contracts", "sales"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let (ada, ada_contact) = s.portal_contact(s.acme, "Ada").await;
+    let q = s.sent_quote(s.acme, "Laptops", &ada_contact).await;
+    let id = q["id"].as_str().unwrap();
+    let dock = q["lines"][1]["id"].clone();
+
+    // Not required yet: the drawn signature is how it's accepted.
+    let signing = s
+        .ok(
+            Some(&ada),
+            "GET",
+            &format!("/api/portal/v1/quotes/{id}/signing"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(signing["required"], false);
+    let (status, _) = s
+        .call(
+            Some(&ada),
+            "POST",
+            &format!("/api/portal/v1/quotes/{id}/sign"),
+            json!({ "revision": 1 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    s.ok(
+        Some(&s.owner),
+        "PUT",
+        "/api/v1/sign/settings",
+        json!({ "expiryDays": 30, "requireCode": false, "quoteSignature": true }),
+        StatusCode::OK,
+    )
+    .await;
+    let signing = s
+        .ok(
+            Some(&ada),
+            "GET",
+            &format!("/api/portal/v1/quotes/{id}/signing"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(signing["required"], true);
+    let (status, _) = s
+        .call(
+            Some(&ada),
+            "POST",
+            &format!("/api/portal/v1/quotes/{id}/answer"),
+            json!({ "accept": true, "name": "Ada", "signature": PNG, "agree": true, "revision": 1 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "accepting means signing now");
+
+    // Opening it for signing twice with the same options: one envelope.
+    let start = json!({ "revision": 1, "options": [dock] });
+    let open = s
+        .ok(
+            Some(&ada),
+            "POST",
+            &format!("/api/portal/v1/quotes/{id}/sign"),
+            start.clone(),
+            StatusCode::OK,
+        )
+        .await;
+    s.ok(
+        Some(&ada),
+        "POST",
+        &format!("/api/portal/v1/quotes/{id}/sign"),
+        start,
+        StatusCode::OK,
+    )
+    .await;
+    let list = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            "/api/v1/sign/envelopes?sourceKind=quote_acceptance",
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    let envelopes = list.as_array().unwrap();
+    assert_eq!(envelopes.len(), 1, "{list}");
+    let env_id = envelopes[0]["id"].as_str().unwrap().to_owned();
+    let env = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{env_id}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(env["status"], "sent");
+    assert_eq!(env["sourceKind"], "quote_acceptance");
+    assert!(env["pages"].as_array().unwrap().len() >= 2);
+    let kinds: Vec<&str> = env["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds.len(), 3, "{kinds:?}");
+    for k in ["signature", "date", "name"] {
+        assert!(kinds.contains(&k), "{kinds:?}");
+    }
+
+    // Signing accepts the quote, with the dock, and keeps the envelope.
+    let token = open["token"].as_str().unwrap();
+    let signed = s.sign(token).await;
+    assert_eq!(signed["completed"], true);
+    let quote = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/quotes/{id}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(quote["status"], "accepted", "{quote}");
+    assert_eq!(quote["totals"]["oneTime"], "2200");
+    let sig = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/quotes/{id}/signature"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(sig["envelopeId"], env_id.as_str());
+    assert_eq!(sig["hasImage"], true);
+
+    // Staff send another quote for signature: a draft for its contact.
+    let q2 = s.sent_quote(s.acme, "Printers", &ada_contact).await;
+    let id2 = q2["id"].as_str().unwrap();
+    let (status, _) = s
+        .call(
+            Some(&s.bob),
+            "POST",
+            &format!("/api/v1/sign/from-quote/{id2}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "technicians can't send");
+    let draft = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/from-quote/{id2}"),
+            Value::Null,
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(draft["status"], "draft");
+    assert_eq!(draft["sourceKind"], "quote");
+    assert_eq!(draft["recipients"][0]["contactId"], ada_contact.as_str());
+    assert_eq!(draft["fields"].as_array().unwrap().len(), 3);
+    let draft_id = draft["id"].as_str().unwrap();
+
+    // Changing the quote (a new revision) drops the stale draft.
+    let mut body =
+        json!({ "version": q2["version"], "title": "Printers, two", "contactId": ada_contact });
+    body["lines"] =
+        json!([{ "name": "Printer", "quantity": 2, "unitCost": "100", "unitPrice": "150" }]);
+    s.ok(
+        Some(&s.owner),
+        "PUT",
+        &format!("/api/v1/quotes/{id2}"),
+        body,
+        StatusCode::OK,
+    )
+    .await;
+    let (status, _) = s
+        .call(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{draft_id}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

@@ -28,6 +28,7 @@ export const actions: Actions = {
 				reminderDays: days(form, 'reminderDays'),
 				expiryDays: days(form, 'expiryDays') ?? 30,
 				requireCode: form.has('requireCode'),
+				quoteSignature: form.has('quoteSignature'),
 				consentText: formString(form, 'consentText').trim()
 			}
 		});

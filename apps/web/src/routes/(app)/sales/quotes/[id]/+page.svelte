@@ -7,6 +7,7 @@
 		ArrowUp,
 		Check,
 		Download,
+		FilePenLine,
 		Heading,
 		Plus,
 		Send,
@@ -327,6 +328,11 @@
 					<Button onclick={() => (overrideOpen = true)} disabled={dirty}>
 						<Send size={16} /> Send Without Approval
 					</Button>
+				{/if}
+				{#if data.canSign && q.status === 'sent'}
+					<form method="POST" action="?/signature" use:enhance>
+						<Button type="submit"><FilePenLine size={16} /> Send for Signature</Button>
+					</form>
 				{/if}
 				{#if data.canWrite && q.status === 'sent'}
 					<Button variant="primary" onclick={() => ((deciding = 'yes'), (decideOpen = true))}>
@@ -724,6 +730,17 @@
 						<dd class="font-mono break-all" title="SHA-256 of the revision answered">
 							{data.signature.documentSha256.slice(0, 16)}…
 						</dd>
+						{#if data.signature.envelopeId}
+							<dt class="text-fg-muted">Envelope</dt>
+							<dd>
+								<a
+									class="text-accent hover:underline"
+									href={resolve('/(app)/signing/[id]', { id: data.signature.envelopeId })}
+								>
+									Signed copy and audit trail
+								</a>
+							</dd>
+						{/if}
 					</dl>
 				</Card>
 			{/if}

@@ -347,6 +347,20 @@ pub(crate) async fn render_record(
     data: RecordData,
     by: Downloader<'_>,
 ) -> ApiResult<Response> {
+    let name = data.file_name.clone();
+    Ok(pdf_response(
+        record_pdf(state, kind, data, by).await?,
+        &name,
+    ))
+}
+
+/// A record's PDF, as [`render_record`] downloads it.
+pub(crate) async fn record_pdf(
+    state: &AppState,
+    kind: RecordKind,
+    data: RecordData,
+    by: Downloader<'_>,
+) -> ApiResult<Vec<u8>> {
     let spec = record_spec(state, data.org_id, kind).await?;
     let params = huxley_reports::params::resolve(&spec.parameters, &Map::new())
         .map_err(|(k, m)| ApiError::validation().with_field_error(format!("/params/{k}"), m))?;
@@ -360,8 +374,5 @@ pub(crate) async fn render_record(
         &data.title,
     )
     .await?;
-    Ok(pdf_response(
-        huxley_reports::pdf::write(&doc),
-        &data.file_name,
-    ))
+    Ok(huxley_reports::pdf::write(&doc))
 }

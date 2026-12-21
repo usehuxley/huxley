@@ -231,7 +231,7 @@ If you're an approver, your IT provider may ask you to approve things, such as a
 
 1. Go to **Quotes** (or follow the link in the email) and open the quote.
 2. Read what's quoted, the scope of work and the terms. If it has options, tick the ones you want.
-3. To accept, type **Your full name**, sign in the **Sign here** box, and click **Accept and Sign**.
+3. To accept, type **Your full name**, sign in the **Sign here** box, and click **Accept and Sign**. If your provider asks for quotes to be signed as documents, click **Review and Sign** instead: the quote opens as a document to [sign](#sign-a-document), and it's accepted when you click **Finish**.
 4. To decline, click **Decline the Quote** and, if you like, tell your provider why under **Anything we should know?**.
 
 ### Sign a document

@@ -2525,6 +2525,92 @@
 				]
 			}
 		},
+		"/api/portal/v1/quotes/{id}/sign": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Starts accepting a quote by signing it: a quote PDF with a signature\npage, the contact signing; returns a link to the signing page. Opening\nit again with the same options reuses the envelope.",
+				"operationId": "portal_sign_quote",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalQuoteSign"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalOpen"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/quotes/{id}/signing": {
+			"get": {
+				"tags": ["portal"],
+				"operationId": "portal_quote_signing",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/QuoteSigning"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/recommendations/{id}/decision": {
 			"post": {
 				"tags": ["portal"],
@@ -37824,6 +37910,44 @@
 				}
 			}
 		},
+		"/api/v1/sign/from-quote/{id}": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Starts a draft envelope for a sent quote: its PDF (as sent) with a\nsignature page, the quote's contact as signer. When everyone has\nsigned, the quote is accepted (with the options selected when it was\nsent), if it's still that revision and unanswered.",
+				"operationId": "sign_quote",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/sign/mine": {
 			"get": {
 				"tags": ["signing"],
@@ -70406,6 +70530,27 @@
 					}
 				}
 			},
+			"PortalQuoteSign": {
+				"type": "object",
+				"description": "Accepting a quote by signing it.",
+				"required": ["revision"],
+				"properties": {
+					"options": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The options taken."
+					},
+					"revision": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The revision being accepted."
+					}
+				},
+				"additionalProperties": false
+			},
 			"PortalQuoteTotals": {
 				"type": "object",
 				"required": ["oneTime", "monthly", "firstYear"],
@@ -73287,6 +73432,17 @@
 					}
 				],
 				"description": "Its review state, with the open approval for the caller to decide."
+			},
+			"QuoteSigning": {
+				"type": "object",
+				"description": "How a quote is accepted in the portal.",
+				"required": ["required"],
+				"properties": {
+					"required": {
+						"type": "boolean",
+						"description": "Accepting means signing the quote as a document, not drawing a\nsignature on the page."
+					}
+				}
 			},
 			"QuoteStatus": {
 				"type": "string",
@@ -79677,7 +79833,7 @@
 			},
 			"SignSettings": {
 				"type": "object",
-				"required": ["expiryDays", "requireCode", "consentText", "consent"],
+				"required": ["expiryDays", "requireCode", "consentText", "quoteSignature", "consent"],
 				"properties": {
 					"consent": {
 						"type": "string",
@@ -79691,6 +79847,10 @@
 						"type": "integer",
 						"format": "int32",
 						"description": "New envelopes expire after this many days."
+					},
+					"quoteSignature": {
+						"type": "boolean",
+						"description": "Clients accept quotes in the portal by signing them (a quote PDF\nwith a signature page), not with the simple drawn signature."
 					},
 					"reminderDays": {
 						"type": ["integer", "null"],
@@ -79728,6 +79888,9 @@
 					"expiryDays": {
 						"type": "integer",
 						"format": "int32"
+					},
+					"quoteSignature": {
+						"type": "boolean"
 					},
 					"reminderDays": {
 						"type": ["integer", "null"],
@@ -80004,6 +80167,11 @@
 					},
 					"documentSha256": {
 						"type": "string"
+					},
+					"envelopeId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The envelope it was signed in, when it was signed as a document\n(ADR-136)."
 					},
 					"hasImage": {
 						"type": "boolean",
