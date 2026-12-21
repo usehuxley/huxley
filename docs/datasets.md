@@ -35,7 +35,21 @@ Each row of the list shows the dataset's **Key**, how many **Columns** it has (a
 4. Under **Columns**, type each column's name (lowercase letters, digits and underscores), pick its **Type**, and tick **Key** for the columns that identify a row. **Add Column** adds another.
 5. Click **Create**.
 
-To change the columns later, use the [API](#api). Huxley migrates the table: new columns are added, removed ones dropped, and changed types converted. If any value doesn't convert (say `"many"` to `integer`), the change is refused and nothing changes.
+## Change the columns
+
+You need permission to manage datasets (`dataset:manage`).
+
+1. Open the dataset.
+2. In the **Columns** card, change what you need:
+   - Type over a column's name to **rename** it. Its values stay.
+   - Pick another **Type** to convert its values.
+   - Tick or clear **Key** to change which columns identify a row.
+   - **Remove** drops a column, and **Add Column** adds an empty one.
+3. Click **Save Columns**. **Undo Changes** puts the columns back as they were saved.
+
+If you removed a column or changed a type, Huxley asks you to confirm first: removing a column deletes its values in every organization's rows, and can't be undone. If any value doesn't convert to the new type (say `"many"` to `integer`), the change is refused, nothing changes, and you see why. Workflows, syncs, forms and reports that use a renamed or removed column need changing too.
+
+Built-in datasets can't be changed here. You can also change columns through the [API](#api) or [git sync](git-sync.md).
 
 ## Look at the rows
 
@@ -163,7 +177,7 @@ Each sync is a run with trigger `dataset_sync` in each target organization. It c
 |---|---|
 | `GET /api/v1/datasets` | The datasets you can see |
 | `POST /api/v1/datasets` | `{ orgId, dataset: { key, name, columns, primaryKey } }` |
-| `GET`, `PUT`, `DELETE /api/v1/datasets/{id}` | Read, change (migrating the table) or delete it and its rows |
+| `GET`, `PUT`, `DELETE /api/v1/datasets/{id}` | Read, change (migrating the table) or delete it and its rows. `PUT` takes `{ dataset, renames: { old: new } }`: renamed columns keep their values, columns left out are dropped, new ones are added empty |
 | `POST /api/v1/datasets/{id}/rows` | `{ orgId, rows: [ … ], replace }`: add or update rows, or with `replace: true` replace all of that organization's rows |
 | `POST /api/v1/datasets/{id}/rows/query` | `{ filters: { column: value }, orgId, orderBy: "-column", limit, offset }`: matching rows and the total |
 | `POST /api/v1/datasets/{id}/rows/delete` | `{ filters, orgId }`: delete matching rows |

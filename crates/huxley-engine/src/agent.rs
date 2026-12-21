@@ -71,6 +71,30 @@ fn number(input: &Json, key: &str) -> Result<Option<u32>, Json> {
     }
 }
 
+/// The vault item filling each secret slot: `{ slot: item id }`. Only the
+/// items' IDs pass through the workflow; their values never do.
+fn secret_refs(input: &Json) -> Result<std::collections::BTreeMap<String, Uuid>, Json> {
+    let wrong = || {
+        error(
+            "input",
+            "secrets maps each of the script's secret slots to a vault item's id",
+        )
+    };
+    match &input["secrets"] {
+        Json::Null => Ok(std::collections::BTreeMap::new()),
+        Json::Object(map) => map
+            .iter()
+            .map(|(slot, item)| {
+                item.as_str()
+                    .and_then(|s| s.trim().parse().ok())
+                    .map(|id| (slot.clone(), id))
+                    .ok_or_else(wrong)
+            })
+            .collect(),
+        _ => Err(wrong()),
+    }
+}
+
 /// Device IDs from a list of IDs (or of objects with an `id`).
 fn device_ids(input: &Json) -> Result<Vec<Uuid>, Json> {
     let list = match &input["devices"] {
@@ -219,8 +243,13 @@ impl Engine {
             },
             timeout_secs: number(input, "timeout_secs")?,
             expires_in_minutes: number(input, "expires_in_minutes")?,
+            secrets: secret_refs(input)?,
             confirmation: None,
         };
+        if !request.secrets.is_empty() {
+            self.may_reveal(&mut tx, link.run_id, &request.secrets)
+                .await?;
+        }
         let ctx = RequestContext::system(Via::Workflow);
         let tasks =
             dispatch::create_tasks(&mut tx, &self.crypto, &ctx, &request, Some(link), false)
@@ -228,6 +257,53 @@ impl Engine {
                 .map_err(agent_error)?;
         tx.commit().await.map_err(internal)?;
         Ok(tasks)
+    }
+
+    /// Whoever the run acts as (the person who started it, or the
+    /// workflow's run-as service account) may reveal every vault item the
+    /// secrets name: `vault:reveal` where each item is, with the vault
+    /// module on there.
+    async fn may_reveal(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        run_id: Uuid,
+        secrets: &std::collections::BTreeMap<String, Uuid>,
+    ) -> Result<(), Json> {
+        let actor: Option<Uuid> = sqlx::query_scalar("SELECT actor_id FROM runs WHERE id = $1")
+            .bind(run_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(internal)?
+            .flatten();
+        let Some(actor) = actor else {
+            return Err(error(
+                "forbidden",
+                "filling secrets from the vault needs a run with an identity: start it yourself, or set the workflow's run-as service account",
+            ));
+        };
+        let principal = huxley_authz::load_principal(&mut *conn, actor)
+            .await
+            .map_err(internal)?;
+        let items = dispatch::secret_item_orgs(&mut *conn, secrets)
+            .await
+            .map_err(agent_error)?;
+        for (item, org) in items {
+            let path = huxley_authz::org_path(&mut *conn, org)
+                .await
+                .map_err(internal)?;
+            let on = huxley_modules::is_active_at(&mut *conn, huxley_vault::MODULE, org)
+                .await
+                .map_err(internal)?;
+            if !on || !principal.can_at_path(huxley_authz::permissions::VAULT_REVEAL, &path) {
+                return Err(error(
+                    "forbidden",
+                    format!(
+                        "the run's identity may not reveal the vault item {item} (it needs vault:reveal there)"
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// `core.agent.get_task`.

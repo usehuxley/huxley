@@ -4681,8 +4681,9 @@ export interface AssetWarranty {
  * (`core.agent.run_script`, design §6.10.5.5): the script's published
  * version (or `version`), which needs enough approvals in the org root's
  * policy, on `devices` (a list of device IDs, at most 25 of one client),
- * with `parameters` checked against the approved schema. Each device
- * checks everything again before it runs anything. With `wait` (the
+ * with `parameters` checked against the approved schema and `secrets`
+ * filled from vault items. Each device checks everything again before it
+ * runs anything. With `wait` (the
  * default) the step waits for every device to finish, up to the step's
  * `timeout` (default the task timeout plus how long an offline device may
  * still pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,
@@ -4702,6 +4703,14 @@ export interface AgentRunScript {
 	 * The library script's key.
 	 */
 	script: unknown;
+	/**
+	 * The vault item that fills each of the script's secret slots:
+	 * `{ slot: vault item id }`. Only the IDs pass through the workflow:
+	 * each device gets the values sealed to its own key. Whoever the run
+	 * acts as needs `vault:reveal` where each item is, and an item must
+	 * belong to each device's own client or the provider.
+	 */
+	secrets?: unknown;
 	/**
 	 * Seconds each device lets the script run (default 300).
 	 */

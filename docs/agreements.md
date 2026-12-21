@@ -28,6 +28,10 @@ Pick the kind that matches the contract you signed:
 
 Each agreement shows its kind, its status (**Draft**, **Active** or **Cancelled**), its term, what it covers, its rates, its recurring lines and its SLA. Active agreements also show **This month**: the hours covered and billable so far, and every time entry with its outcome (see [How time is decided](#how-time-is-decided)).
 
+### Your MSP's own agreements
+
+An agreement can also belong to your MSP (or another provider): it then applies to every client below it that has no agreement of its own for the work (see [How time is decided](#how-time-is-decided)). To see and add them, go to **Clients → Providers**, open the provider and click its **Agreements** tab. It works the same as a client's.
+
 <Screenshot alt="A client's Agreements tab: a Managed services agreement marked Active, with its coverage line, rates, a recurring line, and 'This month: 6 h covered, 1.5 h billable' above a list of time entries with Covered and Overage badges" />
 
 ## Add an agreement
@@ -109,7 +113,7 @@ See [Service desk](servicedesk.md) for SLAs themselves.
 - **Your standard rate.** Time with no agreement is billed at the **Default hourly rate** in **Settings → Billing**. You don't need an agreement just to bill ordinary work. See [Invoicing](billing.md#for-administrators).
 - **A typical setup** is a **Managed services** agreement on each managed client covering the work types in their plan, with other work billed at your default rate or a client-specific **Time and materials** agreement.
 - **Agreements at your MSP.** The **Agreements** tab is only on client pages. To add an agreement at your MSP (for example a time-and-materials agreement that covers every client below it), use the API.
-- **Only approved time.** Two separate settings decide this. **Bill only approved time** under **Business → Timesheets** makes the agreement usage shown here count only time on approved timesheets. **Bill only time on approved timesheets** in **Settings → Billing** does the same for billing runs. Set them the same way. See [Timesheets](workforce.md#timesheets).
+- **Only approved time.** With **Bill only time on approved timesheets** on in **Settings → Billing** (the client's provider's setting), the usage shown here and billing runs count only time on approved timesheets. See [Billing settings](billing.md#billing-settings) and [Timesheets](workforce.md#timesheets).
 - Changes are recorded in the audit log as `agreement.created`, `agreement.updated` and `agreement.deleted`.
 
 ## API
@@ -121,5 +125,5 @@ See the [API reference](https://docs.usehuxley.io/api/reference/) for the full s
 | `GET /api/v1/agreements?orgId=` | Lists an organization's agreements. |
 | `POST /api/v1/agreements` | Adds one: `{ "orgId", "agreement": { … } }`. |
 | `GET`, `PUT`, `DELETE /api/v1/agreements/{id}` | Reads, changes (send the `version` you read) or deletes a draft. |
-| `GET /api/v1/agreements/{id}/usage?from=&to=` | The time entries that fell under it, with totals. Defaults to this month. Add `approvedOnly=true` to count only approved timesheets. |
+| `GET /api/v1/agreements/{id}/usage?from=&to=` | The time entries that fell under it, with totals. Defaults to this month. `approvedOnly=true` or `false` overrides the client's **Bill only time on approved timesheets** billing setting. |
 | `GET /api/v1/tickets/{id}/time-coverage` | Each time entry on a ticket, with its outcome. |

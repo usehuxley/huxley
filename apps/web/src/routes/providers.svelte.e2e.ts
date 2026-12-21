@@ -63,10 +63,10 @@ test.describe('providers', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 		await expect(page.getByRole('link', { name: '← Providers' })).toBeVisible();
 
-		// The tabs that fit a provider: no agreements or portal.
+		// The tabs that fit a provider: no portal (its own agreements, with the
+		// contracts module, are in agreements.svelte.e2e.ts).
 		const tabs = page.getByRole('tablist', { name: 'Provider sections' });
 		await expect(tabs.getByRole('tab', { name: /^Users/ })).toBeVisible();
-		await expect(tabs.getByRole('tab', { name: /^Agreements/ })).toHaveCount(0);
 		await expect(tabs.getByRole('tab', { name: /^Portal/ })).toHaveCount(0);
 
 		// Its details and sites work as a client's do (bar the relationship).

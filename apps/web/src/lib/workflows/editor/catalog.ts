@@ -12,6 +12,8 @@ export type FieldKind =
 	| 'json'
 	| 'select'
 	| 'action'
+	/** The vault item for each secret slot of the step's agent script. */
+	| 'secrets'
 	/** One value or several, typed comma-separated: a string, or a list of them. */
 	| 'list';
 
@@ -484,6 +486,7 @@ export const STEPS: StepSpec[] = [
 				hint: 'A list of device ids, e.g. from List devices'
 			},
 			{ path: 'with.parameters', label: 'Parameters', kind: 'json' },
+			{ path: 'with.secrets', label: 'Secrets', kind: 'secrets' },
 			{ path: 'with.timeout_secs', label: 'Timeout (seconds)', kind: 'number' },
 			{
 				path: 'with.expires_in_minutes',

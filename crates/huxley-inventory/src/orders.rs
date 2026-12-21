@@ -75,6 +75,9 @@ pub struct Line {
     pub received: Decimal,
     pub for_ref_type: Option<RefType>,
     pub for_ref_id: Option<Uuid>,
+    /// What it's bought for, by name: the ticket's reference and title, or
+    /// the project's or sales order's name.
+    pub for_ref_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
@@ -184,7 +187,13 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> InventoryResult<Order> {
         .ok_or(InventoryError::NotFound)?;
     o.lines = sqlx::query_as(
         "SELECT x.id, x.item_id, i.tracking, x.sku, x.name, x.quantity, x.unit_cost, \
-                round(x.quantity * x.unit_cost, 2) AS total, x.received, x.for_ref_type, x.for_ref_id \
+                round(x.quantity * x.unit_cost, 2) AS total, x.received, x.for_ref_type, x.for_ref_id, \
+                CASE x.for_ref_type \
+                  WHEN 'ticket' THEN (SELECT t.number_prefix || '-' || t.number || ' ' || t.title \
+                                        FROM sd_tickets t WHERE t.id = x.for_ref_id) \
+                  WHEN 'project' THEN (SELECT p.name FROM prj_projects p WHERE p.id = x.for_ref_id) \
+                  WHEN 'sales_order' THEN (SELECT s.title FROM sales_orders s WHERE s.id = x.for_ref_id) \
+                END AS for_ref_name \
            FROM procurement_order_lines x LEFT JOIN inventory_items i ON i.id = x.item_id \
           WHERE x.order_id = $1 ORDER BY x.position",
     )

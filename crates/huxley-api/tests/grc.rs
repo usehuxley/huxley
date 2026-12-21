@@ -2391,6 +2391,47 @@ async fn policies_are_published_and_attested() {
         .await;
     assert_eq!(again["asked"], 0, "already asked");
 
+    // A team: its members are asked (the tech already was), not its name.
+    let lead_email = user(&s.pools, Some(("technician", s.provider))).await;
+    let team = Uuid::now_v7();
+    {
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        sqlx::query("INSERT INTO teams (id, name) VALUES ($1, 'Policy readers')")
+            .bind(team)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO team_members (team_id, user_id) \
+             SELECT $1, id FROM users WHERE email IN ($2, $3)",
+        )
+        .bind(team)
+        .bind(&lead_email)
+        .bind(&tech_email)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let by_team = s
+        .ok(
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/attestations"),
+            Some(json!({ "teamIds": [team] })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(by_team["asked"], 1, "only the lead is new");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/grc/policies/{id}/attestations"),
+            Some(json!({ "teamIds": [Uuid::now_v7()] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
     let (_, to_read) = s.call(&pat, "GET", "/api/portal/v1/policies", None).await;
     let mine = &to_read[0];
     assert!(
@@ -2449,7 +2490,7 @@ async fn policies_are_published_and_attested() {
             now["attestationsRequested"].as_i64(),
             now["attestationsDone"].as_i64()
         ),
-        (Some(2), Some(2))
+        (Some(3), Some(2))
     );
 
     // A revision is a new draft; the published one stays until it's replaced.

@@ -241,8 +241,8 @@ pub struct UsageParams {
     pub from: Option<String>,
     /// `YYYY-MM-DD` (default: the end of this month).
     pub to: Option<String>,
-    /// Only time on approved timesheets (default: the timesheet setting
-    /// "bill only approved time").
+    /// Only time on approved timesheets (default: the billing setting
+    /// "bill only time on approved timesheets" that applies to the client).
     #[serde(rename = "approvedOnly")]
     pub approved_only: Option<bool>,
 }
@@ -285,13 +285,17 @@ pub async fn agreement_usage(
         scoped(&state, &OrgScope::System, async |tx| {
             let approved_only = match params.approved_only {
                 Some(only) => only,
-                None => {
-                    sqlx::query_scalar(
-                        "SELECT bill_approved_only FROM wf_timesheet_settings WHERE id = 1",
-                    )
-                    .fetch_one(&mut *tx)
-                    .await?
-                }
+                // The client's billing settings (its nearest provider's),
+                // as invoicing reads them (huxley_billing::settings).
+                None => sqlx::query_scalar(
+                    "SELECT b.approved_time_only FROM billing_settings b \
+                       JOIN organizations bo ON bo.id = b.org_id JOIN organizations c ON c.id = $1 \
+                      WHERE bo.path @> c.path ORDER BY nlevel(bo.path) DESC LIMIT 1",
+                )
+                .bind(org)
+                .fetch_optional(&mut *tx)
+                .await?
+                .unwrap_or(false),
             };
             coverage::usage(tx, id, from, to, approved_only).await
         })

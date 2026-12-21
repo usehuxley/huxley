@@ -30,8 +30,8 @@
 
 	let { data, form }: Pick<PageProps, 'data' | 'form'> = $props();
 
-	// Agreements, the portal, health and actions are a client's; a provider
-	// has its users instead.
+	// The portal, health and actions are a client's; a provider has its users
+	// instead. Both have agreements.
 	let isClient = $derived(data.kind === 'client');
 	let noun = $derived(isClient ? 'Client' : 'Provider');
 	let listHref = $derived(isClient ? resolve('/(app)/clients') : resolve('/(app)/providers'));
@@ -523,6 +523,7 @@
 					slaPolicies={data.slaPolicies}
 					canManage={data.canManageAgreements}
 					canSign={data.canSignAgreements}
+					provider={!isClient}
 					errors={form && 'agreement' in form && form.agreement && 'errors' in form.agreement
 						? (form.agreement.errors ?? {})
 						: {}}

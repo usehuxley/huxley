@@ -72,6 +72,14 @@
 
 	{#snippet actions()}
 		{#if canManage}
+			<Button href={resolve('/(app)/widget-layouts/[place]', { place: 'home' })}>
+				Home Page Widgets
+			</Button>
+			{#if data.user.activeModules.includes('portal')}
+				<Button href={resolve('/(app)/widget-layouts/[place]', { place: 'portal' })}>
+					Portal Home Widgets
+				</Button>
+			{/if}
 			<Button variant="primary" onclick={() => (creating = true)}>
 				<Plus size={15} /> New Widget
 			</Button>
