@@ -432,17 +432,18 @@
 						<Merge size={15} /> Merge
 					</Button>
 				{/if}
-				<Button
-					size="sm"
-					variant="secondary"
-					href="{resolve('/(app)/tickets/[id]', { id: ticket.id })}/pdf"
-				>
-					<Download size={15} /> PDF
-				</Button>
 			{/if}
 			<!-- Its own permissions (ticket:escalate, or ticket:write to ask), not
 			     ticket:write alone: it shows only what the API allows. -->
 			<EscalateButton escalation={data.escalation} reference={ticket.reference} />
+			<!-- Anyone who can read the ticket may download it (ticket:read). -->
+			<Button
+				size="sm"
+				variant="secondary"
+				href="{resolve('/(app)/tickets/[id]', { id: ticket.id })}/pdf"
+			>
+				<Download size={15} /> PDF
+			</Button>
 			<button
 				type="button"
 				class="grid size-9 place-items-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg"

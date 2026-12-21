@@ -204,7 +204,7 @@ The **Actions** card lists the tasks your team has automated for tickets, such a
 
 ### Download a ticket as a PDF
 
-Click **PDF** in the top bar. The PDF holds the ticket's details and its public conversation, with your brand at the top. Your administrators can change how it looks; see [Reports](reports.md#record-pdfs).
+Click **PDF** in the top bar. Anyone who can view the ticket can download it. The PDF holds the ticket's details and its public conversation, with your brand at the top. Your administrators can change how it looks; see [Reports](reports.md#record-pdfs).
 
 ### Ask the assistant
 

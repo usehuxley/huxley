@@ -2942,8 +2942,13 @@ pub struct Announcement {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Notification {
-    /// Who: `user:<id>`, `team:<id>`, `role:<key>`, or a list of those.
+    /// Who: `user:<id>`, `team:<id>`, `role:<key>`, `account_team:<role
+    /// name>` (the client's account team in that role), or a list of those.
     pub to: Value,
+    /// Who to notify instead when `to` finds no one, e.g. `role:admin` for
+    /// a client without an account manager. The same forms as `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Value>,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,

@@ -6,7 +6,9 @@ metadata:
   description: >-
     When a client's messages over the last 30 days are clearly more negative
     than the 60 days before (found by the daily client health score), tells
-    everyone with the Administrator role there (or above), with examples.
+    the client's account managers (from its account team), with examples.
+    Without an account manager, tells everyone with the Administrator role
+    there (or above).
 spec:
   triggers:
     - type: event
@@ -15,7 +17,8 @@ spec:
     - id: tell
       type: core.notify
       with:
-        to: role:admin
+        to: account_team:Account Manager
+        fallback: role:admin
         title: "{{ inputs.name }}'s messages are turning negative ({{ inputs.previous }} → {{ inputs.recent }})"
         message: "{{ inputs.explanations | join('; ') if inputs.explanations else 'No single message stands out.' }}"
         url: "/clients/{{ trigger.subject_id }}"

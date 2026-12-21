@@ -3454,6 +3454,11 @@ export interface Notification {
 	 */
 	exclude?: unknown;
 	/**
+	 * Who to notify instead when `to` finds no one, e.g. `role:admin` for
+	 * a client without an account manager. The same forms as `to`.
+	 */
+	fallback?: unknown;
+	/**
 	 * The kind of notification, for people's channel preferences:
 	 * `workflow.notification` (the default), `ticket.assigned`,
 	 * `ticket.replied` or `ticket.sla`.
@@ -3462,7 +3467,8 @@ export interface Notification {
 	message?: string | null;
 	title: string;
 	/**
-	 * Who: `user:<id>`, `team:<id>`, `role:<key>`, or a list of those.
+	 * Who: `user:<id>`, `team:<id>`, `role:<key>`, `account_team:<role
+	 * name>` (the client's account team in that role), or a list of those.
 	 */
 	to: unknown;
 	/**
