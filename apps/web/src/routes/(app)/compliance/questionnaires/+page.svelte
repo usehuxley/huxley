@@ -72,7 +72,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={adding} title="Start a questionnaire">
+<Dialog bind:open={adding} title="Start a Questionnaire">
 	<form
 		id="questionnaire-form"
 		method="POST"

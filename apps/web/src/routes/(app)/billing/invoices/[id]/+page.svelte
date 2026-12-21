@@ -388,7 +388,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={holdOpen} title="Hold the invoice">
+<Dialog bind:open={holdOpen} title="Hold the Invoice">
 	<form
 		id="hold-form"
 		method="POST"
@@ -407,7 +407,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={creditOpen} title="Credit memo">
+<Dialog bind:open={creditOpen} title="Credit Memo">
 	<form
 		id="credit-form"
 		method="POST"

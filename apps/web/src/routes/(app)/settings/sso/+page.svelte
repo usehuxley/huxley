@@ -11,11 +11,11 @@
 	let errors = $derived(form?.errors ?? {});
 </script>
 
-<PageTitle title="Single sign-on · Settings" />
+<PageTitle title="Single Sign-On · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card
-		title="Identity providers"
+		title="Identity Providers"
 		description="Let people sign in with Microsoft Entra ID, Google, Okta, or another OpenID Connect provider."
 	>
 		{#snippet actions()}
@@ -51,7 +51,7 @@
 
 	{#if adding || form?.errors}
 		<Card
-			title="Add an identity provider"
+			title="Add an Identity Provider"
 			description="Register this redirect URI with the provider: {data.redirectUri}"
 		>
 			<form method="POST" action="?/create" use:enhance>

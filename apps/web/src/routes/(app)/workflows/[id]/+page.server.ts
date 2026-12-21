@@ -31,7 +31,7 @@ export const load: PageServerLoad = async (event) => {
 	const accounts = user.grantedPermissions.includes('service_account:manage')
 		? ((await client.GET('/api/v1/service-accounts')).data ?? [])
 		: [];
-	// Standing approvals for the Huxley agent: only for workflows that run
+	// Standing approvals for the Huxley Agent: only for workflows that run
 	// scripts on devices, for people who may run them (agent:run).
 	const runsScripts = JSON.stringify(workflow.data.draft ?? {}).includes('core.agent.run_script');
 	const standing =

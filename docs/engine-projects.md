@@ -86,7 +86,7 @@ If no AI provider is set up, the tab says so; with permission to manage AI (`ai:
 The **Pack** tab turns the project, and everything it needs, into a [pack](packs.md) you can install elsewhere.
 
 1. Open the project's **Pack** tab.
-2. Check **Pack details**: **Pack key** (to start, the organization's name and the project's key, such as `contoso/new-starters`), **Pack name**, **Version** (`0.1.0` to start), **Publisher** and **Description**.
+2. Check **Pack Details**: **Pack key** (to start, the organization's name and the project's key, such as `contoso/new-starters`), **Pack name**, **Version** (`0.1.0` to start), **Publisher** and **Description**.
 3. Look through the items listed by kind, and tick or untick what goes in (see [Making a pack of a project](#making-a-pack-of-a-project)).
 4. Read **Before you download**: it lists what the installer will need, such as missing items, built-in packs and the variables to set.
 5. Leave **Include project and knowledge pages** ticked to carry the project and its pages, or untick it for the items alone.
@@ -133,7 +133,7 @@ An item a pack installed starts unticked: the installer can install that pack in
 
 **Before you download** lists what the installer will need: missing items, built-in packs, items of an organization above, items something ticked needs that you unticked, and the variables the workflows and snippets read (`vars.…` and `secrets.…`, names only, never their values), which the installing organization must set. Kinds you can't view aren't listed, only counted.
 
-**Download Pack** exports what's ticked, as **Settings → Packs → Export a pack** does: workflows as their drafts, datasets as their columns (not their rows), and never connections or secrets. The pack isn't signed. With **Include project and knowledge pages**, installing puts the items in a project with the same key (see [In Git sync and packs](#in-git-sync-and-packs)).
+**Download Pack** exports what's ticked, as **Settings → Packs → Export a Pack** does: workflows as their drafts, datasets as their columns (not their rows), and never connections or secrets. The pack isn't signed. With **Include project and knowledge pages**, installing puts the items in a project with the same key (see [In Git sync and packs](#in-git-sync-and-packs)).
 
 ### In Git sync and packs
 

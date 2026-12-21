@@ -72,7 +72,7 @@ fn business_routes() -> Router<AppState> {
 }
 
 /// Instance administration: data retention, audit streaming, upload
-/// scanning and the Huxley agent.
+/// scanning and the Huxley Agent.
 fn platform_routes() -> Router<AppState> {
     Router::new()
         .nest(

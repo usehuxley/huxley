@@ -35,12 +35,12 @@
 	}
 </script>
 
-<PageTitle title="Audit log · Settings" />
+<PageTitle title="Audit Log · Settings" />
 
 <section class="rounded-card border border-border bg-surface">
 	<header class="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
 		<ShieldCheck size={18} class="text-fg-muted" />
-		<h2 class="text-sm font-semibold text-fg">Audit log</h2>
+		<h2 class="text-sm font-semibold text-fg">Audit Log</h2>
 		<p class="text-sm text-fg-muted">Append-only and tamper-evident.</p>
 		<form method="GET" class="ml-auto flex gap-2">
 			<label for="audit-action" class="sr-only">Filter by action prefix</label>

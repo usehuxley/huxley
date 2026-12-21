@@ -273,7 +273,7 @@ fn read_line(prompt: &str) -> anyhow::Result<String> {
 fn approver(state: &Json) -> anyhow::Result<(String, Wrapped)> {
     let me = state.get("me").filter(|m| !m.is_null()).ok_or_else(|| {
         anyhow::anyhow!(
-            "you aren't an approver at this provider: enrol in Settings → Huxley agent first"
+            "you aren't an approver at this provider: enrol in Settings → Huxley Agent first"
         )
     })?;
     Ok((

@@ -183,7 +183,7 @@ spec:
 
 		// Renamed from the title, at once; where it's offered stays.
 		await page.getByRole('button', { name: 'Rename or describe the form' }).click();
-		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		const rename = page.getByRole('dialog', { name: 'Name and Description' });
 		await rename.getByLabel('Name').fill(`${formName} v2`);
 		await rename.getByLabel('Description').fill('For new starters.');
 		await rename.getByRole('button', { name: 'Save' }).click();

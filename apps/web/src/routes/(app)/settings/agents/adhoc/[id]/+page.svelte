@@ -67,7 +67,7 @@
 	let open = $state<string | null>(null);
 </script>
 
-<PageTitle title={`${run.title} · Ad-hoc scripts`} />
+<PageTitle title={`${run.title} · Ad-Hoc Scripts`} />
 
 <div class="flex flex-col gap-6">
 	<header>
@@ -91,7 +91,7 @@
 		<p class="text-sm text-fg" role="status">{form.message}</p>
 	{/if}
 
-	<Card title="What approvers sign">
+	<Card title="What Approvers Sign">
 		<div class="flex flex-col gap-3 text-sm">
 			<pre
 				class="max-h-96 overflow-auto rounded-control bg-surface-sunken p-3 font-mono text-xs"

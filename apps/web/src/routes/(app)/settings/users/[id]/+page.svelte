@@ -213,7 +213,7 @@
 
 	{#if data.effective}
 		<Card
-			title="Effective permissions"
+			title="Effective Permissions"
 			description="What this person can do at an organization, and which roles give it."
 		>
 			<form method="GET" class="mb-4 flex items-end gap-2" data-sveltekit-keepfocus>
@@ -257,7 +257,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={renaming} title="Edit name" description={data.person.email}>
+<Dialog bind:open={renaming} title="Edit Name" description={data.person.email}>
 	<form method="POST" action="?/rename" use:enhance={notify} class="flex flex-col gap-4">
 		<Field
 			label="Name"

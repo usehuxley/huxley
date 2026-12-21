@@ -160,7 +160,7 @@ test.describe('projects', () => {
 		await page.getByLabel('Change', { exact: true }).fill(`Extra site ${stamp}`);
 		await page.getByLabel('Hours (+/−)').fill('4');
 		await page.getByRole('button', { name: 'Draft Scope Change' }).click();
-		const scope = page.getByRole('list', { name: 'Scope changes' });
+		const scope = page.getByRole('list', { name: 'Scope Changes' });
 		await expect(scope.getByRole('listitem')).toContainText('Draft');
 		await page.getByRole('button', { name: 'Submit scope change 1' }).click();
 		await expect(scope.getByRole('listitem')).toContainText('Waiting for the client');

@@ -15,7 +15,7 @@
 	} = $props();
 </script>
 
-<Dialog bind:open title="Submit for publishing">
+<Dialog bind:open title="Submit for Publishing">
 	<form
 		method="POST"
 		action="?/submit"

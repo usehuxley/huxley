@@ -67,11 +67,11 @@
 	</ul>
 {/snippet}
 
-<PageTitle title="My activities · Sales" />
+<PageTitle title="My Activities · Sales" />
 
 <div class="flex flex-col gap-5">
 	<div>
-		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">My activities</h1>
+		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">My Activities</h1>
 		<p class="mt-1 text-sm text-fg-subtle">Your sales tasks and meetings, soonest first.</p>
 	</div>
 	{#if data.open.length === 0}
@@ -82,9 +82,9 @@
 	{:else}
 		{#if overdue.length}<Card title="Overdue">{@render list(overdue, 'Overdue')}</Card>{/if}
 		{#if today.length}<Card title="Today">{@render list(today, 'Today')}</Card>{/if}
-		{#if later.length}<Card title="Coming up">{@render list(later, 'Coming up')}</Card>{/if}
+		{#if later.length}<Card title="Coming Up">{@render list(later, 'Coming up')}</Card>{/if}
 	{/if}
 	{#if data.recent.length}
-		<Card title="Done lately">{@render list(data.recent, 'Done lately')}</Card>
+		<Card title="Done Lately">{@render list(data.recent, 'Done lately')}</Card>
 	{/if}
 </div>

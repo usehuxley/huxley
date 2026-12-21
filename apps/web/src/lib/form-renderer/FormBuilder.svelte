@@ -204,7 +204,7 @@
 						type="button"
 						variant="ghost"
 						size="sm"
-						aria-label="Move up"
+						aria-label="Move Up"
 						disabled={i === 0}
 						onclick={() => move(i, -1)}
 					>
@@ -214,7 +214,7 @@
 						type="button"
 						variant="ghost"
 						size="sm"
-						aria-label="Move down"
+						aria-label="Move Down"
 						disabled={i === fields.length - 1}
 						onclick={() => move(i, 1)}
 					>

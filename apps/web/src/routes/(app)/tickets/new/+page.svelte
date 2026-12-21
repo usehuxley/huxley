@@ -39,12 +39,12 @@
 	let t = $derived(data.template);
 </script>
 
-<PageTitle title="New ticket" />
+<PageTitle title="New Ticket" />
 
 <div class="flex flex-col gap-6">
 	<div>
 		<a href={resolve('/(app)/tickets')} class="text-sm text-fg-muted hover:text-fg">← Tickets</a>
-		<h1 class="mt-2 text-2xl font-semibold text-fg">New ticket</h1>
+		<h1 class="mt-2 text-2xl font-semibold text-fg">New Ticket</h1>
 	</div>
 
 	<Card>

@@ -11,11 +11,11 @@
 	let urgent = $derived(Object.values(work.attention).filter((why) => why !== 'new').length);
 </script>
 
-<PageTitle title="My work" />
+<PageTitle title="My Work" />
 
 <div class="flex flex-col gap-6">
 	<div>
-		<h1 class="text-2xl font-semibold text-fg">My work</h1>
+		<h1 class="text-2xl font-semibold text-fg">My Work</h1>
 		<p class="mt-1 text-fg-muted">
 			{work.mine.length === 0
 				? 'Nothing assigned to you.'
@@ -24,7 +24,7 @@
 	</div>
 
 	<Card
-		title="Assigned to me"
+		title="Assigned to Me"
 		description="What needs attention first: missed SLAs, replies, then what's due."
 	>
 		{#if work.mine.length === 0}
@@ -35,7 +35,7 @@
 	</Card>
 
 	{#if work.team.length > 0}
-		<Card title="My teams" description="Assigned to a team you're in, but to nobody in it yet.">
+		<Card title="My Teams" description="Assigned to a team you're in, but to nobody in it yet.">
 			<TicketRows tickets={work.team} label="My teams" showAssignee />
 		</Card>
 	{/if}

@@ -76,7 +76,7 @@ The built-in templates include:
 - **Form that runs a script**: a form whose answers become a library script's parameters.
 - **Approve, then call an API**: a webhook, an approval, then an HTTP request.
 - **Scheduled health check**: calls a web address on a schedule and alerts when it fails.
-- **Compliance tests** for Microsoft 365, Entra ID, Intune and the Huxley agent, such as *MFA is enforced in Entra ID*, for [Compliance](compliance.md) control tests.
+- **Compliance tests** for Microsoft 365, Entra ID, Intune and the Huxley Agent, such as *MFA is enforced in Entra ID*, for [Compliance](compliance.md) control tests.
 
 Pick one, give the workflow a **Name** and **Key**, pick its **Organization**, fill in what the template asks for (such as who to tell or which script to run) and click **Create Draft**. You get a draft, plus the template's form if it has one, to review and publish. Using a template needs Edit workflows (`workflow:write`), and Manage forms (`form:manage`) if it includes a form.
 
@@ -134,7 +134,7 @@ An added handler with no steps has a remove button. See [Completion handlers](#c
 
 ### Choose what starts it
 
-Click **Start** at the top of the canvas. The side panel, **What starts this workflow**, lists its triggers.
+Click **Start** at the top of the canvas. The side panel, **What Starts This Workflow**, lists its triggers.
 
 1. Under **Add a trigger**, choose a type: **Manual**, **Schedule**, **Webhook**, **Event**, **Poll**, **Integration event**, **Form** or **MCP tool**.
 2. Fill in its settings, for example a schedule's **Cron** or **Interval**, or a form's **Form key**.
@@ -283,7 +283,7 @@ Deleting is refused while something still relies on the workflow, and Huxley lis
 
 ## Scripts in workflows
 
-The **Run script** step runs a PowerShell, Python or JavaScript script from **Engine → Scripts** on one of your [runners](runners.md), in a sandbox. The **Run a script on devices** step runs an approved script on computers with the [Huxley agent](agents.md). See [Scripts and runners](runners.md) for writing scripts and setting up runners.
+The **Run script** step runs a PowerShell, Python or JavaScript script from **Engine → Scripts** on one of your [runners](runners.md), in a sandbox. The **Run a script on devices** step runs an approved script on computers with the [Huxley Agent](agents.md). See [Scripts and runners](runners.md) for writing scripts and setting up runners.
 
 ## Reference
 
@@ -364,7 +364,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **GraphQL request** | `graphql.request` | Query or change data through a GraphQL API. |  |
 | **Run script** | `script` | Run a library script in a sandboxed runner. |  |
 | **Send email** | `core.email` | Email any address through the instance’s mail server. |  |
-| **Run a script on devices** | `core.agent.run_script` | Run an approved library script on Huxley agent devices (up to 25, of one client) and wait for each to finish. Each device checks the approvals and the policy itself. |  |
+| **Run a script on devices** | `core.agent.run_script` | Run an approved library script on Huxley Agent devices (up to 25, of one client) and wait for each to finish. Each device checks the approvals and the policy itself. |  |
 | **Ask how it went** | `core.csat.survey` | Ask a resolved ticket’s requester to rate it (by email with one-click links, and in the portal), unless their company opted out or sampling leaves it out. | Client experience |
 | **Ask the net promoter question** | `core.nps.send` | Ask contacts here and below who raised a ticket lately (and weren’t asked lately) how likely they are to recommend you, by email and in the portal. | Client experience |
 | **Decide a change** | `core.change.decide` | Record whether a submitted change is approved or rejected, by whom, and why. | Service desk |
@@ -429,10 +429,10 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Fetch mail** | `core.mail.fetch` | Fetch new mail from IMAP and Microsoft 365 mailboxes; each new message raises email.received. | Service desk |
 | **Embed tickets** | `core.ticket.embed` | Embed new and changed tickets with the embeddings provider, so they can be searched by meaning. | Service desk |
 | **Sync assets** | `core.asset.sync` | Run a dataset → asset mapping: rows become assets, matched and kept up to date. | Assets |
-| **Get a device task** | `core.agent.get_task` | A Huxley agent task: its status, exit code and output. |  |
-| **List devices** | `core.agent.list_devices` | Huxley agent devices in this organization and below. |  |
-| **Get a device’s inventory** | `core.agent.get_inventory` | Hardware, OS, disks, network and software a Huxley agent device last reported. |  |
-| **Get agent evidence** | `core.agent.get_evidence` | For GRC control tests and audits: the Huxley agent signing root, signed policy rules, the organization’s controls, approvers, devices, and what ran with who approved it. |  |
+| **Get a device task** | `core.agent.get_task` | A Huxley Agent task: its status, exit code and output. |  |
+| **List devices** | `core.agent.list_devices` | Huxley Agent devices in this organization and below. |  |
+| **Get a device’s inventory** | `core.agent.get_inventory` | Hardware, OS, disks, network and software a Huxley Agent device last reported. |  |
+| **Get agent evidence** | `core.agent.get_evidence` | For GRC control tests and audits: the Huxley Agent signing root, signed policy rules, the organization’s controls, approvers, devices, and what ran with who approved it. |  |
 | **Record a warranty** | `core.asset.set_warranty` | Record a warranty a vendor lookup found for an asset; the same reference is updated, not repeated. | Assets |
 | **Embed articles** | `core.kb.embed` | Embed newly published knowledge base articles, so they can be searched by meaning and suggested on tickets. | Knowledge base |
 | **Read a knowledge template** | `core.kb.template` | A knowledge template by key (here or the nearest organization above), for an AI step to write to. found is false if there is none. | Knowledge base |
@@ -582,13 +582,13 @@ These need the [Service desk](servicedesk.md) module.
 | `core.advisory.record_check` | Keeps what an automatic check found about a client's (`org_id`) alignment with a standard (`standard`): `aligned`, `summary`, `data`. A drift to misaligned raises `standard.misaligned` (see [Advisory](advisory.md)). |
 | `core.advisory.reviews_due` | Creates the next QBR, EBR or security review for clients whose tier's cadence says one is due, and finds overdue action items. |
 
-#### Assets and the Huxley agent
+#### Assets and the Huxley Agent
 
 | Type | Settings and output |
 |---|---|
 | `core.asset.sync` | Runs dataset → asset mapping rules: `mapping_id` for one rule, or `dataset` (a key) for every rule on it that's on. Rows become assets, matched and kept up to date. Put it after the step that fills the dataset. Output: `{ rows, created, updated, unchanged, skipped, problems }`. Needs [Assets](assets.md). |
 | `core.asset.set_warranty` | Records a warranty a lookup found for an asset: `asset_id`, `source` (e.g. `dell`), `ends_on` (`YYYY-MM-DD`), and optionally `starts_on`, `kind` (`manufacturer`, `extended`, `support`, `other`), `provider`, `reference`, `notes`. The same lookup and reference updates the warranty rather than adding another. |
-| `core.agent.list_devices` | [Huxley agent](agents.md) devices in the run's organization and below, optionally by `status` (`active`, `pending`, `quarantined`, `revoked`) and `os` (`windows`, `macos`, `linux`). |
+| `core.agent.list_devices` | [Huxley Agent](agents.md) devices in the run's organization and below, optionally by `status` (`active`, `pending`, `quarantined`, `revoked`) and `os` (`windows`, `macos`, `linux`). |
 | `core.agent.run_script` | Runs an approved library `script` on agent `devices` (a list of ids, up to 25, of one client) with `parameters`, and by default (`wait`) waits for each to finish. `secrets` maps each of the script's secrets to a vault item's id; only the ids pass through the workflow ([details](agents.md#give-a-script-secrets-from-the-vault)). `timeout_secs`; `expires_in_minutes` is how long an offline device may still start it. Each device checks the approvals and its policy itself. |
 | `core.agent.get_task` | An agent task (`task_id`): its status, exit code and output. |
 | `core.agent.get_inventory` | The hardware, OS, disks, network and software a device (`device_id`) last reported. |

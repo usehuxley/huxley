@@ -12,7 +12,7 @@ export const load: PageServerLoad = async (event) => {
 			? client.GET('/api/portal/v1/agents/approvals').then((r) => r.data ?? null)
 			: Promise.resolve(null)
 	]);
-	if (!data) error(response.status === 503 ? 503 : 404, 'The Huxley agent isn’t available.');
+	if (!data) error(response.status === 503 ? 503 : 404, 'The Huxley Agent isn’t available.');
 	return { agents: data, runs: runs.data ?? [], approvals };
 };
 

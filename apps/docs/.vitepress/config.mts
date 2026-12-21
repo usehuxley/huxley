@@ -139,7 +139,7 @@ export default defineConfig({
 					{ text: 'Security', link: '/security' },
 					{ text: 'Provisioning (SCIM)', link: '/scim' },
 					{ text: 'Themes and branding', link: '/theming' },
-					{ text: 'Huxley agent', link: '/agents' },
+					{ text: 'Huxley Agent', link: '/agents' },
 					{ text: 'Malware scanning', link: '/attachment-scanning' }
 				]
 			},

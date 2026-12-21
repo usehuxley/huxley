@@ -32,7 +32,7 @@ function shown(field: string, value: unknown): string {
 
 /**
  * One line describing an activity entry, e.g. "changed the status from New
- * to In progress". `statusName` turns a status key into its name.
+ * to In Progress". `statusName` turns a status key into its name.
  */
 export function describe(
 	kind: string,

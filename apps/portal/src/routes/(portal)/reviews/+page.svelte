@@ -6,10 +6,10 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Business reviews</title></svelte:head>
+<svelte:head><title>Business Reviews</title></svelte:head>
 
 <div class="mx-auto flex max-w-4xl flex-col gap-4">
-	<h1 class="text-2xl font-semibold text-fg">Business reviews</h1>
+	<h1 class="text-2xl font-semibold text-fg">Business Reviews</h1>
 	<Card>
 		{#if data.reviews.length === 0}
 			<EmptyState

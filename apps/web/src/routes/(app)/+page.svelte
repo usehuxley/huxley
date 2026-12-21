@@ -124,7 +124,7 @@
 	<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
 		<div class="flex min-w-0 flex-col gap-4">
 			{#if data.work}
-				<Card title="Needs you now">
+				<Card title="Needs You Now">
 					{#snippet actions()}
 						<a
 							href={resolve('/(app)/my-work')}
@@ -167,7 +167,7 @@
 			{/if}
 
 			{#if data.approvals.length > 0}
-				<Card title="Waiting on your approval">
+				<Card title="Waiting on Your Approval">
 					<ul class="-mx-5 -my-4 divide-y divide-border" aria-label="Waiting on your approval">
 						{#each data.approvals as a (a.id)}
 							<li>
@@ -192,7 +192,7 @@
 			{/if}
 
 			{#if !data.work}
-				<Card title="Get started" description="Where to go first.">
+				<Card title="Get Started" description="Where to go first.">
 					<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Get started">
 						{#each START as item (item.href)}
 							<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
@@ -209,7 +209,7 @@
 		</div>
 
 		<div class="flex min-w-0 flex-col gap-4">
-			<Card title="Runs you started">
+			<Card title="Runs You Started">
 				{#if data.runs.length === 0}
 					<p class="text-sm text-fg-muted">
 						None lately. Actions you run, and workflows you start, show here.

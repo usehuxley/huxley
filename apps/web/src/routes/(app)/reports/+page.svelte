@@ -121,7 +121,7 @@
 	{#snippet emptyIcon()}<FileChartColumn size={20} />{/snippet}
 </ItemList>
 
-<Dialog bind:open={creating} title="New report">
+<Dialog bind:open={creating} title="New Report">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
 		<NameKeyFields />
 		<Field

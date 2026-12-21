@@ -72,7 +72,7 @@ Approval is an ordinary workflow, so you can change the policy there: by risk, t
 - **Planned changes:** the changes in the next four weeks, by day, with their risk and state.
 - **Freeze windows:** periods when no normal changes may happen (emergencies still can), such as month-end or a client's busy season.
 
-**To add a freeze** (you need `servicedesk:configure`): under **Freeze windows**, give it a **Name**, choose who it's **For** (an organization), set **From** and **To**, and click **Add Freeze**. A freeze applies to the organization you chose and those below it. The remove button next to a freeze deletes it.
+**To add a freeze** (you need `servicedesk:configure`): under **Freeze Windows**, give it a **Name**, choose who it's **For** (an organization), set **From** and **To**, and click **Add Freeze**. A freeze applies to the organization you chose and those below it. The remove button next to a freeze deletes it.
 
 <Screenshot alt="Desk → Changes: the Planned changes calendar for the next four weeks with changes listed by day and their risk badges, and the Freeze windows card with one freeze and the Add Freeze form" />
 

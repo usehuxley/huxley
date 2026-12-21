@@ -66,7 +66,7 @@ test.describe('scripts', () => {
 
 		// Renamed from the title, at once.
 		await page.getByRole('button', { name: 'Rename or describe the script' }).click();
-		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		const rename = page.getByRole('dialog', { name: 'Name and Description' });
 		await rename.getByLabel('Name').fill(`${name} v2`);
 		await rename.getByLabel('Description').fill('Says hello.');
 		await rename.getByRole('button', { name: 'Save' }).click();

@@ -147,7 +147,7 @@ test.describe('service desk', () => {
 		await expect(page.getByText(/Follows the default/)).toBeVisible();
 		const card = page
 			.locator('section')
-			.filter({ has: page.getByRole('heading', { name: 'SLA policy', exact: true }) });
+			.filter({ has: page.getByRole('heading', { name: 'SLA Policy', exact: true }) });
 		await card.getByLabel('Policy').selectOption({ label: policy });
 		await card.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('SLA policy set.')).toBeVisible();

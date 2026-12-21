@@ -27,7 +27,7 @@ test.describe('my time', () => {
 		const note = `Intune course ${Date.now().toString(36)}`;
 		await signIn(page);
 		await openFromMenu(page, 'My Time');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('My time');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('My Time');
 
 		// The timer fills the time spent (at least a minute).
 		await expect(async () => {

@@ -4,9 +4,9 @@ import { describe } from './activity';
 group('ticket activity', () => {
 	it('describes each kind', () => {
 		expect(describe('created', { title: 'x' })).toBe('created the ticket');
-		const names: Record<string, string> = { new: 'New', in_progress: 'In progress' };
+		const names: Record<string, string> = { new: 'New', in_progress: 'In Progress' };
 		expect(describe('status', { from: 'new', to: 'in_progress' }, (k) => names[k])).toBe(
-			'changed the status from New to In progress'
+			'changed the status from New to In Progress'
 		);
 		expect(describe('note', { kind: 'internal' })).toBe('added an internal note');
 		expect(describe('link', { linked: 'T-2', as: 'parent' })).toBe('made T-2 its parent');

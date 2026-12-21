@@ -67,12 +67,12 @@ test.describe('linked and merged tickets', () => {
 		await page.getByLabel('Link as').selectOption('parent');
 		await page.getByRole('button', { name: 'Link', exact: true }).click();
 		await expect(page.getByText('Linked.', { exact: true })).toBeVisible();
-		const linked = page.getByRole('list', { name: 'Linked tickets' });
+		const linked = page.getByRole('list', { name: 'Linked Tickets' });
 		await expect(linked).toContainText(`Parent`);
 		await expect(linked).toContainText(outage.reference);
 		// And the outage shows it as a child.
 		await linked.getByRole('link', { name: new RegExp(outage.reference) }).click();
-		await expect(page.getByRole('list', { name: 'Linked tickets' })).toContainText('Child');
+		await expect(page.getByRole('list', { name: 'Linked Tickets' })).toContainText('Child');
 
 		// The duplicate is merged into the symptom: we land there.
 		await page.goto(`/tickets/${dup.id}`);

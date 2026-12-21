@@ -8,7 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<AuthShell title="Choose a password">
+<AuthShell title="Choose a Password">
 	<form method="POST" class="flex flex-col gap-4" use:enhance>
 		{#if form?.message}<p role="alert" class="text-sm text-danger">{form.message}</p>{/if}
 		<input type="hidden" name="token" value={data.token} />

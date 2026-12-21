@@ -46,7 +46,7 @@ If you leave **Expires** empty, Huxley works it out from the certification's val
 
 ### Set your working hours
 
-1. On your record, under **Working hours**, pick your **Time zone**.
+1. On your record, under **Working Hours**, pick your **Time zone**.
 2. Set your **Hours** for each weekday.
 3. Click **Save Hours**. **Remove Hours** clears them.
 
@@ -54,7 +54,7 @@ Someone without working hours counts as available at any time.
 
 ### Request time off
 
-1. On your record, under **Time off**, click **Request**.
+1. On your record, under **Time Off**, click **Request**.
 2. Fill in **From** and **To (inclusive)**, choose the **Kind** (**Vacation**, **Sick**, **Training** or **Other**) and add a **Note** if you like.
 3. Click **Request**. It shows as **Waiting for approval** until a manager approves or declines it.
 
@@ -88,12 +88,12 @@ Every step is recorded in the timesheet's history and the audit log (**Settings 
 
 ## Approve time off
 
-When someone asks for time off, it shows on **Business → Team → People** under **Time off waiting for approval**.
+When someone asks for time off, it shows on **Business → Team → People** under **Time Off Waiting for Approval**.
 
 1. Click **Review** next to the request. The person's record opens.
-2. Under **Time off**, click **Approve** or **Decline**.
+2. Under **Time Off**, click **Approve** or **Decline**.
 
-When you book time off for someone else (open their record and click **Book** under **Time off**), it's approved straight away.
+When you book time off for someone else (open their record and click **Book** under **Time Off**), it's approved straight away.
 
 **Who sees why.** Others' time off shows only as "Time off", with no kind or note, unless you can see reasons (`time_off_reason:read`) or manage workforce. People always see their own.
 
@@ -117,15 +117,15 @@ Pick a **Team** and click **Show**, or **Everyone**. The arrows move six weeks a
 
 The **Skill Gaps** tab on **Business → Team → People** (`workforce:manage`) shows where your team is thin:
 
-- **What to act on**: one line per finding, most serious first:
+- **What to Act On**: one line per finding, most serious first:
   1. work nobody is qualified for
   2. certifications expiring soon that would leave work with nobody qualified
   3. work only one person can do
   4. recent tickets worked without their requirements
   5. other certifications expiring within 60 days
-- **Who can do the work**: each queue and ticket type with requirements, and who meets all of them.
-- **Work done without its requirements**: of the last 200 tickets resolved in 90 days, which requirements their assignees didn't meet.
-- **Certifications expiring in 60 days**, with the work nobody else is qualified for.
+- **Who Can Do the Work**: each queue and ticket type with requirements, and who meets all of them.
+- **Work Done Without Its Requirements**: of the last 200 tickets resolved in 90 days, which requirements their assignees didn't meet.
+- **Certifications Expiring in 60 Days**, with the work nobody else is qualified for.
 
 The built-in **Skill gaps** pack emails administrators this summary every Monday when there's something in it.
 
@@ -167,7 +167,7 @@ Team leads review their team's timesheets. Go to **Settings → Teams**, open th
 On **Business → Team → Timesheets**, people with `workforce:manage` also see:
 
 - **Settings**: **Periods** (**Weekly** or **Every two weeks**) and **A period starts on** (the first day of a period). Click **Save**. Whether only approved time is billed is set in **Settings → Billing** (**Bill only time on approved timesheets**), which the card links to; it applies to billing runs and [agreement usage](agreements.md) alike. See [Billing settings](billing.md#billing-settings).
-- **Payroll export**: pick **From** and **To** and click **Download CSV**. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays for someone without working hours).
+- **Payroll Export**: pick **From** and **To** and click **Download CSV**. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays for someone without working hours).
 
 The built-in **Timesheet reminders** pack (`huxley/timesheet-reminders`) adds three workflows. Install it and switch on their triggers; you can change their schedules and wording like any workflow:
 

@@ -56,7 +56,7 @@
 	</Card>
 
 	{#if canManage && (creating || form?.message)}
-		<Card title="New role">
+		<Card title="New Role">
 			<form method="POST" action="?/create" class="flex flex-col gap-4" use:enhance>
 				{#if form?.message}<p role="alert" class="text-sm text-danger">{form.message}</p>{/if}
 				<div class="grid gap-4 sm:grid-cols-2">

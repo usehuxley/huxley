@@ -66,7 +66,7 @@ test.describe('studio list', () => {
 		// ⋮ → Rename… changes the name and description.
 		await row.getByRole('button', { name: `Actions for ${project}` }).click();
 		await menu.getByRole('menuitem', { name: 'Rename…' }).click();
-		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		const rename = page.getByRole('dialog', { name: 'Name and Description' });
 		await rename.getByLabel('Name').fill(renamed);
 		await rename.getByRole('button', { name: 'Save' }).click();
 		await expect(rename).toBeHidden();

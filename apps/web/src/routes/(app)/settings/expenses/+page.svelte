@@ -26,7 +26,7 @@
 
 <div class="flex flex-col gap-6">
 	<Card
-		title="Mileage rates"
+		title="Mileage Rates"
 		description="Mileage is the distance times the rate in effect on the day."
 	>
 		<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Mileage rates">

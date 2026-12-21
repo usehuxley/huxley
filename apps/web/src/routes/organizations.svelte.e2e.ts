@@ -95,7 +95,7 @@ test.describe('organization tree', () => {
 		await row(client).focus();
 		await page.keyboard.press('Enter');
 		await expect(page).toHaveURL(new RegExp(`/settings/organizations/${clientId}$`));
-		await expect(page.getByRole('heading', { name: 'Organization settings' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Organization Settings' })).toBeVisible();
 
 		// And so does Open in the row's ⋮ menu.
 		await page.goto('/settings/organizations');

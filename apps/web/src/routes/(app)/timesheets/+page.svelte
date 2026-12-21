@@ -127,7 +127,7 @@
 				</p>
 			{/if}
 		</Card>
-		<Card title="Payroll export" description="Approved time and approved time off, as CSV.">
+		<Card title="Payroll Export" description="Approved time and approved time off, as CSV.">
 			<div class="flex flex-wrap items-end gap-3">
 				<Field label="From" for="pay-from">
 					<Input id="pay-from" type="date" bind:value={payFrom} />

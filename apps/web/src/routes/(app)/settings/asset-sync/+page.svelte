@@ -149,10 +149,10 @@
 		};
 </script>
 
-<PageTitle title="Asset sync · Settings" />
+<PageTitle title="Asset Sync · Settings" />
 
 <Card
-	title="Asset sync"
+	title="Asset Sync"
 	description="Turn a dataset's rows (an RMM's devices, Microsoft 365's tenants) into assets of each row's organization, matched and kept up to date."
 >
 	{#snippet actions()}

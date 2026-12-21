@@ -11,12 +11,12 @@
 		s == null ? 'neutral' : s >= 80 ? 'success' : s >= 60 ? 'warning' : 'danger';
 </script>
 
-<PageTitle title="Compliance overview" />
+<PageTitle title="Compliance Overview" />
 
 <div class="flex flex-col gap-5">
 	<div>
 		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">
-			Compliance overview
+			Compliance Overview
 		</h1>
 		<p class="mt-1 text-sm text-fg-subtle">Posture across programs, and what needs attention.</p>
 	</div>
@@ -45,14 +45,14 @@
 		{/if}
 	</Card>
 	<div class="grid gap-5 lg:grid-cols-2">
-		<WorkList title="Evidence expiring in 30 days" items={o.expiringEvidence} />
+		<WorkList title="Evidence Expiring in 30 Days" items={o.expiringEvidence} />
 		<WorkList
-			title="Findings overdue"
+			title="Findings Overdue"
 			description="POA&M items past their date."
 			items={o.overdueFindings}
 		/>
-		<WorkList title="Risks above appetite" items={o.risksOverAppetite} />
-		<WorkList title="Evidence requests open" items={o.openRequests} />
+		<WorkList title="Risks Above Appetite" items={o.risksOverAppetite} />
+		<WorkList title="Evidence Requests Open" items={o.openRequests} />
 		<WorkList
 			title="Policies"
 			description="Reviews due, or people who haven't read the current version."

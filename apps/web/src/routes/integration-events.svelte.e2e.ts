@@ -94,7 +94,7 @@ test.describe('integration events', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Lab ${suffix}`);
 
 		// No workflow wants it, so once dispatched it's unhandled.
-		const events = page.getByRole('list', { name: 'Received events' });
+		const events = page.getByRole('list', { name: 'Received Events' });
 		await expect(async () => {
 			await page.reload();
 			await expect(events.getByRole('link', { name: /device\.offline/ })).toContainText(
@@ -120,7 +120,7 @@ test.describe('integration events', () => {
 		// Setup: the URL to give the vendor, and the secret on request.
 		await page.getByRole('tab', { name: 'Setup' }).click();
 		await expect(page.getByText(endpoint.path)).toBeVisible();
-		const types = page.getByRole('list', { name: 'Event types' });
+		const types = page.getByRole('list', { name: 'Event Types' });
 		await expect(types).toContainText('device.offline');
 		await expect(types).toContainText('A device stopped checking in.');
 		await page.getByRole('button', { name: 'Show Secret' }).click();

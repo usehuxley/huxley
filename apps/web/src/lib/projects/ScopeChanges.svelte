@@ -16,7 +16,7 @@
 </script>
 
 <Card
-	title="Scope changes"
+	title="Scope Changes"
 	description="Work added or removed, approved by the client in the portal."
 >
 	<div class="flex flex-col gap-3">

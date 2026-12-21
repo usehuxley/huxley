@@ -1,4 +1,4 @@
-//! The Huxley agent gateway (design §6.10.5, ADR-117, ADR-123).
+//! The Huxley Agent gateway (design §6.10.5, ADR-117, ADR-123).
 //!
 //! A separate service from the API: in many installs it's the only
 //! internet-facing part besides the web app. It speaks only the agent

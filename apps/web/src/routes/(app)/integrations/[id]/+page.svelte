@@ -103,7 +103,7 @@
 
 	{#if integration.warnings.length > 0}
 		<Card
-			title="Import notes"
+			title="Import Notes"
 			description="What the importer worked around in this spec. The actions still work."
 		>
 			<ul class="flex flex-col gap-1 text-sm" aria-label="Import warnings">
@@ -217,7 +217,7 @@
 
 	{#if canManage}
 		<Card
-			title="Rate limit"
+			title="Rate Limit"
 			description="At most this many calls per connection in each window, shared by every worker. Calls over it wait for the next window. Leave empty for none."
 		>
 			<form
@@ -430,7 +430,7 @@
 		{@const preview = form.preview}
 		{@const diff = preview.diff}
 		<Card
-			title="Review the update"
+			title="Review the Update"
 			description="Compared with version {preview.baseVersion}. Nothing changes until you apply it."
 		>
 			<div class="flex flex-col gap-3 text-sm" aria-label="Update review" role="region">

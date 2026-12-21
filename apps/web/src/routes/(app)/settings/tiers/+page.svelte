@@ -59,7 +59,7 @@
 		};
 </script>
 
-<PageTitle title="Support tiers · Settings" />
+<PageTitle title="Support Tiers · Settings" />
 
 {#snippet fields(prefix: string, orgId: string, tier: Tier | null)}
 	<Field label="Name" for="{prefix}-name">
@@ -124,7 +124,7 @@
 							{/if}
 						</div>
 						<div class="flex items-center gap-2">
-							{#each [{ by: -1, label: 'Move up', show: i > 0 }, { by: 1, label: 'Move down', show: i < group.tiers.length - 1 }] as move (move.by)}
+							{#each [{ by: -1, label: 'Move Up', show: i > 0 }, { by: 1, label: 'Move Down', show: i < group.tiers.length - 1 }] as move (move.by)}
 								{#if move.show}
 									<form method="POST" action="?/reorder" use:enhance={done('Tier moved.')}>
 										<input type="hidden" name="orgId" value={group.orgId} />
@@ -177,7 +177,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open title="Edit tier">
+<Dialog bind:open title="Edit Tier">
 	{#if editing}
 		<form
 			method="POST"

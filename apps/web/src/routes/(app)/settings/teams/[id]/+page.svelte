@@ -193,7 +193,7 @@
 	</Card>
 
 	{#if canManage}
-		<Card title="Delete team" description="Members lose the team's roles; their own roles stay.">
+		<Card title="Delete Team" description="Members lose the team's roles; their own roles stay.">
 			<form
 				method="POST"
 				action="?/delete"

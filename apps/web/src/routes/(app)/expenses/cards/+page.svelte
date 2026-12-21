@@ -22,13 +22,13 @@
 		s === 'matched' ? 'success' : s === 'ignored' ? 'neutral' : 'warning';
 </script>
 
-<PageTitle title="Card charges · Expenses" />
+<PageTitle title="Card Charges · Expenses" />
 
 <div class="flex flex-col gap-5">
 	<div>
 		<a href={resolve('/(app)/expenses')} class="text-sm text-fg-muted hover:text-fg">← Expenses</a>
 		<h1 class="mt-1 text-[26px] leading-tight font-extrabold tracking-tight text-fg">
-			Card charges
+			Card Charges
 		</h1>
 		<p class="mt-1 text-sm text-fg-subtle">
 			Company card charges, matched to expenses. Those on your card that match nothing can be logged

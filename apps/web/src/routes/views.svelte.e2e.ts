@@ -114,13 +114,13 @@ test.describe('saved ticket views', () => {
 		const bar = page.getByRole('form', { name: 'Change selected tickets' });
 		await expect(bar).toContainText('2 selected');
 		await bar.getByLabel('Assignee').selectOption({ label: 'Me' });
-		await bar.getByLabel('Set status').selectOption({ label: 'In progress' });
+		await bar.getByLabel('Set status').selectOption({ label: 'In Progress' });
 		await bar.getByRole('button', { name: 'Apply' }).click();
 		await expect(page.getByText('Changed 2 tickets.')).toBeVisible();
 		for (const title of [`Server down ${stamp}`, `New mouse ${stamp}`]) {
 			const row = table.getByRole('row').filter({ hasText: title });
 			await expect(row).toContainText('E2E User');
-			await expect(row).toContainText('In progress');
+			await expect(row).toContainText('In Progress');
 		}
 		await expect(bar).toBeHidden();
 	});

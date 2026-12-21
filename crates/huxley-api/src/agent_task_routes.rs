@@ -1,4 +1,4 @@
-//! `/api/v1/agents/tasks`: running approved scripts on Huxley agent
+//! `/api/v1/agents/tasks`: running approved scripts on Huxley Agent
 //! devices (design §6.10.5.4). Needs `agent:run` at every target device's
 //! organization (and to see results). The server builds and signs one task
 //! per device and checks it exactly as the device will before queueing it.

@@ -427,7 +427,7 @@
 				</section>
 
 				<section class="flex flex-col gap-2" aria-label="Parameters">
-					{@render sectionTitle('What a step asks for')}
+					{@render sectionTitle('What a Step Asks For')}
 					{#if previewSchema === undefined}
 						<p class="text-sm text-fg-muted">Not valid JSON yet.</p>
 					{:else}
@@ -481,7 +481,7 @@
 				{/if}
 
 				<section class="flex flex-col gap-1.5 text-[13px]">
-					{@render sectionTitle('In workflows')}
+					{@render sectionTitle('In Workflows')}
 					<p class="text-fg-muted">A Run script step runs the published version:</p>
 					<code class="rounded bg-surface-sunken px-2 py-1 font-mono text-xs break-all text-fg">
 						{`{ type: script, script: ${script.key}, with: { … } }`}
