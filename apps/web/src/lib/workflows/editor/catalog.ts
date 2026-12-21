@@ -1497,7 +1497,13 @@ export const STEPS: StepSpec[] = [
 				path: 'with.to',
 				label: 'To',
 				kind: 'json',
-				hint: 'user:<id>, team:<id>, role:<key>, or a list'
+				hint: "user:<id>, team:<id>, role:<key>, account_team:<role name> (the client's account team), or a list"
+			},
+			{
+				path: 'with.fallback',
+				label: 'If No One',
+				kind: 'json',
+				hint: 'Who to tell instead when To finds no one, e.g. role:admin'
 			},
 			{ path: 'with.title', label: 'Title', kind: 'expression' },
 			{ path: 'with.message', label: 'Message', kind: 'expression' },
