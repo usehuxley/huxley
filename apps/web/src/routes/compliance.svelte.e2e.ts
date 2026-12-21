@@ -729,6 +729,21 @@ test.describe('policies', () => {
 		});
 		await signInApi(api, ownerEmail, ownerPassword);
 		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		// A staff team with one member, to ask as well as yourself.
+		const reader = await api.post('/api/v1/users', {
+			data: {
+				email: `reader-${stamp}@example.com`,
+				displayName: `Reader ${stamp}`,
+				password: 'e2e reader passphrase'
+			}
+		});
+		expect(reader.status(), await reader.text()).toBe(201);
+		const readerId = ((await reader.json()) as { user: { id: string } }).user.id;
+		const team = await api.post('/api/v1/teams', { data: { name: `Readers ${stamp}` } });
+		expect(team.status(), await team.text()).toBe(201);
+		const teamId = ((await team.json()) as { id: string }).id;
+		const joined = await api.put(`/api/v1/teams/${teamId}/members/${readerId}`, { data: {} });
+		expect(joined.ok(), await joined.text()).toBeTruthy();
 		await api.dispose();
 
 		await signIn(page);
@@ -747,8 +762,12 @@ test.describe('policies', () => {
 		await expect(page.getByRole('document', { name: 'Policy' })).toContainText('Backup policy');
 
 		await page.getByLabel('Me', { exact: true }).check();
+		await page.getByRole('group', { name: 'Staff teams' }).getByLabel(`Readers ${stamp}`).check();
 		await page.getByRole('button', { name: 'Ask Them to Read It' }).click();
-		await expect(page.getByRole('list', { name: 'Attestations' })).toContainText('Not yet');
+		await expect(page.getByText('Asked 2 people.')).toBeVisible();
+		const attestations = page.getByRole('list', { name: 'Attestations' });
+		await expect(attestations).toContainText('Not yet');
+		await expect(attestations).toContainText(`Reader ${stamp}`);
 
 		await openFromMenu(page, 'Policies to Read');
 		const card = page

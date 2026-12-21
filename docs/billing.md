@@ -165,7 +165,7 @@ In **Settings → Billing** (needs **keep billing settings**, `billing:configure
 - **Default hourly rate**: for time no agreement prices.
 - **Currency**.
 - **Payment terms (days)**: invoices are due this many days after they're approved.
-- **Bill only time on approved timesheets**.
+- **Bill only time on approved timesheets**: billing runs and [agreement usage](agreements.md) count only time on approved timesheets. This is the only place it's set; **Business → Team → Timesheets** links here.
 
 The same page holds **Accounting sync** (above) and **Invoice review**.
 
