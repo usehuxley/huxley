@@ -1172,7 +1172,7 @@ impl Target<'_> {
             title: file.title,
             body: file.body,
             category_id: None,
-            visibility: file.visibility,
+            visibility: huxley_knowledge::articles::imported_visibility(file.visibility),
             tags: file.tags,
             version: None,
         };

@@ -24755,7 +24755,7 @@ export interface components {
 			orgId: string;
 			tags?: string[] | null;
 			title: string;
-			/** @description `internal` (the default), `clients` or `public`. */
+			/** @description `internal` (the default) or `clients`. */
 			visibility?: string | null;
 		};
 		/** @description An article as listed. */
@@ -24896,7 +24896,7 @@ export interface components {
 			title: string;
 			/** Format: int32 */
 			version: number;
-			/** @description `internal`, `clients` or `public`. */
+			/** @description `internal` or `clients`. */
 			visibility: string;
 		};
 		KbTemplateInput: {
@@ -27106,6 +27106,12 @@ export interface components {
 			modules: string[];
 			/** @description Portal permissions, e.g. `portal.ticket:read:company`. */
 			permissions: string[];
+			/**
+			 * @description Whether they have quotes to see: any sent to them, or for approvers
+			 *     and admins any sent to their company. Shows the portal's Quotes
+			 *     page to people who were sent a quote without `portal.quote:read`.
+			 */
+			quotes: boolean;
 		};
 		PortalMfaChallenge: {
 			challenge: string;

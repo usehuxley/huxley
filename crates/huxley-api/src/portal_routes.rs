@@ -215,6 +215,10 @@ pub struct PortalMe {
     /// (tickets), `knowledge` (help articles), `cmdb` (devices), `projects`,
     /// `sales` (quotes).
     pub modules: Vec<&'static str>,
+    /// Whether they have quotes to see: any sent to them, or for approvers
+    /// and admins any sent to their company. Shows the portal's Quotes
+    /// page to people who were sent a quote without `portal.quote:read`.
+    pub quotes: bool,
 }
 
 /// Modules with a part in the portal.
@@ -238,6 +242,7 @@ impl From<PortalPrincipal> for PortalMe {
             permissions,
             branding: None,
             modules: Vec::new(),
+            quotes: false,
         }
     }
 }
@@ -827,6 +832,15 @@ pub async fn me(State(state): State<AppState>, authed: PortalAuthed) -> ApiResul
             modules.push(*module);
         }
     }
+    // Approvers and admins always have the page; others when sent a quote.
+    let quotes = modules.contains(&huxley_sales::MODULE)
+        && (authed.principal.can(huxley_portal::Perm::Quotes)
+            || huxley_sales::signing::portal_any(
+                &mut tx,
+                crate::portal_quote_routes::viewer(&authed),
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?);
     tx.commit().await.map_err(db_err)?;
     // Not a module: on for the whole instance or not at all.
     if state.agents.is_some() {
@@ -835,6 +849,7 @@ pub async fn me(State(state): State<AppState>, authed: PortalAuthed) -> ApiResul
     let mut me = PortalMe::from(authed.principal);
     me.branding = Some(branding);
     me.modules = modules;
+    me.quotes = quotes;
     Ok(Json(me))
 }
 

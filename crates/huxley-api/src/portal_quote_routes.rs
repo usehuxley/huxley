@@ -21,7 +21,7 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::sign_sources::portal_routes())
 }
 
-fn viewer(authed: &PortalAuthed) -> Viewer {
+pub(crate) fn viewer(authed: &PortalAuthed) -> Viewer {
     Viewer {
         org_id: authed.principal.org_id,
         contact_id: authed.principal.contact_id,

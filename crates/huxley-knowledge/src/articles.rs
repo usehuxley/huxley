@@ -23,7 +23,20 @@ use uuid::Uuid;
 use crate::{KbError, KbResult, render, text};
 
 /// Who may see an article.
-pub const VISIBILITIES: &[&str] = &["internal", "clients", "public"];
+pub const VISIBILITIES: &[&str] = &["internal", "clients"];
+
+/// The visibility of an imported document (a pack or git-sync file).
+/// Older documents may still say `public`, which was merged into
+/// `clients`.
+pub fn imported_visibility(value: Option<String>) -> Option<String> {
+    value.map(|v| {
+        if v == "public" {
+            "clients".to_owned()
+        } else {
+            v
+        }
+    })
+}
 /// Where an article is in its life.
 pub const STATUSES: &[&str] = &["draft", "in_review", "published", "archived"];
 
@@ -130,7 +143,7 @@ pub struct ArticleInput {
     pub body: Option<String>,
     #[serde(default)]
     pub category_id: Option<Uuid>,
-    /// `internal` (the default), `clients` or `public`.
+    /// `internal` (the default) or `clients`.
     #[serde(default)]
     pub visibility: Option<String>,
     #[serde(default)]
@@ -356,10 +369,7 @@ pub(crate) fn visibility(value: Option<&str>) -> KbResult<Option<String>> {
     match value {
         None => Ok(None),
         Some(v) if VISIBILITIES.contains(&v) => Ok(Some(v.to_owned())),
-        Some(_) => Err(KbError::invalid(
-            "visibility",
-            "internal, clients or public",
-        )),
+        Some(_) => Err(KbError::invalid("visibility", "internal or clients")),
     }
 }
 

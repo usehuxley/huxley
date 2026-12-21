@@ -57,11 +57,11 @@ Each contact with access has one portal role:
 
 | Role | What they can do |
 |---|---|
-| **Client user** | See, raise and reply to their own tickets. Use **Request Something** and **Help Articles**, see their own **Devices**, and read **Policies** they're asked to. |
+| **Client user** | See, raise and reply to their own tickets. Use **Request Something** and **Help Articles**, see their own **Devices**, read **Policies** they're asked to, and accept or decline **Quotes** sent to them. |
 | **Client approver** | Everything a client user can, plus decide **Approvals** sent to them, and see the company's **Projects**, **Quotes**, **Invoices**, **Compliance**, **Technology Plan** and **Business Reviews**. |
 | **Client admin** | Everything a client approver can, plus see every ticket of their company and all its devices, manage their colleagues' access under **People**, see **Reports**, and manage the **Huxley Agent** for their devices. |
 
-A page only appears when its module is on for the company: for example, **Quotes** needs Sales and quoting, and **Invoices** needs Invoicing.
+A page only appears when its module is on for the company: for example, **Quotes** needs Sales and quoting, and **Invoices** needs Invoicing. A client user sees **Quotes** once a quote is sent to them, and sees only those quotes.
 
 ### Invite a contact
 
@@ -144,7 +144,7 @@ A dashboard shows in the portal of its organization and those below it. Every wi
 
 Each of these appears only when its module is on for the client:
 
-- **Help Articles:** published [knowledge base](knowledge.md) articles with the visibility **Clients** or **Public**, from the contact's company and the organizations above it. Only the published version shows.
+- **Help Articles:** published [knowledge base](knowledge.md) articles with the visibility **Clients**, from the contact's company and the organizations above it. Only the published version shows.
 - **Devices:** the company's [assets](assets.md) in use. Client admins see all of them; everyone else sees the devices assigned to them. Notes, custom fields and sync details stay with your staff. A contact can **Raise a Ticket About It** from a device, and the ticket is linked to the device.
 - **Projects:** see [Projects](projects.md#what-the-client-sees).
 - **Quotes:** quotes you send, which contacts accept by signing, or decline. See [Sales and quoting](sales.md).
@@ -228,6 +228,8 @@ If you're an approver, your IT provider may ask you to approve things, such as a
 3. Click **Approve**, **Reject** or **Ask for Changes**.
 
 ### Accept or decline a quote
+
+Anyone a quote is sent to can answer it, whatever their role. Client approvers and admins can also answer the company's other quotes.
 
 1. Go to **Quotes** (or follow the link in the email) and open the quote.
 2. Read what's quoted, the scope of work and the terms. If it has options, tick the ones you want.

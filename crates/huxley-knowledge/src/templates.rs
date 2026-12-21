@@ -37,7 +37,7 @@ pub struct Template {
     pub body: String,
     pub category_id: Option<Uuid>,
     pub category_name: Option<String>,
-    /// `internal`, `clients` or `public`.
+    /// `internal` or `clients`.
     pub visibility: String,
     pub tags: Vec<String>,
     pub version: i32,

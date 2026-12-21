@@ -155,6 +155,19 @@ fn today() -> Date {
     OffsetDateTime::now_utc().date()
 }
 
+/// Whether this viewer may see any quote (for the portal's menu).
+pub async fn portal_any(conn: &mut PgConnection, who: Viewer) -> SalesResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sales_quotes WHERE org_id = $1 AND status <> 'draft' \
+            AND ($2 OR contact_id = $3))",
+    )
+    .bind(who.org_id)
+    .bind(who.all)
+    .bind(who.contact_id)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The quotes this viewer may see, newest first.
 pub async fn portal_list(conn: &mut PgConnection, who: Viewer) -> SalesResult<Vec<PortalQuote>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
