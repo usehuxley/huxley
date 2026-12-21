@@ -7364,7 +7364,7 @@
 					{
 						"name": "approvedOnly",
 						"in": "query",
-						"description": "Only time on approved timesheets (default: the timesheet setting\n\"bill only approved time\").",
+						"description": "Only time on approved timesheets (default: the billing setting\n\"bill only time on approved timesheets\" that applies to the client).",
 						"required": false,
 						"schema": {
 							"type": "boolean"
@@ -66897,6 +66897,14 @@
 						},
 						"description": "Client contacts of the policy's organization."
 					},
+					"teamIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Staff teams: their active members."
+					},
 					"userIds": {
 						"type": "array",
 						"items": {
@@ -81262,15 +81270,11 @@
 			},
 			"TimesheetSettings": {
 				"type": "object",
-				"required": ["periodDays", "anchor", "billApprovedOnly"],
+				"required": ["periodDays", "anchor"],
 				"properties": {
 					"anchor": {
 						"type": "string",
 						"description": "`YYYY-MM-DD`: a day periods start on."
-					},
-					"billApprovedOnly": {
-						"type": "boolean",
-						"description": "Billing previews use only time on approved timesheets."
 					},
 					"periodDays": {
 						"type": "integer",

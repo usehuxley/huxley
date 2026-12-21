@@ -166,7 +166,7 @@ Team leads review their team's timesheets. Go to **Settings → Teams**, open th
 
 On **Business → Team → Timesheets**, people with `workforce:manage` also see:
 
-- **Settings**: **Periods** (**Weekly** or **Every two weeks**), **A period starts on** (the first day of a period), and **Bill only approved time**. With that ticked, billing previews and an [agreement's usage](agreements.md) count only time on approved timesheets. Click **Save**.
+- **Settings**: **Periods** (**Weekly** or **Every two weeks**) and **A period starts on** (the first day of a period). Click **Save**. Whether only approved time is billed is set in **Settings → Billing** (**Bill only time on approved timesheets**), which the card links to; it applies to billing runs and [agreement usage](agreements.md) alike. See [Billing settings](billing.md#billing-settings).
 - **Payroll export**: pick **From** and **To** and click **Download CSV**. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays for someone without working hours).
 
 The built-in **Timesheet reminders** pack (`huxley/timesheet-reminders`) adds three workflows. Install it and switch on their triggers; you can change their schedules and wording like any workflow:

@@ -25715,6 +25715,8 @@ export interface components {
 			allPortalContacts?: boolean;
 			/** @description Client contacts of the policy's organization. */
 			contactIds?: string[];
+			/** @description Staff teams: their active members. */
+			teamIds?: string[];
 			/** @description Staff users. */
 			userIds?: string[];
 		};
@@ -31625,8 +31627,6 @@ export interface components {
 		TimesheetSettings: {
 			/** @description `YYYY-MM-DD`: a day periods start on. */
 			anchor: string;
-			/** @description Billing previews use only time on approved timesheets. */
-			billApprovedOnly: boolean;
 			/**
 			 * Format: int32
 			 * @description 7 (weekly) or 14 (every two weeks).
@@ -37802,8 +37802,8 @@ export interface operations {
 				/** @description `YYYY-MM-DD` (default: the end of this month). */
 				to?: string;
 				/**
-				 * @description Only time on approved timesheets (default: the timesheet setting
-				 *     "bill only approved time").
+				 * @description Only time on approved timesheets (default: the billing setting
+				 *     "bill only time on approved timesheets" that applies to the client).
 				 */
 				approvedOnly?: boolean;
 			};

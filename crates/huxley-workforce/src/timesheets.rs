@@ -42,20 +42,16 @@ pub struct Settings {
     pub period_days: i32,
     /// `YYYY-MM-DD`: a day periods start on.
     pub anchor: String,
-    /// Billing previews use only time on approved timesheets.
-    pub bill_approved_only: bool,
 }
 
 pub async fn settings(conn: &mut PgConnection) -> WorkforceResult<Settings> {
-    let (period_days, anchor, bill_approved_only): (i32, Date, bool) = sqlx::query_as(
-        "SELECT period_days, anchor, bill_approved_only FROM wf_timesheet_settings WHERE id = 1",
-    )
-    .fetch_one(conn)
-    .await?;
+    let (period_days, anchor): (i32, Date) =
+        sqlx::query_as("SELECT period_days, anchor FROM wf_timesheet_settings WHERE id = 1")
+            .fetch_one(conn)
+            .await?;
     Ok(Settings {
         period_days,
         anchor: ymd(anchor),
-        bill_approved_only,
     })
 }
 
@@ -69,12 +65,10 @@ pub async fn set_settings(
     }
     let anchor = parse_day("anchor", &input.anchor)?;
     sqlx::query(
-        "UPDATE wf_timesheet_settings SET period_days = $1, anchor = $2, bill_approved_only = $3, \
-                updated_at = now() WHERE id = 1",
+        "UPDATE wf_timesheet_settings SET period_days = $1, anchor = $2, updated_at = now() WHERE id = 1",
     )
     .bind(input.period_days)
     .bind(anchor)
-    .bind(input.bill_approved_only)
     .execute(&mut *conn)
     .await?;
     audit::record(
@@ -82,7 +76,6 @@ pub async fn set_settings(
         ctx,
         AuditRecord::new("timesheet.settings_changed").details(json!({
             "periodDays": input.period_days, "anchor": ymd(anchor),
-            "billApprovedOnly": input.bill_approved_only,
         })),
     )
     .await?;
