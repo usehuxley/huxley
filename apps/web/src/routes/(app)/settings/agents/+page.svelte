@@ -140,8 +140,9 @@
 					</Field>
 					{#if config}
 						<p class="text-fg-muted">
-							The agent's config: <code>/etc/huxley-agent/agent.toml</code> on Linux and macOS,
-							<code>huxley-agent.toml</code> next to the MSI on Windows.
+							Save this as the agent's config: <code>/etc/huxley-agent/agent.toml</code> on Linux,
+							<code>/Library/Application Support/Huxley Agent/agent.toml</code> on macOS and
+							<code>C:\ProgramData\Huxley\Agent\huxley-agent.toml</code> on Windows.
 						</p>
 						<pre
 							class="overflow-x-auto rounded-control bg-surface-sunken p-2 font-mono text-xs"

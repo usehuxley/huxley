@@ -177,7 +177,7 @@ Open tasks stay at the top until you click **Done** (**Reopen** brings one back)
 
 ### Log email automatically {#logging-email}
 
-You can have emails with clients filed on their contacts and deals without copying them in by hand. An administrator sets this up once (see [For administrators](#for-administrators)). Then:
+You can have emails with clients filed on their contacts, leads and opportunities without copying them in by hand. An administrator sets this up once (see [For administrators](#for-administrators)). Then:
 
 - **BCC the sales mailbox's address** on mail to clients and prospects. Or your administrator can sync a mailbox to it.
 - Each message is logged as an email activity on every contact it's from or to, on that client's most recently changed open opportunity, and on open leads with those addresses.
@@ -230,7 +230,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 
 - **Quote review** runs the review when a quote is submitted.
 - **Presales scoping** runs **Draft with AI** and **Estimate with AI**. It needs an AI provider set up under **Settings → AI**.
-- **Sales email logging** files emails as activities. To set it up, add or edit a mailbox under **Settings → Mailboxes**, set **What it's for** to **Sales email: log messages on contacts and deals**, then install the pack and switch on its trigger.
+- **Sales email logging** files emails as activities. To set it up, add or edit a mailbox under **Settings → Mailboxes**, set **What it's for** to **Sales email: log messages on contacts and leads**, then install the pack and switch on its trigger.
 
 **Permissions**
 

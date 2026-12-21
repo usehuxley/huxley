@@ -14,7 +14,7 @@ export const SECURITY = [
 
 export const PURPOSES = [
 	{ value: 'tickets', label: 'Tickets: each message opens or updates a ticket' },
-	{ value: 'sales_log', label: 'Sales email: log messages on contacts and deals' }
+	{ value: 'sales_log', label: 'Sales email: log messages on contacts and leads' }
 ] as const;
 
 export const UNKNOWN_SENDER = [
