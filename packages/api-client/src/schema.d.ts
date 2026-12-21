@@ -1280,6 +1280,193 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/sign/mine': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The signed-in contact's documents to sign, and recently signed ones. */
+		get: operations['portal_signatures'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/mine/{recipient}/open': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Opens the signing page for one of the contact's own signatures. */
+		post: operations['portal_open_signature'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/verify': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Is this a document Huxley signed and sealed, unchanged? */
+		post: operations['verify_signed_document'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/{token}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The signing page: what to sign, and what's needed first. */
+		get: operations['open_signing'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/{token}/code': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Emails a six-digit code to the signer. */
+		post: operations['send_signing_code'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/{token}/code/verify': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Checks the code. */
+		post: operations['verify_signing_code'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/{token}/consent': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records consent to electronic records and signatures. */
+		post: operations['consent_signing'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/{token}/decline': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Declines to sign, with a reason. */
+		post: operations['decline_signing'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/{token}/document': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The document to sign. */
+		get: operations['signing_document'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/{token}/final': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The signed copy with its certificate, once sealed. */
+		get: operations['signing_final'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/sign/{token}/sign': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Signs: the signer's field values and adopted signature. */
+		post: operations['sign_document'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/surveys/{token}': {
 		parameters: {
 			query?: never;
@@ -13598,6 +13785,421 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/sign/envelopes': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_envelopes'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/upload': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Uploads a PDF as a new draft: multipart `file`, `orgId`, and an
+		 *     optional `title`.
+		 */
+		post: operations['upload_envelope'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_envelope'];
+		put?: never;
+		post?: never;
+		delete: operations['delete_envelope'];
+		options?: never;
+		head?: never;
+		patch: operations['update_envelope'];
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/audit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The envelope's hash-chained audit trail, checked. */
+		get: operations['envelope_audit'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/certificate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The certificate of completion on its own (sealed). */
+		get: operations['envelope_certificate'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/copy': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['copy_envelope'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/document': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The original document (withheld until the malware scan clears it). */
+		get: operations['envelope_document'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/fields': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['set_envelope_fields'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/final': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The sealed, signed document with its certificate of completion. */
+		get: operations['envelope_final'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/recipients': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['set_envelope_recipients'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/remind': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['remind_envelope'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/reseal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Tries sealing a completed envelope again now. */
+		post: operations['reseal_envelope'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/save-template': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['save_envelope_template'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/send': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['send_envelope'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/envelopes/{id}/void': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['void_envelope'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/mine': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** What's waiting for the caller's signature, and what they signed lately. */
+		get: operations['my_signatures'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/mine/{recipient}/open': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Opens the signing page for one of the caller's own signatures. */
+		post: operations['open_my_signature'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_sign_settings'];
+		put: operations['update_sign_settings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/settings/seal/generate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Generates a new self-signed sealing certificate. */
+		post: operations['generate_sign_seal'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/settings/seal/upload': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Uses an operator's PKCS#12: multipart `file` and `password`. */
+		post: operations['upload_sign_seal'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/templates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_sign_templates'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/templates/upload': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Uploads a PDF as a new template: multipart `file`, `orgId`, `name`. */
+		post: operations['upload_sign_template'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/templates/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_sign_template'];
+		put: operations['update_sign_template'];
+		post?: never;
+		delete: operations['delete_sign_template'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/templates/{id}/document': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['sign_template_document'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/sign/templates/{id}/use': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Makes a draft from a template with its roles filled. */
+		post: operations['use_sign_template'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/sites/{id}': {
 		parameters: {
 			query?: never;
@@ -19162,6 +19764,21 @@ export interface components {
 			 */
 			options: Record<string, never>;
 		};
+		/** @description What Settings → Signing shows about a certificate. */
+		CertInfo: {
+			/** @description `ECDSA P-256`, `RSA 3072`, … */
+			algorithm: string;
+			/** @description SHA-256 of the leaf certificate, hex. */
+			fingerprint: string;
+			issuer: string;
+			/** Format: date-time */
+			notAfter: string;
+			/** Format: date-time */
+			notBefore: string;
+			selfSigned: boolean;
+			serial: string;
+			subject: string;
+		};
 		Certification: {
 			/** @description The vendor's code, e.g. `AZ-104`. */
 			code: string;
@@ -19429,6 +20046,12 @@ export interface components {
 			orgId: string;
 			orgName: string;
 			overdue: string;
+		};
+		CodeInput: {
+			code: string;
+		};
+		CodeSent: {
+			sent: boolean;
 		};
 		Column: {
 			/** @description Lowercase letters, digits and underscores, starting with a letter. */
@@ -20823,6 +21446,9 @@ export interface components {
 			description?: string | null;
 			name: string;
 		};
+		DeclineInput: {
+			reason: string;
+		};
 		/** @description An API, as Huxley uses it. */
 		Definition: {
 			actions: components['schemas']['Action'][];
@@ -21557,6 +22183,66 @@ export interface components {
 			key: string;
 			label: string;
 		};
+		/** @description An envelope with its recipients and fields. */
+		Envelope: {
+			/** @description The audit trail's head hash. */
+			auditHash?: string | null;
+			certificateSha256?: string | null;
+			/** Format: date-time */
+			completedAt?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			createdByName?: string | null;
+			/** Format: int32 */
+			currentStep: number;
+			/** Format: date-time */
+			declinedAt?: string | null;
+			documentName: string;
+			documentSha256?: string | null;
+			/** @description The upload carried signatures, which signing here replaces. */
+			documentSigned: boolean;
+			/** Format: date-time */
+			expiredAt?: string | null;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			fields: components['schemas']['Field'][];
+			finalSha256?: string | null;
+			/** Format: uuid */
+			id: string;
+			message: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			pages: components['schemas']['PageSize'][];
+			recipients: components['schemas']['Recipient'][];
+			/** Format: int32 */
+			reminderDays?: number | null;
+			requireCode: boolean;
+			sealError?: string | null;
+			/** Format: date-time */
+			sealedAt?: string | null;
+			/** Format: date-time */
+			sentAt?: string | null;
+			sourceData: Record<string, never>;
+			/** Format: uuid */
+			sourceId?: string | null;
+			sourceKind: components['schemas']['EnvelopeSource'];
+			/** Format: int32 */
+			sourceRevision?: number | null;
+			status: components['schemas']['EnvelopeStatus'];
+			/** Format: uuid */
+			templateId?: string | null;
+			title: string;
+			voidReason?: string | null;
+			/** Format: date-time */
+			voidedAt?: string | null;
+		};
+		/** @enum {string} */
+		EnvelopeSource: 'upload' | 'template' | 'quote' | 'quote_acceptance' | 'agreement' | 'policy';
+		/** @enum {string} */
+		EnvelopeStatus: 'draft' | 'sent' | 'completed' | 'declined' | 'voided' | 'expired';
 		/** @enum {string} */
 		EpicState: 'todo' | 'in_progress' | 'done';
 		EscalateInput: {
@@ -21606,6 +22292,26 @@ export interface components {
 			tier?: components['schemas']['SupportTierRef'] | null;
 			/** @description The tiers that apply to it, lowest first. */
 			tiers: components['schemas']['SupportTierRef'][];
+		};
+		/** @description An event as listed. */
+		Event: {
+			/** Format: uuid */
+			actorId?: string | null;
+			actorName?: string | null;
+			/** Format: date-time */
+			at: string;
+			details: components['schemas']['Value'];
+			hash: string;
+			ip?: string | null;
+			kind: string;
+			prevHash: string;
+			/** Format: uuid */
+			recipientId?: string | null;
+			/** @description The recipient's name, when it's theirs. */
+			recipientName?: string | null;
+			/** Format: int32 */
+			seq: number;
+			userAgent?: string | null;
 		};
 		/** @description A connection's inbound event endpoint. */
 		EventEndpointView: {
@@ -22092,6 +22798,28 @@ export interface components {
 			/** Format: int64 */
 			slotSeconds: number;
 		};
+		Field: {
+			/** Format: date-time */
+			filledAt?: string | null;
+			/** Format: double */
+			height: number;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['SignFieldKind'];
+			label: string;
+			/** Format: int32 */
+			page: number;
+			/** Format: uuid */
+			recipientId: string;
+			required: boolean;
+			value?: string | null;
+			/** Format: double */
+			width: number;
+			/** Format: double */
+			x: number;
+			/** Format: double */
+			y: number;
+		};
 		FieldChange: {
 			after: string;
 			before: string;
@@ -22139,6 +22867,30 @@ export interface components {
 			/** @description JSON Pointer to the invalid field, e.g. `/name`. */
 			pointer: string;
 		};
+		/** @description A field as the sender places it. */
+		FieldInput: {
+			/** Format: double */
+			height: number;
+			kind: components['schemas']['SignFieldKind'];
+			label?: string;
+			/**
+			 * Format: int32
+			 * @description 1-based.
+			 */
+			page: number;
+			/** Format: uuid */
+			recipientId: string;
+			required?: boolean;
+			/** Format: double */
+			width: number;
+			/**
+			 * Format: double
+			 * @description Fractions of the page as displayed, from its top left.
+			 */
+			x: number;
+			/** Format: double */
+			y: number;
+		};
 		/** @enum {string} */
 		FieldType:
 			| 'text'
@@ -22150,9 +22902,15 @@ export interface components {
 			| 'multi_select'
 			| 'url'
 			| 'email';
-		/** @description A field that applies to an entity, with its value (null when unset). */
-		FieldValue: components['schemas']['FieldDef'] & {
-			value: Record<string, never>;
+		/** @description One field's value. */
+		FieldValue: {
+			/** Format: uuid */
+			fieldId: string;
+			/**
+			 * @description Text, a name, or `true`/`false` for a checkbox. Ignored for
+			 *     signatures, initials and dates.
+			 */
+			value?: string;
 		};
 		/** @description One of an item's files as installed and as the pack has it. */
 		FileChange: {
@@ -25080,6 +25838,10 @@ export interface components {
 			| 'is_null'
 			| 'not_null'
 			| 'within';
+		OpenLink: {
+			/** @description The signing page, with a link that lasts an hour. */
+			url: string;
+		};
 		OpenScope: {
 			/** @description A scope template's key. */
 			template: string;
@@ -25292,6 +26054,19 @@ export interface components {
 			items: components['schemas']['PlanItem'][];
 			variables: components['schemas']['PlanVariable'][];
 		};
+		/** @description A page as it's displayed: its crop box, turned by its rotation. */
+		PageSize: {
+			/**
+			 * Format: double
+			 * @description Height in points, as displayed.
+			 */
+			height: number;
+			/**
+			 * Format: double
+			 * @description Width in points, as displayed.
+			 */
+			width: number;
+		};
 		/**
 		 * @description How the next page is asked for.
 		 * @enum {string}
@@ -25402,6 +26177,19 @@ export interface components {
 		};
 		PasswordResetRequest: {
 			email: string;
+		};
+		/** @description Changes to a draft. */
+		Patch: {
+			/** Format: date-time */
+			expiresAt?: string | null;
+			message?: string | null;
+			/**
+			 * Format: int32
+			 * @description `0` turns reminders off.
+			 */
+			reminderDays?: number | null;
+			requireCode?: boolean | null;
+			title?: string | null;
 		};
 		/**
 		 * @description Which half of a step attempt.
@@ -26284,6 +27072,10 @@ export interface components {
 			items: components['schemas']['PortalNotification'][];
 			/** Format: int64 */
 			unreadCount: number;
+		};
+		PortalOpen: {
+			/** @description For `/sign/{token}` in the portal; lasts an hour. */
+			token: string;
 		};
 		/** @description A passkey, without its key material. */
 		PortalPasskey: {
@@ -27689,6 +28481,70 @@ export interface components {
 		Received: {
 			received: boolean;
 		};
+		Recipient: {
+			/** Format: date-time */
+			consentedAt?: string | null;
+			/** Format: uuid */
+			contactId?: string | null;
+			declineReason?: string | null;
+			/** Format: date-time */
+			declinedAt?: string | null;
+			email: string;
+			/** Format: uuid */
+			id: string;
+			ip?: string | null;
+			kind: components['schemas']['RecipientKind'];
+			/** Format: date-time */
+			lastRemindedAt?: string | null;
+			name: string;
+			role: components['schemas']['RecipientRole'];
+			/** Format: date-time */
+			sentAt?: string | null;
+			signatureKind?: string | null;
+			/** Format: date-time */
+			signedAt?: string | null;
+			status: components['schemas']['RecipientStatus'];
+			/** Format: int32 */
+			step: number;
+			templateRole?: string | null;
+			userAgent?: string | null;
+			/** Format: uuid */
+			userId?: string | null;
+			verifiedBy?: string | null;
+			/** Format: date-time */
+			viewedAt?: string | null;
+		};
+		/** @description A recipient as the sender gives it. */
+		RecipientInput: {
+			/**
+			 * Format: uuid
+			 * @description A contact of the envelope's organization or one below it.
+			 */
+			contactId?: string | null;
+			email?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Keep this recipient (and its fields); omit for a new one.
+			 */
+			id?: string | null;
+			/** @description For someone outside Huxley: their name and email. */
+			name?: string | null;
+			role?: components['schemas']['RecipientRole'];
+			/** Format: int32 */
+			step?: number;
+			templateRole?: string | null;
+			/**
+			 * Format: uuid
+			 * @description A person in Huxley.
+			 */
+			userId?: string | null;
+		};
+		/** @enum {string} */
+		RecipientKind: 'staff' | 'contact' | 'external';
+		/** @enum {string} */
+		RecipientRole: 'signer' | 'cc';
+		/** @enum {string} */
+		RecipientStatus: 'waiting' | 'sent' | 'viewed' | 'signed' | 'declined';
 		Recommendation: {
 			/** @description Assigned the ticket now. */
 			assigned: boolean;
@@ -27820,6 +28676,16 @@ export interface components {
 			key: string;
 			registry: number;
 			version: string;
+		};
+		RemindInput: {
+			/**
+			 * Format: uuid
+			 * @description Only this recipient (else everyone due to sign now).
+			 */
+			recipientId?: string | null;
+		};
+		Reminded: {
+			reminded: number;
 		};
 		/** @description A customer, item, tax code or class in the accounting system. */
 		RemoteOption: {
@@ -28780,6 +29646,16 @@ export interface components {
 			/** @description Holders must have a second factor. */
 			requireMfa: boolean;
 		};
+		/** @description Who takes a role. */
+		RoleFill: {
+			/** Format: uuid */
+			contactId?: string | null;
+			email?: string | null;
+			name?: string | null;
+			role: string;
+			/** Format: uuid */
+			userId?: string | null;
+		};
 		RoleInput: {
 			description?: string;
 			/**
@@ -29224,6 +30100,9 @@ export interface components {
 			 * @description The revision this edit is based on.
 			 */
 			revision: number;
+		};
+		SaveTemplateInput: {
+			name: string;
 		};
 		SaveTemplateRequest: {
 			/** @description Where it's shown in the gallery (default "Your templates"). */
@@ -29693,6 +30572,18 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		/** @description The active sealing certificate. */
+		SealView: {
+			certificate: components['schemas']['CertInfo'];
+			/** @description Certificates in the chain, the leaf first. */
+			chainLength: number;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/** @description `generated` (self-signed by Huxley) or `uploaded`. */
+			source: string;
+		};
 		/** @description Something found. */
 		SearchHit: {
 			/** Format: uuid */
@@ -29917,6 +30808,30 @@ export interface components {
 			| 'days'
 			| 'favicon'
 			| 'theme';
+		Settings: {
+			/** @description The consent as shown (the default when not set). */
+			consent: string;
+			/** @description The consent signers give; empty means the default. */
+			consentText: string;
+			/**
+			 * Format: int32
+			 * @description New envelopes expire after this many days.
+			 */
+			expiryDays: number;
+			/**
+			 * Format: int32
+			 * @description Remind signers every this many days (none when empty).
+			 */
+			reminderDays?: number | null;
+			/** @description New envelopes ask signers for an emailed code. */
+			requireCode: boolean;
+			seal?: components['schemas']['SealView'] | null;
+			/**
+			 * @description An RFC 3161 timestamp authority; seals are timestamped (`PAdES` B-T)
+			 *     when set.
+			 */
+			tsaUrl?: string | null;
+		};
 		/**
 		 * @description The settings installed for an item a pack upgrades, to compare with the
 		 *     pack's.
@@ -29926,6 +30841,16 @@ export interface components {
 			installed: string;
 			/** @description The pack's, as JSON. */
 			pack: string;
+		};
+		/** @description Changes to the settings. */
+		SettingsInput: {
+			consentText?: string;
+			/** Format: int32 */
+			expiryDays: number;
+			/** Format: int32 */
+			reminderDays?: number | null;
+			requireCode: boolean;
+			tsaUrl?: string | null;
 		};
 		SettingsRequest: components['schemas']['BillingSettings'] & {
 			/** Format: uuid */
@@ -29987,6 +30912,8 @@ export interface components {
 			text: string;
 			toolCalls?: components['schemas']['ShownCall'][];
 		};
+		/** @enum {string} */
+		SignFieldKind: 'signature' | 'initials' | 'date' | 'name' | 'text' | 'checkbox';
 		SignInComplete: {
 			/** @description The `code` the provider sent back. */
 			code: string;
@@ -30019,6 +30946,66 @@ export interface components {
 			/** Format: date-time */
 			signedAt: string;
 			userAgent?: string | null;
+		};
+		Signed: {
+			/** @description Everyone has signed; the sealed copy follows by email. */
+			completed: boolean;
+		};
+		/** @description A field as the signing page shows it. */
+		SignerField: {
+			filled: boolean;
+			/** Format: double */
+			height: number;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['SignFieldKind'];
+			label: string;
+			/** @description Theirs to fill. */
+			mine: boolean;
+			/** Format: int32 */
+			page: number;
+			required: boolean;
+			/** @description Another signer's filled-in value (not their signature image). */
+			value?: string | null;
+			/** Format: double */
+			width: number;
+			/** Format: double */
+			x: number;
+			/** Format: double */
+			y: number;
+		};
+		/** @description The signing page. */
+		SignerView: {
+			/** @description It's their turn and they can sign or decline. */
+			canSign: boolean;
+			consent: string;
+			consented: boolean;
+			documentName: string;
+			documentSha256?: string | null;
+			email: string;
+			/** Format: uuid */
+			envelopeId: string;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			fields: components['schemas']['SignerField'][];
+			/** @description Signed and sealed: the signed copy can be downloaded. */
+			finalAvailable: boolean;
+			/** @description Where the code goes, masked. */
+			maskedEmail: string;
+			message: string;
+			name: string;
+			/** @description A code must be entered before anything else is shown. */
+			needsCode: boolean;
+			orgName: string;
+			pages: components['schemas']['PageSize'][];
+			/** Format: uuid */
+			recipientId: string;
+			recipientStatus: components['schemas']['RecipientStatus'];
+			sender: string;
+			/** Format: date-time */
+			signedAt?: string | null;
+			status: components['schemas']['EnvelopeStatus'];
+			title: string;
 		};
 		Signoff: {
 			/** @description Whether the matrix is still as signed. */
@@ -30668,6 +31655,36 @@ export interface components {
 			/** @description Drafted now. */
 			drafted: number;
 		};
+		/** @description An envelope in a list. */
+		Summary: {
+			/** Format: date-time */
+			completedAt?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			createdByName?: string | null;
+			documentName: string;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			sealed: boolean;
+			/** Format: date-time */
+			sentAt?: string | null;
+			/** Format: int64 */
+			signed: number;
+			/** Format: int64 */
+			signers: number;
+			/** Format: uuid */
+			sourceId?: string | null;
+			sourceKind: components['schemas']['EnvelopeSource'];
+			status: components['schemas']['EnvelopeStatus'];
+			title: string;
+			/** @description Names of the signers who still have to sign now. */
+			waitingOn: string[];
+		};
 		SupportTier: {
 			/** Format: date-time */
 			createdAt: string;
@@ -30939,6 +31956,47 @@ export interface components {
 			/** Format: uuid */
 			userId: string;
 		};
+		Template: {
+			/** Format: date-time */
+			createdAt: string;
+			description: string;
+			documentName: string;
+			documentSha256: string;
+			/** Format: int32 */
+			expiryDays?: number | null;
+			fields: components['schemas']['TemplateField'][];
+			/** Format: uuid */
+			id: string;
+			message: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			pages: components['schemas']['PageSize'][];
+			/** Format: int32 */
+			reminderDays?: number | null;
+			requireCode: boolean;
+			roles: components['schemas']['TemplateRole'][];
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+		};
+		TemplateField: {
+			/** Format: double */
+			height: number;
+			kind: components['schemas']['SignFieldKind'];
+			label?: string;
+			/** Format: int32 */
+			page: number;
+			required?: boolean;
+			role: string;
+			/** Format: double */
+			width: number;
+			/** Format: double */
+			x: number;
+			/** Format: double */
+			y: number;
+		};
 		/** @description A template as the gallery shows it. */
 		TemplateInfo: {
 			bindings?: components['schemas']['Binding'][];
@@ -30954,6 +32012,20 @@ export interface components {
 			 *     where it lives. Built-ins have none.
 			 */
 			orgId?: string | null;
+		};
+		/** @description A template's editable parts. */
+		TemplateInput: {
+			description?: string;
+			/** Format: int32 */
+			expiryDays?: number | null;
+			fields: components['schemas']['TemplateField'][];
+			message?: string;
+			name: string;
+			/** Format: int32 */
+			reminderDays?: number | null;
+			requireCode?: boolean;
+			roles: components['schemas']['TemplateRole'][];
+			title?: string;
 		};
 		TemplateMilestone: {
 			clientVisible?: boolean;
@@ -30971,6 +32043,15 @@ export interface components {
 			/** @description QC/QA checklist items for the phase. */
 			qc?: string[];
 			tasks?: components['schemas']['TemplateTask'][];
+		};
+		TemplateRole: {
+			/** @description Gets a copy instead of signing. */
+			cc?: boolean;
+			/** @description Short and stable, e.g. `client`. */
+			key: string;
+			name: string;
+			/** Format: int32 */
+			step?: number;
 		};
 		/** @description A skill a template task needs, at a level (1 learning … 4 expert). */
 		TemplateSkill: {
@@ -31701,6 +32782,16 @@ export interface components {
 		};
 		/** @enum {string} */
 		Tracking: 'none' | 'serial' | 'lot';
+		/** @description The trail with whether it re-hashes. */
+		Trail: {
+			events: components['schemas']['Event'][];
+			head?: string | null;
+			/**
+			 * @description Every event's hash recomputes and links to the one before, and the
+			 *     last is the envelope's head.
+			 */
+			valid: boolean;
+		};
 		/** @enum {string} */
 		Treatment: 'mitigate' | 'transfer' | 'avoid' | 'accept';
 		/** @description How often the AI's suggestions matched where tickets ended up. */
@@ -31972,6 +33063,17 @@ export interface components {
 			/** @description The policy as `huxley-root sign-policy` wrote it. */
 			signed: Record<string, never>;
 		};
+		/** @description Using a template. */
+		UseTemplate: {
+			message?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The organization the envelope is for.
+			 */
+			orgId: string;
+			roles: components['schemas']['RoleFill'][];
+			title?: string | null;
+		};
 		UseTemplateRequest: {
 			/** @description Values for the template's bindings (missing ones take defaults). */
 			bindings?: {
@@ -32217,9 +33319,32 @@ export interface components {
 			phone?: string | null;
 			website?: string | null;
 		};
+		Verified: {
+			/** Format: date-time */
+			completedAt?: string | null;
+			/** @description `signed` (the signed document) or `certificate`. */
+			document?: string | null;
+			/** Format: uuid */
+			envelopeId?: string | null;
+			found: boolean;
+			/** Format: date-time */
+			sealedAt?: string | null;
+			signers: components['schemas']['VerifiedSigner'][];
+			title?: string | null;
+			trailHead?: string | null;
+		};
+		VerifiedSigner: {
+			name: string;
+			/** Format: date-time */
+			signedAt?: string | null;
+		};
 		VerifyEmailRequest: {
 			/** @description From the emailed link. */
 			token: string;
+		};
+		VerifyInput: {
+			/** @description The file's SHA-256, in hex (worked out in the browser). */
+			sha256: string;
 		};
 		Version: components['schemas']['VersionSummary'] & {
 			document: {
@@ -32251,6 +33376,26 @@ export interface components {
 			publishedBy?: string | null;
 			/** Format: int32 */
 			version: number;
+		};
+		VoidInput: {
+			reason: string;
+		};
+		/** @description Something waiting for a person's signature. */
+		Waiting: {
+			/** @description Signed and sealed: the signed copy can be downloaded. */
+			completed: boolean;
+			/** Format: uuid */
+			envelopeId: string;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			orgName: string;
+			/** Format: uuid */
+			recipientId: string;
+			sender?: string | null;
+			/** Format: date-time */
+			sentAt?: string | null;
+			status: components['schemas']['RecipientStatus'];
+			title: string;
 		};
 		/** @description Something the importer skipped or guessed, and where. */
 		Warning: {
@@ -34511,6 +35656,256 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['RiskAcceptance'];
+				};
+			};
+		};
+	};
+	portal_signatures: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Waiting'][];
+				};
+			};
+		};
+	};
+	portal_open_signature: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				recipient: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalOpen'];
+				};
+			};
+		};
+	};
+	verify_signed_document: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['VerifyInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Verified'];
+				};
+			};
+		};
+	};
+	open_signing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SignerView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	send_signing_code: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodeSent'];
+				};
+			};
+		};
+	};
+	verify_signing_code: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CodeInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SignerView'];
+				};
+			};
+		};
+	};
+	consent_signing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SignerView'];
+				};
+			};
+		};
+	};
+	decline_signing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DeclineInput'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	signing_document: {
+		parameters: {
+			query?: {
+				/** @description A download the signer asked for (recorded), not the page's preview. */
+				download?: boolean;
+			};
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	signing_final: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	sign_document: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SignInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Signed'];
 				};
 			};
 		};
@@ -59394,6 +60789,672 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_envelopes: {
+		parameters: {
+			query?: {
+				status?: components['schemas']['EnvelopeStatus'];
+				orgId?: string;
+				sourceKind?: components['schemas']['EnvelopeSource'];
+				sourceId?: string;
+				/** @description Words in the title or a recipient's name or email. */
+				q?: string;
+				/** @description Only those this person created. */
+				mine?: boolean;
+				limit?: number;
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Summary'][];
+				};
+			};
+		};
+	};
+	upload_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description `file` (a PDF), `orgId`, `title` */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	get_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	delete_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	update_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Patch'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	envelope_audit: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Trail'];
+				};
+			};
+		};
+	};
+	envelope_certificate: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	copy_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	envelope_document: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	set_envelope_fields: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FieldInput'][];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	envelope_final: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	set_envelope_recipients: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecipientInput'][];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	remind_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RemindInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Reminded'];
+				};
+			};
+		};
+	};
+	reseal_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	save_envelope_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SaveTemplateInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Template'];
+				};
+			};
+		};
+	};
+	send_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	void_envelope: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['VoidInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	my_signatures: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Waiting'][];
+				};
+			};
+		};
+	};
+	open_my_signature: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				recipient: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OpenLink'];
+				};
+			};
+		};
+	};
+	get_sign_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Settings'];
+				};
+			};
+		};
+	};
+	update_sign_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SettingsInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Settings'];
+				};
+			};
+		};
+	};
+	generate_sign_seal: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SealView'];
+				};
+			};
+		};
+	};
+	upload_sign_seal: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description `file` (.p12/.pfx) and `password` */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SealView'];
+				};
+			};
+		};
+	};
+	list_sign_templates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Template'][];
+				};
+			};
+		};
+	};
+	upload_sign_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description `file` (a PDF), `orgId`, `name` */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Template'];
+				};
+			};
+		};
+	};
+	get_sign_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Template'];
+				};
+			};
+		};
+	};
+	update_sign_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['TemplateInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Template'];
+				};
+			};
+		};
+	};
+	delete_sign_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	sign_template_document: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The PDF */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	use_sign_template: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['UseTemplate'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
 				};
 			};
 		};

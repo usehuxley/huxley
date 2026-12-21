@@ -514,6 +514,15 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `expense:approve` | Approve and reject expense reports | Per organization |
 | `expense:configure` | Keep expense categories, limits and mileage rates | Whole instance |
 
+### Document signing
+
+| Permission | What it allows | Applies |
+|---|---|---|
+| `sign:read` | View envelopes, their audit trails and signed copies | Per organization |
+| `sign:send` | Send documents for signature, and remind, void and copy envelopes | Per organization |
+| `sign:template:write` | Keep signing templates | Per organization |
+| `sign:configure` | Keep signing settings and the sealing certificate | Whole instance |
+
 ### Compliance and advisory
 
 | Permission | What it allows | Applies |

@@ -200,6 +200,22 @@ pub async fn remove(
                 Err(e) => return Err(db(e)),
             }
         }
+        "sign_document" => {
+            let key: String =
+                sqlx::query_scalar("SELECT storage_key FROM file_scans WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            let (mail, keys) =
+                huxley_sign::envelopes::drop_document(&mut tx, ctx, scan.record_id, &key)
+                    .await
+                    .map_err(crate::sign_routes::map)?;
+            crate::sign_routes::send_mail(&state, mail);
+            for k in keys {
+                let _ = state.storage.delete(&k).await;
+            }
+        }
         _ => match huxley_expenses::entries::drop_receipt(
             &mut tx,
             &state.storage,

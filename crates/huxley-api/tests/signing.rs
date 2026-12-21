@@ -1,0 +1,929 @@
+//! Document signing (ADR-136), on its own database: upload a PDF, send it
+//! to an outside signer and a member of staff in order, sign through the
+//! emailed links, then check the sealed copy, its trail and Verify.
+
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use http::{Request, StatusCode};
+use http_body_util::BodyExt as _;
+use huxley_api::{ApiConfig, AppState, router};
+use huxley_auth::AuthService;
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, isolated};
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_email::Email;
+use huxley_orgs::OrgKind::{Client, Provider};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+use uuid::Uuid;
+
+const PASSWORD: &str = "signing api passphrase";
+/// A 1×1 PNG.
+const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+struct Setup {
+    pools: TestPools,
+    app: axum::Router,
+    outbox: Arc<Mutex<Vec<Email>>>,
+    owner: String,
+    bob: String,
+    bob_id: Uuid,
+    south_admin: String,
+    acme: Uuid,
+}
+
+async fn setup(pools: &TestPools) -> Setup {
+    let (mailer, outbox) = huxley_email::Mailer::memory();
+    let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto())
+        .with_mailer(mailer);
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        portal_public_url: Some("https://portal.example.com".into()),
+        ..ApiConfig::default()
+    };
+    let app = router(AppState::new(pools.app.clone(), auth, crypto(), config));
+    let root = ensure_root(pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "portal", "signing"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    let north = huxley_orgs::create(&mut tx, &ctx, root, Provider, "North")
+        .await
+        .unwrap()
+        .id;
+    let south = huxley_orgs::create(&mut tx, &ctx, root, Provider, "South")
+        .await
+        .unwrap()
+        .id;
+    let acme = huxley_orgs::create(&mut tx, &ctx, north, Client, "Acme")
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    let owner = staff_user(pools, "owner@example.com", "Owner").await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_authz::grant_root_owner(&mut tx, &ctx, owner)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let bob_id = staff_user(pools, "bob@example.com", "Bob Tech").await;
+    grant(pools, bob_id, "technician", north).await;
+    let south_admin = staff_user(pools, "south@example.com", "South Admin").await;
+    grant(pools, south_admin, "admin", south).await;
+    Setup {
+        pools: pools.clone(),
+        owner: huxley_testkit::sign_in(&app, "owner@example.com", PASSWORD).await,
+        bob: huxley_testkit::sign_in(&app, "bob@example.com", PASSWORD).await,
+        south_admin: huxley_testkit::sign_in(&app, "south@example.com", PASSWORD).await,
+        app,
+        outbox,
+        bob_id,
+        acme,
+    }
+}
+
+async fn staff_user(pools: &TestPools, email: &str, name: &str) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let u = huxley_auth::create_user(&mut tx, &ctx, email, name, PASSWORD)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    u.id
+}
+
+async fn grant(pools: &TestPools, user: Uuid, role: &str, org: Uuid) {
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query(
+        "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+         SELECT $1, $2, id, $3 FROM roles WHERE key = $4",
+    )
+    .bind(Uuid::now_v7())
+    .bind(user)
+    .bind(org)
+    .bind(role)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A two-page PDF.
+fn sample_pdf() -> Vec<u8> {
+    let text = |t: &str| huxley_reports::pdf::Op::Text {
+        x: 72.0,
+        y: 72.0,
+        font: huxley_pdf_fonts::Font::SANS,
+        size: 14.0,
+        color: huxley_reports::pdf::Rgb(0.0, 0.0, 0.0),
+        text: t.into(),
+    };
+    huxley_reports::pdf::write(&huxley_reports::pdf::Document {
+        title: "Agreement".into(),
+        width: 595.0,
+        height: 842.0,
+        pages: vec![vec![text("Page one")], vec![text("Page two")]],
+        images: Vec::new(),
+    })
+}
+
+impl Setup {
+    async fn raw(
+        &self,
+        cookie: Option<&str>,
+        method: &str,
+        uri: &str,
+        body: Value,
+    ) -> (StatusCode, bytes::Bytes) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-requested-with", "huxley")
+            .header("content-type", "application/json");
+        if let Some(c) = cookie {
+            req = req.header("cookie", c);
+        }
+        let req = req
+            .body(if body.is_null() {
+                Body::empty()
+            } else {
+                Body::from(body.to_string())
+            })
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        // Let emails sent after the request land.
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        (status, bytes)
+    }
+
+    async fn call(
+        &self,
+        cookie: Option<&str>,
+        method: &str,
+        uri: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let (status, bytes) = self.raw(cookie, method, uri, body).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn ok(
+        &self,
+        cookie: Option<&str>,
+        method: &str,
+        uri: &str,
+        body: Value,
+        want: StatusCode,
+    ) -> Value {
+        let (status, v) = self.call(cookie, method, uri, body).await;
+        assert_eq!(status, want, "{method} {uri}: {v}");
+        v
+    }
+
+    async fn upload(&self, cookie: &str, org: Uuid, data: &[u8]) -> (StatusCode, Value) {
+        let boundary = "huxleyboundary";
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"orgId\"\r\n\r\n{org}\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Service Agreement.pdf\"\r\n\
+             Content-Type: application/pdf\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(data);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let req = Request::post("/api/v1/sign/envelopes/upload")
+            .header("x-requested-with", "huxley")
+            .header("cookie", cookie)
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// The signing token in the last email to `to`.
+    fn token_for(&self, to: &str) -> String {
+        let mail = self.outbox.lock().unwrap();
+        let email = mail
+            .iter()
+            .rev()
+            .find(|m| m.to == to)
+            .unwrap_or_else(|| panic!("no email to {to}"));
+        let at = email.text.find("/sign/hxd_").expect("a signing link") + "/sign/".len();
+        email.text[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect()
+    }
+
+    fn sent_to(&self, to: &str) -> usize {
+        self.outbox
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m.to == to)
+            .count()
+    }
+
+    /// Opens, consents and signs as the holder of `token`.
+    async fn sign(&self, token: &str) -> Value {
+        let view = self
+            .ok(
+                None,
+                "GET",
+                &format!("/api/portal/v1/sign/{token}"),
+                Value::Null,
+                StatusCode::OK,
+            )
+            .await;
+        assert_eq!(view["canSign"], true, "{view}");
+        self.ok(
+            None,
+            "POST",
+            &format!("/api/portal/v1/sign/{token}/consent"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+        let values: Vec<Value> = view["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["kind"] == "text")
+            .map(|f| json!({ "fieldId": f["id"], "value": "Purchase order 42" }))
+            .collect();
+        self.ok(
+            None,
+            "POST",
+            &format!("/api/portal/v1/sign/{token}/sign"),
+            json!({ "values": values, "signature": PNG, "signatureKind": "drawn" }),
+            StatusCode::OK,
+        )
+        .await
+    }
+}
+
+/// A draft with Alice (outside, step 1) and Bob (staff, step 2).
+async fn draft(s: &Setup) -> (String, Value) {
+    let (status, env) = s.upload(&s.owner, s.acme, &sample_pdf()).await;
+    assert_eq!(status, StatusCode::CREATED, "{env}");
+    assert_eq!(env["status"], "draft");
+    assert_eq!(env["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(env["title"], "Service Agreement");
+    let id = env["id"].as_str().unwrap().to_owned();
+    let env = s
+        .ok(
+            Some(&s.owner),
+            "PUT",
+            &format!("/api/v1/sign/envelopes/{id}/recipients"),
+            json!([
+                { "name": "Alice Client", "email": "alice@client.example", "step": 1 },
+                { "userId": s.bob_id, "step": 2 },
+            ]),
+            StatusCode::OK,
+        )
+        .await;
+    let alice = env["recipients"][0]["id"].clone();
+    s.ok(
+        Some(&s.owner),
+        "PUT",
+        &format!("/api/v1/sign/envelopes/{id}/fields"),
+        json!([
+            { "recipientId": alice, "kind": "signature", "page": 2, "x": 0.1, "y": 0.8, "width": 0.3, "height": 0.06 },
+            { "recipientId": alice, "kind": "text", "page": 1, "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.03, "label": "PO" },
+            { "recipientId": alice, "kind": "date", "page": 2, "x": 0.5, "y": 0.8, "width": 0.2, "height": 0.03 },
+        ]),
+        StatusCode::OK,
+    )
+    .await;
+    // Fields must sit on the page.
+    let (status, _) = s
+        .call(
+            Some(&s.owner),
+            "PUT",
+            &format!("/api/v1/sign/envelopes/{id}/fields"),
+            json!([{ "recipientId": alice, "kind": "signature", "page": 3, "x": 0.1, "y": 0.1, "width": 0.3, "height": 0.06 }]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    (id, env)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one envelope's whole life, step by step
+async fn signed_in_order_sealed_and_verified() {
+    let Some(db) = isolated("sign_flow").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let (id, _) = draft(&s).await;
+
+    // Outside the sender's reach, it doesn't exist.
+    s.ok(
+        Some(&s.south_admin),
+        "GET",
+        &format!("/api/v1/sign/envelopes/{id}"),
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    // Technicians can read but not send.
+    s.ok(
+        Some(&s.bob),
+        "GET",
+        &format!("/api/v1/sign/envelopes/{id}"),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    s.ok(
+        Some(&s.bob),
+        "POST",
+        &format!("/api/v1/sign/envelopes/{id}/send"),
+        Value::Null,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+
+    let env = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/envelopes/{id}/send"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(env["status"], "sent");
+    // Bob had no field: he gets a signature on the last page.
+    let bob = env["recipients"][1]["id"].as_str().unwrap().to_owned();
+    assert!(
+        env["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["recipientId"] == bob.as_str() && f["kind"] == "signature")
+    );
+    // Step 1 only.
+    assert_eq!(s.sent_to("alice@client.example"), 1);
+    assert_eq!(s.sent_to("bob@example.com"), 0);
+    // Sent envelopes can't change.
+    s.ok(
+        Some(&s.owner),
+        "PATCH",
+        &format!("/api/v1/sign/envelopes/{id}"),
+        json!({ "title": "Changed" }),
+        StatusCode::CONFLICT,
+    )
+    .await;
+
+    let alice = s.token_for("alice@client.example");
+    s.ok(
+        None,
+        "GET",
+        "/api/portal/v1/sign/hxd_nonsense",
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let (status, pdf) = s
+        .raw(
+            None,
+            "GET",
+            &format!("/api/portal/v1/sign/{alice}/document"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(pdf.starts_with(b"%PDF"));
+    // Required fields first.
+    let (status, _) = s
+        .call(
+            None,
+            "POST",
+            &format!("/api/portal/v1/sign/{alice}/sign"),
+            json!({ "signature": PNG }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let done = s.sign(&alice).await;
+    assert_eq!(done["completed"], false);
+    // A signed link can't sign again.
+    let view = s
+        .ok(
+            None,
+            "GET",
+            &format!("/api/portal/v1/sign/{alice}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(view["canSign"], false);
+
+    // Bob's turn: from My Signatures.
+    assert_eq!(s.sent_to("bob@example.com"), 1);
+    let mine = s
+        .ok(
+            Some(&s.bob),
+            "GET",
+            "/api/v1/sign/mine",
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(mine.as_array().unwrap().len(), 1, "{mine}");
+    let open = s
+        .ok(
+            Some(&s.bob),
+            "POST",
+            &format!("/api/v1/sign/mine/{bob}/open"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    let url = open["url"].as_str().unwrap();
+    assert!(
+        url.starts_with("https://portal.example.com/sign/hxd_"),
+        "{url}"
+    );
+    // Someone else's signature isn't theirs to open.
+    s.ok(
+        Some(&s.owner),
+        "POST",
+        &format!("/api/v1/sign/mine/{bob}/open"),
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let done = s.sign(url.rsplit('/').next().unwrap()).await;
+    assert_eq!(done["completed"], true);
+
+    // Sealing runs in the background.
+    let mut env = Value::Null;
+    for _ in 0..100 {
+        env = s
+            .ok(
+                Some(&s.owner),
+                "GET",
+                &format!("/api/v1/sign/envelopes/{id}"),
+                Value::Null,
+                StatusCode::OK,
+            )
+            .await;
+        if !env["sealedAt"].is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(env["status"], "completed");
+    assert!(!env["sealedAt"].is_null(), "{env}");
+    let (status, signed) = s
+        .raw(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{id}/final"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let check = huxley_sign::seal::check(&signed).expect("a seal");
+    assert!(check.valid);
+    assert_eq!(
+        huxley_sign::sha256_hex(&signed),
+        env["finalSha256"].as_str().unwrap()
+    );
+    let (status, cert) = s
+        .raw(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{id}/certificate"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(huxley_sign::seal::check(&cert).expect("a seal").valid);
+
+    // Everyone gets the signed copy.
+    for who in ["alice@client.example", "bob@example.com"] {
+        let mail = s.outbox.lock().unwrap();
+        assert!(
+            mail.iter()
+                .any(|m| m.to == who && m.subject.contains("Signed")),
+            "{who}"
+        );
+    }
+
+    let trail = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{id}/audit"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(trail["valid"], true);
+    let kinds: Vec<&str> = trail["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap())
+        .collect();
+    for k in [
+        "created",
+        "sent",
+        "viewed",
+        "consented",
+        "signed",
+        "completed",
+        "sealed",
+    ] {
+        assert!(kinds.contains(&k), "{k} in {kinds:?}");
+    }
+
+    let found = s
+        .ok(
+            None,
+            "POST",
+            "/api/portal/v1/sign/verify",
+            json!({ "sha256": huxley_sign::sha256_hex(&signed) }),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(found["found"], true);
+    assert_eq!(found["document"], "signed");
+    assert_eq!(found["signers"].as_array().unwrap().len(), 2);
+    let missing = s
+        .ok(
+            None,
+            "POST",
+            "/api/portal/v1/sign/verify",
+            json!({ "sha256": "00".repeat(32) }),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(missing["found"], false);
+
+    // Alice can still download the signed copy.
+    let (status, _) = s
+        .raw(
+            None,
+            "GET",
+            &format!("/api/portal/v1/sign/{alice}/final"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Save it as a template, and start another from it.
+    let t = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/envelopes/{id}/save-template"),
+            json!({ "name": "Service Agreement" }),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(t["roles"].as_array().unwrap().len(), 2, "{t}");
+    let roles: Vec<Value> = t["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(i, r)| json!({ "role": r["key"], "name": format!("Signer {i}"), "email": format!("s{i}@client.example") }))
+        .collect();
+    let next = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/templates/{}/use", t["id"].as_str().unwrap()),
+            json!({ "orgId": s.acme, "roles": roles }),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(next["status"], "draft");
+    assert_eq!(next["fields"].as_array().unwrap().len(), 4, "{next}");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the ways an envelope stops
+async fn declined_voided_and_deleted() {
+    let Some(db) = isolated("sign_stop").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+
+    let (id, _) = draft(&s).await;
+    s.ok(
+        Some(&s.owner),
+        "POST",
+        &format!("/api/v1/sign/envelopes/{id}/send"),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let alice = s.token_for("alice@client.example");
+    s.ok(
+        None,
+        "POST",
+        &format!("/api/portal/v1/sign/{alice}/decline"),
+        json!({ "reason": "Wrong price" }),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let env = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{id}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(env["status"], "declined");
+    // The link stops working.
+    s.ok(
+        None,
+        "GET",
+        &format!("/api/portal/v1/sign/{alice}"),
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    // A copy is a fresh draft.
+    let copy = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/envelopes/{id}/copy"),
+            Value::Null,
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(copy["status"], "draft");
+    assert_eq!(copy["recipients"].as_array().unwrap().len(), 2);
+
+    let (id, _) = draft(&s).await;
+    s.ok(
+        Some(&s.owner),
+        "POST",
+        &format!("/api/v1/sign/envelopes/{id}/send"),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let before = s.sent_to("alice@client.example");
+    // Reminders wait an hour after the last email.
+    let r = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/envelopes/{id}/remind"),
+            json!({}),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(r["reminded"], 0);
+    let env = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/envelopes/{id}/void"),
+            json!({ "reason": "Sent by mistake" }),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(env["status"], "voided");
+    assert_eq!(s.sent_to("alice@client.example"), before + 1);
+
+    // Only drafts can be deleted.
+    s.ok(
+        Some(&s.owner),
+        "DELETE",
+        &format!("/api/v1/sign/envelopes/{id}"),
+        Value::Null,
+        StatusCode::CONFLICT,
+    )
+    .await;
+    let (status, draft) = s.upload(&s.owner, s.acme, &sample_pdf()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let did = draft["id"].as_str().unwrap();
+    s.ok(
+        Some(&s.owner),
+        "DELETE",
+        &format!("/api/v1/sign/envelopes/{did}"),
+        Value::Null,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    s.ok(
+        Some(&s.owner),
+        "GET",
+        &format!("/api/v1/sign/envelopes/{did}"),
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+
+    // Not a PDF.
+    let (status, _) = s.upload(&s.owner, s.acme, b"hello").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Settings: the sealing certificate is made on first use.
+    let settings = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            "/api/v1/sign/settings",
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(settings["expiryDays"], 30);
+    s.ok(
+        Some(&s.bob),
+        "GET",
+        "/api/v1/sign/settings",
+        Value::Null,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    let seal = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            "/api/v1/sign/settings/seal/generate",
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(seal["source"], "generated");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // codes, then expiry
+async fn codes_and_expiry() {
+    let Some(db) = isolated("sign_code").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let (id, _) = draft(&s).await;
+    s.ok(
+        Some(&s.owner),
+        "PATCH",
+        &format!("/api/v1/sign/envelopes/{id}"),
+        json!({ "requireCode": true }),
+        StatusCode::OK,
+    )
+    .await;
+    s.ok(
+        Some(&s.owner),
+        "POST",
+        &format!("/api/v1/sign/envelopes/{id}/send"),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let alice = s.token_for("alice@client.example");
+    let view = s
+        .ok(
+            None,
+            "GET",
+            &format!("/api/portal/v1/sign/{alice}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(view["needsCode"], true);
+    assert_eq!(view["canSign"], false);
+    assert!(
+        view["fields"].as_array().unwrap().is_empty(),
+        "nothing shown before the code"
+    );
+    let (status, _) = s
+        .raw(
+            None,
+            "GET",
+            &format!("/api/portal/v1/sign/{alice}/document"),
+            Value::Null,
+        )
+        .await;
+    assert_ne!(status, StatusCode::OK);
+    s.ok(
+        None,
+        "POST",
+        &format!("/api/portal/v1/sign/{alice}/code"),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let code: String = {
+        let mail = s.outbox.lock().unwrap();
+        let m = mail
+            .iter()
+            .rev()
+            .find(|m| m.subject.starts_with("Your code"))
+            .unwrap();
+        m.subject.chars().filter(char::is_ascii_digit).collect()
+    };
+    assert_eq!(code.len(), 6);
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let (status, _) = s
+        .call(
+            None,
+            "POST",
+            &format!("/api/portal/v1/sign/{alice}/code/verify"),
+            json!({ "code": wrong }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let view = s
+        .ok(
+            None,
+            "POST",
+            &format!("/api/portal/v1/sign/{alice}/code/verify"),
+            json!({ "code": code }),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(view["needsCode"], false);
+    s.sign(&alice).await;
+    let env = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{id}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(env["recipients"][0]["verifiedBy"], "email_code");
+
+    // Past its expiry, the sweeper ends it.
+    sqlx::query("UPDATE sign_envelopes SET expires_at = now() - interval '1 minute' WHERE id = $1")
+        .bind(Uuid::parse_str(&id).unwrap())
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    let (mailer, outbox) = huxley_email::Mailer::memory();
+    let sweeper = huxley_sign::sweep::Sweeper {
+        db: s.pools.app.clone(),
+        storage: huxley_storage::Storage::memory(),
+        crypto: Crypto::new(s.pools.app.clone(), huxley_crypto::testing::key_ring()),
+        mailer,
+        portal_url: Some("https://portal.example.com".into()),
+    };
+    huxley_sign::sweep::once(&sweeper).await.unwrap();
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    let env = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{id}"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(env["status"], "expired");
+    // Bob was waiting: he hears it stopped.
+    assert!(
+        outbox
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m.to == "bob@example.com")
+    );
+    let trail = s
+        .ok(
+            Some(&s.owner),
+            "GET",
+            &format!("/api/v1/sign/envelopes/{id}/audit"),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(trail["valid"], true);
+}

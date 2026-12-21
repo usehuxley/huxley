@@ -42,6 +42,7 @@ fn upload_routes(state: &AppState) -> Router<AppState> {
         .merge(crate::grc_routes::upload_routes(limit))
         .merge(crate::grc_evidence_routes::upload_routes(limit))
         .merge(crate::grc_vendor_routes::upload_routes(limit))
+        .merge(crate::sign_routes::routes(limit))
 }
 
 fn business_routes() -> Router<AppState> {
@@ -246,6 +247,7 @@ fn portal_api(state: &AppState) -> Router<AppState> {
         .merge(crate::csat_routes::portal_routes())
         .merge(crate::announcement_routes::portal_routes())
         .merge(crate::portal_email_routes::portal_routes())
+        .merge(crate::portal_sign_routes::routes())
         .route_layer(middleware::from_fn(crate::metrics::track))
         .layer(middleware::from_fn(csrf::require_header))
 }

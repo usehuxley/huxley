@@ -2763,6 +2763,355 @@
 				]
 			}
 		},
+		"/api/portal/v1/sign/mine": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "The signed-in contact's documents to sign, and recently signed ones.",
+				"operationId": "portal_signatures",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Waiting"
+									}
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/sign/mine/{recipient}/open": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Opens the signing page for one of the contact's own signatures.",
+				"operationId": "portal_open_signature",
+				"parameters": [
+					{
+						"name": "recipient",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalOpen"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/sign/verify": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Is this a document Huxley signed and sealed, unchanged?",
+				"operationId": "verify_signed_document",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/VerifyInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Verified"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/sign/{token}": {
+			"get": {
+				"tags": ["signing"],
+				"summary": "The signing page: what to sign, and what's needed first.",
+				"operationId": "open_signing",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SignerView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/sign/{token}/code": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Emails a six-digit code to the signer.",
+				"operationId": "send_signing_code",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CodeSent"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/sign/{token}/code/verify": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Checks the code.",
+				"operationId": "verify_signing_code",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CodeInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SignerView"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/sign/{token}/consent": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Records consent to electronic records and signatures.",
+				"operationId": "consent_signing",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SignerView"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/sign/{token}/decline": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Declines to sign, with a reason.",
+				"operationId": "decline_signing",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DeclineInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/sign/{token}/document": {
+			"get": {
+				"tags": ["signing"],
+				"summary": "The document to sign.",
+				"operationId": "signing_document",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "download",
+						"in": "query",
+						"description": "A download the signer asked for (recorded), not the page's preview.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF"
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/sign/{token}/final": {
+			"get": {
+				"tags": ["signing"],
+				"summary": "The signed copy with its certificate, once sealed.",
+				"operationId": "signing_final",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF"
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/sign/{token}/sign": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Signs: the signer's field values and adopted signature.",
+				"operationId": "sign_document",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SignInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Signed"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
 		"/api/portal/v1/surveys/{token}": {
 			"get": {
 				"tags": ["portal"],
@@ -36898,6 +37247,904 @@
 				}
 			}
 		},
+		"/api/v1/sign/envelopes": {
+			"get": {
+				"tags": ["signing"],
+				"operationId": "list_envelopes",
+				"parameters": [
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/EnvelopeStatus"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "sourceKind",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/EnvelopeSource"
+						}
+					},
+					{
+						"name": "sourceId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Words in the title or a recipient's name or email.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "mine",
+						"in": "query",
+						"description": "Only those this person created.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					},
+					{
+						"name": "offset",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Summary"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/upload": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Uploads a PDF as a new draft: multipart `file`, `orgId`, and an\noptional `title`.",
+				"operationId": "upload_envelope",
+				"requestBody": {
+					"description": "`file` (a PDF), `orgId`, `title`",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}": {
+			"get": {
+				"tags": ["signing"],
+				"operationId": "get_envelope",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["signing"],
+				"operationId": "delete_envelope",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			},
+			"patch": {
+				"tags": ["signing"],
+				"operationId": "update_envelope",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/Patch"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/audit": {
+			"get": {
+				"tags": ["signing"],
+				"summary": "The envelope's hash-chained audit trail, checked.",
+				"operationId": "envelope_audit",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Trail"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/certificate": {
+			"get": {
+				"tags": ["signing"],
+				"summary": "The certificate of completion on its own (sealed).",
+				"operationId": "envelope_certificate",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF"
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/copy": {
+			"post": {
+				"tags": ["signing"],
+				"operationId": "copy_envelope",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/document": {
+			"get": {
+				"tags": ["signing"],
+				"summary": "The original document (withheld until the malware scan clears it).",
+				"operationId": "envelope_document",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF"
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/fields": {
+			"put": {
+				"tags": ["signing"],
+				"operationId": "set_envelope_fields",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/FieldInput"
+								}
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/final": {
+			"get": {
+				"tags": ["signing"],
+				"summary": "The sealed, signed document with its certificate of completion.",
+				"operationId": "envelope_final",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF"
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/recipients": {
+			"put": {
+				"tags": ["signing"],
+				"operationId": "set_envelope_recipients",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/RecipientInput"
+								}
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/remind": {
+			"post": {
+				"tags": ["signing"],
+				"operationId": "remind_envelope",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RemindInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Reminded"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/reseal": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Tries sealing a completed envelope again now.",
+				"operationId": "reseal_envelope",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/save-template": {
+			"post": {
+				"tags": ["signing"],
+				"operationId": "save_envelope_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SaveTemplateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Template"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/send": {
+			"post": {
+				"tags": ["signing"],
+				"operationId": "send_envelope",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/envelopes/{id}/void": {
+			"post": {
+				"tags": ["signing"],
+				"operationId": "void_envelope",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/VoidInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/mine": {
+			"get": {
+				"tags": ["signing"],
+				"summary": "What's waiting for the caller's signature, and what they signed lately.",
+				"operationId": "my_signatures",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Waiting"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/mine/{recipient}/open": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Opens the signing page for one of the caller's own signatures.",
+				"operationId": "open_my_signature",
+				"parameters": [
+					{
+						"name": "recipient",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OpenLink"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/settings": {
+			"get": {
+				"tags": ["signing"],
+				"operationId": "get_sign_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Settings"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["signing"],
+				"operationId": "update_sign_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SettingsInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Settings"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/settings/seal/generate": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Generates a new self-signed sealing certificate.",
+				"operationId": "generate_sign_seal",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SealView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/settings/seal/upload": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Uses an operator's PKCS#12: multipart `file` and `password`.",
+				"operationId": "upload_sign_seal",
+				"requestBody": {
+					"description": "`file` (.p12/.pfx) and `password`",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SealView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/templates": {
+			"get": {
+				"tags": ["signing"],
+				"operationId": "list_sign_templates",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Template"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/templates/upload": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Uploads a PDF as a new template: multipart `file`, `orgId`, `name`.",
+				"operationId": "upload_sign_template",
+				"requestBody": {
+					"description": "`file` (a PDF), `orgId`, `name`",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Template"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/sign/templates/{id}": {
+			"get": {
+				"tags": ["signing"],
+				"operationId": "get_sign_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Template"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["signing"],
+				"operationId": "update_sign_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/TemplateInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Template"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["signing"],
+				"operationId": "delete_sign_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/sign/templates/{id}/document": {
+			"get": {
+				"tags": ["signing"],
+				"operationId": "sign_template_document",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The PDF"
+					}
+				}
+			}
+		},
+		"/api/v1/sign/templates/{id}/use": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Makes a draft from a template with its roles filled.",
+				"operationId": "use_sign_template",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/UseTemplate"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/sites/{id}": {
 			"get": {
 				"tags": ["crm"],
@@ -51710,6 +52957,50 @@
 					}
 				}
 			},
+			"CertInfo": {
+				"type": "object",
+				"description": "What Settings → Signing shows about a certificate.",
+				"required": [
+					"subject",
+					"issuer",
+					"serial",
+					"notBefore",
+					"notAfter",
+					"fingerprint",
+					"selfSigned",
+					"algorithm"
+				],
+				"properties": {
+					"algorithm": {
+						"type": "string",
+						"description": "`ECDSA P-256`, `RSA 3072`, …"
+					},
+					"fingerprint": {
+						"type": "string",
+						"description": "SHA-256 of the leaf certificate, hex."
+					},
+					"issuer": {
+						"type": "string"
+					},
+					"notAfter": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"notBefore": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"selfSigned": {
+						"type": "boolean"
+					},
+					"serial": {
+						"type": "string"
+					},
+					"subject": {
+						"type": "string"
+					}
+				}
+			},
 			"Certification": {
 				"type": "object",
 				"required": ["id", "vendor", "name", "code", "description", "holders", "version"],
@@ -52358,6 +53649,25 @@
 					},
 					"overdue": {
 						"type": "string"
+					}
+				}
+			},
+			"CodeInput": {
+				"type": "object",
+				"required": ["code"],
+				"properties": {
+					"code": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"CodeSent": {
+				"type": "object",
+				"required": ["sent"],
+				"properties": {
+					"sent": {
+						"type": "boolean"
 					}
 				}
 			},
@@ -55541,6 +56851,16 @@
 					}
 				}
 			},
+			"DeclineInput": {
+				"type": "object",
+				"required": ["reason"],
+				"properties": {
+					"reason": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
 			"Definition": {
 				"type": "object",
 				"description": "An API, as Huxley uses it.",
@@ -57333,6 +58653,170 @@
 					}
 				}
 			},
+			"Envelope": {
+				"type": "object",
+				"description": "An envelope with its recipients and fields.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"title",
+					"message",
+					"status",
+					"sourceKind",
+					"sourceData",
+					"documentName",
+					"pages",
+					"documentSigned",
+					"requireCode",
+					"currentStep",
+					"createdAt",
+					"recipients",
+					"fields"
+				],
+				"properties": {
+					"auditHash": {
+						"type": ["string", "null"],
+						"description": "The audit trail's head hash."
+					},
+					"certificateSha256": {
+						"type": ["string", "null"]
+					},
+					"completedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdByName": {
+						"type": ["string", "null"]
+					},
+					"currentStep": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"declinedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"documentName": {
+						"type": "string"
+					},
+					"documentSha256": {
+						"type": ["string", "null"]
+					},
+					"documentSigned": {
+						"type": "boolean",
+						"description": "The upload carried signatures, which signing here replaces."
+					},
+					"expiredAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"expiresAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"fields": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Field"
+						}
+					},
+					"finalSha256": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"message": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"pages": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PageSize"
+						}
+					},
+					"recipients": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Recipient"
+						}
+					},
+					"reminderDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"requireCode": {
+						"type": "boolean"
+					},
+					"sealError": {
+						"type": ["string", "null"]
+					},
+					"sealedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"sentAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"sourceData": {
+						"type": "object"
+					},
+					"sourceId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"sourceKind": {
+						"$ref": "#/components/schemas/EnvelopeSource"
+					},
+					"sourceRevision": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"status": {
+						"$ref": "#/components/schemas/EnvelopeStatus"
+					},
+					"templateId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"title": {
+						"type": "string"
+					},
+					"voidReason": {
+						"type": ["string", "null"]
+					},
+					"voidedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					}
+				}
+			},
+			"EnvelopeSource": {
+				"type": "string",
+				"enum": ["upload", "template", "quote", "quote_acceptance", "agreement", "policy"]
+			},
+			"EnvelopeStatus": {
+				"type": "string",
+				"enum": ["draft", "sent", "completed", "declined", "voided", "expired"]
+			},
 			"EpicState": {
 				"type": "string",
 				"enum": ["todo", "in_progress", "done"]
@@ -57460,6 +58944,54 @@
 							"$ref": "#/components/schemas/SupportTierRef"
 						},
 						"description": "The tiers that apply to it, lowest first."
+					}
+				}
+			},
+			"Event": {
+				"type": "object",
+				"description": "An event as listed.",
+				"required": ["seq", "at", "kind", "details", "prevHash", "hash"],
+				"properties": {
+					"actorId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"actorName": {
+						"type": ["string", "null"]
+					},
+					"at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"details": {
+						"$ref": "#/components/schemas/Value"
+					},
+					"hash": {
+						"type": "string"
+					},
+					"ip": {
+						"type": ["string", "null"]
+					},
+					"kind": {
+						"type": "string"
+					},
+					"prevHash": {
+						"type": "string"
+					},
+					"recipientId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"recipientName": {
+						"type": ["string", "null"],
+						"description": "The recipient's name, when it's theirs."
+					},
+					"seq": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"userAgent": {
+						"type": ["string", "null"]
 					}
 				}
 			},
@@ -58625,6 +60157,67 @@
 					}
 				}
 			},
+			"Field": {
+				"type": "object",
+				"required": [
+					"id",
+					"recipientId",
+					"kind",
+					"page",
+					"x",
+					"y",
+					"width",
+					"height",
+					"required",
+					"label"
+				],
+				"properties": {
+					"filledAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"height": {
+						"type": "number",
+						"format": "double"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/SignFieldKind"
+					},
+					"label": {
+						"type": "string"
+					},
+					"page": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"recipientId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"required": {
+						"type": "boolean"
+					},
+					"value": {
+						"type": ["string", "null"]
+					},
+					"width": {
+						"type": "number",
+						"format": "double"
+					},
+					"x": {
+						"type": "number",
+						"format": "double"
+					},
+					"y": {
+						"type": "number",
+						"format": "double"
+					}
+				}
+			},
 			"FieldChange": {
 				"type": "object",
 				"required": ["field", "before", "after"],
@@ -58744,6 +60337,49 @@
 					}
 				}
 			},
+			"FieldInput": {
+				"type": "object",
+				"description": "A field as the sender places it.",
+				"required": ["recipientId", "kind", "page", "x", "y", "width", "height"],
+				"properties": {
+					"height": {
+						"type": "number",
+						"format": "double"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/SignFieldKind"
+					},
+					"label": {
+						"type": "string"
+					},
+					"page": {
+						"type": "integer",
+						"format": "int32",
+						"description": "1-based."
+					},
+					"recipientId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"required": {
+						"type": "boolean"
+					},
+					"width": {
+						"type": "number",
+						"format": "double"
+					},
+					"x": {
+						"type": "number",
+						"format": "double",
+						"description": "Fractions of the page as displayed, from its top left."
+					},
+					"y": {
+						"type": "number",
+						"format": "double"
+					}
+				},
+				"additionalProperties": false
+			},
 			"FieldType": {
 				"type": "string",
 				"enum": [
@@ -58759,21 +60395,20 @@
 				]
 			},
 			"FieldValue": {
-				"allOf": [
-					{
-						"$ref": "#/components/schemas/FieldDef"
+				"type": "object",
+				"description": "One field's value.",
+				"required": ["fieldId"],
+				"properties": {
+					"fieldId": {
+						"type": "string",
+						"format": "uuid"
 					},
-					{
-						"type": "object",
-						"required": ["value"],
-						"properties": {
-							"value": {
-								"type": "object"
-							}
-						}
+					"value": {
+						"type": "string",
+						"description": "Text, a name, or `true`/`false` for a checkbox. Ignored for\nsignatures, initials and dates."
 					}
-				],
-				"description": "A field that applies to an entity, with its value (null when unset)."
+				},
+				"additionalProperties": false
 			},
 			"FileChange": {
 				"type": "object",
@@ -65538,6 +67173,16 @@
 					"within"
 				]
 			},
+			"OpenLink": {
+				"type": "object",
+				"required": ["url"],
+				"properties": {
+					"url": {
+						"type": "string",
+						"description": "The signing page, with a link that lasts an hour."
+					}
+				}
+			},
 			"OpenScope": {
 				"type": "object",
 				"required": ["template"],
@@ -66014,6 +67659,23 @@
 					}
 				}
 			},
+			"PageSize": {
+				"type": "object",
+				"description": "A page as it's displayed: its crop box, turned by its rotation.",
+				"required": ["width", "height"],
+				"properties": {
+					"height": {
+						"type": "number",
+						"format": "double",
+						"description": "Height in points, as displayed."
+					},
+					"width": {
+						"type": "number",
+						"format": "double",
+						"description": "Width in points, as displayed."
+					}
+				}
+			},
 			"PageStyle": {
 				"type": "string",
 				"description": "How the next page is asked for.",
@@ -66224,6 +67886,31 @@
 						"type": "string"
 					}
 				}
+			},
+			"Patch": {
+				"type": "object",
+				"description": "Changes to a draft.",
+				"properties": {
+					"expiresAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"message": {
+						"type": ["string", "null"]
+					},
+					"reminderDays": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "`0` turns reminders off."
+					},
+					"requireCode": {
+						"type": ["boolean", "null"]
+					},
+					"title": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
 			},
 			"PayloadField": {
 				"type": "string",
@@ -68391,6 +70078,16 @@
 					"unreadCount": {
 						"type": "integer",
 						"format": "int64"
+					}
+				}
+			},
+			"PortalOpen": {
+				"type": "object",
+				"required": ["token"],
+				"properties": {
+					"token": {
+						"type": "string",
+						"description": "For `/sign/{token}` in the portal; lasts an hour."
 					}
 				}
 			},
@@ -71863,6 +73560,136 @@
 					}
 				}
 			},
+			"Recipient": {
+				"type": "object",
+				"required": ["id", "role", "step", "kind", "name", "email", "status"],
+				"properties": {
+					"consentedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"declineReason": {
+						"type": ["string", "null"]
+					},
+					"declinedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"email": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ip": {
+						"type": ["string", "null"]
+					},
+					"kind": {
+						"$ref": "#/components/schemas/RecipientKind"
+					},
+					"lastRemindedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"name": {
+						"type": "string"
+					},
+					"role": {
+						"$ref": "#/components/schemas/RecipientRole"
+					},
+					"sentAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"signatureKind": {
+						"type": ["string", "null"]
+					},
+					"signedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"$ref": "#/components/schemas/RecipientStatus"
+					},
+					"step": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"templateRole": {
+						"type": ["string", "null"]
+					},
+					"userAgent": {
+						"type": ["string", "null"]
+					},
+					"userId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"verifiedBy": {
+						"type": ["string", "null"]
+					},
+					"viewedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					}
+				}
+			},
+			"RecipientInput": {
+				"type": "object",
+				"description": "A recipient as the sender gives it.",
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A contact of the envelope's organization or one below it."
+					},
+					"email": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Keep this recipient (and its fields); omit for a new one."
+					},
+					"name": {
+						"type": ["string", "null"],
+						"description": "For someone outside Huxley: their name and email."
+					},
+					"role": {
+						"$ref": "#/components/schemas/RecipientRole"
+					},
+					"step": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"templateRole": {
+						"type": ["string", "null"]
+					},
+					"userId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A person in Huxley."
+					}
+				},
+				"additionalProperties": false
+			},
+			"RecipientKind": {
+				"type": "string",
+				"enum": ["staff", "contact", "external"]
+			},
+			"RecipientRole": {
+				"type": "string",
+				"enum": ["signer", "cc"]
+			},
+			"RecipientStatus": {
+				"type": "string",
+				"enum": ["waiting", "sent", "viewed", "signed", "declined"]
+			},
 			"Recommendation": {
 				"type": "object",
 				"required": [
@@ -72200,6 +74027,27 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"RemindInput": {
+				"type": "object",
+				"properties": {
+					"recipientId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Only this recipient (else everyone due to sign now)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"Reminded": {
+				"type": "object",
+				"required": ["reminded"],
+				"properties": {
+					"reminded": {
+						"type": "integer",
+						"minimum": 0
+					}
+				}
 			},
 			"RemoteOption": {
 				"type": "object",
@@ -74700,6 +76548,31 @@
 					}
 				}
 			},
+			"RoleFill": {
+				"type": "object",
+				"description": "Who takes a role.",
+				"required": ["role"],
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"email": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"role": {
+						"type": "string"
+					},
+					"userId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"RoleInput": {
 				"type": "object",
 				"required": ["name", "permissions"],
@@ -75734,6 +77607,16 @@
 						"description": "The revision this edit is based on."
 					}
 				}
+			},
+			"SaveTemplateInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
 			},
 			"SaveTemplateRequest": {
 				"type": "object",
@@ -76928,6 +78811,33 @@
 					}
 				}
 			},
+			"SealView": {
+				"type": "object",
+				"description": "The active sealing certificate.",
+				"required": ["id", "source", "certificate", "chainLength", "createdAt"],
+				"properties": {
+					"certificate": {
+						"$ref": "#/components/schemas/CertInfo"
+					},
+					"chainLength": {
+						"type": "integer",
+						"description": "Certificates in the chain, the leaf first.",
+						"minimum": 0
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"source": {
+						"type": "string",
+						"description": "`generated` (self-signed by Huxley) or `uploaded`."
+					}
+				}
+			},
 			"SearchHit": {
 				"type": "object",
 				"description": "Something found.",
@@ -77467,6 +79377,48 @@
 					"theme"
 				]
 			},
+			"Settings": {
+				"type": "object",
+				"required": ["expiryDays", "requireCode", "consentText", "consent"],
+				"properties": {
+					"consent": {
+						"type": "string",
+						"description": "The consent as shown (the default when not set)."
+					},
+					"consentText": {
+						"type": "string",
+						"description": "The consent signers give; empty means the default."
+					},
+					"expiryDays": {
+						"type": "integer",
+						"format": "int32",
+						"description": "New envelopes expire after this many days."
+					},
+					"reminderDays": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Remind signers every this many days (none when empty)."
+					},
+					"requireCode": {
+						"type": "boolean",
+						"description": "New envelopes ask signers for an emailed code."
+					},
+					"seal": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SealView"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"tsaUrl": {
+						"type": ["string", "null"],
+						"description": "An RFC 3161 timestamp authority; seals are timestamped (`PAdES` B-T)\nwhen set."
+					}
+				}
+			},
 			"SettingsChoice": {
 				"type": "object",
 				"description": "The settings installed for an item a pack upgrades, to compare with the\npack's.",
@@ -77481,6 +79433,31 @@
 						"description": "The pack's, as JSON."
 					}
 				}
+			},
+			"SettingsInput": {
+				"type": "object",
+				"description": "Changes to the settings.",
+				"required": ["expiryDays", "requireCode"],
+				"properties": {
+					"consentText": {
+						"type": "string"
+					},
+					"expiryDays": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"reminderDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"requireCode": {
+						"type": "boolean"
+					},
+					"tsaUrl": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
 			},
 			"SettingsRequest": {
 				"allOf": [
@@ -77616,6 +79593,10 @@
 					}
 				}
 			},
+			"SignFieldKind": {
+				"type": "string",
+				"enum": ["signature", "initials", "date", "name", "text", "checkbox"]
+			},
 			"SignInComplete": {
 				"type": "object",
 				"required": ["state", "code"],
@@ -77694,6 +79675,186 @@
 					},
 					"userAgent": {
 						"type": ["string", "null"]
+					}
+				}
+			},
+			"Signed": {
+				"type": "object",
+				"required": ["completed"],
+				"properties": {
+					"completed": {
+						"type": "boolean",
+						"description": "Everyone has signed; the sealed copy follows by email."
+					}
+				}
+			},
+			"SignerField": {
+				"type": "object",
+				"description": "A field as the signing page shows it.",
+				"required": [
+					"id",
+					"mine",
+					"kind",
+					"page",
+					"x",
+					"y",
+					"width",
+					"height",
+					"required",
+					"label",
+					"filled"
+				],
+				"properties": {
+					"filled": {
+						"type": "boolean"
+					},
+					"height": {
+						"type": "number",
+						"format": "double"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/SignFieldKind"
+					},
+					"label": {
+						"type": "string"
+					},
+					"mine": {
+						"type": "boolean",
+						"description": "Theirs to fill."
+					},
+					"page": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"required": {
+						"type": "boolean"
+					},
+					"value": {
+						"type": ["string", "null"],
+						"description": "Another signer's filled-in value (not their signature image)."
+					},
+					"width": {
+						"type": "number",
+						"format": "double"
+					},
+					"x": {
+						"type": "number",
+						"format": "double"
+					},
+					"y": {
+						"type": "number",
+						"format": "double"
+					}
+				}
+			},
+			"SignerView": {
+				"type": "object",
+				"description": "The signing page.",
+				"required": [
+					"envelopeId",
+					"title",
+					"message",
+					"sender",
+					"orgName",
+					"status",
+					"recipientId",
+					"name",
+					"email",
+					"recipientStatus",
+					"needsCode",
+					"maskedEmail",
+					"consented",
+					"consent",
+					"canSign",
+					"finalAvailable",
+					"documentName",
+					"pages",
+					"fields"
+				],
+				"properties": {
+					"canSign": {
+						"type": "boolean",
+						"description": "It's their turn and they can sign or decline."
+					},
+					"consent": {
+						"type": "string"
+					},
+					"consented": {
+						"type": "boolean"
+					},
+					"documentName": {
+						"type": "string"
+					},
+					"documentSha256": {
+						"type": ["string", "null"]
+					},
+					"email": {
+						"type": "string"
+					},
+					"envelopeId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"expiresAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"fields": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SignerField"
+						}
+					},
+					"finalAvailable": {
+						"type": "boolean",
+						"description": "Signed and sealed: the signed copy can be downloaded."
+					},
+					"maskedEmail": {
+						"type": "string",
+						"description": "Where the code goes, masked."
+					},
+					"message": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"needsCode": {
+						"type": "boolean",
+						"description": "A code must be entered before anything else is shown."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"pages": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PageSize"
+						}
+					},
+					"recipientId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"recipientStatus": {
+						"$ref": "#/components/schemas/RecipientStatus"
+					},
+					"sender": {
+						"type": "string"
+					},
+					"signedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"$ref": "#/components/schemas/EnvelopeStatus"
+					},
+					"title": {
+						"type": "string"
 					}
 				}
 			},
@@ -79241,6 +81402,90 @@
 					}
 				}
 			},
+			"Summary": {
+				"type": "object",
+				"description": "An envelope in a list.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"title",
+					"status",
+					"sourceKind",
+					"documentName",
+					"signers",
+					"signed",
+					"waitingOn",
+					"sealed",
+					"createdAt"
+				],
+				"properties": {
+					"completedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdByName": {
+						"type": ["string", "null"]
+					},
+					"documentName": {
+						"type": "string"
+					},
+					"expiresAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"sealed": {
+						"type": "boolean"
+					},
+					"sentAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"signed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"signers": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"sourceId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"sourceKind": {
+						"$ref": "#/components/schemas/EnvelopeSource"
+					},
+					"status": {
+						"$ref": "#/components/schemas/EnvelopeStatus"
+					},
+					"title": {
+						"type": "string"
+					},
+					"waitingOn": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Names of the signers who still have to sign now."
+					}
+				}
+			},
 			"SupportTier": {
 				"type": "object",
 				"required": ["id", "orgId", "name", "description", "position", "version", "createdAt"],
@@ -79809,6 +82054,132 @@
 					}
 				}
 			},
+			"Template": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"description",
+					"documentName",
+					"documentSha256",
+					"pages",
+					"roles",
+					"fields",
+					"title",
+					"message",
+					"requireCode",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"description": {
+						"type": "string"
+					},
+					"documentName": {
+						"type": "string"
+					},
+					"documentSha256": {
+						"type": "string"
+					},
+					"expiryDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"fields": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/TemplateField"
+						}
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"message": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"pages": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PageSize"
+						}
+					},
+					"reminderDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"requireCode": {
+						"type": "boolean"
+					},
+					"roles": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/TemplateRole"
+						}
+					},
+					"title": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					}
+				}
+			},
+			"TemplateField": {
+				"type": "object",
+				"required": ["role", "kind", "page", "x", "y", "width", "height"],
+				"properties": {
+					"height": {
+						"type": "number",
+						"format": "double"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/SignFieldKind"
+					},
+					"label": {
+						"type": "string"
+					},
+					"page": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"required": {
+						"type": "boolean"
+					},
+					"role": {
+						"type": "string"
+					},
+					"width": {
+						"type": "number",
+						"format": "double"
+					},
+					"x": {
+						"type": "number",
+						"format": "double"
+					},
+					"y": {
+						"type": "number",
+						"format": "double"
+					}
+				}
+			},
 			"TemplateInfo": {
 				"type": "object",
 				"description": "A template as the gallery shows it.",
@@ -79840,6 +82211,49 @@
 						"type": ["string", "null"],
 						"format": "uuid",
 						"description": "Set for your organization's templates (saved from workflows):\nwhere it lives. Built-ins have none."
+					}
+				},
+				"additionalProperties": false
+			},
+			"TemplateInput": {
+				"type": "object",
+				"description": "A template's editable parts.",
+				"required": ["name", "roles", "fields"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"expiryDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"fields": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/TemplateField"
+						}
+					},
+					"message": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"reminderDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"requireCode": {
+						"type": "boolean"
+					},
+					"roles": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/TemplateRole"
+						}
+					},
+					"title": {
+						"type": "string"
 					}
 				},
 				"additionalProperties": false
@@ -79888,6 +82302,27 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"TemplateRole": {
+				"type": "object",
+				"required": ["key", "name"],
+				"properties": {
+					"cc": {
+						"type": "boolean",
+						"description": "Gets a copy instead of signing."
+					},
+					"key": {
+						"type": "string",
+						"description": "Short and stable, e.g. `client`."
+					},
+					"name": {
+						"type": "string"
+					},
+					"step": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
 			},
 			"TemplateSkill": {
 				"type": "object",
@@ -81435,6 +83870,26 @@
 				"type": "string",
 				"enum": ["none", "serial", "lot"]
 			},
+			"Trail": {
+				"type": "object",
+				"description": "The trail with whether it re-hashes.",
+				"required": ["events", "valid"],
+				"properties": {
+					"events": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Event"
+						}
+					},
+					"head": {
+						"type": ["string", "null"]
+					},
+					"valid": {
+						"type": "boolean",
+						"description": "Every event's hash recomputes and links to the one before, and the\nlast is the envelope's head."
+					}
+				}
+			},
 			"Treatment": {
 				"type": "string",
 				"enum": ["mitigate", "transfer", "avoid", "accept"]
@@ -82056,6 +84511,31 @@
 				},
 				"additionalProperties": false
 			},
+			"UseTemplate": {
+				"type": "object",
+				"description": "Using a template.",
+				"required": ["orgId", "roles"],
+				"properties": {
+					"message": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization the envelope is for."
+					},
+					"roles": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RoleFill"
+						}
+					},
+					"title": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
 			"UseTemplateRequest": {
 				"type": "object",
 				"required": ["orgId", "key", "name"],
@@ -82615,6 +85095,56 @@
 				},
 				"additionalProperties": false
 			},
+			"Verified": {
+				"type": "object",
+				"required": ["found", "signers"],
+				"properties": {
+					"completedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"document": {
+						"type": ["string", "null"],
+						"description": "`signed` (the signed document) or `certificate`."
+					},
+					"envelopeId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"found": {
+						"type": "boolean"
+					},
+					"sealedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"signers": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/VerifiedSigner"
+						}
+					},
+					"title": {
+						"type": ["string", "null"]
+					},
+					"trailHead": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"VerifiedSigner": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"signedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					}
+				}
+			},
 			"VerifyEmailRequest": {
 				"type": "object",
 				"required": ["token"],
@@ -82624,6 +85154,17 @@
 						"description": "From the emailed link."
 					}
 				}
+			},
+			"VerifyInput": {
+				"type": "object",
+				"required": ["sha256"],
+				"properties": {
+					"sha256": {
+						"type": "string",
+						"description": "The file's SHA-256, in hex (worked out in the browser)."
+					}
+				},
+				"additionalProperties": false
 			},
 			"Version": {
 				"allOf": [
@@ -82716,6 +85257,55 @@
 					"version": {
 						"type": "integer",
 						"format": "int32"
+					}
+				}
+			},
+			"VoidInput": {
+				"type": "object",
+				"required": ["reason"],
+				"properties": {
+					"reason": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"Waiting": {
+				"type": "object",
+				"description": "Something waiting for a person's signature.",
+				"required": ["recipientId", "envelopeId", "title", "orgName", "status", "completed"],
+				"properties": {
+					"completed": {
+						"type": "boolean",
+						"description": "Signed and sealed: the signed copy can be downloaded."
+					},
+					"envelopeId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"expiresAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"recipientId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"sender": {
+						"type": ["string", "null"]
+					},
+					"sentAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"$ref": "#/components/schemas/RecipientStatus"
+					},
+					"title": {
+						"type": "string"
 					}
 				}
 			},
@@ -83454,6 +86044,10 @@
 		{
 			"name": "advisory",
 			"description": "vCIO and vCISO advisory: tiers, client profiles, the standards library and alignment (the advisory module)"
+		},
+		{
+			"name": "signing",
+			"description": "Document signing: envelopes, signers, templates, sealing and verification (the signing module)"
 		},
 		{
 			"name": "expenses",

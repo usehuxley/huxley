@@ -37,6 +37,7 @@ huxley-db.workspace = true
 huxley-hwf.workspace = true
 huxley-email.workspace = true
 huxley-engine.workspace = true
+huxley-sign.workspace = true
 huxley-triggers.workspace = true
 huxley-updates.workspace = true
 huxley-modules.workspace = true
@@ -81,6 +82,7 @@ huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }
 huxley-testkit.workspace = true
 huxley-engine.workspace = true
+huxley-sign.workspace = true
 huxley-expr.workspace = true
 huxley-workflows.workspace = true
 serde_json.workspace = true
