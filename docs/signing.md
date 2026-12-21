@@ -24,6 +24,48 @@ A document sent for signature is an **envelope**: the PDF, who signs it, where t
 
 An envelope is **Draft** until it's sent, then **Out for Signature**, and finally **Completed**, **Declined** (a signer refused, with a reason), **Voided** (you stopped it) or **Expired** (not everyone signed in time). Envelopes expire after 30 days unless you choose otherwise, and unsigned signers get reminders if you ask for them.
 
+## Send a document for signature
+
+1. Go to **Business → Signing** and click **New Envelope**.
+2. Choose who it's **For** (a client, or your own organization for internal documents), give it a **Title**, choose the **PDF** and click **Upload**. The draft opens.
+3. Under **Details**, add a **Message** for the email and signing page, and if you like **Remind Every (Days)**, **Sign By** and **Ask signers for an emailed code**. Click **Save Details**.
+4. Under **Recipients**, click **Add Recipient** for each person. Choose the **Step** and the **Role** (**Signer** or **CC**), then **Who**: **A Contact** of the organization, **Staff**, or **Someone Else** by name and email. Click **Save Recipients**.
+5. Under **Fields**, choose a signer and a kind of field, then click the page where it goes. Drag a field to move it and drag its corner to resize it. Select a field to change its signer, its **Label** or whether it's **Required**, or to **Remove Field** (or press Delete). Click **Save Fields**.
+6. Click **Send for Signature**, then **Send**.
+
+Once it's sent, the envelope page shows each signer's status, when they signed and how they were verified, and the **Audit Trail**. **Chain Intact** means every event in the trail still links to the one before it. From here you can:
+
+- **Remind** signers who haven't signed yet. Anyone emailed in the last hour is skipped.
+- **Void** the envelope, with a reason. Its links stop working, and everyone still due to sign is told why.
+- Download the **Original**, and when it's complete, the **Signed Copy** and **Certificate**.
+- **Copy** it into a new draft, for example to send a corrected version.
+- **Try Sealing Again** if sealing failed (for example, the timestamp authority was down). Huxley also retries on its own.
+
+A draft you don't need can be removed with **Delete Draft**.
+
+### Templates
+
+A template is a PDF with its signers' **roles** (for example Client and Provider) and their fields already placed. Go to **Business → Signing Templates**, click **New Template** and upload the PDF, or click **Save as Template** on any envelope.
+
+On a template, set its **Name**, **Envelope Title**, **Message** and defaults, add roles with **Add Role** (turn on **CC** for roles that only get a copy), place each role's fields, and click **Save Template**.
+
+To send one, click **Use Template**, choose who it's **For**, and fill each role with **Staff** or **Someone by Email**. **Create Draft** makes an envelope you can check (and change recipients on, including picking contacts) before you send it.
+
+### My Signatures
+
+**Business → My Signatures** lists documents sent to you for signature. Click **Review and Sign** to open the signing page, or **Open** to see one you've signed.
+
+## Settings
+
+**Settings → Signing** (needs `sign:configure`):
+
+- **Expire After (Days)** and **Remind Every (Days)** are the defaults for new envelopes.
+- **Ask signers for an emailed code by default** turns on the code for new envelopes.
+- **Timestamp Authority** is an RFC 3161 server's address, such as `http://timestamp.digicert.com`. When it's set, every seal is timestamped, so the signature stays checkable after the sealing certificate expires.
+- **Consent** is what signers agree to before they sign. Leave it empty for the built-in wording.
+
+The **Sealing Certificate** card shows the certificate that seals signed copies. By default Huxley makes a self-signed one. PDF readers still show whether the document changed, but they don't trust a self-signed certificate on their own. To have them trust it, click **Upload Certificate** and upload a PKCS#12 file (`.p12` or `.pfx`) and its **Password** from a certificate authority, such as a document signing certificate on the Adobe Approved Trust List. **Make a New Self-Signed Certificate** replaces the current one. Documents already sealed stay valid.
+
 ## Signing a document
 
 See [Sign a document](portal.md#sign-a-document) in the portal guide: signers follow the emailed link, agree, fill their fields, adopt a drawn or typed signature, and click **Finish**. They can **Download** the document first or **Decline to Sign** with a reason.

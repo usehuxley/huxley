@@ -143,6 +143,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Business'
 	},
 	{
+		key: 'signing',
+		label: 'Signing',
+		permission: 'sign:configure',
+		module: 'signing',
+		group: 'Business'
+	},
+	{
 		key: 'status',
 		label: 'Platform Status',
 		permission: 'platform:modules:manage',
