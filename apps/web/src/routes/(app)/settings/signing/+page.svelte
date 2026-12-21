@@ -30,7 +30,7 @@
 <div class="flex flex-col gap-6">
 	<Card title="Signing" description="Defaults for new envelopes, and what signers agree to.">
 		<form method="POST" action="?/save" class="grid gap-4 md:grid-cols-2" use:enhance={said()}>
-			<Field label="Expire After (Days)" for="expiryDays">
+			<Field label="Expire after (days)" for="expiryDays">
 				<Input
 					id="expiryDays"
 					name="expiryDays"
@@ -40,7 +40,7 @@
 					value={s.expiryDays}
 				/>
 			</Field>
-			<Field label="Remind Every (Days)" for="reminderDays" hint="Leave empty for no reminders.">
+			<Field label="Remind every (days)" for="reminderDays" hint="Leave empty for no reminders.">
 				<Input
 					id="reminderDays"
 					name="reminderDays"
@@ -56,14 +56,14 @@
 			</label>
 			<label class="flex items-center gap-3 text-sm text-fg md:col-span-2">
 				<Switch name="quoteSignature" checked={s.quoteSignature} />
-				Require a Signature to Accept Quotes
+				Require a signature to accept quotes
 			</label>
 			<p class="-mt-2 text-xs text-fg-muted md:col-span-2">
 				Clients accept a quote in the portal by signing it as a document (with a certificate of
 				completion), not by drawing a signature on the page.
 			</p>
 			<Field
-				label="Timestamp Authority"
+				label="Timestamp authority"
 				for="tsaUrl"
 				hint="An RFC 3161 server, for example http://timestamp.digicert.com. Seals are timestamped when set."
 				class="md:col-span-2"
@@ -141,7 +141,7 @@
 				class="mt-4 flex flex-wrap items-end gap-3"
 				use:enhance={said()}
 			>
-				<Field label="PKCS#12 File" for="p12">
+				<Field label="PKCS#12 file" for="p12">
 					<input
 						id="p12"
 						name="file"

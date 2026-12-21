@@ -107,7 +107,7 @@ test.describe('document signing', () => {
 			.getByRole('dialog', { name: 'Send for Signature' })
 			.getByRole('button', { name: 'Send' })
 			.click();
-		await expect(page.getByText('Out for Signature')).toBeVisible();
+		await expect(page.getByText('Out for signature')).toBeVisible();
 		await expect(page.getByRole('table', { name: 'Recipients' })).toContainText('Pat Client');
 		await expect(page.getByText('Chain Intact')).toBeVisible();
 

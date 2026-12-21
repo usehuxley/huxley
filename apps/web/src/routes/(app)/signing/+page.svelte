@@ -88,7 +88,7 @@
 
 	{#if data.envelopes.length === 0}
 		<EmptyState
-			title={filtering ? 'No envelopes match' : 'No envelopes'}
+			title={filtering ? 'No Envelopes Match' : 'No Envelopes'}
 			description={filtering
 				? 'Try another search, or clear the filters.'
 				: 'Upload a PDF or start from a template to send it for signature.'}

@@ -2,7 +2,7 @@ import type { BadgeTone } from '@usehuxley/ui';
 
 export const ENVELOPE_STATUSES = [
 	{ value: 'draft', label: 'Draft' },
-	{ value: 'sent', label: 'Out for Signature' },
+	{ value: 'sent', label: 'Out for signature' },
 	{ value: 'completed', label: 'Completed' },
 	{ value: 'declined', label: 'Declined' },
 	{ value: 'voided', label: 'Voided' },
@@ -44,7 +44,7 @@ export function recipientTone(status: string): BadgeTone {
 export const FIELD_KINDS = [
 	{ value: 'signature', label: 'Signature', width: 0.3, height: 0.06 },
 	{ value: 'initials', label: 'Initials', width: 0.1, height: 0.05 },
-	{ value: 'date', label: 'Date Signed', width: 0.2, height: 0.03 },
+	{ value: 'date', label: 'Date signed', width: 0.2, height: 0.03 },
 	{ value: 'name', label: 'Name', width: 0.25, height: 0.03 },
 	{ value: 'text', label: 'Text', width: 0.25, height: 0.03 },
 	{ value: 'checkbox', label: 'Checkbox', width: 0.03, height: 0.022 }

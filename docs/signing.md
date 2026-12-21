@@ -17,19 +17,19 @@ Document signing sends PDFs to people for their electronic signature: your own d
 A document sent for signature is an **envelope**: the PDF, who signs it, where their fields go, and a message.
 
 - **Signers** sign in **steps**. Everyone in step 1 gets the email at once; when they've all signed, step 2 gets it, and so on. **CC** recipients sign nothing and get the signed copy at the end.
-- **Fields** are placed per signer: **Signature**, **Initials**, **Date Signed**, **Name**, **Text** and **Checkbox**. Each can be required or optional. A signer without a signature field gets one at the end of the document.
+- **Fields** are placed per signer: **Signature**, **Initials**, **Date signed**, **Name**, **Text** and **Checkbox**. Each can be required or optional. A signer without a signature field gets one at the end of the document.
 - Each signer gets their own link by email. Links are kept only as fingerprints, so nobody (staff included) can read them back. They stop working as soon as the envelope ends.
 - If the envelope asks for it, signers must type a six-digit **code** emailed to them before they see anything. This proves they read that mailbox at the time they sign, even if the link was forwarded.
 - Before signing, each signer agrees to use electronic records and signatures. Huxley records when they agreed, from which address and browser, and how they were verified.
 
-An envelope is **Draft** until it's sent, then **Out for Signature**, and finally **Completed**, **Declined** (a signer refused, with a reason), **Voided** (you stopped it) or **Expired** (not everyone signed in time). Envelopes expire after 30 days unless you choose otherwise, and unsigned signers get reminders if you ask for them.
+An envelope is **Draft** until it's sent, then **Out for signature**, and finally **Completed**, **Declined** (a signer refused, with a reason), **Voided** (you stopped it) or **Expired** (not everyone signed in time). Envelopes expire after 30 days unless you choose otherwise, and unsigned signers get reminders if you ask for them.
 
 ## Send a document for signature
 
 1. Go to **Business → Signing** and click **New Envelope**.
 2. Choose who it's **For** (a client, or your own organization for internal documents), give it a **Title**, choose the **PDF** and click **Upload**. The draft opens.
-3. Under **Details**, add a **Message** for the email and signing page, and if you like **Remind Every (Days)**, **Sign By** and **Ask signers for an emailed code**. Click **Save Details**.
-4. Under **Recipients**, click **Add Recipient** for each person. Choose the **Step** and the **Role** (**Signer** or **CC**), then **Who**: **A Contact** of the organization, **Staff**, or **Someone Else** by name and email. Click **Save Recipients**.
+3. Under **Details**, add a **Message** for the email and signing page, and if you like **Remind every (days)**, **Sign by** and **Ask signers for an emailed code**. Click **Save Details**.
+4. Under **Recipients**, click **Add Recipient** for each person. Choose the **Step** and the **Role** (**Signer** or **CC**), then **Who**: **A contact** of the organization, **Staff**, or **Someone else** by name and email. Click **Save Recipients**.
 5. Under **Fields**, choose a signer and a kind of field, then click the page where it goes. Drag a field to move it and drag its corner to resize it. Select a field to change its signer, its **Label** or whether it's **Required**, or to **Remove Field** (or press Delete). Click **Save Fields**.
 6. Click **Send for Signature**, then **Send**.
 
@@ -47,9 +47,9 @@ A draft you don't need can be removed with **Delete Draft**.
 
 A template is a PDF with its signers' **roles** (for example Client and Provider) and their fields already placed. Go to **Business → Signing Templates**, click **New Template** and upload the PDF, or click **Save as Template** on any envelope.
 
-On a template, set its **Name**, **Envelope Title**, **Message** and defaults, add roles with **Add Role** (turn on **CC** for roles that only get a copy), place each role's fields, and click **Save Template**.
+On a template, set its **Name**, **Envelope title**, **Message** and defaults, add roles with **Add Role** (turn on **CC** for roles that only get a copy), place each role's fields, and click **Save Template**.
 
-To send one, click **Use Template**, choose who it's **For**, and fill each role with **Staff** or **Someone by Email**. **Create Draft** makes an envelope you can check (and change recipients on, including picking contacts) before you send it.
+To send one, click **Use Template**, choose who it's **For**, and fill each role with **Staff** or **Someone by email**. **Create Draft** makes an envelope you can check (and change recipients on, including picking contacts) before you send it.
 
 ### My Signatures
 
@@ -60,7 +60,7 @@ To send one, click **Use Template**, choose who it's **For**, and fill each role
 There are two ways to have a quote signed (both need the **Sales** module):
 
 - **Send for Signature** on a sent quote opens a draft envelope: the quote's PDF as the client sees it (without your costs), with a **signature page** added where each signer's signature, name and date go, and the quote's contact as the signer. Check it and send it as any other envelope. When everyone has signed, the quote is accepted with the options that were selected when it was sent.
-- **Require a Signature to Accept Quotes** (in **Settings → Signing**) changes the portal: instead of drawing a signature on the quote page, the client chooses their options and clicks **Review and Sign**. Huxley makes an envelope for them and opens it. When they finish, the quote is accepted with the options they chose, and the quote page links to the signed copy.
+- **Require a signature to accept quotes** (in **Settings → Signing**) changes the portal: instead of drawing a signature on the quote page, the client chooses their options and clicks **Review and Sign**. Huxley makes an envelope for them and opens it. When they finish, the quote is accepted with the options they chose, and the quote page links to the signed copy.
 
 If the quote changes before it's signed (saved as a new revision, or accepted or declined another way), its envelopes are voided, and drafts are deleted. A client who declines the envelope leaves the quote **Sent**: they can still decline the quote itself.
 
@@ -74,10 +74,10 @@ The PDF uses the built-in **Agreement** report. To change its layout, duplicate 
 
 **Settings → Signing** (needs `sign:configure`):
 
-- **Expire After (Days)** and **Remind Every (Days)** are the defaults for new envelopes.
+- **Expire after (days)** and **Remind every (days)** are the defaults for new envelopes.
 - **Ask signers for an emailed code by default** turns on the code for new envelopes.
-- **Require a Signature to Accept Quotes** has clients accept quotes in the portal by signing them as documents. See [Quotes](#quotes).
-- **Timestamp Authority** is an RFC 3161 server's address, such as `http://timestamp.digicert.com`. When it's set, every seal is timestamped, so the signature stays checkable after the sealing certificate expires.
+- **Require a signature to accept quotes** has clients accept quotes in the portal by signing them as documents. See [Quotes](#quotes).
+- **Timestamp authority** is an RFC 3161 server's address, such as `http://timestamp.digicert.com`. When it's set, every seal is timestamped, so the signature stays checkable after the sealing certificate expires.
 - **Consent** is what signers agree to before they sign. Leave it empty for the built-in wording.
 
 The **Sealing Certificate** card shows the certificate that seals signed copies. By default Huxley makes a self-signed one. PDF readers still show whether the document changed, but they don't trust a self-signed certificate on their own. To have them trust it, click **Upload Certificate** and upload a PKCS#12 file (`.p12` or `.pfx`) and its **Password** from a certificate authority, such as a document signing certificate on the Adobe Approved Trust List. **Make a New Self-Signed Certificate** replaces the current one. Documents already sealed stay valid.

@@ -169,16 +169,16 @@
 				<Input bind:value={description} maxlength={1000} />
 			</label>
 			<label class="flex flex-col gap-1 text-sm font-medium text-fg">
-				Envelope Title
+				Envelope title
 				<Input bind:value={title} maxlength={200} placeholder="The template's name" />
 			</label>
 			<div class="grid grid-cols-2 gap-3">
 				<label class="flex flex-col gap-1 text-sm font-medium text-fg">
-					Remind Every (Days)
+					Remind every (days)
 					<Input type="number" min="0" max="30" bind:value={reminderDays} placeholder="Default" />
 				</label>
 				<label class="flex flex-col gap-1 text-sm font-medium text-fg">
-					Expires After (Days)
+					Expires after (days)
 					<Input type="number" min="1" max="365" bind:value={expiryDays} placeholder="Default" />
 				</label>
 			</div>
@@ -283,7 +283,7 @@
 						bind:value={f.who}
 						aria-label="Who is {r.name}"
 						options={[
-							{ value: 'email', label: 'Someone by Email' },
+							{ value: 'email', label: 'Someone by email' },
 							{ value: 'user', label: 'Staff' }
 						]}
 					/>

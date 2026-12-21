@@ -223,11 +223,11 @@
 			</label>
 			<div class="grid grid-cols-2 gap-3">
 				<label class="flex flex-col gap-1 text-sm font-medium text-fg">
-					Remind Every (Days)
+					Remind every (days)
 					<Input type="number" min="0" max="30" bind:value={reminderDays} placeholder="Never" />
 				</label>
 				<label class="flex flex-col gap-1 text-sm font-medium text-fg">
-					Sign By
+					Sign by
 					<Input type="date" bind:value={expires} />
 				</label>
 			</div>
@@ -297,9 +297,9 @@
 						<Select
 							bind:value={r.who}
 							options={[
-								{ value: 'contact', label: 'A Contact' },
+								{ value: 'contact', label: 'A contact' },
 								{ value: 'user', label: 'Staff' },
-								{ value: 'email', label: 'Someone Else' }
+								{ value: 'email', label: 'Someone else' }
 							]}
 						/>
 					</label>

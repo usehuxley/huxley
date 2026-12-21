@@ -145,7 +145,7 @@ A sent quote appears in the [client portal](portal.md) under **Quotes** for the 
 
 The quote page then shows **Signed in the portal** (or **Declined in the portal**): who signed, when, from where, and a fingerprint (SHA-256) of the revision they agreed to. A quote past its **Valid until** date can't be accepted.
 
-With [document signing](signing.md#quotes) on and **Require a Signature to Accept Quotes** set, clients accept by signing the quote as a PDF instead, and the card links to the signed copy and its audit trail.
+With [document signing](signing.md#quotes) on and **Require a signature to accept quotes** set, clients accept by signing the quote as a PDF instead, and the card links to the signed copy and its audit trail.
 
 ### Send a quote for signature
 
