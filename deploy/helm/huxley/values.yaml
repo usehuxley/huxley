@@ -108,6 +108,15 @@ agents:
     resources:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { memory: 512Mi }
+    # Agent updates: the release repository (TUF) the gateway serves,
+    # mounted read-only. Keep it in step with the releases (docs/agents.md,
+    # "Updates"). Give a PersistentVolumeClaim (ReadOnlyMany or ReadWriteMany
+    # when there's more than one replica) or any other volume source.
+    updates:
+      enabled: false
+      existingClaim: ""
+      # Used instead of existingClaim, e.g. { nfs: { server: nfs.internal, path: /huxley/agent-updates } }.
+      volume: {}
 
 # Check daily for a new Huxley release and tell owners (Settings → Updates).
 # Only a User-Agent with the version is sent. false for air-gapped installs.
