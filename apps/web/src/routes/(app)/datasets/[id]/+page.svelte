@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import TagsButton from '#lib/tags/TagsButton.svelte';
+	import ColumnsEditor from '#lib/datasets/ColumnsEditor.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -213,6 +214,19 @@
 			{/if}
 		</div>
 	</Card>
+
+	{#if canManage && !data.dataset.system}
+		<Card
+			title="Columns"
+			description="Add, rename, retype or remove columns. Changes apply to every organization's rows."
+		>
+			<ColumnsEditor
+				{columns}
+				primaryKey={data.dataset.primaryKey}
+				message={form && 'columnsMessage' in form ? (form.columnsMessage ?? null) : null}
+			/>
+		</Card>
+	{/if}
 
 	{#if canManage}
 		<Card title="Add rows" description="Rows with an existing key are updated.">

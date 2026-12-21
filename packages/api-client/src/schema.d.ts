@@ -5469,8 +5469,10 @@ export interface paths {
 		};
 		get: operations['get_dataset'];
 		/**
-		 * Changes a dataset's definition and migrates its table (a type change
-		 *     whose values don't convert is refused, and nothing changes).
+		 * Changes a dataset's definition and migrates its table: new columns are
+		 *     added empty, columns left out are dropped with their values, `renames`
+		 *     keep theirs, and a type change whose values don't convert is refused
+		 *     (nothing changes).
 		 */
 		put: operations['update_dataset'];
 		post?: never;
@@ -31918,6 +31920,13 @@ export interface components {
 		};
 		UpdateDatasetRequest: {
 			dataset: components['schemas']['DatasetInput'];
+			/**
+			 * @description Columns to rename, old name → new name, keeping their values. The
+			 *     new name must be in `dataset.columns` and the old one not.
+			 */
+			renames?: {
+				[key: string]: string;
+			};
 		};
 		UpdateItemRequest: {
 			tracking: components['schemas']['Tracking'];
