@@ -6,10 +6,11 @@
 use windows_sys::Win32::Foundation::{NTE_BAD_KEYSET, NTE_NOT_FOUND};
 use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_ECCKEY_BLOB, BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECDSA_P256_ALGORITHM,
-    BCRYPT_ECDSA_PUBLIC_P256_MAGIC, MS_PLATFORM_CRYPTO_PROVIDER, NCRYPT_KEY_HANDLE,
-    NCRYPT_MACHINE_KEY_FLAG, NCRYPT_PROV_HANDLE, NCRYPT_SILENT_FLAG, NCryptCreatePersistedKey,
-    NCryptExportKey, NCryptFinalizeKey, NCryptFreeObject, NCryptOpenKey, NCryptOpenStorageProvider,
-    NCryptSignHash,
+    BCRYPT_ECDSA_PUBLIC_P256_MAGIC, BCRYPT_RSAKEY_BLOB, BCRYPT_RSAPUBLIC_MAGIC,
+    MS_PLATFORM_CRYPTO_PROVIDER, NCRYPT_KEY_HANDLE, NCRYPT_MACHINE_KEY_FLAG,
+    NCRYPT_PCP_EKPUB_PROPERTY, NCRYPT_PROV_HANDLE, NCRYPT_SILENT_FLAG, NCryptCreatePersistedKey,
+    NCryptExportKey, NCryptFinalizeKey, NCryptFreeObject, NCryptGetProperty, NCryptOpenKey,
+    NCryptOpenStorageProvider, NCryptSignHash,
 };
 
 use crate::Error;
@@ -36,6 +37,70 @@ impl Drop for Provider {
         // freed once, here.
         let _ = unsafe { NCryptFreeObject(self.0) };
     }
+}
+
+/// The public part of the TPM's endorsement key (the RSA EK Windows
+/// provisions), as the RSA modulus, big-endian. `None` when there's no TPM
+/// or it has no endorsement key to read.
+pub fn endorsement_key() -> Result<Option<Vec<u8>>, Error> {
+    let mut provider: NCRYPT_PROV_HANDLE = 0;
+    // SAFETY: `provider` is a valid out pointer; the provider name is a
+    // static NUL-terminated wide string.
+    let opened =
+        unsafe { NCryptOpenStorageProvider(&raw mut provider, MS_PLATFORM_CRYPTO_PROVIDER, 0) };
+    if opened != 0 {
+        return Ok(None);
+    }
+    let provider = Provider(provider);
+    let mut size = 0u32;
+    // SAFETY: a live provider handle; the property name is a static wide
+    // string; a null output with zero length asks for the size only, into
+    // a valid out pointer.
+    let sized = unsafe {
+        NCryptGetProperty(
+            provider.0,
+            NCRYPT_PCP_EKPUB_PROPERTY,
+            std::ptr::null_mut(),
+            0,
+            &raw mut size,
+            0,
+        )
+    };
+    if sized == NTE_NOT_FOUND {
+        return Ok(None);
+    }
+    check("reading the endorsement key's size", sized)?;
+    if size as usize > 4096 {
+        return Err(Error {
+            doing: "reading the endorsement key (too large)",
+            code: 0,
+        });
+    }
+    let mut blob = vec![0u8; size as usize];
+    // SAFETY: the buffer is `size` bytes long and lives through the call;
+    // `size` is a valid out pointer.
+    let read = unsafe {
+        NCryptGetProperty(
+            provider.0,
+            NCRYPT_PCP_EKPUB_PROPERTY,
+            blob.as_mut_ptr(),
+            size,
+            &raw mut size,
+            0,
+        )
+    };
+    check("reading the endorsement key", read)?;
+    blob.truncate(size as usize);
+    crate::rsa_modulus(
+        &blob,
+        BCRYPT_RSAPUBLIC_MAGIC,
+        std::mem::size_of::<BCRYPT_RSAKEY_BLOB>(),
+    )
+    .map(Some)
+    .ok_or(Error {
+        doing: "reading the endorsement key (not an RSA public key)",
+        code: 0,
+    })
 }
 
 /// The identity key in the TPM: a persisted machine key, freed on drop.

@@ -14,6 +14,13 @@
 //! ticket), `TPM2_FlushContext` (on drop). The owner hierarchy's
 //! authorization must be empty, as it is unless an administrator set one;
 //! otherwise there's no TPM key and the agent uses a key file.
+//!
+//! [`endorsement_key`] reads the TPM's endorsement key for clone detection
+//! (§6.10.4.4): `TPM2_CreatePrimary` under the endorsement hierarchy with
+//! the TCG's standard ECC P-256 EK template (EK Credential Profile,
+//! template L-2), which gives the same key every time on the same TPM, and
+//! a different one on every other. Only its public point is kept; the key
+//! is flushed at once.
 
 use std::io::{Read as _, Write as _};
 use std::sync::Mutex;
@@ -30,6 +37,17 @@ const TPM_CC_SIGN: u32 = 0x0000_015D;
 const TPM_CC_FLUSH_CONTEXT: u32 = 0x0000_0165;
 const TPM_RH_OWNER: u32 = 0x4000_0001;
 const TPM_RH_NULL: u32 = 0x4000_0007;
+const TPM_RH_ENDORSEMENT: u32 = 0x4000_000B;
+const TPM_ALG_AES: u16 = 0x0006;
+const TPM_ALG_CFB: u16 = 0x0043;
+/// The EK template's attributes: fixedTPM | fixedParent |
+/// sensitiveDataOrigin | adminWithPolicy | restricted | decrypt.
+const EK_ATTRIBUTES: u32 = (1 << 1) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 16) | (1 << 17);
+/// The EK template's policy: `PolicySecret(TPM_RH_ENDORSEMENT)`, SHA-256.
+const EK_POLICY: [u8; 32] = [
+    0x83, 0x71, 0x97, 0x67, 0x44, 0x84, 0xB3, 0xF8, 0x1A, 0x90, 0xCC, 0x8D, 0x46, 0xA5, 0xD7, 0x24,
+    0xFD, 0x52, 0xD7, 0x6E, 0x06, 0x52, 0x0B, 0x64, 0xF2, 0xA1, 0xDA, 0x1B, 0x33, 0x14, 0x69, 0xAA,
+];
 const TPM_RS_PW: u32 = 0x4000_0009;
 const TPM_ALG_ECC: u16 = 0x0023;
 const TPM_ALG_SHA256: u16 = 0x000B;
@@ -250,6 +268,76 @@ fn create_primary_params() -> Vec<u8> {
     params.0
 }
 
+/// `TPM2_CreatePrimary`'s parameters for the standard ECC P-256 EK.
+fn create_ek_params() -> Vec<u8> {
+    let mut sensitive = Out(Vec::new());
+    sensitive.sized(&[]).sized(&[]);
+    let mut public = Out(Vec::new());
+    public
+        .u16(TPM_ALG_ECC)
+        .u16(TPM_ALG_SHA256)
+        .u32(EK_ATTRIBUTES)
+        .sized(&EK_POLICY)
+        .u16(TPM_ALG_AES) // symmetric: AES-128-CFB
+        .u16(128)
+        .u16(TPM_ALG_CFB)
+        .u16(TPM_ALG_NULL) // scheme
+        .u16(TPM_ECC_NIST_P256)
+        .u16(TPM_ALG_NULL) // kdf
+        .sized(&[0u8; 32])
+        .sized(&[0u8; 32]);
+    let mut params = Out(Vec::new());
+    params
+        .sized(&sensitive.0)
+        .sized(&public.0)
+        .sized(&[]) // outsideInfo
+        .u32(0); // creationPCR: none
+    params.0
+}
+
+/// The point in the EK's `TPMT_PUBLIC`, as SEC1 uncompressed bytes.
+fn ek_point_of(public: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let mut r = In(public);
+    ensure!(r.u16()? == TPM_ALG_ECC, "not an ECC key");
+    let _name_alg = r.u16()?;
+    let _attributes = r.u32()?;
+    let _policy = r.sized()?;
+    ensure!(r.u16()? == TPM_ALG_AES, "unexpected symmetric algorithm");
+    let _bits = r.u16()?;
+    let _mode = r.u16()?;
+    ensure!(r.u16()? == TPM_ALG_NULL, "unexpected scheme");
+    ensure!(r.u16()? == TPM_ECC_NIST_P256, "not P-256");
+    ensure!(r.u16()? == TPM_ALG_NULL, "unexpected KDF");
+    let x = r.sized()?;
+    let y = r.sized()?;
+    ensure!(
+        x.len() == 32 && y.len() == 32,
+        "the point isn't P-256's size"
+    );
+    let mut point = vec![0x04];
+    point.extend_from_slice(x);
+    point.extend_from_slice(y);
+    Ok(point)
+}
+
+/// The public point of the TPM's endorsement key behind `transport`. The
+/// endorsement hierarchy's authorization must be empty, as it is unless an
+/// administrator set one.
+pub fn endorsement_key(transport: &mut dyn Transport) -> anyhow::Result<Vec<u8>> {
+    let cmd = command(
+        TPM_CC_CREATE_PRIMARY,
+        &[TPM_RH_ENDORSEMENT],
+        true,
+        &create_ek_params(),
+    );
+    let response = transport.transmit(&cmd).context("talking to the TPM")?;
+    let (handles, params) = check(&response, true, 1)?;
+    let point = In(&params).sized().and_then(ek_point_of);
+    let flush = command(TPM_CC_FLUSH_CONTEXT, &[], false, &handles[0].to_be_bytes());
+    let _ = transport.transmit(&flush);
+    point
+}
+
 /// The ECC point in a `TPMT_PUBLIC` (after the parts we asked for).
 fn point_of(public: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut r = In(public);
@@ -402,6 +490,20 @@ mod tests {
     }
 
     #[test]
+    fn the_ek_template_round_trips() {
+        // The template's TPMT_PUBLIC (inside the parameters, after the
+        // empty sensitive part) reads back as a zero point.
+        let params = create_ek_params();
+        let mut r = In(&params);
+        let _sensitive = r.sized().unwrap();
+        let public = r.sized().unwrap();
+        assert_eq!(public.len(), 2 + 2 + 4 + 34 + 6 + 2 + 2 + 2 + 34 + 34);
+        let point = ek_point_of(public).unwrap();
+        assert_eq!(point.len(), 65);
+        assert!(point[1..].iter().all(|b| *b == 0));
+    }
+
+    #[test]
     fn commands_carry_their_size_and_an_empty_password_session() {
         let cmd = command(TPM_CC_SIGN, &[0x8000_0000], true, &[1, 2, 3]);
         assert_eq!(&cmd[0..2], &TPM_ST_SESSIONS.to_be_bytes());
@@ -451,5 +553,12 @@ mod tests {
             .unwrap();
         let (_, parsed) = <x509_parser::certification_request::X509CertificationRequest as x509_parser::prelude::FromDer<_>>::from_der(csr.der()).unwrap();
         parsed.verify_signature().unwrap();
+        // The endorsement key: the same each time, and not the identity key.
+        drop(identity);
+        let mut tpm = Simulator::connect(&address).unwrap();
+        let ek = endorsement_key(&mut tpm).unwrap();
+        assert_eq!(ek.len(), 65);
+        assert_eq!(endorsement_key(&mut tpm).unwrap(), ek);
+        assert_ne!(ek, public);
     }
 }
