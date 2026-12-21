@@ -8,8 +8,11 @@
 //!   integration if it couldn't be pinned then.
 //! - **Which action:** the key after the `/`, or what it was renamed to
 //!   (the version's `aliases`).
-//! - **Which connection:** the one named, else the nearest connection to
-//!   the integration: the run's organization's own, then shared ones above.
+//! - **Which connection:** for a workflow a pack installed, a name the
+//!   pack declares (`connections:` in its manifest) is an alias, resolved
+//!   through the install's binding (sc-196); otherwise the connection with
+//!   that key. With none named, the nearest connection to the integration:
+//!   the run's organization's own, then shared ones above.
 //! - **The request:** built from the action's method, path and parameter
 //!   locations, authenticated from the connection, and sent through the
 //!   `http.request` machinery (egress policy, size limits, error kinds).
@@ -157,11 +160,140 @@ async fn find_connection(
     .await
 }
 
+/// The connections to the integration `org_id` may use: its own, then
+/// shared ones above it.
+async fn usable_connections(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    integration_id: Uuid,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT c.id FROM connections c JOIN organizations o ON o.id = c.org_id \
+          WHERE c.integration_id = $1 \
+            AND (c.org_id = $2 OR (c.shared AND \
+                 o.path @> (SELECT path FROM organizations WHERE id = $2))) \
+          ORDER BY nlevel(o.path) DESC, c.id",
+    )
+    .bind(integration_id)
+    .bind(org_id)
+    .fetch_all(conn)
+    .await
+}
+
+/// The workflow a call is for: the run's, or the one a poll named.
+async fn workflow_of(
+    conn: &mut PgConnection,
+    run_id: Option<Uuid>,
+    input: &Json,
+) -> sqlx::Result<Option<Uuid>> {
+    if let Some(id) = input["workflow_id"]
+        .as_str()
+        .and_then(|s| s.parse::<Uuid>().ok())
+    {
+        return Ok(Some(id));
+    }
+    let Some(run_id) = run_id else {
+        return Ok(None);
+    };
+    Ok(
+        sqlx::query_scalar::<_, Option<Uuid>>("SELECT workflow_id FROM runs WHERE id = $1")
+            .bind(run_id)
+            .fetch_optional(conn)
+            .await?
+            .flatten(),
+    )
+}
+
+/// The binding of `alias` for the pack install that added `workflow_id`,
+/// when that pack declares it (sc-196): the bound connection (if one is
+/// chosen) and the pack's name.
+async fn binding(
+    conn: &mut PgConnection,
+    workflow_id: Uuid,
+    integration: &str,
+    alias: &str,
+) -> sqlx::Result<Option<(Option<Uuid>, String)>> {
+    sqlx::query_as(
+        "SELECT b.connection_id, pi.name FROM pack_connection_bindings b \
+           JOIN pack_installs pi ON pi.id = b.install_id \
+          WHERE b.alias = $2 AND b.integration_key = $3 \
+            AND EXISTS (SELECT 1 FROM jsonb_each_text(pi.items -> 'workflows') w \
+                         WHERE w.value = $1::text) \
+          LIMIT 1",
+    )
+    .bind(workflow_id)
+    .bind(alias)
+    .bind(integration)
+    .fetch_optional(conn)
+    .await
+}
+
+/// The connection a step names (or doesn't), as `workflow_id` (when the
+/// call is for a workflow) means it from `org_id`.
+async fn named_connection(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    workflow_id: Option<Uuid>,
+    integration_key: &str,
+    integration_id: Uuid,
+    name: Option<&str>,
+) -> EngineResult<Result<Uuid, Json>> {
+    if let (Some(workflow_id), Some(alias)) = (workflow_id, name)
+        && let Some((bound, pack)) =
+            binding(&mut *conn, workflow_id, integration_key, alias).await?
+    {
+        let usable = usable_connections(&mut *conn, org_id, integration_id).await?;
+        return Ok(match bound {
+            Some(id) if usable.contains(&id) => Ok(id),
+            Some(_) => Err(error(
+                "connection",
+                format!(
+                    "the connection the {pack} pack uses for {alias:?} isn't one this organization can use: \
+                     choose another in Settings → Packs, or share it with the organizations below"
+                ),
+            )),
+            None => match usable.as_slice() {
+                [only] => Ok(*only),
+                [] => Err(error(
+                    "connection",
+                    format!(
+                        "the {pack} pack needs a connection to {integration_key:?} for {alias:?}, \
+                         and this organization can't use one: add one in Integrations"
+                    ),
+                )),
+                _ => Err(error(
+                    "connection",
+                    format!(
+                        "the {pack} pack needs a connection to {integration_key:?} for {alias:?}, \
+                         and there are several: choose which in Settings → Packs"
+                    ),
+                )),
+            },
+        });
+    }
+    Ok(find_connection(&mut *conn, org_id, integration_id, name)
+        .await?
+        .ok_or_else(|| {
+            error(
+                "connection",
+                match name {
+                    Some(k) => format!(
+                        "no connection {k:?} to {integration_key:?} this organization can use"
+                    ),
+                    None => {
+                        format!("no connection to {integration_key:?} this organization can use")
+                    }
+                },
+            )
+        }))
+}
+
 /// The connection `target` (`<integration>` or `<integration>/<connection>`)
-/// means from `org_id`, as for an action.
+/// means from `org_id`, as for an action of `workflow_id`.
 pub(crate) async fn connection_for(
     conn: &mut PgConnection,
     org_id: Uuid,
+    workflow_id: Option<Uuid>,
     target: &str,
 ) -> EngineResult<Result<Uuid, Json>> {
     let (integration, key) = match target.split_once('/') {
@@ -174,14 +306,7 @@ pub(crate) async fn connection_for(
             format!("no integration {integration:?} here or above"),
         )));
     };
-    Ok(find_connection(&mut *conn, org_id, integration_id, key)
-        .await?
-        .ok_or_else(|| {
-            error(
-                "connection",
-                format!("no connection {target:?} this organization can use"),
-            )
-        }))
+    named_connection(conn, org_id, workflow_id, integration, integration_id, key).await
 }
 
 /// Why an action is called: by a run or a poll, to look something up
@@ -198,6 +323,9 @@ struct Target {
     action: Action,
     connection_id: Uuid,
     rate_limit: Option<huxley_integrations::overlay::RateLimit>,
+    /// The parameter that carries the connection's tenant, if the
+    /// integration has one (`x-huxley-tenant`).
+    tenant_parameter: Option<String>,
 }
 
 async fn target(
@@ -239,6 +367,7 @@ async fn target(
     let overlay = huxley_integrations::overlay::Overlay::from_json(&overlay);
     overlay.apply(&mut definition, &aliases);
     let rate_limit = overlay.rate_limit;
+    let tenant_parameter = definition.tenant.as_ref().map(|t| t.parameter.clone());
     let key = aliases[action_key].as_str().unwrap_or(action_key);
     let Some(action) = definition.actions.into_iter().find(|a| a.key == key) else {
         return Ok(Err(error(
@@ -248,25 +377,42 @@ async fn target(
             ),
         )));
     };
-    let connection = input["connection"].as_str();
-    let Some(connection_id) =
-        find_connection(&mut *conn, org_id, integration_id, connection).await?
-    else {
-        return Ok(Err(error(
-            "connection",
-            match connection {
-                Some(k) => {
-                    format!("no connection {k:?} to {integration_key:?} this organization can use")
-                }
-                None => format!("no connection to {integration_key:?} this organization can use"),
-            },
-        )));
+    let workflow_id = workflow_of(&mut *conn, run_id, input).await?;
+    let connection_id = match named_connection(
+        &mut *conn,
+        org_id,
+        workflow_id,
+        integration_key,
+        integration_id,
+        input["connection"].as_str(),
+    )
+    .await?
+    {
+        Ok(id) => id,
+        Err(failure) => return Ok(Err(failure)),
     };
     Ok(Ok(Target {
         action,
         connection_id,
         rate_limit,
+        tenant_parameter,
     }))
+}
+
+/// Puts the connection's tenant in the parameter that carries it
+/// (`x-huxley-tenant`), where the step didn't give one.
+fn fill_tenant(target: &Target, tenant: Option<&str>, inputs: &mut Json) {
+    if let (Some(parameter), Some(tenant)) = (&target.tenant_parameter, tenant)
+        && target
+            .action
+            .parameters
+            .iter()
+            .any(|p| &p.name == parameter)
+        && let Some(map) = inputs.as_object_mut()
+        && map.get(parameter).is_none_or(|v| v.is_null() || v == "")
+    {
+        map.insert(parameter.clone(), json!(tenant));
+    }
 }
 
 /// Checks inputs against the action's schema.
@@ -464,7 +610,7 @@ impl Engine {
         mode: Mode,
     ) -> EngineResult<Result<Json, Json>> {
         let read_only = mode != Mode::Run;
-        let inputs = match &input["inputs"] {
+        let mut inputs = match &input["inputs"] {
             Json::Null => json!({}),
             other => other.clone(),
         };
@@ -486,14 +632,15 @@ impl Engine {
                 ),
             )));
         }
-        if let Err(failure) = check_inputs(&target.action, &inputs) {
-            return Ok(Err(failure));
-        }
-
         let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
         let view = connections::get(&mut tx, target.connection_id)
             .await
             .map_err(|e| crate::EngineError::Document(e.to_string()))?;
+        fill_tenant(&target, view.tenant_id.as_deref(), &mut inputs);
+        if let Err(failure) = check_inputs(&target.action, &inputs) {
+            tx.commit().await?;
+            return Ok(Err(failure));
+        }
         let resolved = match connections::resolve_for(
             &mut tx,
             &self.crypto,

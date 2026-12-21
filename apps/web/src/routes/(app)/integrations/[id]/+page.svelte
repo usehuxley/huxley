@@ -45,6 +45,19 @@
 	let detectError = $derived(
 		form && 'detectKey' in form ? { key: form.detectKey, message: form.detectMessage } : null
 	);
+	// Providers send people back here after signing a connection in.
+	let signsIn = $derived(definition.authSchemes.some((s) => s.type === 'oAuth2AuthorizationCode'));
+	let copiedRedirect = $state(false);
+	async function copyRedirect() {
+		if (!data.redirectUri) return;
+		await navigator.clipboard.writeText(data.redirectUri);
+		copiedRedirect = true;
+	}
+	// How a connection's tenant is chosen (x-huxley-tenant), if it has one.
+	let tenant = $derived(definition.tenant ?? null);
+	let tenantNoun = $derived(tenant?.name ?? 'Tenant');
+	let tenantList = $derived(form && 'tenants' in form ? form.tenants : null);
+	let tenantFor = $derived(form && 'tenantFor' in form ? form.tenantFor : null);
 	const statusTone = (status: string) =>
 		status === 'ready' ? 'success' : status === 'needs_auth' ? 'warning' : 'danger';
 	const statusLabel = (status: string) =>
@@ -307,7 +320,37 @@
 		description="Credentials for calling this API. Organizations below the owner can use shared ones; secrets are never shown again."
 	>
 		{#if data.signedIn}
-			<p class="mb-3 text-sm text-fg" role="status">Signed in {data.signedIn}.</p>
+			<p class="mb-3 text-sm text-fg" role="status">
+				Signed in {data.signedIn}.{#if tenant}
+					Choose its {tenantNoun.toLowerCase()} below.{/if}
+			</p>
+		{/if}
+		{#if signsIn}
+			<div class="mb-4 flex flex-col gap-1 text-sm" role="group" aria-label="Redirect URI">
+				<p class="font-medium text-fg">Redirect URI</p>
+				{#if data.redirectUri}
+					<p class="text-fg-muted">
+						Add this to the app's redirect URIs at the provider before signing in.
+					</p>
+					<div class="flex flex-wrap items-center gap-2">
+						<code
+							class="rounded-control bg-surface-sunken px-2 py-1 font-mono text-xs break-all text-fg"
+						>
+							{data.redirectUri}
+						</code>
+						<Button type="button" size="sm" variant="secondary" onclick={copyRedirect}>
+							Copy Redirect URI
+						</Button>
+						{#if copiedRedirect}<span class="text-xs text-fg-muted" role="status">
+								Copied.
+							</span>{/if}
+					</div>
+				{:else}
+					<p class="text-fg-muted">
+						Set the server's public URL (auth.public_url) first: the redirect URI is built from it.
+					</p>
+				{/if}
+			</div>
 		{/if}
 		{#if data.connections.length === 0}
 			<p class="text-sm text-fg-muted">No connections yet.</p>
@@ -334,6 +377,59 @@
 								· {connection.authScheme ?? 'no auth'}
 								{#if connection.secretFields.length}· {connection.secretFields.join(', ')} set{/if}
 							</p>
+							{#if tenant}
+								<p class="text-xs text-fg-muted">
+									{tenantNoun}:
+									<span class="text-fg">
+										{connection.tenantName ?? connection.tenantId ?? 'Not chosen yet'}
+									</span>
+								</p>
+								{#if canConnect && connection.status === 'ready'}
+									{#if tenantFor === connection.id && tenantList}
+										{#if tenantList.length === 0}
+											<p class="text-xs text-fg-muted">The sign-in doesn't reach any.</p>
+										{:else}
+											<form
+												method="POST"
+												action="?/setTenant"
+												use:enhance
+												class="mt-1 flex flex-wrap items-end gap-2"
+											>
+												<input type="hidden" name="connectionId" value={connection.id} />
+												<label class="sr-only" for="tenant-{connection.id}">{tenantNoun}</label>
+												<select
+													id="tenant-{connection.id}"
+													name="tenant"
+													class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+												>
+													{#each tenantList as t (t.id)}
+														<option
+															value={`${t.id}\n${t.name}`}
+															selected={t.id === connection.tenantId}
+														>
+															{t.name}
+														</option>
+													{/each}
+												</select>
+												<Button type="submit" size="sm">Save {tenantNoun}</Button>
+											</form>
+										{/if}
+									{:else}
+										<form method="POST" action="?/tenants" use:enhance class="mt-1">
+											<input type="hidden" name="connectionId" value={connection.id} />
+											<Button type="submit" size="sm" variant="secondary">
+												{connection.tenantId ? `Change ${tenantNoun}` : `Choose ${tenantNoun}`}
+											</Button>
+										</form>
+									{/if}
+									{#if tenantFor === connection.id && form && 'tenantMessage' in form}
+										<p class="text-xs text-danger" role="alert">{form.tenantMessage}</p>
+									{/if}
+									{#if tenantFor === connection.id && form && 'tenantSaved' in form}
+										<p class="text-xs text-fg" role="status">{form.tenantSaved}</p>
+									{/if}
+								{/if}
+							{/if}
 						</div>
 						<div class="flex items-center gap-2">
 							<Badge tone={statusTone(connection.status)}>{statusLabel(connection.status)}</Badge>

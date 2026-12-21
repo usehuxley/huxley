@@ -60,6 +60,7 @@ fn pack(key: &str, version: &str, signer: &SigningKey) -> Vec<u8> {
             ..Contents::default()
         },
         project: None,
+        connections: Vec::new(),
         files: BTreeMap::new(),
     };
     let files: BTreeMap<String, Vec<u8>> = [(

@@ -81,6 +81,7 @@ pub mod notification_routes;
 pub mod oauth_routes;
 pub mod openapi;
 pub mod org_routes;
+pub mod pack_connections;
 pub mod pack_registry;
 mod pack_routes;
 pub mod packs;

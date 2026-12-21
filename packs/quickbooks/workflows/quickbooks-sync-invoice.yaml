@@ -9,7 +9,7 @@ metadata:
     mapped customer, items, tax codes and class, and records QuickBooks' ID
     and number on it (the invoice is then sent). If QuickBooks refuses it,
     the reason goes to the sync error queue under Billing → Accounting,
-    where it can be retried. Uses the connection named quickbooks. For a
+    where it can be retried. Uses the QuickBooks connection chosen for the pack (Settings → Packs). For a
     sandbox company, set the organization variable quickbooks_app_host to
     app.sandbox.qbo.intuit.com so links open the sandbox.
 spec:

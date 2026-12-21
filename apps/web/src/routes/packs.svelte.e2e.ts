@@ -100,6 +100,65 @@ function pack(suffix: string, tamper = false, version = '1.0.0', target = 'ping'
 	]);
 }
 
+/** A pack with an integration and a workflow that names its connection
+ * by the alias the pack declares (sc-196). */
+function connectedPack(suffix: string): Buffer {
+	const integration = `conn-${suffix}`;
+	const spec = `openapi: 3.0.3
+info: { title: "Conn ${suffix}", version: "1.0" }
+servers: [{ url: "https://conn.example.com" }]
+components:
+  securitySchemes:
+    token: { type: http, scheme: bearer }
+    signin:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://conn.example.com/authorize
+          tokenUrl: https://conn.example.com/token
+          scopes: {}
+security: [{ token: [] }]
+paths:
+  /things:
+    get:
+      operationId: listThings
+      responses: { "200": { description: ok } }
+`;
+	const workflow = JSON.stringify({
+		apiVersion: 'usehuxley.io/v1',
+		kind: 'Workflow',
+		metadata: { key: `things-${suffix}`, name: `Things ${suffix}` },
+		spec: {
+			steps: [
+				{
+					id: 'list',
+					type: 'integration.action',
+					action: `${integration}/listThings`,
+					connection: 'main'
+				}
+			]
+		}
+	});
+	const files: [string, string][] = [
+		[`integrations/${integration}.yaml`, spec],
+		[`workflows/things-${suffix}.yaml`, workflow]
+	];
+	const manifest = JSON.stringify({
+		apiVersion: 'usehuxley.io/v1',
+		kind: 'Pack',
+		key: `e2e/conn-${suffix}`,
+		name: `Conn pack ${suffix}`,
+		version: '1.0.0',
+		publisher: 'E2E',
+		contents: { integrations: [integration], workflows: [`things-${suffix}`] },
+		connections: [{ alias: 'main', integration, description: 'Where things are' }],
+		files: Object.fromEntries(
+			files.map(([path, text]) => [path, createHash('sha256').update(text).digest('hex')])
+		)
+	});
+	return zip([['manifest.json', manifest], ...files]);
+}
+
 test.describe('packs', () => {
 	test.skip(!ownerEmail || !ownerPassword, 'set E2E_EMAIL and E2E_PASSWORD');
 
@@ -176,6 +235,60 @@ test.describe('packs', () => {
 		await expect(page.getByTestId('pack-review')).toContainText('Older than the installed 1.1.0');
 		await page.getByRole('button', { name: 'Roll Back', exact: true }).click();
 		await expect(page.getByText(`Installed e2e/ping-${suffix} 1.0.0`)).toBeVisible();
+	});
+
+	test('a pack uses the connection chosen for it', async ({ browser }) => {
+		const page = await signIn(browser);
+		const suffix = Date.now().toString(36);
+		await page.goto('/settings/packs');
+		await page.getByLabel('Pack file').setInputFiles({
+			name: 'conn.hxpack',
+			mimeType: 'application/octet-stream',
+			buffer: connectedPack(suffix)
+		});
+		await page.getByRole('button', { name: 'Review', exact: true }).click();
+		const needs = page.getByRole('group', { name: 'Connections it needs' });
+		await expect(needs).toContainText('Where things are');
+		await expect(needs).toContainText('No connection yet');
+		await page.getByRole('button', { name: 'Install' }).click();
+		await expect(page.getByText(`Installed e2e/conn-${suffix} 1.0.0`)).toBeVisible();
+
+		// No connection yet: the installed pack links to where to add one.
+		const binding = page.getByRole('form', { name: `Conn pack ${suffix} connection main` });
+		await expect(binding).toContainText('None yet.');
+		await binding.getByRole('link', { name: 'Add a Connection' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Conn ${suffix}`);
+		// It signs in with OAuth too: the redirect URI to register is shown.
+		const redirect = page.getByRole('group', { name: 'Redirect URI' });
+		await expect(redirect).toContainText('/integrations/oauth/callback');
+		await expect(redirect.getByRole('button', { name: 'Copy Redirect URI' })).toBeVisible();
+		const integrationPage = page.url();
+		for (const name of ['First', 'Second']) {
+			const form = page.getByRole('form', { name: 'New connection' });
+			await form.getByLabel('Connection name').fill(`${name} ${suffix}`);
+			await form.getByLabel('Authentication').selectOption('token');
+			await form.getByLabel('Token').fill('t0ken');
+			await form.getByRole('button', { name: 'Create Connection' }).click();
+			await expect(page.getByText(`Connection ${name} ${suffix} created.`)).toBeVisible();
+		}
+
+		// Two: choose one for the pack.
+		await page.goto('/settings/packs');
+		const choose = page.getByRole('form', { name: `Conn pack ${suffix} connection main` });
+		await expect(choose).toContainText('Choose one');
+		const second = await choose
+			.locator('option', { hasText: `Second ${suffix}` })
+			.getAttribute('value');
+		await choose.getByLabel('Connection for main').selectOption(second ?? '');
+		await choose.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Connection saved.')).toBeVisible();
+		await expect(choose).not.toContainText('Choose one');
+		await expect(choose.getByLabel('Connection for main')).toHaveValue(second ?? '');
+
+		// The connection's key is shown, read-only.
+		await page.goto(integrationPage);
+		await page.getByRole('link', { name: `Second ${suffix}` }).click();
+		await expect(page.getByLabel('Connection key')).toContainText(`second-${suffix}`);
 	});
 
 	test('items are exported as a pack', async ({ browser }) => {

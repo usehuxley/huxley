@@ -8,8 +8,14 @@ info:
     ID and secret) with offline access and the accounting scopes. Add
     Huxley's OAuth redirect URL to the app's redirect URIs and sign in.
     Every accounting call names the organisation (its tenant ID, from
-    listConnections) in the xero-tenant-id header: the pack's workflows take
-    it from the organization variable xero_tenant_id.
+    listConnections) in the xero-tenant-id header: after signing in, choose
+    the organisation on the connection, and calls send it.
+x-huxley-tenant:
+  action: listConnections
+  value: tenantId
+  label: tenantName
+  parameter: xero-tenant-id
+  name: Xero organisation
 servers:
   - url: https://api.xero.com
 components:

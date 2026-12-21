@@ -23,6 +23,9 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}", get(detail).put(update).delete(remove))
         .route("/{id}/sign-in", post(begin_sign_in))
         .route("/sign-in/complete", post(complete_sign_in))
+        .route("/oauth-redirect", get(oauth_redirect))
+        .route("/{id}/tenants", get(tenants))
+        .route("/{id}/tenant", axum::routing::put(set_tenant))
         // Their integration events (ADR-129).
         .merge(crate::integration_event_routes::routes())
 }
@@ -313,5 +316,154 @@ pub async fn complete_sign_in(
             .with_detail(message),
             huxley_engine::oauth::TokenError::Engine(e) => ApiError::internal(&e),
         })?;
+    Ok(Json(view))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthRedirect {
+    /// The URI to register with the provider (the app's OAuth callback),
+    /// or null while `auth.public_url` isn't set.
+    pub redirect_uri: Option<String>,
+}
+
+/// The redirect URI to register with a provider for connections that sign
+/// in with OAuth: `<public_url>/integrations/oauth/callback`.
+#[utoipa::path(get, path = "/api/v1/connections/oauth-redirect", operation_id = "connection_oauth_redirect", tag = "integrations",
+    responses((status = 200, body = OAuthRedirect)))]
+pub async fn oauth_redirect(State(state): State<AppState>, _authed: Authed) -> Json<OAuthRedirect> {
+    Json(OAuthRedirect {
+        redirect_uri: state
+            .auth
+            .config()
+            .public_url
+            .as_deref()
+            .map(|url| format!("{}{CALLBACK_PATH}", url.trim_end_matches('/'))),
+    })
+}
+
+/// A tenant a connection's sign-in reaches.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Tenant {
+    pub id: String,
+    pub name: String,
+}
+
+/// The items of a tenant list: the response itself, or its first array.
+fn tenant_items(body: &serde_json::Value) -> Vec<serde_json::Value> {
+    match body {
+        serde_json::Value::Array(items) => items.clone(),
+        serde_json::Value::Object(map) => map
+            .values()
+            .find_map(|v| v.as_array().cloned())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+fn field_text(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(s) if !s.is_empty() => Some(s.clone()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// The tenants the connection's sign-in reaches, from the vendor, for an
+/// integration that declares how to list them (`x-huxley-tenant`).
+#[utoipa::path(get, path = "/api/v1/connections/{id}/tenants", operation_id = "list_connection_tenants", tag = "integrations",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = Vec<Tenant>),
+              (status = 404, body = ApiError, content_type = "application/problem+json"),
+              (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 502, body = ApiError, content_type = "application/problem+json")))]
+pub async fn tenants(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<Tenant>>> {
+    let view = authorize(&state, &authed, permissions::CONNECTION_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let integration = store::get(&mut tx, view.integration_id)
+        .await
+        .map_err(|e| map_err(ConnectionError::Store(e)))?;
+    tx.commit().await.map_err(db_err)?;
+    let Some(choice) = integration.definition.tenant.clone() else {
+        return Err(ApiError::conflict(
+            "this integration doesn't say how to choose a tenant",
+        ));
+    };
+    let input = serde_json::json!({
+        "action": format!("{}/{}", integration.summary.key, choice.action),
+        "connection": view.key,
+        "inputs": {},
+    });
+    let body = state
+        .engine
+        .lookup_action(view.org_id, &input)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(|failure| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "tenants-failed",
+                "Could not list the tenants",
+            )
+            .with_detail(
+                failure["message"]
+                    .as_str()
+                    .unwrap_or("the call failed")
+                    .to_owned(),
+            )
+        })?;
+    let tenants = tenant_items(&body)
+        .iter()
+        .filter_map(|item| {
+            let id = field_text(&item[&choice.value])?;
+            let name = field_text(&item[&choice.label]).unwrap_or_else(|| id.clone());
+            Some(Tenant { id, name })
+        })
+        .collect();
+    Ok(Json(tenants))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetTenant {
+    /// The tenant's id; null to clear it.
+    pub tenant_id: Option<String>,
+    #[serde(default)]
+    pub tenant_name: Option<String>,
+}
+
+/// Sets the tenant a connection works in. Audited.
+#[utoipa::path(put, path = "/api/v1/connections/{id}/tenant", operation_id = "set_connection_tenant", tag = "integrations",
+    params(("id" = Uuid, Path)), request_body = SetTenant,
+    responses((status = 200, body = ConnectionView),
+              (status = 404, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn set_tenant(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SetTenant>,
+) -> ApiResult<Json<ConnectionView>> {
+    authorize(&state, &authed, permissions::CONNECTION_MANAGE, id).await?;
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let tenant_id = body.tenant_id.as_deref().map(str::trim);
+    let view = connections::set_tenant(
+        &mut tx,
+        &authed.user.ctx,
+        id,
+        tenant_id.map(|t| (t, body.tenant_name.as_deref().unwrap_or("").trim())),
+    )
+    .await
+    .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
     Ok(Json(view))
 }

@@ -7,8 +7,7 @@ metadata:
     Every hour, reads every computer from ImmyBot into the ImmyBot computers
     dataset, replacing what was there (so computers removed from ImmyBot
     drop out). Then runs the asset mappings on that dataset, so assets stay
-    up to date (skipped if Assets are off). Uses the connection named
-    immybot; run it at your MSP.
+    up to date (skipped if Assets are off). Uses the ImmyBot connection chosen for the pack (Settings → Packs); run it at your MSP.
 spec:
   triggers:
     - type: schedule

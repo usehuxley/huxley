@@ -7,8 +7,8 @@ metadata:
     Every night (or when run by hand), reads Xero's contacts, items,
     tax rates, tracking options and expense accounts into their datasets, replacing
     what was there, so they can be matched to clients, products, tax codes
-    and classes under Billing → Accounting. Uses the connection named xero
-    and the organization variable xero_tenant_id; run it at your MSP.
+    and classes under Billing → Accounting. Uses the Xero connection chosen for the pack (Settings → Packs)
+    and its organisation; run it at your MSP.
 spec:
   triggers:
     - type: schedule
@@ -20,7 +20,6 @@ spec:
       action: xero/listContacts
       connection: xero
       with:
-        xero-tenant-id: "{{ vars.xero_tenant_id }}"
         summaryOnly: true
     - id: save_contacts
       type: dataset.upsert
@@ -42,7 +41,6 @@ spec:
       action: xero/listAccounts
       connection: xero
       with:
-        xero-tenant-id: "{{ vars.xero_tenant_id }}"
         where: Class=="EXPENSE"
     # Bills name accounts by their code.
     - id: save_accounts
@@ -56,8 +54,6 @@ spec:
       type: integration.action
       action: xero/listItems
       connection: xero
-      with:
-        xero-tenant-id: "{{ vars.xero_tenant_id }}"
     # Lines name items by their code.
     - id: save_items
       type: dataset.upsert
@@ -70,8 +66,6 @@ spec:
       type: integration.action
       action: xero/listTaxRates
       connection: xero
-      with:
-        xero-tenant-id: "{{ vars.xero_tenant_id }}"
     - id: save_taxes
       type: dataset.upsert
       with:
@@ -83,8 +77,6 @@ spec:
       type: integration.action
       action: xero/listTrackingCategories
       connection: xero
-      with:
-        xero-tenant-id: "{{ vars.xero_tenant_id }}"
     - id: begin
       type: set_var
       vars: { options: [] }

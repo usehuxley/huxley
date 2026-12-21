@@ -8,7 +8,7 @@ metadata:
     quickbooks), creates a bill in QuickBooks to the person's vendor, one
     line per expense to be paid back on its category's expense account, and
     records the bill on the report. If QuickBooks refuses it, the report
-    says why. Uses the connection named quickbooks.
+    says why. Uses the QuickBooks connection chosen for the pack (Settings → Packs).
 spec:
   triggers:
     - type: event

@@ -33,13 +33,14 @@ async function detect(
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
-	const [integration, versions, connections, orgs] = await Promise.all([
+	const [integration, versions, connections, orgs, redirect] = await Promise.all([
 		client.GET('/api/v1/integrations/{id}', { params }),
 		client.GET('/api/v1/integrations/{id}/versions', { params }),
 		client.GET('/api/v1/connections', {
 			params: { query: { integrationId: event.params.id } }
 		}),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		client.GET('/api/v1/connections/oauth-redirect')
 	]);
 	if (integration.response.status === 404) error(404, 'Integration not found.');
 	if (!integration.data) error(503, 'Could not load the integration.');
@@ -48,7 +49,9 @@ export const load: PageServerLoad = async (event) => {
 		integration: integration.data,
 		versions: versions.data ?? [],
 		connections: connections.data ?? [],
-		orgs: orgs.data ?? []
+		orgs: orgs.data ?? [],
+		// The redirect URI to register with providers for OAuth sign-in.
+		redirectUri: redirect.data?.redirectUri ?? null
 	};
 };
 
@@ -133,6 +136,48 @@ export const actions: Actions = {
 			});
 		}
 		redirect(303, data.authorizeUrl);
+	},
+	/** Lists the tenants a signed-in connection reaches, to choose one. */
+	tenants: async (event) => {
+		const id = formString(await event.request.formData(), 'connectionId');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).GET('/api/v1/connections/{id}/tenants', {
+			params: { path: { id } }
+		});
+		if (!data) {
+			return fail(response.status, {
+				tenantFor: id,
+				tenantMessage: problemMessage(problem, 'Could not list them.')
+			});
+		}
+		return { tenantFor: id, tenants: data };
+	},
+	/** Saves the tenant a connection works in. */
+	setTenant: async (event) => {
+		const form = await event.request.formData();
+		const id = formString(form, 'connectionId');
+		const [tenantId, ...name] = formString(form, 'tenant').split('\n');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/connections/{id}/tenant', {
+			params: { path: { id } },
+			body: { tenantId: tenantId || null, tenantName: name.join('\n') || null }
+		});
+		if (!data) {
+			return fail(response.status, {
+				tenantFor: id,
+				tenantMessage: problemMessage(problem, 'Could not save it.')
+			});
+		}
+		return {
+			tenantFor: id,
+			tenantSaved: `Saved: ${data.name} works in ${data.tenantName ?? data.tenantId ?? 'no tenant'}.`
+		};
 	},
 	disconnect: async (event) => {
 		const id = formString(await event.request.formData(), 'connectionId');

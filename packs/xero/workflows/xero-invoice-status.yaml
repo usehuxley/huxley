@@ -8,8 +8,7 @@ metadata:
     yet from Xero and records it: paid invoices raise invoice.paid, and each
     client's balance and overdue amount (and credit hold) are worked out
     again. The first time, it also fetches each invoice's online invoice
-    link for the client portal. Uses the connection named xero and the
-    organization variable xero_tenant_id; run it at your MSP.
+    link for the client portal. Uses the Xero connection chosen for the pack (Settings → Packs) and its organisation; run it at your MSP.
 spec:
   triggers:
     - type: schedule
@@ -28,7 +27,6 @@ spec:
           action: xero/listInvoices
           connection: xero
           with:
-            xero-tenant-id: "{{ vars.xero_tenant_id }}"
             IDs: "{{ steps.open.output.invoices | map(attribute='remoteId') | join(',') }}"
         - id: begin
           type: set_var
@@ -60,7 +58,6 @@ spec:
               connection: xero
               continue_on_error: true
               with:
-                xero-tenant-id: "{{ vars.xero_tenant_id }}"
                 id: "{{ inv.remoteId }}"
             - id: has_link
               type: if

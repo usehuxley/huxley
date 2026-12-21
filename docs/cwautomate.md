@@ -24,7 +24,7 @@ The **ConnectWise Automate** pack (`huxley/cwautomate`) is published by Huxley i
 2. **Get a ClientID** from the ConnectWise developer portal ([developer.connectwise.com/ClientID](https://developer.connectwise.com/ClientID)). Automate 2020 Patch 11 and later require one on every API call.
 3. **Install the pack.** Go to **Engine → Integrations → Add Integration**, click **Review** on **ConnectWise Automate**, then **Install**. (Or upload the `.hxpack` under **Settings → Packs**; see [Install a pack](packs.md#install-a-pack).)
 4. **Create the connection.** Open the **ConnectWise Automate** integration and, under **Connections**, fill in:
-   - **Connection name:** `automate`. The pack's workflows look for a connection with exactly this name.
+   - **Connection name:** anything you like, such as `Automate`. If you have more than one Automate connection, choose which one the pack uses in **Settings → Packs** (see [Connections a pack needs](packs.md#connections-a-pack-needs)).
    - **Organization:** your MSP.
    - **server:** your Automate host name, such as `automate.example.com`.
    - **Username** and **Password:** the integrator login's.
@@ -34,7 +34,7 @@ The **ConnectWise Automate** pack (`huxley/cwautomate`) is published by Huxley i
 
 Huxley logs in with the integrator login when it needs to, reuses the session (about an hour) and sends the ClientID with every call.
 
-<Screenshot alt="The ConnectWise Automate integration's Connections card with the new connection form filled in: Connection name 'automate', Organization set to the MSP, server 'automate.example.com', Username, Password and Client ID fields, and the Create Connection button" />
+<Screenshot alt="The ConnectWise Automate integration's Connections card with the new connection form filled in: Connection name 'Automate', Organization set to the MSP, server 'automate.example.com', Username, Password and Client ID fields, and the Create Connection button" />
 
 ## Turn computers into assets
 

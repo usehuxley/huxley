@@ -138,14 +138,6 @@ async fn harness() -> Option<Harness> {
         .await
         .unwrap()
         .id;
-    sqlx::query(
-        "INSERT INTO org_variables (id, org_id, key, type, value) VALUES ($1, $2, 'xero_tenant_id', 'string', '\"tenant-42\"')",
-    )
-    .bind(Uuid::now_v7())
-    .bind(root)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
     for (key, definition) in DATASETS {
         let mut d: Json = serde_json::from_str(definition).unwrap();
         d["key"] = json!(key);
@@ -159,7 +151,7 @@ async fn harness() -> Option<Harness> {
     tx.commit().await.unwrap();
     let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    connections::create(
+    let connection = connections::create(
         &mut tx,
         &crypto,
         &ctx,
@@ -173,6 +165,15 @@ async fn harness() -> Option<Harness> {
             shared: true,
             ..ConnectionInput::default()
         },
+    )
+    .await
+    .unwrap();
+    // Calls send the organisation chosen on the connection (x-huxley-tenant).
+    connections::set_tenant(
+        &mut tx,
+        &ctx,
+        connection.id,
+        Some(("tenant-42", "Demo Company")),
     )
     .await
     .unwrap();

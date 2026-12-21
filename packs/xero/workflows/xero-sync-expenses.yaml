@@ -8,8 +8,7 @@ metadata:
     creates an authorised bill in Xero to the person's contact, one line per
     expense to be paid back on its category's expense account (amounts tax
     included), and records the bill on the report. If Xero refuses it, the
-    report says why. Uses the connection named xero and the organization
-    variable xero_tenant_id.
+    report says why. Uses the Xero connection chosen for the pack (Settings → Packs) and its organisation.
 spec:
   triggers:
     - type: event
@@ -35,7 +34,6 @@ spec:
       action: xero/createInvoices
       connection: xero
       with:
-        xero-tenant-id: "{{ vars.xero_tenant_id }}"
         body:
           Invoices:
             - Type: ACCPAY

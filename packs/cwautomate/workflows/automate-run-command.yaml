@@ -6,8 +6,7 @@ metadata:
   description: >-
     Runs a command line (PowerShell by default, or cmd) on a computer through
     ConnectWise Automate, waits up to two minutes for it to finish, and, given
-    a ticket, adds its output to the ticket as an internal note. Use the
-    connection named automate.
+    a ticket, adds its output to the ticket as an internal note. Uses the ConnectWise Automate connection chosen for the pack (Settings → Packs).
 spec:
   inputs:
     type: object
