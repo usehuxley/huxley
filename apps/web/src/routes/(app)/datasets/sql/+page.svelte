@@ -42,12 +42,12 @@
 	};
 </script>
 
-<PageTitle title="SQL console · Datasets" />
+<PageTitle title="SQL Console · Datasets" />
 
 <div class="flex flex-col gap-6">
 	<header>
 		<a href={resolve('/(app)/datasets')} class="text-sm text-fg-muted hover:underline">Datasets</a>
-		<h1 class="text-2xl font-semibold text-fg">SQL console</h1>
+		<h1 class="text-2xl font-semibold text-fg">SQL Console</h1>
 		<p class="mt-1 text-sm text-fg-muted">
 			Read-only queries over every organization's dataset rows. One SELECT at a time, at most 5
 			seconds and 1,000 rows. Every query is audited.

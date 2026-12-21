@@ -102,7 +102,7 @@
 	{#snippet emptyIcon()}<ChartColumn size={20} />{/snippet}
 </ItemList>
 
-<Dialog bind:open={creating} title="New widget">
+<Dialog bind:open={creating} title="New Widget">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
 		<NameKeyFields />
 		<OrgProjectFields

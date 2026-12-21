@@ -61,7 +61,7 @@
 	</Card>
 
 	{#if canManage}
-		<Card title="Delete role" description="Only roles nobody holds can be deleted.">
+		<Card title="Delete Role" description="Only roles nobody holds can be deleted.">
 			<form
 				method="POST"
 				action="?/delete"

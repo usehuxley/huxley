@@ -108,7 +108,7 @@
 <SidePanel
 	icon={Play}
 	kicker="Start · {triggers.length} trigger{triggers.length === 1 ? '' : 's'}"
-	title="What starts this workflow"
+	title="What Starts This Workflow"
 	description="Changes take effect when you publish. Without triggers it can only be started by hand."
 	label="Triggers"
 	onclose={() => editor.select(null)}

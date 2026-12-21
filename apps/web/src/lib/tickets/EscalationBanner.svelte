@@ -89,7 +89,7 @@
 		{/if}
 	</div>
 
-	<Dialog bind:open={declining} title="Decline the escalation request">
+	<Dialog bind:open={declining} title="Decline the Escalation Request">
 		<form
 			method="POST"
 			action="?/declineEscalation"

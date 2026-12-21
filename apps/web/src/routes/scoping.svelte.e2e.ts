@@ -128,7 +128,7 @@ test.describe('presales scoping', () => {
 			await page.getByRole('link', { name: 'Open Scoping' }).click();
 			await page.getByLabel('Kind of engagement').selectOption({ label: 'Project' });
 			await page.getByRole('button', { name: 'Start', exact: true }).click();
-			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Scope of work');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Scope of Work');
 
 			await page.getByLabel('Title').fill('Site visit');
 			await page.getByLabel('Text').fill('Two floors, 30 desks, old cabling, no labels.');
@@ -141,7 +141,7 @@ test.describe('presales scoping', () => {
 				{ timeout: 45_000 }
 			);
 			await expect(page.getByText('AI draft').first()).toBeVisible();
-			await expect(page.getByRole('list', { name: 'Open questions' })).toContainText(
+			await expect(page.getByRole('list', { name: 'Open Questions' })).toContainText(
 				'Which weekend can the office close?'
 			);
 
@@ -166,7 +166,7 @@ test.describe('presales scoping', () => {
 			await page.getByLabel('Carries').selectOption({ label: 'Version 1' });
 			await page.getByRole('button', { name: 'Save' }).click();
 			await expect(
-				page.getByRole('region', { name: 'Scope of work' }).or(page.getByLabel('Scope of work'))
+				page.getByRole('region', { name: 'Scope of Work' }).or(page.getByLabel('Scope of Work'))
 			).toContainText('Rewire the 30 desks');
 		} finally {
 			ai.close();

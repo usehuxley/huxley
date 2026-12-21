@@ -183,7 +183,7 @@
 {#snippet overview()}
 	<div>
 		<p class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">Read only</p>
-		<h2 class="text-[17px] font-extrabold tracking-tight text-fg">As the pack has it</h2>
+		<h2 class="text-[17px] font-extrabold tracking-tight text-fg">As the Pack Has It</h2>
 		<p class="mt-1 text-[13px] text-fg-muted">
 			Select a step to see its settings, Start for what starts it (its triggers arrive switched off,
 			but manual) or Finish for what it returns.

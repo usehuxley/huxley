@@ -298,7 +298,7 @@
 			</section>
 
 			<section class="rounded-card border border-border bg-surface p-4" aria-label="Recent tasks">
-				<h2 class="mb-3 font-bold text-fg">Recent tasks</h2>
+				<h2 class="mb-3 font-bold text-fg">Recent Tasks</h2>
 				{#if !data.tasks.length}
 					<p class="text-[13.5px] text-fg-subtle">
 						Nothing has run here yet. Run a published script on devices from its page under

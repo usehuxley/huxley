@@ -12,7 +12,7 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/orgs')
 	]);
 	// 404 means agents are off; 403, no agent:run anywhere.
-	if (runs.response.status === 404) error(404, 'The Huxley agent is off.');
+	if (runs.response.status === 404) error(404, 'The Huxley Agent is off.');
 	if (runs.response.status === 403) error(403, 'You do not have access to ad-hoc scripts.');
 	if (!runs.data) error(503, 'Could not load ad-hoc scripts.');
 	return {

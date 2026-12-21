@@ -178,10 +178,10 @@
 					<Button onclick={() => (receiveOpen = true)}><PackageCheck size={16} /> Receive</Button>
 				{/if}
 				{#if o.status === 'partially_received' && data.canWrite}
-					{@render stepButton('close', 'Close (the rest isn’t coming)', 'ghost')}
+					{@render stepButton('close', 'Close (the Rest Isn’t Coming)', 'ghost')}
 				{/if}
 				{#if ['draft', 'submitted', 'approved', 'ordered'].includes(o.status) && data.canWrite}
-					{@render stepButton('cancel', 'Cancel order', 'ghost')}
+					{@render stepButton('cancel', 'Cancel Order', 'ghost')}
 				{/if}
 			</div>
 		</div>
@@ -364,7 +364,7 @@
 	</section>
 
 	{#if draft || o.notes}
-		<Card title="Notes for the vendor">
+		<Card title="Notes for the Vendor">
 			<textarea
 				aria-label="Notes for the vendor"
 				rows="3"
@@ -398,7 +398,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={receiveOpen} title="Receive a delivery">
+<Dialog bind:open={receiveOpen} title="Receive a Delivery">
 	<form
 		id="receive-form"
 		method="POST"
@@ -462,7 +462,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={rejectOpen} title="Send it back">
+<Dialog bind:open={rejectOpen} title="Send It Back">
 	<form
 		id="reject-form"
 		method="POST"
@@ -482,7 +482,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={orderOpen} title="Mark ordered">
+<Dialog bind:open={orderOpen} title="Mark Ordered">
 	<form
 		id="order-form"
 		method="POST"

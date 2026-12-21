@@ -135,7 +135,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={adding} title="New lead">
+<Dialog bind:open={adding} title="New Lead">
 	<form id="lead-form" method="POST" action="?/create" class="flex flex-col gap-4" use:enhance>
 		{#if data.providers.length > 1}
 			<Field label="Captured by" for="orgId">

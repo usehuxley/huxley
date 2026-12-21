@@ -245,7 +245,7 @@
 						type="button"
 						class="grid size-7 place-items-center rounded-control text-fg-subtle hover:bg-surface-sunken hover:text-fg"
 						aria-label="Rename or describe the workflow"
-						title="Name and description"
+						title="Name and Description"
 						onclick={() => (detailsOpen = true)}
 					>
 						<Pencil size={14} />
@@ -834,7 +834,7 @@
 	{/snippet}
 </Dialog>
 
-<Drawer bind:open={runsOpen} title="Recent runs" description={workflow.name}>
+<Drawer bind:open={runsOpen} title="Recent Runs" description={workflow.name}>
 	{#if data.runs.length === 0}
 		<p class="text-sm text-fg-muted">No runs yet.</p>
 	{:else}
@@ -897,7 +897,7 @@
 
 <Dialog
 	bind:open={runAsOpen}
-	title="Runs as"
+	title="Runs As"
 	description="Runs started by a schedule, webhook, poll or event act as this service account. Runs started by hand act as whoever starts them."
 >
 	{#if canAssignRunAs}
@@ -929,7 +929,7 @@
 
 <Dialog
 	bind:open={templateOpen}
-	title="Save as template"
+	title="Save as Template"
 	description="Offers this draft (and the form that starts it) as a template here and in every organization below."
 >
 	<form
@@ -962,7 +962,7 @@
 
 <Dialog
 	bind:open={detailsOpen}
-	title="Name and description"
+	title="Name and Description"
 	description={unsaved
 		? 'Saved to the draft, along with your other unsaved changes. Publish to make them part of the version that runs.'
 		: 'Saved to the draft. Publish to make them part of the version that runs.'}

@@ -29,8 +29,8 @@ async function chooseCompatible(card: Locator) {
 }
 
 /** The AI settings page's card for one provider. */
-const aiCard = (page: Page) => page.getByRole('region', { name: 'AI provider' });
-const embeddingsCard = (page: Page) => page.getByRole('region', { name: 'Embeddings provider' });
+const aiCard = (page: Page) => page.getByRole('region', { name: 'AI Provider' });
+const embeddingsCard = (page: Page) => page.getByRole('region', { name: 'Embeddings Provider' });
 
 test.describe('AI settings and the assistant', () => {
 	test.describe.configure({ mode: 'serial' });

@@ -40,11 +40,11 @@
 	);
 </script>
 
-<PageTitle title="Huxley agent · Settings" />
+<PageTitle title="Huxley Agent · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header>
-		<h2 class="text-xl font-semibold text-fg">Huxley agent</h2>
+		<h2 class="text-xl font-semibold text-fg">Huxley Agent</h2>
 		<p class="mt-1 text-sm text-fg-muted">
 			Devices with the agent connect to the agent gateway with their own certificate. New devices
 			wait for approval under Engine → Endpoints, unless their token approves them.
@@ -88,7 +88,7 @@
 		</Card>
 
 		<Card
-			title="Enrolment tokens"
+			title="Enrolment Tokens"
 			description="A token lets devices join one organization. Devices wait for approval unless the token approves them."
 		>
 			{#if data.tokens.length}

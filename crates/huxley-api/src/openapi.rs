@@ -1901,7 +1901,7 @@ use crate::workforce_routes;
         (name = "datasets", description = "Typed tables of data kept in Huxley"),
         (name = "packs", description = "Signed bundles of integrations, workflows, forms, scripts and templates"),
         (name = "runners", description = "Script runners and their enrolment"),
-        (name = "agents", description = "The Huxley agent: enrolment tokens and devices"),
+        (name = "agents", description = "The Huxley Agent: enrolment tokens and devices"),
         (name = "scripts", description = "The script library"),
         (name = "reports", description = "Reports: PDFs designed in Huxley from analytics queries and records, the report blocks they include, and which report each record kind's PDF uses"),
         (name = "snippets", description = "Snippets: reusable, versioned text (JSON, HTML, Markdown, AI prompts) workflows read with snippet()"),

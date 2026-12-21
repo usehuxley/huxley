@@ -215,7 +215,7 @@
 	</Card>
 
 	{#if canManage}
-		<Card title="Add rows" description="Rows with an existing key are updated.">
+		<Card title="Add Rows" description="Rows with an existing key are updated.">
 			<form method="POST" action="?/addRows" use:enhance class="flex flex-col gap-3">
 				<Field label="Organization" for="add-org">
 					<Select id="add-org" name="orgId" options={orgOptions} bind:value={addOrg} />

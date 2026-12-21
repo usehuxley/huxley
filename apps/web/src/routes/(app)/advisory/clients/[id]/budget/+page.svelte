@@ -41,7 +41,7 @@
 				{data.profile.orgName}
 			</a>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">
-				Technology budget
+				Technology Budget
 			</h1>
 			<p class="mt-1 text-sm text-fg-subtle">
 				From agreements, the plan's recommendations, hardware coming due, and lines added here.
@@ -174,7 +174,7 @@
 
 	<div class="grid gap-5 lg:grid-cols-2">
 		<Card
-			title="Hardware coming due"
+			title="Hardware Coming Due"
 			description="From the asset list and each type's lifecycle rule."
 		>
 			{#if data.lifecycle.length === 0}
@@ -211,7 +211,7 @@
 			{/if}
 		</Card>
 
-		<Card title="Budget lines" description="Costs that aren't in an agreement or the plan.">
+		<Card title="Budget Lines" description="Costs that aren't in an agreement or the plan.">
 			{#if data.items.length > 0}
 				<ul class="mb-3 divide-y divide-border text-sm" aria-label="Budget lines">
 					{#each data.items as i (i.id)}

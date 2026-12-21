@@ -11,7 +11,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Your company's devices with the Huxley agent (client admins). */
+		/** Your company's devices with the Huxley Agent (client admins). */
 		get: operations['portal_agents'];
 		put?: never;
 		post?: never;
@@ -2660,7 +2660,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * An organization's Huxley agent posture and what ran on its devices,
+		 * An organization's Huxley Agent posture and what ran on its devices,
 		 *     for audits and GRC evidence: the signing root, the signed policy's
 		 *     rules, the organization's controls, approvers, devices, and runs by
 		 *     script with who approved them. Metadata only (no sources or output).

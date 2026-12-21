@@ -33,11 +33,11 @@ Scripts let a workflow run your own PowerShell, Python or JavaScript, for jobs n
 The editor has the code on the left and a side panel on the right.
 
 1. With **Source** selected (top right), write the script. The editor highlights the language and completes the parameters as the script receives them.
-2. Click **Parameters** to describe what the script takes, as a JSON Schema (see [Parameters](#parameters)). The side panel's **What a step asks for** shows the form a step will display, as you type.
+2. Click **Parameters** to describe what the script takes, as a JSON Schema (see [Parameters](#parameters)). The side panel's **What a Step Asks For** shows the form a step will display, as you type.
 3. Click **Save Draft** (or press `Ctrl+S`). Saving doesn't change what steps run.
 4. Click **Publish v**_n_, optionally add **Release notes**, and click **Publish Version** _n_. From now on, **Run script** steps run this version.
 
-The header shows the language, **Version** _n_ **published** or **Not published**, and **Draft not published** when you have saved changes that aren't live yet. **Versions** opens earlier versions read-only. The side panel's **In workflows** shows the YAML for a step that runs it.
+The header shows the language, **Version** _n_ **published** or **Not published**, and **Draft not published** when you have saved changes that aren't live yet. **Versions** opens earlier versions read-only. The side panel's **In Workflows** shows the YAML for a step that runs it.
 
 To rename the script or change its description, click the pencil by its name, or **Edit Name and Description** in the side panel. That changes at once, without a new version.
 
@@ -51,7 +51,7 @@ To rename the script or change its description, click the pencil by its name, or
 
 See [Workflows](workflows.md) for the step's other settings, such as passing credentials to it.
 
-Scripts can also run on devices with the Huxley agent, after they're approved: see [Huxley agent](agents.md).
+Scripts can also run on devices with the Huxley Agent, after they're approved: see [Huxley Agent](agents.md).
 
 ## Archive or delete a script
 
@@ -90,7 +90,7 @@ A step's `env` and `connections` arrive as environment variables (see [Credentia
 
 ### Reaching the internet
 
-Scripts reach the internet only through the runner's egress proxy, which only allows public addresses by default. `HTTP_PROXY` and `HTTPS_PROXY` are set, so `Invoke-RestMethod`, the Microsoft Graph modules, `urllib`, `requests` and `fetch` work without changes. Only HTTP and HTTPS work: no raw sockets, LDAP or SMB. To work inside a client's network, use an integration with a presence there, or the [Huxley agent](agents.md).
+Scripts reach the internet only through the runner's egress proxy, which only allows public addresses by default. `HTTP_PROXY` and `HTTPS_PROXY` are set, so `Invoke-RestMethod`, the Microsoft Graph modules, `urllib`, `requests` and `fetch` work without changes. Only HTTP and HTTPS work: no raw sockets, LDAP or SMB. To work inside a client's network, use an integration with a presence there, or the [Huxley Agent](agents.md).
 
 ### Output and logs
 
@@ -115,7 +115,7 @@ TLS ends at the gateway, so if you need a load balancer, use a TCP (not HTTP) on
 ### 2. Create an enrolment token
 
 1. Go to **Settings → Script Runners** (under **Platform**).
-2. Under **Enrol a runner**, type a **Runner name** (lowercase letters, digits, dots and hyphens) and click **Create Token**.
+2. Under **Enrol a Runner**, type a **Runner name** (lowercase letters, digits, dots and hyphens) and click **Create Token**.
 3. Copy the token and the commands shown under **On the runner's host**. The token is shown once, works once and lasts 24 hours.
 
 <Screenshot alt="Settings → Script Runners: the Runners card listing two runners with their Enrolled badge, last seen time, languages and certificate expiry, each with a Revoke button, and below it the Enrol a runner card showing a new token" />
@@ -255,7 +255,7 @@ Use `--retire-previous` if a CA key may have leaked. Every runner Huxley enrolle
 
 ### Use your own CA
 
-Set `runners.client_ca_file` to your CA's PEM bundle. Then, under **Settings → Script Runners → Use your own CA**, type each runner's **Certificate common name** and click **Register**. Your CA issues and renews those certificates; Huxley only checks that the name is registered and not revoked. These runners trust the gateway through a copy of Huxley's CA bundle, so refresh it from `huxley admin runner-ca --pem` after a rotation.
+Set `runners.client_ca_file` to your CA's PEM bundle. Then, under **Settings → Script Runners → Use Your Own CA**, type each runner's **Certificate common name** and click **Register**. Your CA issues and renews those certificates; Huxley only checks that the name is registered and not revoked. These runners trust the gateway through a copy of Huxley's CA bundle, so refresh it from `huxley admin runner-ca --pem` after a rotation.
 
 ### Script API
 

@@ -94,7 +94,7 @@
 	{/if}
 </Card>
 
-<Dialog bind:open title="Add a part">
+<Dialog bind:open title="Add a Part">
 	<form
 		id="part-form"
 		method="POST"

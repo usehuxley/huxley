@@ -47,7 +47,7 @@
 
 	<ProviderCard
 		use="chat"
-		title="AI provider"
+		title="AI Provider"
 		empty="Set one below to use AI steps in workflows."
 		provider={data.provider}
 		orgId={data.orgId}
@@ -57,7 +57,7 @@
 
 	<ProviderCard
 		use="embeddings"
-		title="Embeddings provider"
+		title="Embeddings Provider"
 		empty="Set one below to search tickets by meaning. Anthropic has no embeddings, so this is often another vendor."
 		provider={data.embeddings}
 		orgId={data.orgId}
@@ -65,7 +65,7 @@
 		test={testFor('embeddings')}
 	/>
 
-	<Card title="Recent AI calls">
+	<Card title="Recent AI Calls">
 		{#if data.calls.length === 0}
 			<p class="text-sm text-fg-muted">None yet.</p>
 		{:else}

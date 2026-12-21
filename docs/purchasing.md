@@ -31,7 +31,7 @@ Go to **Business → Purchasing**. The list shows each order's number (PO-*n*), 
 
 1. On **Business → Purchasing**, click **New Order**.
 2. Choose the organization it's **Bought by** and the **Vendor**, then click **Start the Order**.
-3. On the order page, set where to **Deliver to**, when it's **Expected**, and any **Notes for the vendor**.
+3. On the order page, set where to **Deliver to**, when it's **Expected**, and any **Notes for the Vendor**.
 4. Add lines:
    - **Add a stocked item…** adds an inventory item. Its catalog cost fills in, and you can change it.
    - **Line** adds a line of your own, such as shipping.
@@ -60,18 +60,18 @@ If your administrator has turned off self-approval, you can't approve an order y
 
 1. Open the order and click **Receive**.
 2. Choose where it's **Put into** (the location) and enter the **Delivery note** reference.
-3. For each line, enter the **Quantity arrived**. For serial-tracked items type the **Serial numbers**; for lot-tracked items, the **Lot**.
+3. For each line, enter the **Quantity arrived**. For serial-tracked items type the **Serial Numbers**; for lot-tracked items, the **Lot**.
 4. Click **Receive**.
 
 Stocked lines go into inventory with the order's cost and reference. The order shows **Partly received** until everything has arrived, and **Deliveries** lists each one.
 
-**If the rest isn't coming,** click **Close (the rest isn't coming)** on a partly received order. **Cancel order** works on any order nothing has arrived for yet.
+**If the rest isn't coming,** click **Close (the Rest Isn't Coming)** on a partly received order. **Cancel Order** works on any order nothing has arrived for yet.
 
 <Video title="Raising and receiving a purchase order" summary="60s: New Order for a vendor, add two stocked items, Submit, approve it as a manager, Mark Ordered, then Receive a partial delivery and show the order as Partly received" />
 
 ### Buying for a ticket, project or sales order
 
-Parts can be bought for a specific job. When they arrive, they're received and then set aside for that job, so they appear on its **Parts** card ready to use. **Order what's short** on a [sales order](sales.md#deliver-an-order) creates orders like this for you. Through the API, set `forRefType` and `forRefId` on a stocked line.
+Parts can be bought for a specific job. When they arrive, they're received and then set aside for that job, so they appear on its **Parts** card ready to use. **Order What's Short** on a [sales order](sales.md#deliver-an-order) creates orders like this for you. Through the API, set `forRefType` and `forRefId` on a stocked line.
 
 ## Reorder low stock {#reordering}
 
@@ -87,7 +87,7 @@ Check the drafts, then submit them as usual.
 
 ### Approval threshold {#approval-threshold}
 
-Go to **Settings → Inventory**, **Purchase order approval** (needs `procurement:approve`). For each organization:
+Go to **Settings → Inventory**, **Purchase Order Approval** (needs `procurement:approve`). For each organization:
 
 - **Approve orders over**: the total above which orders need approval. Leave it empty to approve every order on submit.
 - **Whoever submits an order may approve it**: on by default, so a one-person team isn't stuck. Untick it to require someone else to approve.

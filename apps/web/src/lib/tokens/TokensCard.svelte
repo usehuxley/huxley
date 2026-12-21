@@ -36,7 +36,7 @@
 	const fmt = (iso: string | null | undefined) => (iso ? dateFormat.format(new Date(iso)) : '—');
 </script>
 
-<Card title="API tokens" {description}>
+<Card title="API Tokens" {description}>
 	<div class="flex flex-col gap-4">
 		{#if error}<p role="alert" class="text-sm text-danger">{error}</p>{/if}
 		{#if created}

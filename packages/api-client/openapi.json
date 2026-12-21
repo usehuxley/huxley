@@ -13,7 +13,7 @@
 		"/api/portal/v1/agents": {
 			"get": {
 				"tags": ["portal"],
-				"summary": "Your company's devices with the Huxley agent (client admins).",
+				"summary": "Your company's devices with the Huxley Agent (client admins).",
 				"operationId": "portal_agents",
 				"responses": {
 					"200": {
@@ -6455,7 +6455,7 @@
 		"/api/v1/agents/evidence": {
 			"get": {
 				"tags": ["agents"],
-				"summary": "An organization's Huxley agent posture and what ran on its devices,\nfor audits and GRC evidence: the signing root, the signed policy's\nrules, the organization's controls, approvers, devices, and runs by\nscript with who approved them. Metadata only (no sources or output).",
+				"summary": "An organization's Huxley Agent posture and what ran on its devices,\nfor audits and GRC evidence: the signing root, the signed policy's\nrules, the organization's controls, approvers, devices, and runs by\nscript with who approved them. Metadata only (no sources or output).",
 				"operationId": "get_agent_evidence",
 				"parameters": [
 					{
@@ -83537,7 +83537,7 @@
 		},
 		{
 			"name": "agents",
-			"description": "The Huxley agent: enrolment tokens and devices"
+			"description": "The Huxley Agent: enrolment tokens and devices"
 		},
 		{
 			"name": "scripts",

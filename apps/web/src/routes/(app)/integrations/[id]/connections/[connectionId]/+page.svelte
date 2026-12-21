@@ -171,7 +171,7 @@
 						</form>
 
 						<div class="grid gap-4 lg:grid-cols-2">
-							<Card title="Received events">
+							<Card title="Received Events">
 								{#if data.events.length === 0}
 									<p class="text-sm text-fg-muted">
 										Nothing received{data.filters.type || data.filters.status
@@ -403,7 +403,7 @@
 							</Card>
 						{/if}
 
-						<Card title="Event types" description="What this integration sends.">
+						<Card title="Event Types" description="What this integration sends.">
 							{#if endpoint.types.length === 0}
 								<p class="text-sm text-fg-muted">The integration doesn’t list them.</p>
 							{:else}

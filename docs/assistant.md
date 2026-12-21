@@ -68,7 +68,7 @@ Automation builders can also chat in an [engine project](engine-projects.md): op
 
 ## Approve what it wants to do
 
-When the assistant wants to create or change something, it stops and shows a **Waiting for your approval** box. Each action lists exactly what it will do, such as the note's text or the ticket's new priority.
+When the assistant wants to create or change something, it stops and shows a **Waiting for Your Approval** box. Each action lists exactly what it will do, such as the note's text or the ticket's new priority.
 
 1. Read each action.
 2. Choose **Approve** or **Deny** for each one.

@@ -8,10 +8,10 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageTitle title="Workflow jobs · Settings" />
+<PageTitle title="Workflow Jobs · Settings" />
 
 <Card
-	title="Jobs set aside"
+	title="Jobs Set Aside"
 	description="Workflow jobs that kept failing for reasons outside the workflow (the database or a worker crashing, say). A failed step's job has already failed its run: fix the cause and resume the run instead."
 >
 	{#if form?.message}<p class="mb-3 text-sm text-fg-muted" role="status">{form.message}</p>{/if}

@@ -30,7 +30,7 @@ Names are unique, ignoring case.
 
 ## Keep a vendor's details
 
-Open the vendor. The **Overview** tab holds **Contact and commercial details**: **Name**, **Orders email** (where purchase orders go), **Phone**, **Website**, **Your account number** with them, **Payment terms** (for example "Net 30"), **Currency**, **Address** and **Notes**. Change them and click **Save**.
+Open the vendor. The **Overview** tab holds **Contact and Commercial Details**: **Name**, **Orders email** (where purchase orders go), **Phone**, **Website**, **Your account number** with them, **Payment terms** (for example "Net 30"), **Currency**, **Address** and **Notes**. Change them and click **Save**.
 
 **Turn a vendor off:** untick **In use** and click **Save**. It drops out of lists and can't be ordered from, but its history stays.
 
@@ -42,7 +42,7 @@ The **Purchase Orders** tab lists your orders to the vendor. **New Purchase Orde
 
 ## Record which clients use a vendor
 
-The **Clients** tab, **Clients using it**, lists the clients that depend on the vendor. This helps when a vendor has an outage or a security incident: you can see at once who's affected.
+The **Clients** tab, **Clients Using It**, lists the clients that depend on the vendor. This helps when a vendor has an outage or a security incident: you can see at once who's affected.
 
 1. Under **Client**, choose the client.
 2. Click **Mark as Using It**.

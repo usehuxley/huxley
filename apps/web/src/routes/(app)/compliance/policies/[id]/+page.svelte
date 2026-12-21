@@ -90,7 +90,7 @@
 		</Card>
 	{:else if data.canAssess && p.status === 'published'}
 		<Card
-			title="Revise it"
+			title="Revise It"
 			description="Edits start version {(latest?.version ?? 0) +
 				1}; this one stays published until that's approved and published."
 		>
@@ -112,7 +112,7 @@
 			<ArticleBody html={published.html} label="Policy" />
 		</Card>
 		<Card
-			title="Who's read it"
+			title="Who's Read It"
 			description="{p.attestationsDone} of {p.attestationsRequested} asked have read version {published.version}."
 		>
 			{#if data.attestations.length > 0}

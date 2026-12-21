@@ -66,9 +66,9 @@ You only see the spaces, pages and settings your roles allow and your organizati
 
 **Home** is where you start each day. What's on it depends on what you do:
 
-- If you work tickets: counters for **Need attention**, **Assigned to you**, **Unassigned** and **Waiting on your approval**, then **Needs you now**: your tickets with a missed SLA, a new reply or a deadline coming up.
-- **Waiting on your approval**: workflow steps that need you to approve them. They're also under **Home → Approvals**.
-- **Runs you started**: your recent workflow runs.
+- If you work tickets: counters for **Need attention**, **Assigned to you**, **Unassigned** and **Waiting on Your Approval**, then **Needs You Now**: your tickets with a missed SLA, a new reply or a deadline coming up.
+- **Waiting on Your Approval**: workflow steps that need you to approve them. They're also under **Home → Approvals**.
+- **Runs You Started**: your recent workflow runs.
 - Any widgets your administrator has added to the Home page.
 
 **Home → My Work** lists the tickets assigned to you, those waiting in your teams, and those in your queues. See [Service desk](servicedesk.md).
@@ -129,17 +129,17 @@ Click your account button at the bottom of the rail for:
 
 Your organization's colours and logo come from its theme; see [Themes and branding](theming.md).
 
-**Your profile** is where you manage:
+**Your Profile** is where you manage:
 
 - **Email**: verify your email address.
 - **Notifications**: how you're notified (above).
-- **Change password**: changing it signs you out everywhere else.
+- **Change Password**: changing it signs you out everywhere else.
 - **Passkeys**: add or remove passkeys. You can't remove your last one while you sign in with a password.
-- **Recovery codes**: how many you have left, and **New Recovery Codes** to create a fresh set. They're shown only once, so store them straight away.
-- **API tokens**: for scripts and tools that call Huxley's [API](api.md) as you.
-- **Connected apps**: apps you've allowed to act as you, such as AI clients using the [MCP server](mcp.md). **Disconnect** stops one at once.
-- **Active sessions**: where you're signed in. **Sign Out** ends a session on another device.
-- **Skills and certifications**, when your organization uses [Workforce](workforce.md): rate your skills and keep your certifications current, so dispatch sends you the right work.
+- **Recovery Codes**: how many you have left, and **New Recovery Codes** to create a fresh set. They're shown only once, so store them straight away.
+- **API Tokens**: for scripts and tools that call Huxley's [API](api.md) as you.
+- **Connected Apps**: apps you've allowed to act as you, such as AI clients using the [MCP server](mcp.md). **Disconnect** stops one at once.
+- **Active Sessions**: where you're signed in. **Sign Out** ends a session on another device.
+- **Skills and Certifications**, when your organization uses [Workforce](workforce.md): rate your skills and keep your certifications current, so dispatch sends you the right work.
 
 ## Keyboard shortcuts
 

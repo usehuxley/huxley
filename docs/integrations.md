@@ -62,7 +62,7 @@ For a system with no pack, import its OpenAPI spec yourself. Most vendors publis
 4. Choose the **Spec file**, or paste it into **Or paste the spec**.
 5. Click **Import**.
 
-Huxley opens the new integration's page. If the spec had small mistakes that Huxley worked around, they're listed under **Import notes**; the actions still work. See [What gets imported](#what-gets-imported) for the details.
+Huxley opens the new integration's page. If the spec had small mistakes that Huxley worked around, they're listed under **Import Notes**; the actions still work. See [What gets imported](#what-gets-imported) for the details.
 
 ## Connect an integration
 
@@ -122,7 +122,7 @@ Huxley's integration packs already have their paging set. See [Paging styles](#p
 
 ### Limit how fast workflows call it
 
-Under **Rate limit**, set **Calls** and **Per seconds** (for example, 60 calls per 60 seconds) and click **Save**. Huxley then holds calls back to stay under the vendor's limit, across all of its workers, instead of letting them fail. Leave both empty for no limit.
+Under **Rate Limit**, set **Calls** and **Per seconds** (for example, 60 calls per 60 seconds) and click **Save**. Huxley then holds calls back to stay under the vendor's limit, across all of its workers, instead of letting them fail. Leave both empty for no limit.
 
 ## Update an integration
 
@@ -156,11 +156,11 @@ Some systems can tell Huxley when something happens, such as a device going offl
 
 Some integrations subscribe for you: the card then says "Huxley registers this URL with the vendor while a published workflow uses these events", and **Subscriptions** shows what's registered, with any error from the vendor. There's nothing to paste.
 
-**Event types** lists the events the integration sends.
+**Event Types** lists the events the integration sends.
 
 ### See what arrived
 
-Choose **Events** on the connection's page. **Received events** lists them, newest first. Filter by **Type** and **Status** and click **Apply Filters**:
+Choose **Events** on the connection's page. **Received Events** lists them, newest first. Filter by **Type** and **Status** and click **Apply Filters**:
 
 - **Pending:** received and about to be handed to workflows (normally for a second at most).
 - **Dispatched:** handed to the workflows that wanted it; it shows the runs it started.
@@ -296,7 +296,7 @@ Any style can also have `has_more` (go on while this path is true), `stop_when` 
 
 A step then follows pages with `all_pages: true` (every page, up to `max_pages`, default 20, at most 100; returns `{ items, pages, truncated }`) or `each_page` (steps run once per page, up to `max_pages`, default 1000, at most 10,000). A next-page URL must be on the connection's own server, so credentials never go anywhere else.
 
-**Rate limit** (`rateLimit: { requests, perSeconds }`): a step over the limit waits for the next window without failing or using a retry. With `all_pages`, each page counts and the step pauses up to a minute for room. A poll trigger over the limit tries again at its next interval. A vendor's own `429` answers are still handled by a step's `retry` (`on: ["429"]`).
+**Rate Limit** (`rateLimit: { requests, perSeconds }`): a step over the limit waits for the next window without failing or using a retry. With `all_pages`, each page counts and the step pauses up to a minute for room. A poll trigger over the limit tries again at its next interval. A vendor's own `429` answers are still handled by a step's `retry` (`on: ["429"]`).
 
 ### How events are handled
 

@@ -7,14 +7,14 @@ import { expect, test } from '@playwright/test';
 const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
 
-test.describe('Huxley agent settings', () => {
+test.describe('Huxley Agent settings', () => {
 	test.skip(!email || !password, 'set E2E_EMAIL and E2E_PASSWORD');
 
 	test('a token comes with an install config only once a ceiling is chosen', async ({ page }) => {
 		const name = `Agent token ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
-		await expect(page.getByRole('heading', { name: 'Huxley agent', level: 2 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Huxley Agent', level: 2 })).toBeVisible();
 
 		// The scheduler makes the agent CA as the API starts, long before this.
 		await page.getByLabel('Name', { exact: true }).fill(name);
@@ -36,7 +36,7 @@ test.describe('Huxley agent settings', () => {
 		// It's listed, and can be revoked.
 		await page.goto('/settings/agents');
 		const row = page
-			.getByRole('list', { name: 'Enrolment tokens' })
+			.getByRole('list', { name: 'Enrolment Tokens' })
 			.locator('li', { hasText: name });
 		await expect(row).toContainText('used 0 of 3');
 		await row.getByRole('button', { name: 'Revoke' }).click();
@@ -50,7 +50,7 @@ test.describe('Huxley agent settings', () => {
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
 		await page.getByRole('link', { name: 'Ad-Hoc Scripts' }).click();
-		await expect(page.getByRole('heading', { name: 'Ad-hoc scripts', level: 2 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Ad-Hoc Scripts', level: 2 })).toBeVisible();
 		// No organization, no devices; and no device here is installed with
 		// scripts+adhoc, so nothing can be asked for.
 		await expect(page.getByText('Choose an organization first.')).toBeVisible();
@@ -74,7 +74,7 @@ test.describe('Huxley agent settings', () => {
 		await page.reload();
 		await expect(page.getByRole('heading', { name: 'Endpoints', level: 1 })).toBeVisible();
 		await page.getByRole('link', { name: 'Enrolment and Approvers' }).click();
-		await expect(page.getByRole('heading', { name: 'Huxley agent', level: 2 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Huxley Agent', level: 2 })).toBeVisible();
 		await expect(page.getByText('0 devices enrolled.')).toBeVisible();
 	});
 

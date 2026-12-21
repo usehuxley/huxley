@@ -31,7 +31,7 @@
 		<p class="mt-1 text-sm text-fg-muted">{data.template.description}</p>
 	</header>
 	<Card
-		title="Use this template"
+		title="Use This Template"
 		description={data.template.hasForm
 			? 'Creates a draft workflow, and the form that starts it.'
 			: 'Creates a draft workflow to review and publish.'}

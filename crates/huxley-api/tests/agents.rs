@@ -1,4 +1,4 @@
-//! The Huxley agent's API (ADR-123): enrolment tokens and devices, behind
+//! The Huxley Agent's API (ADR-123): enrolment tokens and devices, behind
 //! `agent:read` / `agent:manage` at the devices' organizations, and absent
 //! while agents are off.
 

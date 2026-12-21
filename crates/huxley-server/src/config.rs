@@ -44,7 +44,7 @@ pub struct Config {
     pub engine: EngineConfig,
     #[serde(default)]
     pub runners: RunnersConfig,
-    /// The Huxley agent (design §6.10). Off by default.
+    /// The Huxley Agent (design §6.10). Off by default.
     #[serde(default)]
     pub agents: AgentsConfig,
     /// Packs (ADR-028).
@@ -68,7 +68,7 @@ pub struct Config {
     pub migrate_on_start: bool,
 }
 
-/// The Huxley agent (design §6.10, ADR-117, ADR-123).
+/// The Huxley Agent (design §6.10, ADR-117, ADR-123).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct AgentsConfig {

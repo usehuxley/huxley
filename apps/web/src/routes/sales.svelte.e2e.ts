@@ -51,7 +51,7 @@ test.describe('sales pipeline', () => {
 		await openFromMenu(page, 'Leads');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Leads');
 		await page.getByRole('button', { name: 'New Lead' }).click();
-		const add = page.getByRole('dialog', { name: 'New lead' });
+		const add = page.getByRole('dialog', { name: 'New Lead' });
 		await add.getByLabel('Company').fill(company);
 		await add.getByLabel('First name').fill('Peter');
 		await add.getByLabel('Last name').fill('Gibbons');
@@ -397,14 +397,14 @@ test.describe('quotes', () => {
 		const lines = page.getByRole('region', { name: 'Lines' });
 		await expect(lines).toContainText('Short');
 
-		await page.getByRole('button', { name: 'Set aside stock' }).click();
+		await page.getByRole('button', { name: 'Set Aside Stock' }).click();
 		await expect(lines).toContainText('Ready');
-		await page.getByRole('button', { name: 'Deliver what’s ready' }).click();
+		await page.getByRole('button', { name: 'Deliver What’s Ready' }).click();
 		await expect(lines.getByText('Delivered', { exact: true })).toBeVisible();
 		await expect(lines).toContainText('For the agreement');
 
 		await page.getByRole('button', { name: 'Make the Agreement' }).click();
-		const agreement = page.getByRole('dialog', { name: 'Make the agreement' });
+		const agreement = page.getByRole('dialog', { name: 'Make the Agreement' });
 		await agreement.getByRole('button', { name: 'Make It' }).click();
 		await expect(page.getByText('Fulfilled', { exact: true })).toBeVisible();
 		await expect(page.getByText(`Agreement: Kiosks ${stamp}`)).toBeVisible();
@@ -462,10 +462,10 @@ test.describe('quotes', () => {
 		await expect(history).toContainText('20 min');
 
 		await openFromMenu(page, 'Activities');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('My activities');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('My Activities');
 		const item = page.getByRole('listitem').filter({ hasText: `Send pricing ${stamp}` });
 		await item.getByRole('button', { name: 'Done' }).click();
-		await expect(page.getByRole('list', { name: 'Done lately' })).toContainText(
+		await expect(page.getByRole('list', { name: 'Done Lately' })).toContainText(
 			`Send pricing ${stamp}`
 		);
 	});

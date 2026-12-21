@@ -1,5 +1,5 @@
 /**
- * Browser side of the Huxley agent's hybrid approvals (design §6.10.3.3,
+ * Browser side of the Huxley Agent's hybrid approvals (design §6.10.3.3,
  * ADR-123). Mirrors `huxley-agent-crypto` byte for byte:
  *
  * - the passkey's PRF output unlocks the approver's ML-DSA-87 seed

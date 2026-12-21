@@ -141,7 +141,7 @@ test.describe('workforce', () => {
 		await expect(page.getByText('Waiting for approval')).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Approve' })).toBeHidden();
 		await page.goto('/people');
-		await expect(page.getByText('Time off waiting for approval')).toBeVisible();
+		await expect(page.getByText('Time Off Waiting for Approval')).toBeVisible();
 
 		// A queue that requires them.
 		await page.goto('/settings/queues');
@@ -162,7 +162,7 @@ test.describe('workforce', () => {
 			.getByRole('navigation', { name: 'People views' })
 			.getByRole('link', { name: 'Skill Gaps' })
 			.click();
-		await expect(page.getByRole('heading', { name: 'What to act on' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'What to Act On' })).toBeVisible();
 		const covered = page
 			.getByRole('table', { name: 'Coverage' })
 			.getByRole('row', { name: new RegExp(`Endpoints ${stamp}`) });

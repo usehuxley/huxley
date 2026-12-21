@@ -22,7 +22,7 @@
 		PRIORITIES.find((x) => x.value === p)?.short ?? '–';
 </script>
 
-<PageTitle title="AI triage · Settings" />
+<PageTitle title="AI Triage · Settings" />
 
 <div class="flex flex-col gap-4">
 	<p class="text-sm text-fg-muted">
@@ -32,7 +32,7 @@
 
 	{#if data.agreement}
 		<Card
-			title="On live tickets"
+			title="On Live Tickets"
 			description="Resolved tickets in the last 90 days that had a suggestion."
 		>
 			<dl class="grid gap-4 sm:grid-cols-3">
@@ -62,7 +62,7 @@
 	{/if}
 
 	<Card
-		title="Accuracy evaluation"
+		title="Accuracy Evaluation"
 		description="Runs the “Triage new tickets with AI” workflow on every sample and compares its answers with the labels."
 	>
 		<div class="flex flex-wrap items-center gap-2">
@@ -144,7 +144,7 @@
 		{/if}
 	</Card>
 
-	<Card title="Labeled samples" description="Examples with the queue and priority they should get.">
+	<Card title="Labeled Samples" description="Examples with the queue and priority they should get.">
 		<div class="flex flex-col gap-4">
 			<form method="POST" action={act('fromTickets')} use:enhance>
 				<Button type="submit">Add Recently Resolved Tickets</Button>

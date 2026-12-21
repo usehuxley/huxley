@@ -8,13 +8,13 @@
 	let w = $derived(data.work);
 </script>
 
-<PageTitle title="Advisor dashboard" />
+<PageTitle title="Advisor Dashboard" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">
-				Advisor dashboard
+				Advisor Dashboard
 			</h1>
 			<p class="mt-1 text-sm text-fg-subtle">
 				{data.mine ? 'The clients you advise' : 'Every client you can see'}: reviews coming up,
@@ -30,30 +30,30 @@
 	</div>
 	<div class="grid gap-5 lg:grid-cols-2">
 		<WorkList
-			title="Business reviews coming up"
+			title="Business Reviews Coming Up"
 			items={w.upcomingReviews}
 			empty="None being prepared."
 		/>
 		<WorkList
-			title="Preparation overdue"
+			title="Preparation Overdue"
 			description="Past their due date, or meeting within two days, still being prepared."
 			items={w.overduePreparation}
 		/>
 		<WorkList
-			title="Past their review cadence"
+			title="Past Their Review Cadence"
 			description="Clients whose tier says a review is overdue, with none being prepared."
 			items={w.pastCadence}
 		/>
 		<WorkList
-			title="Alignment reviews overdue"
+			title="Alignment Reviews Overdue"
 			description="Standards due for review and no alignment review in a year."
 			items={w.staleAlignment}
 		/>
 		<WorkList
-			title="Waiting on clients"
+			title="Waiting on Clients"
 			description="Recommendations proposed two weeks ago or more, still undecided."
 			items={w.waitingOnClients}
 		/>
-		<WorkList title="Action items overdue" items={w.overdueActions} />
+		<WorkList title="Action Items Overdue" items={w.overdueActions} />
 	</div>
 </div>

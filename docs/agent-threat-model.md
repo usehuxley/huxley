@@ -1,8 +1,8 @@
-# Huxley agent: threat model and protocol
+# Huxley Agent: threat model and protocol
 
-This page sets out what the [Huxley agent](agents.md) defends against and how, and the exact formats its components exchange. Read it to judge whether the agent is safe to deploy, or to review its code.
+This page sets out what the [Huxley Agent](agents.md) defends against and how, and the exact formats its components exchange. Read it to judge whether the agent is safe to deploy, or to review its code.
 
-**Who this is for:** security reviewers, auditors and pen testers, and administrators who want the detail behind [The Huxley agent](agents.md). Day-to-day use is on that page.
+**Who this is for:** security reviewers, auditors and pen testers, and administrators who want the detail behind [The Huxley Agent](agents.md). Day-to-day use is on that page.
 
 It has two parts: a STRIDE threat model for each component, and the wire formats (design §6.10, ADR-117, ADR-123). The cryptography lives in `crates/huxley-agent-crypto` and the formats in `crates/huxley-agent-proto`, which the agent, the gateway, the server and the `huxley` CLI all share. The external pen test reviews this document along with the code.
 

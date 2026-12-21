@@ -57,11 +57,11 @@ Open the organization's **⋮** menu, then:
 Click an organization's name to open its page. Depending on your permissions and modules, it has:
 
 - **Attachments**: contracts, diagrams and other files for the organization.
-- **Organization settings**: its time zone, client portal branding, numbering and other settings, grouped by topic. A value set here applies to this organization and every one below it, unless they set their own. Tick **Lock** before you **Save** to stop organizations below changing it. **Inherit** removes this organization's own value so it uses the one above again. On the top organization, the **Platform branding** group holds your staff sign-in logo, favicon, platform name and staff theme: see [Themes and branding](theming.md).
-- **Workflow variables**: values and secrets that workflows read here and below.
+- **Organization Settings**: its time zone, client portal branding, numbering and other settings, grouped by topic. A value set here applies to this organization and every one below it, unless they set their own. Tick **Lock** before you **Save** to stop organizations below changing it. **Inherit** removes this organization's own value so it uses the one above again. On the top organization, the **Platform branding** group holds your staff sign-in logo, favicon, platform name and staff theme: see [Themes and branding](theming.md).
+- **Workflow Variables**: values and secrets that workflows read here and below.
 - **Modules**: turn off modules this part of the tree doesn't use (see [Modules](#turn-modules-on-or-off)).
-- **SLA policy**: the service desk targets for tickets here and below.
-- **Custom fields**: values for the fields your administrators defined for organizations.
+- **SLA Policy**: the service desk targets for tickets here and below.
+- **Custom Fields**: values for the fields your administrators defined for organizations.
 
 Changing settings needs **Change organization settings** (`org:settings:manage`) on that organization.
 
@@ -106,7 +106,7 @@ To grant or remove a role, you need every permission that role carries, at that 
 
 ### Check what someone can do
 
-On a user's page, **Effective permissions** shows what they can do at one organization and which role gives each permission:
+On a user's page, **Effective Permissions** shows what they can do at one organization and which role gives each permission:
 
 1. Choose the organization under **At organization**.
 2. Click **Show**.
@@ -133,7 +133,7 @@ You can't do these to yourself: change your own details from your profile. Only 
 ### Create a team and add people
 
 1. Go to **Settings → Teams**.
-2. Under **New team**, type a **Team name** (for example "Service desk") and an optional **Description**, then click **Create Team**.
+2. Under **New Team**, type a **Team name** (for example "Service desk") and an optional **Description**, then click **Create Team**.
 3. Open the team. Under **Members**, pick someone in **Add member** and click **Add**. Repeat for each person.
 4. Under **Roles**, choose a **Role** and where it applies (**At**), leave **And below** ticked to include sub-organizations, and click **Assign Role**.
 
@@ -199,8 +199,8 @@ People who sign in with single sign-on use their identity provider's checks inst
 1. Go to **Settings → Security**.
 2. Choose who it covers:
    - **Require for Everyone** covers every user.
-   - Under **By role**, click **Require** beside a role to cover everyone holding it, at any organization.
-   - Under **By organization**, choose an **Organization** and click **Require** to cover everyone who can reach it.
+   - Under **By Role**, click **Require** beside a role to cover everyone holding it, at any organization.
+   - Under **By Organization**, choose an **Organization** and click **Require** to cover everyone who can reach it.
 3. To undo one, click **Stop Requiring** (or **Stop Requiring for Everyone**).
 
 Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
@@ -229,7 +229,7 @@ Then in Huxley:
    - **Counts as multi-factor**: whether a sign-in through this provider satisfies the [multi-factor requirement](#require-multi-factor-sign-in-for-single-sign-on): **When the provider reports MFA (amr claim)**, **Always: the provider enforces MFA**, or **Never: also require a Huxley second factor**.
 5. Click **Add Provider**.
 
-To give roles based on the provider's groups or app roles, open the provider and, under **Role mappings**, enter a **Claim value** (a group id or app role), choose the **Role** and where it applies (**At**, with **And below**), and click **Add Mapping**. Mappings apply each time someone signs in.
+To give roles based on the provider's groups or app roles, open the provider and, under **Role Mappings**, enter a **Claim value** (a group id or app role), choose the **Role** and where it applies (**At**, with **And below**), and click **Add Mapping**. Mappings apply each time someone signs in.
 
 To create and remove accounts from your identity provider before people sign in, turn on provisioning on the same page: see [Provisioning (SCIM)](scim.md).
 
@@ -254,7 +254,7 @@ The link works once, for 30 minutes. Their current password keeps working until 
 
 People are signed out after 8 hours without activity, and 7 days after they signed in, whatever they're doing. After 5 failed sign-ins, an account locks for a minute, doubling with each further failure up to an hour. Whoever runs your server can change these: see [Configuration](configuration.md#web-addresses-proxies-and-sessions).
 
-Each person can see and end their own sessions under **Active sessions** on their profile.
+Each person can see and end their own sessions under **Active Sessions** on their profile.
 
 ## API access
 
@@ -262,7 +262,7 @@ Scripts and other systems can use Huxley's [API](api.md) with an **API token**. 
 
 ### Personal API tokens
 
-Anyone can make tokens for their own scripts and tools, under **API tokens** on their profile:
+Anyone can make tokens for their own scripts and tools, under **API Tokens** on their profile:
 
 1. Give it a **Token name**, such as "Reporting script".
 2. Choose when it **Expires**: **7 days**, **30 days**, **90 days** or **1 year**.
@@ -278,9 +278,9 @@ A **service account** is an identity for an integration or script rather than a 
 **Before you start:** you need **Create service accounts and manage their API tokens** (`service_account:manage`).
 
 1. Go to **Settings → Service Accounts**.
-2. Under **New service account**, type a **Name** (for example "RMM sync") and a **Description**, and click **Create**.
+2. Under **New Service Account**, type a **Name** (for example "RMM sync") and a **Description**, and click **Create**.
 3. Open it and click **Manage Roles** to give it roles, just as for a person.
-4. Back on the service account, under **API tokens**, create a token as above. Service account tokens can also be set to **Never** expire.
+4. Back on the service account, under **API Tokens**, create a token as above. Service account tokens can also be set to **Never** expire.
 
 To make a token for a service account, you need every permission the token would carry: narrow it with **Only selected permissions** to what you hold. **Disable** stops all its tokens working.
 
@@ -446,14 +446,14 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `cmdb:configure` | Keep asset types and their fields | Whole instance |
 | `vault:manage` | Add, change and delete credential vault items and their secrets | Per organization |
 
-### Huxley agent
+### Huxley Agent
 
 | Permission | What it allows | Applies |
 |---|---|---|
-| `agent:read` | See Huxley agent devices and enrolment tokens | Per organization |
-| `agent:manage` | Create enrolment tokens, and approve and revoke Huxley agent devices | Per organization |
-| `agent:run` | Run approved scripts on Huxley agent devices, and see their results | Per organization |
-| `agent:approve` | Approve script versions to run on Huxley agent devices, signing each approval with your passkey | Per organization |
+| `agent:read` | See Huxley Agent devices and enrolment tokens | Per organization |
+| `agent:manage` | Create enrolment tokens, and approve and revoke Huxley Agent devices | Per organization |
+| `agent:run` | Run approved scripts on Huxley Agent devices, and see their results | Per organization |
+| `agent:approve` | Approve script versions to run on Huxley Agent devices, signing each approval with your passkey | Per organization |
 
 ### Workforce and time
 

@@ -52,7 +52,7 @@ What it read appears under the expense as **From the receipt: …**. Click **Use
 
 ## Submit expenses for approval
 
-When you have drafts, **Business → Expenses** shows a **Submit for approval** card.
+When you have drafts, **Business → Expenses** shows a **Submit for Approval** card.
 
 1. Untick any expenses you don't want to send yet. Expenses that were sent back are included too.
 2. Optionally give the report a **Title**, for example "November" or "Acme trip".
@@ -70,7 +70,7 @@ When someone on your team submits a report, you're notified.
 
 1. Open the report from the notification, or from **Business → Expenses → Reports**.
 2. Check the totals, what's to be paid back, any policy flags (for example "1 over the limit"), and each expense with its receipt.
-3. In **Your decision**, optionally write what should change or why, then click:
+3. In **Your Decision**, optionally write what should change or why, then click:
    - **Approve** to approve and lock the expenses;
    - **Ask for Changes** to send them back to be fixed and submitted again;
    - **Reject** to send them back and close the report.
@@ -83,7 +83,7 @@ Use the report's **Comments** card to discuss it: type a comment and click **Com
 
 ## Paying expenses back {#paying-expenses-back}
 
-Once a report is approved, finance staff (with `expense:approve`) see a **Paying it back** card on it. Either:
+Once a report is approved, finance staff (with `expense:approve`) see a **Paying It Back** card on it. Either:
 
 - **Send to Accounting** creates a **bill** to the person, as a supplier, in QuickBooks Online or Xero. It has one line per expense to be paid back, on the expense account for its category. The card then shows the bill's number and an **Open It** link. If sending fails, the card shows why; fix it and click **Try Again**.
 - **Mark Paid Back** marks the report and its expenses as paid back, for when you pay outside the accounting system.
@@ -154,7 +154,7 @@ A new rate takes over from its day; earlier mileage keeps the rate that applied 
 
 ### Approval and receipt reading
 
-Expense approval and receipt reading run through built-in packs. Install them under **Settings → Packs → Built-in packs**: click **Review** next to **Expense approval** or **Receipt reading**, then **Install**. Receipt reading uses your organization's AI provider (see [AI](ai.md)). See [Packs](packs.md).
+Expense approval and receipt reading run through built-in packs. Install them under **Settings → Packs → Built-In Packs**: click **Review** next to **Expense approval** or **Receipt reading**, then **Install**. Receipt reading uses your organization's AI provider (see [AI](ai.md)). See [Packs](packs.md).
 
 To make someone an approver, make them a lead of the person's team (see [Workforce](workforce.md)).
 

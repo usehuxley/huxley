@@ -247,7 +247,7 @@
 				</section>
 
 				<section class="flex flex-col gap-2 text-[13px]" aria-label="Use it">
-					{@render sectionTitle('Use it')}
+					{@render sectionTitle('Use It')}
 					<p class="text-fg-muted">In any workflow expression:</p>
 					<code class="rounded bg-surface-sunken px-2 py-1 font-mono text-xs break-all text-fg">
 						{usage}

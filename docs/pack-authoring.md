@@ -232,7 +232,7 @@ If the pack's items are an [engine project](engine-projects.md), open the projec
 
 **Include project and knowledge pages** (ticked to start with) puts the project in the pack too: its key, name and description in the manifest's `project`, and its knowledge pages as `knowledge/<NN>-<slug>.md`. Installers then get the project, with the items in it and its pages as the context for their assistant. Keep the pages about the automation (what it's for, its conventions, what to watch out for), not about one customer: they go to everyone who installs the pack. In a pack's source folder, add the `project` block to `pack.yaml` and the pages under `knowledge/` (see [the format](packs.md#the-format)).
 
-**Settings → Packs**, under **Export a pack**, does the same for items you pick one by one (see [Export a pack](packs.md#export-a-pack)). Either way, datasets go in as their columns and primary key, never their rows.
+**Settings → Packs**, under **Export a Pack**, does the same for items you pick one by one (see [Export a pack](packs.md#export-a-pack)). Either way, datasets go in as their columns and primary key, never their rows.
 
 ## Make it safe to review
 

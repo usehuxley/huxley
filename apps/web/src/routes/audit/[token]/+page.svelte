@@ -90,7 +90,7 @@
 		</Card>
 	{/each}
 
-	<Card title="Controls and evidence">
+	<Card title="Controls and Evidence">
 		<ul class="divide-y divide-border" aria-label="Controls">
 			{#each v.controls as c (c.id)}
 				<li class="py-3">

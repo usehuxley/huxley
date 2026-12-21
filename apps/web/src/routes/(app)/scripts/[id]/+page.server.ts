@@ -28,7 +28,7 @@ export const load: PageServerLoad = async (event) => {
 					})
 				).data
 			: undefined;
-	// The Huxley agent's approvals of the version shown (none while agents
+	// The Huxley Agent's approvals of the version shown (none while agents
 	// are off, or the caller can't see them).
 	const shown = old?.version ?? script.data.currentVersion;
 	const agentApprovals = shown

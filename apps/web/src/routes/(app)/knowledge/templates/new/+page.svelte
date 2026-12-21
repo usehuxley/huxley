@@ -8,7 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageTitle title="New template · Knowledge" />
+<PageTitle title="New Template · Knowledge" />
 
 <div class="flex flex-col gap-6">
 	<header>
@@ -19,7 +19,7 @@
 				Templates
 			</a>
 		</p>
-		<h1 class="text-2xl font-semibold text-fg">New template</h1>
+		<h1 class="text-2xl font-semibold text-fg">New Template</h1>
 		<p class="mt-1 text-fg-muted">
 			{data.fromTitle
 				? `From “${data.fromTitle}”. Take out what's specific to that article.`

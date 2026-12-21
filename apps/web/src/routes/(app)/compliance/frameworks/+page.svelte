@@ -82,7 +82,7 @@
 
 	{#if available.length > 0}
 		<Card
-			title="Built in"
+			title="Built In"
 			description="Frameworks whose text may be shared freely ship with Huxley. For copyrighted ones (ISO 27001, SOC 2, PCI DSS, CIS Controls), import your licensed copy."
 		>
 			<ul class="grid gap-3 md:grid-cols-2" aria-label="Built-in frameworks">
@@ -117,7 +117,7 @@
 
 <Dialog
 	bind:open={importing}
-	title="Import a framework"
+	title="Import a Framework"
 	description="An OSCAL catalog (JSON), a Huxley framework file, or a CSV with ref, title, statement, parent and assessable columns."
 >
 	<form

@@ -1,4 +1,4 @@
-//! The Huxley agent's identity key in the TPM on Windows, through CNG's
+//! The Huxley Agent's identity key in the TPM on Windows, through CNG's
 //! Microsoft Platform Crypto Provider.
 //!
 //! This is the workspace's only crate with `unsafe` code: the few `NCrypt`

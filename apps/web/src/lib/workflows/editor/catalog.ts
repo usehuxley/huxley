@@ -472,7 +472,7 @@ export const STEPS: StepSpec[] = [
 		type: 'core.agent.run_script',
 		label: 'Run a script on devices',
 		description:
-			'Run an approved library script on Huxley agent devices (up to 25, of one client) and wait for each to finish. Each device checks the approvals and the policy itself.',
+			'Run an approved library script on Huxley Agent devices (up to 25, of one client) and wait for each to finish. Each device checks the approvals and the policy itself.',
 		group: 'Actions',
 		template: { with: { script: '', devices: '{{ [] }}', parameters: {} } },
 		fields: [
@@ -496,7 +496,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'core.agent.get_task',
 		label: 'Get a device task',
-		description: 'A Huxley agent task: its status, exit code and output.',
+		description: 'A Huxley Agent task: its status, exit code and output.',
 		group: 'Data',
 		template: { with: { task_id: '' } },
 		fields: [{ path: 'with.task_id', label: 'Task', kind: 'expression', hint: 'The task’s id' }]
@@ -504,7 +504,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'core.agent.list_devices',
 		label: 'List devices',
-		description: 'Huxley agent devices in this organization and below.',
+		description: 'Huxley Agent devices in this organization and below.',
 		group: 'Data',
 		template: { with: { status: 'active' } },
 		fields: [
@@ -534,7 +534,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'core.agent.get_inventory',
 		label: 'Get a device’s inventory',
-		description: 'Hardware, OS, disks, network and software a Huxley agent device last reported.',
+		description: 'Hardware, OS, disks, network and software a Huxley Agent device last reported.',
 		group: 'Data',
 		template: { with: { device_id: '' } },
 		fields: [
@@ -545,7 +545,7 @@ export const STEPS: StepSpec[] = [
 		type: 'core.agent.get_evidence',
 		label: 'Get agent evidence',
 		description:
-			'For GRC control tests and audits: the Huxley agent signing root, signed policy rules, the organization’s controls, approvers, devices, and what ran with who approved it.',
+			'For GRC control tests and audits: the Huxley Agent signing root, signed policy rules, the organization’s controls, approvers, devices, and what ran with who approved it.',
 		group: 'Data',
 		template: { with: {} },
 		fields: [

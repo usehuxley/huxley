@@ -8,7 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<AuthShell title="Verify your email">
+<AuthShell title="Verify Your Email">
 	{#if form?.verified}
 		<p role="status" class="text-sm text-fg">Your email address is verified.</p>
 	{:else}

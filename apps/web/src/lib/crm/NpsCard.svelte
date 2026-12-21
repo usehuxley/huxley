@@ -12,7 +12,7 @@
 	const when = (t: string) => new Date(t).toLocaleDateString();
 </script>
 
-<Card title="Net promoter">
+<Card title="Net Promoter">
 	{#if nps.score !== null && nps.score !== undefined}
 		{@const c = CATEGORY(nps.score)}
 		<p class="flex items-center gap-2">

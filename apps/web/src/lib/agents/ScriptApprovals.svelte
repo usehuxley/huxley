@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * A script version's approvals for the Huxley agent (§6.10.3.3): who
+	 * A script version's approvals for the Huxley Agent (§6.10.3.3): who
 	 * approved this exact version, how many the policy asks for, and an
 	 * Approve button that signs with the approver's passkey and ML-DSA-87
 	 * key in one touch.

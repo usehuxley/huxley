@@ -43,9 +43,9 @@ Each thing is billed once. Voiding an invoice makes everything on it billable ag
 1. Go to **Business → Billing**. The page lists, by client, what's ready to bill: **Time**, **Products**, **Recurring**, **Projects**, **Expenses** and the **Total**.
 2. Set the **Period** filter to the dates you're billing. If you bill for more than one provider, pick it with **Provider**. **Search clients** narrows the list.
 3. Tick the clients to bill, then click **Bill 2 Clients** (the number follows your choice). With none ticked, the button bills every client in the list: it reads **Bill Everyone**, or **Bill 5 Clients** when you've searched or filtered.
-4. Huxley makes a draft invoice for each client, one per currency, and lists the run under **Billing runs**.
+4. Huxley makes a draft invoice for each client, one per currency, and lists the run under **Billing Runs**.
 
-To see a run's invoices later, click **Invoices** next to it under **Billing runs**.
+To see a run's invoices later, click **Invoices** next to it under **Billing Runs**.
 
 <Screenshot alt="Business → Billing: the Period filter set to last month, a table of clients with Time, Products, Recurring, Projects, Expenses and Total columns and two rows ticked, the Bill 2 Clients button, and the Billing runs card below" />
 
@@ -78,7 +78,7 @@ If the invoice changes after a decision, it needs a new review, and the reviewer
 ## Approve invoices
 
 - **One invoice:** open it and click **Approve**. The issue date is set to today and the due date follows your payment terms. A held invoice, or one that still needs review, can't be approved.
-- **A whole run:** open the run's invoices from **Billing runs** and click **Approve the Run**. Every draft that needs no review is approved. Invoices on hold or needing review are listed as exceptions. Leave **Submit those that need review** ticked to send those for review in the same step.
+- **A whole run:** open the run's invoices from **Billing Runs** and click **Approve the Run**. Every draft that needs no review is approved. Invoices on hold or needing review are listed as exceptions. Leave **Submit those that need review** ticked to send those for review in the same step.
 
 ## Send invoices
 
@@ -119,7 +119,7 @@ An invoice with an unmatched client or item fails straight away and says what to
 
 ### Fix sync errors
 
-Failed invoices are listed under **Business → Billing → Accounting → Sync errors**, and the **Accounting** button on **Business → Billing** shows how many there are.
+Failed invoices are listed under **Business → Billing → Accounting → Sync Errors**, and the **Accounting** button on **Business → Billing** shows how many there are.
 
 1. Read the reason, for example a missing match or "Duplicate Document Number Error".
 2. Fix the cause: add the match, or correct it in the accounting system.
@@ -167,11 +167,11 @@ In **Settings → Billing** (needs **keep billing settings**, `billing:configure
 - **Payment terms (days)**: invoices are due this many days after they're approved.
 - **Bill only time on approved timesheets**.
 
-The same page holds **Accounting sync** (above) and **Invoice review**.
+The same page holds **Accounting sync** (above) and **Invoice Review**.
 
 ### Invoice review rules
 
-Review rules are kept at the top organization. In **Settings → Billing → Invoice review**, click **New Rule**:
+Review rules are kept at the top organization. In **Settings → Billing → Invoice Review**, click **New Rule**:
 
 1. Give it a **Name**.
 2. Choose when an invoice **Needs review when**: **A line was changed by hand**, **Every invoice**, **Total above (amount)**, **Total moved more than (%) from the client's last**, **The client's first invoice**, **Credit memos**, or **An expression is true** (for example `invoice.total | float > 10000`).
@@ -179,7 +179,7 @@ Review rules are kept at the top organization. In **Settings → Billing → Inv
 4. Under **Reviewed by**, list reviewers as `role:<key>`, `team:<id>` or `user:<id>`, separated by commas. The first decision counts.
 5. Click **Save**.
 
-Reviews run through the built-in **Invoice review** pack. Install it under **Settings → Packs → Built-in packs**: click **Review** next to it, then **Install**. See [Packs](packs.md).
+Reviews run through the built-in **Invoice Review** pack. Install it under **Settings → Packs → Built-In Packs**: click **Review** next to it, then **Install**. See [Packs](packs.md).
 
 ### Permissions
 

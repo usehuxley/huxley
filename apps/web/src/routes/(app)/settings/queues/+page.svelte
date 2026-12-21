@@ -56,7 +56,7 @@
 		};
 </script>
 
-<PageTitle title="Service queues · Settings" />
+<PageTitle title="Service Queues · Settings" />
 
 {#snippet dispatchField(id: string, value: string)}
 	<Field
@@ -108,7 +108,7 @@
 
 <div class="flex flex-col gap-6">
 	<Card
-		title="Service queues"
+		title="Service Queues"
 		description="Where tickets wait to be picked up. Members are the people and teams who work them."
 	>
 		{#if data.queues.length === 0}
@@ -159,7 +159,7 @@
 		{/if}
 	</Card>
 
-	<Card title="New queue">
+	<Card title="New Queue">
 		<form
 			method="POST"
 			action="?/create"
@@ -263,7 +263,7 @@
 	{/if}
 </Dialog>
 
-<Dialog bind:open title="Edit queue">
+<Dialog bind:open title="Edit Queue">
 	{#if editing}
 		<form
 			method="POST"

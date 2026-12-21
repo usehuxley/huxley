@@ -7,11 +7,11 @@
 </script>
 
 <svelte:head>
-	<title>Raise a ticket · {data.me.branding?.name ?? 'Support portal'}</title>
+	<title>Raise a Ticket · {data.me.branding?.name ?? 'Support portal'}</title>
 </svelte:head>
 
 <div class="mx-auto flex max-w-2xl flex-col gap-6">
-	<h1 class="text-2xl font-semibold text-fg">Raise a ticket</h1>
+	<h1 class="text-2xl font-semibold text-fg">Raise a Ticket</h1>
 	<Card>
 		<form method="POST" class="flex flex-col gap-4" use:enhance>
 			{#if data.device}
