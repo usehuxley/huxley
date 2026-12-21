@@ -14,6 +14,7 @@ test.describe('Huxley Agent settings', () => {
 		const name = `Agent token ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await expect(page.getByRole('heading', { name: 'Huxley Agent', level: 2 })).toBeVisible();
 
 		// The scheduler makes the agent CA as the API starts, long before this.
@@ -81,6 +82,11 @@ test.describe('Huxley Agent settings', () => {
 	test('the signing root, policy and update rollout are set from Settings', async ({ page }) => {
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
+		// Fill nothing before the page's script has started: as it hydrates,
+		// Svelte sets each field's value again, which can land between a fill
+		// selecting the old value and typing the new one ("25" + "10" became
+		// "2510", over the field's maximum, so the browser didn't submit it).
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await expect(
 			page.getByRole('heading', { name: /^Signing Root and Policy · / }).first()
 		).toBeVisible();
@@ -109,6 +115,7 @@ test.describe('Huxley Agent settings', () => {
 		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
 		await expect(page.getByText('Saved the update settings.')).toBeVisible();
 		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await expect(page.getByLabel('Canary devices (%)').first()).toHaveValue('25');
 		await expect(page.getByLabel('Delay for everyone else (hours)').first()).toHaveValue(delay);
 		await expect(page.getByLabel('Pin to version').first()).toHaveValue('1.2.3');
@@ -118,6 +125,7 @@ test.describe('Huxley Agent settings', () => {
 		await expect(page.getByText(/pin a version like 1\.2\.3/i)).toBeVisible();
 		// Back to the defaults for other tests.
 		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByLabel('Canary devices (%)').first().fill('10');
 		await page.getByLabel('Delay for everyone else (hours)').first().fill('24');
 		await page.getByLabel('Pin to version').first().fill('');
