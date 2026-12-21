@@ -202,7 +202,8 @@
 							: `the ${untagged} assets without a tag`}
 						the next number
 						<span class="block text-fg-muted">
-							From the organization's own sequence, with the prefix in Settings → Numbering.
+							From the organization's own sequence, with the prefix set under Numbering in the
+							organization's Organization settings (Settings → Organizations).
 						</span>
 					</span>
 				</label>

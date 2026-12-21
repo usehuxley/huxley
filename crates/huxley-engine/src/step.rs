@@ -265,7 +265,13 @@ impl Engine {
             | Step::TicketNote(_)
             | Step::TicketDispatch(_)
             | Step::TicketEscalate(_) => self
-                .ticket_step(step.type_name(), org_id, input, record.tainted)
+                .ticket_step(
+                    step.type_name(),
+                    org_id,
+                    input,
+                    record.tainted,
+                    (run_id, &record.step_key),
+                )
                 .await
                 .into(),
             Step::KbEmbed(_) => self.embed_articles(org_id, input).await.into(),

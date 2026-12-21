@@ -11479,8 +11479,8 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Drafts an order per vendor for what's running low (items whose catalog
-		 *     vendor matches a vendor's name).
+		 * Drafts an order per vendor for what's running low (by its catalog
+		 *     product's vendor), and lists what couldn't be ordered and why.
 		 */
 		post: operations['draft_reorders'];
 		delete?: never;
@@ -14939,7 +14939,9 @@ export interface paths {
 		put?: never;
 		/**
 		 * Asks for a ticket to be escalated: those who may (`ticket:escalate`)
-		 *     are told, and approve or decline it. One request waits per ticket.
+		 *     are told (those in the next tier's team or queue, or else those at the
+		 *     ticket's provider), and approve or decline it. One request waits per
+		 *     ticket.
 		 *     Needs `ticket:write`.
 		 */
 		post: operations['request_escalation'];
@@ -19788,9 +19790,20 @@ export interface components {
 			taxable: boolean;
 			/** @description What one is: each, hour, month, user, device… */
 			unit: string;
+			/**
+			 * @description Vendor text from before products linked to vendors that matched no
+			 *     vendor: shown until a vendor is picked, or it's dismissed.
+			 */
+			unmatchedVendor?: string | null;
 			/** Format: date-time */
 			updatedAt: string;
-			vendor?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The vendor it's bought from: one of the provider's vendors directory.
+			 */
+			vendorId?: string | null;
+			/** @description The vendor's name (none if you can't see the vendor). */
+			vendorName?: string | null;
 			/** Format: int32 */
 			version: number;
 		};
@@ -19804,6 +19817,8 @@ export interface components {
 			/** @description Default `USD`. */
 			currency?: string | null;
 			description?: string;
+			/** @description Drops the unmatched vendor text without picking a vendor. */
+			dismissUnmatchedVendor?: boolean;
 			kind: components['schemas']['CatalogKind'];
 			manufacturerPart?: string | null;
 			name: string;
@@ -19812,7 +19827,12 @@ export interface components {
 			taxable?: boolean;
 			/** @description Default `each`. */
 			unit?: string | null;
-			vendor?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The vendor it's bought from (one of the provider's vendors). Picking
+			 *     one drops any unmatched vendor text.
+			 */
+			vendorId?: string | null;
 			/**
 			 * Format: int32
 			 * @description The version you read (changes only).
@@ -28737,6 +28757,12 @@ export interface components {
 			locationId: string;
 			locationName: string;
 			name: string;
+			/**
+			 * @description Why it can't be reordered (no `vendorId`): the item isn't from the
+			 *     catalog, its product has no vendor, or the vendor is turned off or
+			 *     not this organization's.
+			 */
+			noVendor?: string | null;
 			/** @description Already on open orders. */
 			onOrder: string;
 			/**
@@ -28748,10 +28774,17 @@ export interface components {
 			sku: string;
 			/**
 			 * Format: uuid
-			 * @description The vendor whose name matches the catalog product's.
+			 * @description The catalog product's vendor, if it can be ordered from.
 			 */
 			vendorId?: string | null;
 			vendorName?: string | null;
+		};
+		/** @description What reordering did. */
+		Reordered: {
+			/** @description What's low but couldn't be ordered: `name at location: why`. */
+			noVendor: string[];
+			/** @description The orders drafted. */
+			orders: components['schemas']['PurchaseOrder'][];
 		};
 		ReplacementsDrafted: {
 			drafted: number;
@@ -29968,8 +30001,8 @@ export interface components {
 			/** @description Purchase orders drafted. */
 			orders: string[];
 			/**
-			 * @description Lines short with no vendor to buy from (the catalog product's vendor
-			 *     matches none): `name: how many`.
+			 * @description Lines short with no vendor to buy from (the catalog product has no
+			 *     vendor, or it's turned off): `name: how many (why)`.
 			 */
 			unmatched: string[];
 		};
@@ -42560,6 +42593,8 @@ export interface operations {
 				/** @description Only active (or only retired) products. */
 				active?: boolean;
 				orgId?: string;
+				/** @description Only products bought from this vendor. */
+				vendorId?: string;
 			};
 			header?: never;
 			path?: never;
@@ -56236,7 +56271,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['PurchaseOrder'][];
+					'application/json': components['schemas']['Reordered'];
 				};
 			};
 		};

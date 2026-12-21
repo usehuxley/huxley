@@ -34,7 +34,7 @@ Open the vendor. The **Overview** tab holds **Contact and commercial details**: 
 
 **Turn a vendor off:** untick **In use** and click **Save**. It drops out of lists and can't be ordered from, but its history stays.
 
-**Remove a vendor:** click **Remove Vendor**. You can only remove a vendor with no purchase orders or risk assessments; turn it off instead.
+**Remove a vendor:** click **Remove Vendor**. You can only remove a vendor with no purchase orders or risk assessments, that no [catalog](catalog.md) product is bought from; turn it off instead. A product whose vendor is turned off isn't reordered until you pick another.
 
 ## See and raise orders to a vendor
 
@@ -88,4 +88,4 @@ When the directory was introduced, roles with `procurement:read` or `grc:read` w
 - `GET`, `PUT` and `DELETE /api/v1/vendors/{id}`.
 - `GET` and `POST /api/v1/vendors/{id}/clients` (`{ "orgId" }`), and `DELETE /api/v1/vendors/{id}/clients/{orgId}`.
 
-**Audit events:** `vendor.created`, `vendor.deleted`, `vendor.client_added` and `vendor.client_removed`.
+**Audit events:** `vendor.created`, `vendor.updated` (with each changed field, before and after), `vendor.deleted`, `vendor.client_added` (with `"automatic": true` when a purchase order or risk assessment marked the client) and `vendor.client_removed`.

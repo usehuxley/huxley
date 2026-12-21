@@ -69,11 +69,11 @@ export const actions: Actions = {
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not reorder.') });
 		}
-		return {
-			message:
-				data.length === 0
-					? 'Nothing to reorder (or no vendor matches the low items).'
-					: `Drafted ${data.length} order${data.length === 1 ? '' : 's'}.`
-		};
+		const made = data.orders.length;
+		const parts = [
+			made === 0 ? 'Nothing reordered.' : `Drafted ${made} order${made === 1 ? '' : 's'}.`
+		];
+		if (data.noVendor.length) parts.push(`Not ordered: ${data.noVendor.join('; ')}.`);
+		return { message: parts.join(' '), warn: data.noVendor.length > 0 };
 	}
 };

@@ -152,7 +152,7 @@ impl Setup {
                 "/api/v1/catalog/products",
                 json!({ "orgId": self.provider, "product": {
                     "sku": unique(sku).replace(' ', "-"), "name": sku, "kind": "product",
-                    "cost": "3", "price": "5", "unit": "each", "vendor": vendor } }),
+                    "cost": "3", "price": "5", "unit": "each", "vendorId": vendor } }),
                 StatusCode::CREATED,
             )
             .await;
@@ -535,20 +535,24 @@ async fn parts_bought_for_a_ticket_are_allocated_on_arrival() {
 #[tokio::test]
 async fn low_stock_is_reordered_from_its_vendor() {
     let Some(s) = setup().await else { return };
-    let name = unique("Pax8");
-    let vendor = s.vendor(&name).await;
-    let toner = s.item_from("TONER-K", "none", Some(&name)).await;
+    let vendor = s.vendor(&unique("Pax8")).await;
+    let toner = s.item_from("TONER-K", "none", Some(&vendor)).await;
+    // Low too, but its product has no vendor: reported, not skipped quietly.
+    let paper = unique("PAPER-A4");
+    let paper_item = s.item(&paper, "none").await;
     let main = s.location("Main", "warehouse", json!({})).await;
     s.move_stock(json!({ "kind": "receive", "itemId": toner, "locationId": main, "quantity": 2 }))
         .await;
-    s.ok(
-        &s.owner,
-        "PUT",
-        &format!("/api/v1/inventory/items/{toner}/reorder/{main}"),
-        json!({ "reorderPoint": "3", "reorderQty": "12" }),
-        StatusCode::NO_CONTENT,
-    )
-    .await;
+    for item in [&toner, &paper_item] {
+        s.ok(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/inventory/items/{item}/reorder/{main}"),
+            json!({ "reorderPoint": "3", "reorderQty": "12" }),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
     let (_, suggested) = s
         .call(
             &s.owner,
@@ -566,6 +570,18 @@ async fn low_stock_is_reordered_from_its_vendor() {
         .unwrap();
     assert_eq!(mine["quantity"], "12");
     assert_eq!(mine["vendorId"], json!(vendor));
+    assert_eq!(mine["noVendor"], json!(null));
+    let unbought = suggested
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["itemId"] == paper_item.as_str())
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        (unbought["vendorId"].clone(), unbought["noVendor"].clone()),
+        (json!(null), json!("no vendor picked"))
+    );
 
     let made = s
         .ok(
@@ -576,7 +592,15 @@ async fn low_stock_is_reordered_from_its_vendor() {
             StatusCode::OK,
         )
         .await;
-    let po = made
+    let skipped = made["noVendor"].as_array().unwrap();
+    assert!(
+        skipped
+            .iter()
+            .any(|x| x.as_str().unwrap().starts_with(&format!("{paper} at "))
+                && x.as_str().unwrap().ends_with(": no vendor picked")),
+        "{made}"
+    );
+    let po = made["orders"]
         .as_array()
         .unwrap()
         .iter()

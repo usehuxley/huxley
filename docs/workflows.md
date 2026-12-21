@@ -109,7 +109,7 @@ With nothing selected, the side panel shows the workflow's **Overview**: its des
 4. Fill in its settings in the side panel. Each step has a **Step id**: other steps read its result as `steps.<id>.output`.
 5. Click **Save Draft**.
 
-To change a step, click it. Settings every step has, such as a display name, **Only if** (a condition), **Timeout**, **Retry** and **Continue if it fails**, are folded under **Name, condition, timeout and retries**. **Move Up**, **Move Down** and **Delete Step** are at the bottom of the panel.
+To change a step, click it. Settings every step has, such as a display name, **Only if** (a condition), **Timeout**, **Retry**, **Continue if it fails** and **Act on AI output without approval**, are folded under **Name, condition, retries and more**. **Move Up**, **Move Down** and **Delete Step** are at the bottom of the panel.
 
 <Screenshot alt="The Add a step side panel with the Find a step box and the Actions group listing HTTP request, GraphQL request, Run script, Send email and more" />
 
@@ -154,6 +154,26 @@ Every workflow can be started by hand, whether or not it lists **Manual**. To pa
 | **MCP tool** | An AI client or [the assistant](assistant.md) calls it as a tool (see [MCP server](mcp.md)). |
 
 The [trigger reference](#triggers) has every setting.
+
+### Set the inputs
+
+A workflow's inputs are what a run takes: the answers of a form, the body of a webhook, the inputs of a schedule or of a workflow that runs this one. Steps read them as `inputs.<name>`, and a run whose inputs don't fit is refused.
+
+1. Click **Start** at the top of the canvas. **Inputs** is below the triggers.
+2. Click **Add Input**, and fill in:
+   - **Name**: what steps read, as in `inputs.email`. Letters, digits and underscores.
+   - **Label**: shown instead of the name where people fill it in.
+   - **Type**: **Text**, **Number**, **Whole number**, **Yes or no**, **List** or **Object**.
+   - **Required**: a run must give it.
+   - **Secret**: kept encrypted with the run and shown as `«redacted»`, like a password.
+   - **Default**: used when a run doesn't give it. Lists and objects are typed as JSON.
+   - **Allowed values** (text and numbers): comma-separated; empty allows any value.
+   - **Description**: what it's for.
+3. Save the draft. **Remove Input** deletes one.
+
+Other JSON Schema settings an input has, such as `minimum` or `format`, are kept as they are; change them in **Code**. Inputs written in a way the panel can't show (for example with `$ref`) can only be edited in **Code**.
+
+Adding a required input, or removing one, is a breaking change for workflows that run this one: the publish dialog says so (see [Publish a workflow](#publish-a-workflow)).
 
 ### Edit as YAML
 
@@ -364,12 +384,14 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Find vendor reviews due** | `core.grc.vendor_reviews` | Vendors whose review is due and vendor documents (SOC 2 reports, insurance certificates) about to expire, once each, with each owner to tell. | Compliance |
 | **Record a standards check** | `core.advisory.record_check` | Keep what an automatic check found as a client's alignment with a standard; a drift to misaligned raises standard.misaligned. | Advisory |
 | **Find business reviews due** | `core.advisory.reviews_due` | Create the next QBR, EBR or security review for clients whose tier's cadence says one is due, and find overdue action items. | Advisory |
-| **Log a sales email** | `core.sales.log_email` | File an email on the contacts and leads it is to or from, as activities on their deals. | Sales |
+| **Log a sales email** | `core.sales.log_email` | File an email on the contacts and leads it is to or from, and on their client's open opportunity. | Sales |
 | **Send for signature** | `core.sign.send` | Send a signing template to people for their signature, each role filled with staff, a contact or anyone by email. envelope.completed follows when everyone has signed. | Document Signing |
 | **Void an envelope** | `core.sign.void` | Stop an envelope out for signature. Signers still due to sign are told why. | Document Signing |
 | **Get an envelope** | `core.sign.get` | An envelope’s status and its recipients, for example to wait until it’s signed. | Document Signing |
 | **Read a scope to draft** | `core.scope.context` | Gather an opportunity scope's discovery, the client's environment and past scopes, as text for AI. | Sales |
 | **Keep a drafted scope** | `core.scope.write` | Store the sections and open questions AI drafted (sections people edited are left alone). | Sales |
+| **Read a scope to estimate** | `core.scope.estimate_context` | Gather a scope's Scope of Work, the client's environment, project templates, past hours, and numbered roles and products, as text for AI. | Sales |
+| **Keep a drafted estimate** | `core.scope.write_estimate` | Store the tasks (WBS), products (BOM) and risk AI drafted (rows people edited are kept). | Sales |
 | **Sync calendars** | `core.calendar.sync` | Read people's busy time from Microsoft 365 or their calendar feeds. | Workforce |
 | **Put an appointment in a calendar** | `core.calendar.write` | Write an appointment to its person's calendar, or update or remove it. | Workforce |
 | **Gather project status** | `core.project.status` | What happened on a project (or every active one) lately, for a status report. | Projects |
@@ -415,6 +437,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Embed articles** | `core.kb.embed` | Embed newly published knowledge base articles, so they can be searched by meaning and suggested on tickets. | Knowledge base |
 | **Read a knowledge template** | `core.kb.template` | A knowledge template by key (here or the nearest organization above), for an AI step to write to. found is false if there is none. | Knowledge base |
 | **Find skill gaps** | `core.workforce.insights` | Find work few people are qualified for, recent tickets worked without their requirements, and certifications about to expire. | Workforce |
+| **Check timesheets** | `core.timesheet.check` | Find whom to remind about timesheets: not submitted, under-logged days, or entries without notes. | Workforce |
 | **Recommend who takes it** | `core.dispatch.recommend` | Rank who should take a ticket by skills, certifications, availability, load, history and familiarity with the client, with reasons. | Service desk |
 | **Triage options** | `core.triage.options` | List the queues (with descriptions) and priorities a ticket can be triaged to, for an AI step. | Service desk |
 | **Record sentiment** | `core.sentiment.record` | Store how a client message sounds, -2 (very negative) to 2 (very positive), with a reason: it feeds client health. | Client experience |
@@ -443,16 +466,6 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 |---|---|---|---|
 | **Return** | `return` | Finish the run with outputs. |  |
 | **Fail** | `fail` | Stop the run with an error. |  |
-
-#### Only in YAML
-
-These step types work in the format but aren't offered in the **Add a step** panel yet; add them in **Code**. They're used by built-in packs.
-
-| Type | What it does | Needs module |
-|---|---|---|
-| `core.timesheet.check` | Find whom to remind about timesheets. | Workforce |
-| `core.scope.estimate_context` | Gather what estimating a sales scope reads. | Sales |
-| `core.scope.write_estimate` | Keep a drafted estimate for a sales scope. | Sales |
 
 ### Step settings and outputs
 
@@ -503,7 +516,7 @@ These need the [Service desk](servicedesk.md) module.
 | `core.ticket.update` | Changes `title`, `description`, `impact`, `urgency`, `priority` (or `auto`), `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id` (`null` clears), then `status`, with `resolution` where the status needs one. What's left out stays. Output: `{ ticket }`. |
 | `core.ticket.note` | Adds a note (`body`) of `kind` `internal` (default), `public` or `resolution`. Notes from workflows aren't emailed to the requester. Output: `{ note }`. |
 | `core.ticket.dispatch` | Assigns a ticket (`ticket_id`) by its queue's dispatch setting, or by `strategy` (`round_robin`, `load` or `skills`). An assigned ticket is left alone unless `reassign` is true. Output: `{ assigned, assignee, strategy, reason, considered }`; `reason` is `dispatched`, or why nobody was chosen: `assigned`, `no_queue`, `manual` or `nobody_available`. |
-| `core.ticket.escalate` | Escalates a ticket (`ticket_id`) to the next support tier: it takes that tier's queue and team and loses its assignee, with `reason` on its activity. An escalation request waiting on it is approved. At the top tier, without tiers or once it's closed, the step fails, unless `if_possible` is true: then the ticket is left alone. Output: `{ escalated, ticket, reason }`; `reason` says why when it wasn't escalated. |
+| `core.ticket.escalate` | Escalates a ticket (`ticket_id`) to the next support tier: it takes that tier's queue and team and loses its assignee, with `reason` on its activity. An escalation request waiting on it is approved. At the top tier, without tiers or once it's closed, the step fails, unless `if_possible` is true: then the ticket is left alone. Output: `{ escalated, ticket, reason }`; `reason` says why when it wasn't escalated. A step that runs again in the same run (after a restart or a retry) doesn't escalate a second time: it returns its first result. |
 | `core.ticket.email_reply` | Emails a public note (`note_id`, from `ticket.note_added`) to the ticket's requester, from the mailbox the ticket's mail came to (else the nearest at its organization or above), threaded so their answer comes back to the ticket. Internal notes, notes from the requester and notes already sent are skipped. Output: `{ sent: true, to, message_id }` or `{ sent: false, reason }`. |
 | `core.ticket.from_email` | Turns a received email (`email_id`, from `email.received`) into ticket work, following its mailbox's rules: skips automatic mail and loops, adds a reply to the ticket it belongs to (reopening a resolved one), or opens a ticket for the sender, with the attachments. Output: `{ outcome, detail, ticket_id, created, attachments }`. Running it again for the same email changes nothing. |
 | `core.mail.fetch` | Fetches new mail from the enabled IMAP and Microsoft 365 mailboxes at the run's organization and below (or just `mailbox_id`), up to `limit` per mailbox (default 50). Each new message raises `email.received`. A mailbox that can't be reached is reported without failing the step. Output: `{ mailboxes: [...] }`. |
@@ -613,7 +626,7 @@ AI steps refuse input carrying secrets, and their failures have `kind: ai`. See 
 | `timeout` | **Timeout** | How long one attempt may take, such as `30s` or `5m`. |
 | `retry` | **Retry** | `max_attempts`, `backoff` (`fixed`, `exponential` or `jitter`), `delay`, `max_delay`, and `on`: what to retry, such as `429`, `4xx`, `5xx`, `timeout` or `network`. |
 | `continue_on_error` | **Continue if it fails** | Carry on with the next step even if this one fails. |
-| `trust_ai` | (YAML only) | Act on AI output without an approval; see [AI providers and steps](ai.md). |
+| `trust_ai` | **Act on AI output without approval** | Act on AI output without an approval; see [AI providers and steps](ai.md). |
 
 ### Completion handlers
 

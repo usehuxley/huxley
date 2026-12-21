@@ -159,7 +159,7 @@ impl Setup {
                 "/api/v1/catalog/products",
                 json!({ "orgId": self.provider, "product": {
                     "sku": unique(sku).replace(' ', "-"), "name": sku, "kind": "product",
-                    "cost": "3", "price": "5", "unit": "each", "vendor": vendor } }),
+                    "cost": "3", "price": "5", "unit": "each", "vendorId": vendor } }),
                 StatusCode::CREATED,
             )
             .await;
@@ -347,9 +347,8 @@ impl Setup {
 #[tokio::test]
 async fn an_order_is_filled_from_stock_and_purchase_then_handed_off() {
     let Some(s) = setup().await else { return };
-    let vendor_name = unique("Dell Direct");
-    let vendor = s.vendor(&vendor_name).await;
-    let laptop = s.item_from("LAT-5440", "none", Some(&vendor_name)).await;
+    let vendor = s.vendor(&unique("Dell Direct")).await;
+    let laptop = s.item_from("LAT-5440", "none", Some(&vendor)).await;
     let main = s.location("Main", "warehouse", json!({})).await;
     s.move_stock(json!({ "kind": "receive", "itemId": laptop, "locationId": main, "quantity": 1 }))
         .await;

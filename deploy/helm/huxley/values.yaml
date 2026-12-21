@@ -76,7 +76,6 @@ storage:
     storageClass: ""
     size: 20Gi
 
-# Malware scanning of uploads (ADR-094, docs/attachment-scanning.md).
 # The Huxley agent (docs/agents.md, ADR-117, ADR-123). Off by default. When
 # on, the server makes the agent CA and serves the agent API, and the
 # gateway runs as its own Deployment with its own database login.
@@ -108,12 +107,22 @@ agents:
     resources:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { memory: 512Mi }
+    # Agent updates: the release repository (TUF) the gateway serves,
+    # mounted read-only. Keep it in step with the releases (docs/agents.md,
+    # "Updates"). Give a PersistentVolumeClaim (ReadOnlyMany or ReadWriteMany
+    # when there's more than one replica) or any other volume source.
+    updates:
+      enabled: false
+      existingClaim: ""
+      # Used instead of existingClaim, e.g. { nfs: { server: nfs.internal, path: /huxley/agent-updates } }.
+      volume: {}
 
 # Check daily for a new Huxley release and tell owners (Settings → Updates).
 # Only a User-Agent with the version is sent. false for air-gapped installs.
 updates:
   check: true
 
+# Malware scanning of uploads (ADR-094, docs/attachment-scanning.md).
 scan:
   # "off", "clamav" or "metadefender". Quote it: YAML reads a bare off as false.
   provider: "off"

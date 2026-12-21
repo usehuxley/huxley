@@ -31,7 +31,7 @@ The tables below give the environment name. Lower-case it and turn `__` into dot
 
 - **Secrets from files.** Add `_FILE` to any variable to read its value from a file, for example `HUXLEY_CRYPTO__KEK_FILE=/run/secrets/kek`. This is how Docker and Kubernetes secrets are passed. A trailing newline is ignored.
 - **Lists** are written as TOML arrays in the environment too, for example `HUXLEY_RUNNERS__HOSTS='[huxley, runners.example.com]'`.
-- **Settings whose own name ends in `_file`** (`runners.client_ca_file`, `crypto.vault.ca_cert_file`, `crypto.vault.kubernetes.jwt_file`, `crypto.azure_key_vault.auth.federated_token_file`) must be set in `huxley.toml`. As environment variables, their names end in `_FILE`, so the server reads them as "value from a file" instead.
+- **Settings whose own name ends in `_file`** (`HUXLEY_RUNNERS__CLIENT_CA_FILE`, `HUXLEY_CRYPTO__VAULT__CA_CERT_FILE`, `HUXLEY_CRYPTO__VAULT__KUBERNETES__JWT_FILE` and `HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__FEDERATED_TOKEN_FILE`) take a path, like any other setting. For these four, the `_FILE` ending is part of the name, so it doesn't mean "read the value from a file".
 - **Changes need a restart.** The server reads its settings once, when it starts.
 
 ### Where to set them
@@ -103,9 +103,9 @@ Setting `ADDRESS` turns this on. Set exactly one way to sign in: `TOKEN`, `APPRO
 | `HUXLEY_CRYPTO__VAULT__APPROLE__ROLE_ID`, `…__SECRET_ID` | (unset) | AppRole sign-in |
 | `HUXLEY_CRYPTO__VAULT__APPROLE__MOUNT` | `approle` | Where AppRole is mounted |
 | `HUXLEY_CRYPTO__VAULT__KUBERNETES__ROLE` | (unset) | Kubernetes service account sign-in |
-| `crypto.vault.kubernetes.jwt_file` (file only) | `/var/run/secrets/kubernetes.io/serviceaccount/token` | The service account token |
+| `HUXLEY_CRYPTO__VAULT__KUBERNETES__JWT_FILE` | `/var/run/secrets/kubernetes.io/serviceaccount/token` | The service account token |
 | `HUXLEY_CRYPTO__VAULT__KUBERNETES__MOUNT` | `kubernetes` | Where Kubernetes auth is mounted |
-| `crypto.vault.ca_cert_file` (file only) | (unset) | Extra CA certificates (PEM) for a privately issued server certificate |
+| `HUXLEY_CRYPTO__VAULT__CA_CERT_FILE` | (unset) | Extra CA certificates (PEM) for a privately issued server certificate |
 | `HUXLEY_CRYPTO__VAULT__ID` | `vault:<namespace/><mount>/<key>` | The name recorded against data keys this key wraps. Keep it stable. |
 | `HUXLEY_CRYPTO__VAULT__TIMEOUT_SECS` | `10` | How long to wait for Vault |
 
@@ -121,7 +121,7 @@ Setting `VAULT_URL` turns this on. With no `AUTH__…` settings, Huxley uses man
 | `HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__TENANT_ID` | `AZURE_TENANT_ID` | The Entra tenant |
 | `HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__CLIENT_ID` | `AZURE_CLIENT_ID` | An app registration, or a user-assigned identity |
 | `HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__CLIENT_SECRET` | (unset) | The app registration's secret |
-| `crypto.azure_key_vault.auth.federated_token_file` (file only) | `AZURE_FEDERATED_TOKEN_FILE` | Workload identity's token |
+| `HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__FEDERATED_TOKEN_FILE` | `AZURE_FEDERATED_TOKEN_FILE` | Workload identity's token |
 | `HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__AUTHORITY_HOST` | `AZURE_AUTHORITY_HOST`, then the public cloud | The sign-in host, for another Microsoft cloud |
 | `HUXLEY_CRYPTO__AZURE_KEY_VAULT__AUTH__MANAGED_IDENTITY_ENDPOINT` | (detected) | Overrides the managed identity endpoint |
 | `HUXLEY_CRYPTO__AZURE_KEY_VAULT__RESOURCE` | From the vault's host | The OAuth resource for tokens, for another Microsoft cloud |
@@ -190,7 +190,7 @@ See [Scripts and runners](runners.md).
 | `HUXLEY_RUNNERS__BIND` | (unset) | Where the API serves the runner gateway (gRPC with mutual TLS), for example `0.0.0.0:8443`. Unset: no gateway. |
 | `HUXLEY_RUNNERS__HOSTS` | `[localhost]` | Names runners use to reach the gateway; its certificate covers them |
 | `HUXLEY_RUNNERS__PUBLIC_URL` | (unset) | The gateway's address as runners see it, for example `https://runners.example.com:8443`, given to them when they enrol |
-| `runners.client_ca_file` (file only) | (unset) | A PEM bundle of your own CA: runners with certificates from it are accepted when registered by name |
+| `HUXLEY_RUNNERS__CLIENT_CA_FILE` | (unset) | A PEM bundle of your own CA: runners with certificates from it are accepted when registered by name |
 
 ## The Huxley agent
 

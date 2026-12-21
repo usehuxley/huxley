@@ -11973,6 +11973,16 @@
 							"type": "string",
 							"format": "uuid"
 						}
+					},
+					{
+						"name": "vendorId",
+						"in": "query",
+						"description": "Only products bought from this vendor.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
 					}
 				],
 				"responses": {
@@ -31009,7 +31019,7 @@
 		"/api/v1/purchase-orders/reorder": {
 			"post": {
 				"tags": ["purchasing"],
-				"summary": "Drafts an order per vendor for what's running low (items whose catalog\nvendor matches a vendor's name).",
+				"summary": "Drafts an order per vendor for what's running low (by its catalog\nproduct's vendor), and lists what couldn't be ordered and why.",
 				"operationId": "draft_reorders",
 				"requestBody": {
 					"content": {
@@ -31026,10 +31036,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "array",
-									"items": {
-										"$ref": "#/components/schemas/PurchaseOrder"
-									}
+									"$ref": "#/components/schemas/Reordered"
 								}
 							}
 						}
@@ -40418,7 +40425,7 @@
 		"/api/v1/tickets/{id}/escalation-request": {
 			"post": {
 				"tags": ["servicedesk"],
-				"summary": "Asks for a ticket to be escalated: those who may (`ticket:escalate`)\nare told, and approve or decline it. One request waits per ticket.\nNeeds `ticket:write`.",
+				"summary": "Asks for a ticket to be escalated: those who may (`ticket:escalate`)\nare told (those in the next tier's team or queue, or else those at the\nticket's provider), and approve or decline it. One request waits per\nticket.\nNeeds `ticket:write`.",
 				"operationId": "request_escalation",
 				"parameters": [
 					{
@@ -52994,12 +53001,22 @@
 						"type": "string",
 						"description": "What one is: each, hour, month, user, device…"
 					},
+					"unmatchedVendor": {
+						"type": ["string", "null"],
+						"description": "Vendor text from before products linked to vendors that matched no\nvendor: shown until a vendor is picked, or it's dismissed."
+					},
 					"updatedAt": {
 						"type": "string",
 						"format": "date-time"
 					},
-					"vendor": {
-						"type": ["string", "null"]
+					"vendorId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The vendor it's bought from: one of the provider's vendors directory."
+					},
+					"vendorName": {
+						"type": ["string", "null"],
+						"description": "The vendor's name (none if you can't see the vendor)."
 					},
 					"version": {
 						"type": "integer",
@@ -53045,6 +53062,10 @@
 					"description": {
 						"type": "string"
 					},
+					"dismissUnmatchedVendor": {
+						"type": "boolean",
+						"description": "Drops the unmatched vendor text without picking a vendor."
+					},
 					"kind": {
 						"$ref": "#/components/schemas/CatalogKind"
 					},
@@ -53067,8 +53088,10 @@
 						"type": ["string", "null"],
 						"description": "Default `each`."
 					},
-					"vendor": {
-						"type": ["string", "null"]
+					"vendorId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The vendor it's bought from (one of the provider's vendors). Picking\none drops any unmatched vendor text."
 					},
 					"version": {
 						"type": ["integer", "null"],
@@ -74193,6 +74216,10 @@
 					"name": {
 						"type": "string"
 					},
+					"noVendor": {
+						"type": ["string", "null"],
+						"description": "Why it can't be reordered (no `vendorId`): the item isn't from the\ncatalog, its product has no vendor, or the vendor is turned off or\nnot this organization's."
+					},
 					"onOrder": {
 						"type": "string",
 						"description": "Already on open orders."
@@ -74210,10 +74237,31 @@
 					"vendorId": {
 						"type": ["string", "null"],
 						"format": "uuid",
-						"description": "The vendor whose name matches the catalog product's."
+						"description": "The catalog product's vendor, if it can be ordered from."
 					},
 					"vendorName": {
 						"type": ["string", "null"]
+					}
+				}
+			},
+			"Reordered": {
+				"type": "object",
+				"description": "What reordering did.",
+				"required": ["orders", "noVendor"],
+				"properties": {
+					"noVendor": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "What's low but couldn't be ordered: `name at location: why`."
+					},
+					"orders": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PurchaseOrder"
+						},
+						"description": "The orders drafted."
 					}
 				}
 			},
@@ -77343,7 +77391,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "Lines short with no vendor to buy from (the catalog product's vendor\nmatches none): `name: how many`."
+						"description": "Lines short with no vendor to buy from (the catalog product has no\nvendor, or it's turned off): `name: how many (why)`."
 					}
 				}
 			},

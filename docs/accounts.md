@@ -378,6 +378,7 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `platform:datasets:sql` | Run read-only SQL over every organization's dataset rows | Whole instance |
 | `platform:jobs:manage` | See workflow jobs that failed repeatedly and retry them | Whole instance |
 | `platform:email:manage` | Set up how Huxley sends its own email (SMTP or Microsoft Graph) and send test messages | Whole instance |
+| `platform:updates:manage` | See which Huxley version is running and check for new releases | Whole instance |
 | `platform:retention:manage` | Set how long workflow runs, events, notifications and AI call records are kept | Whole instance |
 | `platform:audit_streams:manage` | Stream the audit log to a SIEM, and change or remove the streams | Whole instance |
 | `platform:file_scans:manage` | See uploads the malware scan quarantined or couldn't check, and scan them again or delete them | Whole instance |

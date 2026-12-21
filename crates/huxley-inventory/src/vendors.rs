@@ -332,13 +332,44 @@ pub async fn update(
     .bind(input.active)
     .execute(&mut *conn)
     .await?;
+    let mut changes = Vec::new();
+    for (field, was, now) in [
+        ("name", Some(current.name.as_str()), Some(c.name.as_str())),
+        (
+            "accountNumber",
+            current.account_number.as_deref(),
+            c.account.as_deref(),
+        ),
+        ("email", current.email.as_deref(), c.email.as_deref()),
+        ("phone", current.phone.as_deref(), c.phone.as_deref()),
+        ("website", current.website.as_deref(), c.website.as_deref()),
+        ("address", current.address.as_deref(), c.address.as_deref()),
+        (
+            "currency",
+            Some(current.currency.as_str()),
+            Some(c.currency.as_str()),
+        ),
+        (
+            "paymentTerms",
+            current.payment_terms.as_deref(),
+            c.terms.as_deref(),
+        ),
+        ("notes", current.notes.as_deref(), c.notes.as_deref()),
+    ] {
+        if was != now {
+            changes.push(json!({ "field": field, "from": was, "to": now }));
+        }
+    }
+    if current.active != input.active {
+        changes.push(json!({ "field": "active", "from": current.active, "to": input.active }));
+    }
     audit::record(
         &mut *conn,
         ctx,
         AuditRecord::new("vendor.updated")
             .org(current.org_id)
             .target("vendor", id)
-            .details(json!({ "name": c.name, "active": input.active })),
+            .details(json!({ "name": c.name, "active": input.active, "changes": changes })),
     )
     .await?;
     get(conn, id).await
@@ -352,9 +383,10 @@ pub async fn delete(
     id: Uuid,
 ) -> InventoryResult<()> {
     let current = get(&mut *conn, id).await?;
-    let (orders, assessed): (bool, bool) = sqlx::query_as(
+    let (orders, assessed, products): (bool, bool, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM procurement_orders WHERE vendor_id = $1), \
-                EXISTS (SELECT 1 FROM grc_vendors WHERE vendor_id = $1)",
+                EXISTS (SELECT 1 FROM grc_vendors WHERE vendor_id = $1), \
+                EXISTS (SELECT 1 FROM catalog_products WHERE vendor_id = $1)",
     )
     .bind(id)
     .fetch_one(&mut *conn)
@@ -367,6 +399,12 @@ pub async fn delete(
     if assessed {
         return Err(InventoryError::Conflict(
             "it has vendor risk assessments; turn it off instead".into(),
+        ));
+    }
+    if products {
+        return Err(InventoryError::Conflict(
+            "catalog products are bought from it; pick another vendor for them, or turn it off instead"
+                .into(),
         ));
     }
     sqlx::query("DELETE FROM vendors WHERE id = $1")
@@ -510,15 +548,28 @@ pub async fn ensure_client(
     vendor: Uuid,
     org: Uuid,
 ) -> InventoryResult<()> {
-    sqlx::query(
+    let added: Option<(Uuid, String)> = sqlx::query_as(
         "INSERT INTO vendor_clients (vendor_id, org_id, created_by) \
          SELECT v.id, $2, $3 FROM vendors v WHERE v.id = $1 AND v.org_id <> $2 \
-         ON CONFLICT DO NOTHING",
+         ON CONFLICT DO NOTHING \
+         RETURNING (SELECT v.org_id FROM vendors v WHERE v.id = $1), \
+                   (SELECT v.name FROM vendors v WHERE v.id = $1)",
     )
     .bind(vendor)
     .bind(org)
     .bind(ctx.actor.id())
-    .execute(conn)
+    .fetch_optional(&mut *conn)
     .await?;
+    if let Some((provider, name)) = added {
+        audit::record(
+            conn,
+            ctx,
+            AuditRecord::new("vendor.client_added")
+                .org(provider)
+                .target("vendor", vendor)
+                .details(json!({ "name": name, "clientId": org, "automatic": true })),
+        )
+        .await?;
+    }
     Ok(())
 }

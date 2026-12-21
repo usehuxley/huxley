@@ -183,7 +183,7 @@ Open tasks stay at the top until you click **Done** (**Reopen** brings one back)
 
 ### Log email automatically {#logging-email}
 
-You can have emails with clients filed on their contacts and deals without copying them in by hand. An administrator sets this up once (see [For administrators](#for-administrators)). Then:
+You can have emails with clients filed on their contacts, leads and opportunities without copying them in by hand. An administrator sets this up once (see [For administrators](#for-administrators)). Then:
 
 - **BCC the sales mailbox's address** on mail to clients and prospects. Or your administrator can sync a mailbox to it.
 - Each message is logged as an email activity on every contact it's from or to, on that client's most recently changed open opportunity, and on open leads with those addresses.
@@ -210,7 +210,7 @@ Accepting a quote, in Huxley or in the portal, creates a **sales order** (SO-*n*
 The order page shows each line: how much is **Set aside**, **On order** and **Delivered**, and its **State**. From there:
 
 - **Set aside stock** reserves what's in stock for the product lines. It takes from the nearest organization above the client that stocks the product, starting with the locations that hold the most. Needs **move stock** (`inventory:write`).
-- **Order what's short** drafts purchase orders, one per vendor, for what's still missing. When they arrive, the parts are set aside for this order. Products whose catalog vendor matches no [vendor](vendors.md) are listed so you can order them yourself. Needs **write purchase orders** (`procurement:write`). See [Purchasing](purchasing.md).
+- **Order what's short** drafts purchase orders, one per vendor, for what's still missing. When they arrive, the parts are set aside for this order. Products with no [vendor](vendors.md) picked in the [catalog](catalog.md), or whose vendor is turned off, are listed with why, so you can pick one or order them yourself. Needs **write purchase orders** (`procurement:write`). See [Purchasing](purchasing.md).
 - **Deliver what's ready** uses what's set aside: it leaves stock and counts as delivered. Services and unstocked lines are delivered with it.
 - **Make the Agreement** turns the recurring lines into a new [agreement](agreements.md) for the client: give it a **Name** and **Starts** date and click **Make It**. Needs **manage agreements** (`agreement:manage`).
 - **Start a Project** creates the client's [project](projects.md): give it a **Name**, optionally choose a template **From template**, set **Starts**, and click **Start It**. Without a template, the project is laid out from the opportunity's work breakdown: phases, tasks with expected hours, and milestones. Needs **manage projects** (`project:manage`).
@@ -236,7 +236,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 
 - **Quote review** runs the review when a quote is submitted.
 - **Presales scoping** runs **Draft with AI** and **Estimate with AI**. It needs an AI provider set up under **Settings → AI**.
-- **Sales email logging** files emails as activities. To set it up, add or edit a mailbox under **Settings → Mailboxes**, set **What it's for** to **Sales email: log messages on contacts and deals**, then install the pack and switch on its trigger.
+- **Sales email logging** files emails as activities. To set it up, add or edit a mailbox under **Settings → Mailboxes**, set **What it's for** to **Sales email: log messages on contacts and leads**, then install the pack and switch on its trigger.
 
 **Permissions**
 

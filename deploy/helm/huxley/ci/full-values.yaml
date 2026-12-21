@@ -33,6 +33,9 @@ agents:
     hosts: [agents.example.com]
     database:
       existingSecret: huxley-agent-gateway-db
+    updates:
+      enabled: true
+      existingClaim: huxley-agent-updates
 customCss:
   staff: |
     body { border-top: 4px solid var(--hx-accent); }
