@@ -101,6 +101,16 @@
 		editor.changed();
 	}
 
+	/** Picks the vault item for one of the script's secret slots. */
+	function setSecret(slot: string, item: string) {
+		if (!isStep(step)) return;
+		const current = getField(step, 'with.secrets');
+		const next: Record<string, unknown> = isStep(current) ? { ...current } : {};
+		if (item) next[slot] = item;
+		else delete next[slot];
+		set('with.secrets', Object.keys(next).length ? next : undefined);
+	}
+
 	function setJson(field: string, raw: string) {
 		const trimmed = raw.trim();
 		if (!trimmed) {
@@ -319,6 +329,8 @@
 					{field.label}
 				</label>
 				{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
+			{:else if field.kind === 'secrets'}
+				{@render secretsField(field, value)}
 			{:else}
 				<label for={fieldId(field)} class="text-sm font-medium text-fg">{field.label}</label>
 				{#if field.kind === 'select'}
@@ -422,5 +434,64 @@
 				{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
 			{/if}
 		</div>
+	{/if}
+{/snippet}
+
+<!-- The vault item for each secret slot the step's script declares. Only
+     the items' IDs are in the workflow; each device gets the values sealed. -->
+{#snippet secretsField(field: FieldSpec, value: unknown)}
+	{#if isStep(step)}
+		{@const key = text(getField(step, 'with.script')).trim()}
+		{@const known = editor.agentScripts?.find((s) => s.key === key)}
+		{@const current = isStep(value) ? value : {}}
+		{#if known && known.secrets.length > 0}
+			<fieldset class="flex flex-col gap-2">
+				<legend class="text-sm font-medium text-fg">{field.label}</legend>
+				{#each known.secrets as slot (slot)}
+					<label class="flex flex-col gap-1 text-sm">
+						<span class="font-mono text-fg">{slot}</span>
+						<select
+							class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+							value={text(current[slot])}
+							disabled={editor.readonly}
+							aria-label="Vault item for {slot}"
+							onchange={(e) => setSecret(slot, e.currentTarget.value)}
+						>
+							<option value="">Choose a vault item…</option>
+							{#each editor.vaultItems ?? [] as item (item.id)}
+								<option value={item.id}>{item.name} · {item.orgName}</option>
+							{/each}
+							{#if current[slot] && !(editor.vaultItems ?? []).some((i) => i.id === current[slot])}
+								<option value={text(current[slot])}>{text(current[slot])}</option>
+							{/if}
+						</select>
+					</label>
+				{/each}
+				<p class="text-xs text-fg-muted">
+					Whoever the run acts as needs permission to reveal each item. An item must belong to the
+					device's own client or to the provider.
+				</p>
+			</fieldset>
+		{:else if value !== undefined || (!known && key)}
+			<label for={fieldId(field)} class="text-sm font-medium text-fg">{field.label}</label>
+			<ExpressionInput
+				id={fieldId(field)}
+				label={field.label}
+				value={json(value)}
+				{names}
+				lines={4}
+				readonly={editor.readonly}
+				onchange={(v: string) => setJson(field.path, v)}
+				preview={editor.preview}
+				check={checkField(field.path)}
+			/>
+			{#if jsonErrors[field.path]}
+				<p class="text-xs text-danger" role="alert">{jsonErrors[field.path]}</p>
+			{/if}
+			<p class="text-xs text-fg-muted">
+				Only for scripts that declare secrets: each secret's name and a vault item's id, e.g.
+				<code>{'{ "api_key": "<vault item id>" }'}</code>
+			</p>
+		{/if}
 	{/if}
 {/snippet}

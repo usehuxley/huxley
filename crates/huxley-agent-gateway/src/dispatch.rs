@@ -11,7 +11,9 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use huxley_agent_crypto::approval::{self, Approval};
-use huxley_agent_crypto::{PublicKey, SignatureSuite, SigningKey};
+use std::collections::BTreeMap;
+
+use huxley_agent_crypto::{DeviceKemPublic, PublicKey, SignatureSuite, SigningKey};
 use huxley_agent_proto::policy::DispatchKey;
 use huxley_agent_proto::task::{self, Device, Envelope, Limits, Task};
 use huxley_core::RequestContext;
@@ -221,6 +223,13 @@ pub struct NewTasks {
     /// How long a device that's offline may still pick it up.
     #[serde(default)]
     pub expires_in_minutes: Option<u32>,
+    /// The vault item that fills each of the version's secret slots, by
+    /// slot name. Every slot needs one. The caller needs `vault:reveal`
+    /// where each item is, and an item must belong to each device's own
+    /// organization or its provider. Each device gets the values sealed to
+    /// its own key; they're never stored or logged in clear.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secrets: BTreeMap<String, Uuid>,
     /// The person's passkey over this run, when the run is large enough to
     /// need one (from `POST /api/v1/agents/tasks/confirm`).
     #[serde(default)]
@@ -247,6 +256,8 @@ pub struct ConfirmedRun {
     pub parameters: serde_json::Value,
     pub timeout_secs: Option<u32>,
     pub expires_in_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secrets: BTreeMap<String, Uuid>,
 }
 
 impl ConfirmedRun {
@@ -261,8 +272,30 @@ impl ConfirmedRun {
             parameters: request.parameters.clone(),
             timeout_secs: request.timeout_secs,
             expires_in_minutes: request.expires_in_minutes,
+            secrets: request.secrets.clone(),
         }
     }
+}
+
+/// The organization of each vault item a run's secrets name, so the
+/// caller can check it may reveal them (`vault:reveal` there). Run in
+/// system scope.
+pub async fn secret_item_orgs(
+    conn: &mut PgConnection,
+    secrets: &BTreeMap<String, Uuid>,
+) -> RegistryResult<Vec<(Uuid, Uuid)>> {
+    let mut ids: Vec<Uuid> = secrets.values().copied().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let rows: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT id, org_id FROM vault_items WHERE id = ANY($1)")
+            .bind(&ids)
+            .fetch_all(conn)
+            .await?;
+    if rows.len() != ids.len() {
+        return Err(invalid("a vault item for a secret wasn't found"));
+    }
+    Ok(rows)
 }
 
 /// What a person's passkey signs to confirm a large run.
@@ -541,6 +574,7 @@ struct TargetDevice {
     status: String,
     hostname: String,
     ceiling: Option<String>,
+    kem_public: Vec<u8>,
 }
 
 pub(crate) fn random_nonce() -> RegistryResult<String> {
@@ -591,13 +625,14 @@ pub async fn create_tasks(
         .ok_or_else(|| invalid("the script isn't published yet"))?,
     };
     let target = crate::approvals::script_version(&mut *conn, request.script_id, version).await?;
+    check_slots(&target.statement.secrets, &request.secrets)?;
     let provider = target.statement.provider_org_id;
     let policy = crate::approvals::current_policy(&mut *conn, provider)
         .await?
         .ok_or_else(|| invalid("the organization has no signed policy yet"))?;
 
     let devices: Vec<TargetDevice> = sqlx::query_as(
-        "SELECT id, org_id, provider_org_id, status::text AS status, hostname, ceiling \
+        "SELECT id, org_id, provider_org_id, status::text AS status, hostname, ceiling, kem_public \
            FROM agent_devices WHERE id = ANY($1)",
     )
     .bind(&device_ids)
@@ -682,6 +717,24 @@ pub async fn create_tasks(
             )));
         }
     }
+    // A secret goes only to its own client's devices (or comes from the
+    // provider): checked per device, so a run across clients can't carry
+    // one client's credentials to another.
+    let item_orgs = secret_item_orgs(&mut *conn, &request.secrets).await?;
+    for d in &devices {
+        for (slot, item) in &request.secrets {
+            let org = item_orgs
+                .iter()
+                .find(|(id, _)| id == item)
+                .map(|(_, org)| *org);
+            if org != Some(d.org_id) && org != d.provider_org_id {
+                return Err(invalid(format!(
+                    "the vault item for the secret {slot:?} belongs to another client than {}",
+                    d.hostname
+                )));
+            }
+        }
+    }
 
     let key = signing_key(&mut *conn, crypto, provider, &policy.dispatch_keys).await?;
     let approvals = stored_approvals(&mut *conn, request.script_id, version).await?;
@@ -703,12 +756,27 @@ pub async fn create_tasks(
     let statement_b64 = URL_SAFE_NO_PAD.encode(&target.bytes);
     let now = OffsetDateTime::now_utc();
     let expires_at = now + Duration::minutes(i64::from(expiry));
+    // The values, revealed once for the run (each reveal logged and
+    // audited by the vault, naming the item, never the value) and only
+    // ever held in memory: each device gets them sealed to its own key.
+    let plain = reveal_secrets(&mut *conn, crypto, ctx, request, &target.statement, link).await?;
 
     let mut created = Vec::new();
     for d in &devices {
+        let task_id = Uuid::now_v7();
+        let sealed = match &plain {
+            None => None,
+            Some(plain) => Some(
+                DeviceKemPublic::from_bytes(&d.kem_public)
+                    .and_then(|k| k.seal(plain, task_id.as_bytes()))
+                    .map_err(|e| {
+                        invalid(format!("couldn't seal the secrets to {}: {e}", d.hostname))
+                    })?,
+            ),
+        };
         let envelope = Envelope {
             v: 1,
-            task_id: Uuid::now_v7(),
+            task_id,
             nonce: random_nonce()?,
             org_id: d.org_id,
             device_id: d.id,
@@ -721,7 +789,7 @@ pub async fn create_tasks(
                 timeout_secs: timeout,
                 output_bytes: MAX_OUTPUT_BYTES,
             },
-            secrets_sha384: None,
+            secrets_sha384: sealed.as_ref().map(task::secrets_digest),
         };
         let built = Task {
             envelope: envelope.sign(&key).map_err(|e| invalid(e.to_string()))?,
@@ -729,7 +797,7 @@ pub async fn create_tasks(
             approvals: approvals.clone(),
             source: source.clone(),
             parameters_schema: parameters_schema.clone(),
-            secrets: None,
+            secrets: sealed,
         };
         // Exactly the device's checks (its installed ceiling was checked
         // above from what it reports).
@@ -776,6 +844,8 @@ pub async fn create_tasks(
                     "scriptId": request.script_id,
                     "version": version,
                     "sourceSha384": target.statement.source_sha384,
+                    // Which vault item filled each slot; never a value.
+                    "secrets": request.secrets,
                 })),
         )
         .await
@@ -787,4 +857,77 @@ pub async fn create_tasks(
         views.push(get_task(&mut *conn, id).await?);
     }
     Ok(views)
+}
+
+/// Every slot the approved version declares is filled, and nothing else.
+fn check_slots(slots: &[String], given: &BTreeMap<String, Uuid>) -> RegistryResult<()> {
+    if let Some(extra) = given.keys().find(|k| !slots.contains(k)) {
+        return Err(invalid(if slots.is_empty() {
+            format!(
+                "this version declares no secrets, so {extra:?} can't be filled; add the slot to the script and have the new version approved"
+            )
+        } else {
+            format!("this version declares no secret {extra:?}")
+        }));
+    }
+    if let Some(missing) = slots.iter().find(|s| !given.contains_key(*s)) {
+        return Err(invalid(format!(
+            "choose a vault item for the secret {missing:?}"
+        )));
+    }
+    Ok(())
+}
+
+/// The run's secrets as the JSON a device opens (`{ slot: value }`),
+/// revealed from the vault, or `None` when the version declares no slots.
+async fn reveal_secrets(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    ctx: &RequestContext,
+    request: &NewTasks,
+    statement: &task::ScriptStatement,
+    link: Option<&StepLink>,
+) -> RegistryResult<Option<zeroize::Zeroizing<Vec<u8>>>> {
+    if request.secrets.is_empty() {
+        return Ok(None);
+    }
+    let by = link.map_or_else(String::new, |l| format!(", workflow run {}", l.run_id));
+    let reason = format!(
+        "Huxley Agent run of {} version {} on {} device(s){by}",
+        statement.name,
+        statement.version,
+        request.device_ids.len()
+    );
+    let reason: String = reason.chars().take(500).collect();
+    let mut revealed: Vec<(&str, zeroize::Zeroizing<String>)> = Vec::new();
+    for (slot, item) in &request.secrets {
+        let value = huxley_vault::reveal(&mut *conn, ctx, crypto, *item, Some(&reason))
+            .await
+            .map_err(|e| match e {
+                huxley_vault::VaultError::NoSecret => invalid(format!(
+                    "the vault item for the secret {slot:?} has no secret"
+                )),
+                huxley_vault::VaultError::NotFound => invalid(format!(
+                    "the vault item for the secret {slot:?} wasn't found"
+                )),
+                other => invalid(other.to_string()),
+            })?;
+        revealed.push((slot.as_str(), value));
+    }
+    let values: BTreeMap<&str, &str> = revealed.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    // Sized up front (JSON escapes at most 6 bytes a byte), so no copy of
+    // the values is left behind in a reallocated buffer.
+    let room = revealed
+        .iter()
+        .map(|(k, v)| k.len() + 6 * v.len() + 8)
+        .sum::<usize>()
+        + 2;
+    let mut plain = zeroize::Zeroizing::new(Vec::with_capacity(room));
+    serde_json::to_writer(&mut *plain, &values).map_err(|e| invalid(e.to_string()))?;
+    if plain.len() > huxley_agent_crypto::seal::MAX_SECRET_BYTES {
+        return Err(invalid(
+            "the secrets are too large to send (64 KiB at most)",
+        ));
+    }
+    Ok(Some(plain))
 }

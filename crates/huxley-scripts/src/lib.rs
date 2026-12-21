@@ -76,6 +76,79 @@ impl Language {
     }
 }
 
+/// A secret a script asks for by name: a Huxley Agent run fills
+/// it from a vault item, sealed to each device. Approving a version
+/// approves its slots' names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = ScriptSecretSlot)]
+pub struct SecretSlot {
+    /// A lowercase letter, then lowercase letters, digits or underscores:
+    /// the key in the run's `HUXLEY_SECRETS` file.
+    pub name: String,
+    /// What to fill it with, for the person running it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// The most secret slots a script declares.
+pub const MAX_SECRET_SLOTS: usize = 8;
+
+/// The slots to store: valid, distinct names; descriptions trimmed.
+pub fn secret_slots(given: &[SecretSlot]) -> ScriptResult<Vec<SecretSlot>> {
+    if given.len() > MAX_SECRET_SLOTS {
+        return Err(invalid(
+            "secrets",
+            format!("at most {MAX_SECRET_SLOTS} secret slots"),
+        ));
+    }
+    let mut out: Vec<SecretSlot> = Vec::with_capacity(given.len());
+    for slot in given {
+        let name = slot.name.trim();
+        let valid = name.len() <= 64
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !valid {
+            return Err(invalid(
+                "secrets",
+                format!(
+                    "{name:?}: a slot's name is a lowercase letter, then lowercase letters, digits or underscores"
+                ),
+            ));
+        }
+        if out.iter().any(|s| s.name == name) {
+            return Err(invalid("secrets", format!("{name:?} is there twice")));
+        }
+        let description = slot
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty());
+        if description.is_some_and(|d| d.chars().count() > 500) {
+            return Err(invalid(
+                "secrets",
+                "a slot's description is at most 500 characters",
+            ));
+        }
+        out.push(SecretSlot {
+            name: name.to_owned(),
+            description: description.map(str::to_owned),
+        });
+    }
+    Ok(out)
+}
+
+fn slots_json(slots: &[SecretSlot]) -> Json {
+    serde_json::to_value(slots).unwrap_or_else(|_| json!([]))
+}
+
+/// Slots as stored (a JSON list).
+pub fn slots_of(value: &Json) -> Vec<SecretSlot> {
+    serde_json::from_value(value.clone()).unwrap_or_default()
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct ScriptSummary {
@@ -87,6 +160,8 @@ pub struct ScriptSummary {
     pub language: Language,
     /// The published version, which runs (none: never published).
     pub current_version: Option<i32>,
+    /// The names of the published version's secret slots.
+    pub secret_slots: Vec<String>,
     /// The draft's revision, for saving it (it changes with each save).
     pub revision: i32,
     /// The draft differs from the published version (or nothing is).
@@ -113,6 +188,8 @@ pub struct Script {
     /// The published version's parameters.
     #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
     pub parameters: Option<Json>,
+    /// The published version's secret slots.
+    pub secrets: Vec<SecretSlot>,
     pub draft: ScriptDraftContent,
 }
 
@@ -123,6 +200,10 @@ pub struct ScriptDraftContent {
     pub source: String,
     #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     pub parameters: Json,
+    /// The secret slots it declares (Huxley Agent runs fill them from the
+    /// vault).
+    #[sqlx(json)]
+    pub secrets: Vec<SecretSlot>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
@@ -152,6 +233,9 @@ pub struct NewScript {
     #[serde(default)]
     #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
     pub parameters: Option<Json>,
+    /// Secret slots a Huxley Agent run fills from the vault; default: none.
+    #[serde(default)]
+    pub secrets: Vec<SecretSlot>,
 }
 
 /// A script's name and description, which change at once (not with the
@@ -176,6 +260,10 @@ pub struct ScriptDraft {
     #[serde(default)]
     #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
     pub parameters: Option<Json>,
+    /// Secret slots a Huxley Agent run fills from the vault (left out: the
+    /// draft's stay as they are).
+    #[serde(default)]
+    pub secrets: Option<Vec<SecretSlot>>,
 }
 
 fn valid_key(key: &str) -> bool {
@@ -216,10 +304,14 @@ fn source(text: &str) -> ScriptResult<()> {
     Ok(())
 }
 
-const SUMMARY: &str = "id, org_id, key, name, description, language, current_version, revision, \
+const SUMMARY: &str = "id, org_id, key, name, description, language, current_version, \
+     ARRAY(SELECT e->>'name' FROM script_versions sv, jsonb_array_elements(sv.secrets) e \
+            WHERE sv.script_id = scripts.id AND sv.version = scripts.current_version) AS secret_slots, \
+     revision, \
      (current_version IS NULL OR NOT EXISTS (SELECT 1 FROM script_versions v \
        WHERE v.script_id = scripts.id AND v.version = scripts.current_version \
-         AND v.source = scripts.draft_source AND v.parameters = scripts.draft_parameters)) \
+         AND v.source = scripts.draft_source AND v.parameters = scripts.draft_parameters \
+         AND v.secrets = scripts.draft_secrets)) \
        AS draft_changed, \
      archived, folder_id, project_id, system, updated_at";
 
@@ -240,11 +332,12 @@ pub async fn create(
     }
     source(&input.source)?;
     let params = parameters(input.parameters.as_ref())?;
+    let slots = secret_slots(&input.secrets)?;
     let id = huxley_core::new_id();
     let inserted = sqlx::query(
         "INSERT INTO scripts (id, org_id, key, name, description, language, draft_source, \
-                draft_parameters, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (org_id, key) DO NOTHING",
+                draft_parameters, created_by, draft_secrets) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (org_id, key) DO NOTHING",
     )
     .bind(id)
     .bind(org_id)
@@ -255,6 +348,7 @@ pub async fn create(
     .bind(&input.source)
     .bind(&params)
     .bind(ctx.actor.id())
+    .bind(slots_json(&slots))
     .execute(&mut *conn)
     .await?;
     if inserted.rows_affected() == 0 {
@@ -282,12 +376,14 @@ pub async fn save_draft(
 ) -> ScriptResult<Script> {
     source(&input.source)?;
     let params = parameters(input.parameters.as_ref())?;
+    let slots = input.secrets.as_deref().map(secret_slots).transpose()?;
     let script = summary(&mut *conn, id).await?;
     if script.archived {
         return Err(ScriptError::Archived);
     }
     let saved = sqlx::query(
-        "UPDATE scripts SET draft_source = $3, draft_parameters = $4, revision = revision + 1, \
+        "UPDATE scripts SET draft_source = $3, draft_parameters = $4, \
+                draft_secrets = coalesce($5, draft_secrets), revision = revision + 1, \
                 updated_at = now() \
           WHERE id = $1 AND revision = $2",
     )
@@ -295,6 +391,7 @@ pub async fn save_draft(
     .bind(input.revision)
     .bind(&input.source)
     .bind(&params)
+    .bind(slots.as_deref().map(slots_json))
     .execute(&mut *conn)
     .await?;
     if saved.rows_affected() == 0 {
@@ -321,14 +418,14 @@ pub async fn publish(
     id: Uuid,
     notes: Option<&str>,
 ) -> ScriptResult<Script> {
-    let row: Option<(Uuid, Option<i32>, bool, String, Json)> = sqlx::query_as(
-        "SELECT org_id, current_version, archived, draft_source, draft_parameters FROM scripts \
-          WHERE id = $1 FOR UPDATE",
+    let row: Option<(Uuid, Option<i32>, bool, String, Json, Json)> = sqlx::query_as(
+        "SELECT org_id, current_version, archived, draft_source, draft_parameters, draft_secrets \
+           FROM scripts WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (org_id, current, archived, draft_source, draft_parameters) =
+    let (org_id, current, archived, draft_source, draft_parameters, draft_secrets) =
         row.ok_or(ScriptError::NotFound)?;
     if archived {
         return Err(ScriptError::Archived);
@@ -337,13 +434,14 @@ pub async fn publish(
     if let Some(current) = current
         && version_source(&mut *conn, id, current).await?
             == (draft_source.clone(), draft_parameters.clone())
+        && version_secrets(&mut *conn, id, current).await? == slots_of(&draft_secrets)
     {
         return Err(ScriptError::Unchanged(current));
     }
     let version = current.unwrap_or(0) + 1;
     sqlx::query(
         "INSERT INTO script_versions (script_id, version, org_id, source, parameters, notes, \
-                created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                created_by, secrets) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(version)
@@ -352,6 +450,7 @@ pub async fn publish(
     .bind(&draft_parameters)
     .bind(notes.map(str::trim).filter(|n| !n.is_empty()))
     .bind(ctx.actor.id())
+    .bind(&draft_secrets)
     .execute(&mut *conn)
     .await?;
     sqlx::query("UPDATE scripts SET current_version = $2, updated_at = now() WHERE id = $1")
@@ -381,17 +480,23 @@ pub async fn publish_content(
     id: Uuid,
     source: &str,
     params: Option<&Json>,
+    secrets: &[SecretSlot],
     notes: Option<&str>,
 ) -> ScriptResult<Script> {
     let script = get(&mut *conn, id).await?;
     let wanted = parameters(params)?;
-    if script.source.as_deref() == Some(source) && script.parameters.as_ref() == Some(&wanted) {
+    let slots = secret_slots(secrets)?;
+    if script.source.as_deref() == Some(source)
+        && script.parameters.as_ref() == Some(&wanted)
+        && script.secrets == slots
+    {
         return Ok(script);
     }
     let draft = ScriptDraft {
         revision: script.summary.revision,
         source: source.to_owned(),
         parameters: Some(wanted),
+        secrets: Some(slots),
     };
     save_draft(&mut *conn, ctx, id, &draft).await?;
     publish(conn, ctx, id, notes).await
@@ -501,24 +606,44 @@ pub async fn summary(conn: &mut PgConnection, id: Uuid) -> ScriptResult<ScriptSu
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> ScriptResult<Script> {
     let summary = summary(&mut *conn, id).await?;
     let draft: ScriptDraftContent = sqlx::query_as(
-        "SELECT draft_source AS source, draft_parameters AS parameters FROM scripts WHERE id = $1",
+        "SELECT draft_source AS source, draft_parameters AS parameters, draft_secrets AS secrets \
+           FROM scripts WHERE id = $1",
     )
     .bind(id)
     .fetch_one(&mut *conn)
     .await?;
-    let (source, parameters) = match summary.current_version {
+    let (source, parameters, secrets) = match summary.current_version {
         Some(version) => {
-            let (source, parameters) = version_source(conn, id, version).await?;
-            (Some(source), Some(parameters))
+            let (source, parameters) = version_source(&mut *conn, id, version).await?;
+            let secrets = version_secrets(conn, id, version).await?;
+            (Some(source), Some(parameters), secrets)
         }
-        None => (None, None),
+        None => (None, None, Vec::new()),
     };
     Ok(Script {
         summary,
         source,
         parameters,
+        secrets,
         draft,
     })
+}
+
+/// One version's secret slots.
+pub async fn version_secrets(
+    conn: &mut PgConnection,
+    id: Uuid,
+    version: i32,
+) -> ScriptResult<Vec<SecretSlot>> {
+    let value: Json = sqlx::query_scalar(
+        "SELECT secrets FROM script_versions WHERE script_id = $1 AND version = $2",
+    )
+    .bind(id)
+    .bind(version)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(ScriptError::VersionNotFound)?;
+    Ok(slots_of(&value))
 }
 
 /// One version's source and parameters.
