@@ -94,6 +94,18 @@ async fn allow(
     authed.scope(state).await
 }
 
+/// An agreement for its PDF (ADR-136): its read permission is checked.
+pub(crate) async fn report_record(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<crate::report_render::RecordData> {
+    let org = owner(state, "contract_agreements", id).await?;
+    let scope = allow(state, authed, permissions::AGREEMENT_READ, org).await?;
+    let a = scoped(state, &scope, async |tx| agreements::get(tx, id).await).await?;
+    Ok(huxley_reports::records::agreement(&a))
+}
+
 /// Asset-type coverage needs Assets on where the agreement is.
 async fn assets_on(state: &AppState, org: Uuid, input: &AgreementInput) -> ApiResult<()> {
     if !input.asset_type_ids.is_empty()

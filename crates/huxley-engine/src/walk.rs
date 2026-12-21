@@ -496,6 +496,9 @@ impl<'a> Walker<'a> {
             | Step::AdvisoryRecordCheck(_)
             | Step::AdvisoryReviewsDue(_)
             | Step::SalesLogEmail(_)
+            | Step::SignSend(_)
+            | Step::SignVoid(_)
+            | Step::SignGet(_)
             | Step::ScopeContext(_)
             | Step::ScopeWrite(_)
             | Step::ScopeEstimateContext(_)
@@ -1095,6 +1098,9 @@ fn with_block(step: &Step) -> Json {
         Step::AdvisoryRecordCheck(s) => serde_json::to_value(&s.record),
         Step::AdvisoryReviewsDue(s) => serde_json::to_value(&s.reviews),
         Step::SalesLogEmail(s) => serde_json::to_value(&s.log),
+        Step::SignSend(s) => serde_json::to_value(&s.send),
+        Step::SignVoid(s) => serde_json::to_value(&s.void),
+        Step::SignGet(s) => serde_json::to_value(&s.get),
         Step::ScopeContext(s) => serde_json::to_value(&s.scope),
         Step::ScopeWrite(s) => serde_json::to_value(&s.write),
         Step::ScopeEstimateContext(s) => serde_json::to_value(&s.scope),

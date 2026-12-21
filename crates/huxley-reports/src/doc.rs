@@ -30,15 +30,17 @@ pub enum RecordKind {
     PurchaseOrder,
     BusinessReview,
     Ticket,
+    Agreement,
 }
 
 impl RecordKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Invoice,
         Self::Quote,
         Self::PurchaseOrder,
         Self::BusinessReview,
         Self::Ticket,
+        Self::Agreement,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -48,6 +50,7 @@ impl RecordKind {
             Self::PurchaseOrder => "purchase_order",
             Self::BusinessReview => "business_review",
             Self::Ticket => "ticket",
+            Self::Agreement => "agreement",
         }
     }
 
@@ -58,6 +61,7 @@ impl RecordKind {
             Self::PurchaseOrder => "Purchase order",
             Self::BusinessReview => "Business review",
             Self::Ticket => "Ticket",
+            Self::Agreement => "Agreement",
         }
     }
 

@@ -64,6 +64,12 @@ There are two ways to have a quote signed (both need the **Sales** module):
 
 If the quote changes before it's signed (saved as a new revision, or accepted or declined another way), its envelopes are voided, and drafts are deleted. A client who declines the envelope leaves the quote **Sent**: they can still decline the quote itself.
 
+## Agreements
+
+On a client's **Agreements** tab, **Send for Signature** next to an agreement opens a draft envelope with the agreement's PDF (its term, renewal, what it covers, recurring charges, rates and notes) and a signature page with two blocks, one for each side. Add the signers in **Recipients**, place their fields on the blocks, and send it. You need the **Contracts** module and permission to read agreements there.
+
+The PDF uses the built-in **Agreement** report. To change its layout, duplicate it in **Reports** and make your copy the default for agreements (see [Reports](reports.md)).
+
 ## Settings
 
 **Settings → Signing** (needs `sign:configure`):
@@ -113,6 +119,8 @@ Uploads can be up to 25 MB and 200 pages. Encrypted PDFs and XFA forms are refus
 
 Envelopes raise `envelope.sent`, `envelope.viewed`, `envelope.signed`, `envelope.completed`, `envelope.declined`, `envelope.voided` and `envelope.expired`, which workflows can start on. Their payload has the envelope's id, title, status, source, organization and, for signer events, the recipient.
 
+Workflows can also send templates for signature with **Send for signature** (`core.sign.send`), stop an envelope with **Void an envelope** (`core.sign.void`), and read one with **Get an envelope** (`core.sign.get`). See [Workflows](workflows.md). For example, a workflow started by `envelope.completed` can check `sourceKind` and `templateId` and mark an onboarding ticket done.
+
 ### API
 
-Staff routes are under `/api/v1/sign`: envelopes, recipients, fields, sending, templates and settings. The signing link's routes are under `/api/portal/v1/sign/{token}`, and Verify is `POST /api/portal/v1/sign/verify`. `POST /api/v1/sign/from-quote/{id}` starts an envelope for a quote; in the portal, `GET /api/portal/v1/quotes/{id}/signing` says whether accepting means signing and `POST /api/portal/v1/quotes/{id}/sign` opens it for signing. See the [API reference](https://docs.usehuxley.io/api/reference/).
+Staff routes are under `/api/v1/sign`: envelopes, recipients, fields, sending, templates and settings. The signing link's routes are under `/api/portal/v1/sign/{token}`, and Verify is `POST /api/portal/v1/sign/verify`. `POST /api/v1/sign/from-quote/{id}` and `POST /api/v1/sign/from-agreement/{id}` start an envelope for a quote or an agreement; in the portal, `GET /api/portal/v1/quotes/{id}/signing` says whether accepting means signing and `POST /api/portal/v1/quotes/{id}/sign` opens it for signing. See the [API reference](https://docs.usehuxley.io/api/reference/).

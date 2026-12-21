@@ -14071,6 +14071,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/sign/from-agreement/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts a draft envelope for an agreement: its PDF with a signature page
+		 *     of two blocks (one for each side). Add the signers and place their
+		 *     fields on the blocks before sending.
+		 */
+		post: operations['sign_agreement'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/sign/from-quote/{id}': {
 		parameters: {
 			query?: never;
@@ -28571,7 +28592,7 @@ export interface components {
 		 * @description The kinds of record a report can be the PDF of.
 		 * @enum {string}
 		 */
-		RecordKind: 'invoice' | 'quote' | 'purchase_order' | 'business_review' | 'ticket';
+		RecordKind: 'invoice' | 'quote' | 'purchase_order' | 'business_review' | 'ticket' | 'agreement';
 		/** @description The report a record kind renders with at an organization. */
 		RecordReport: {
 			chosen?: components['schemas']['ReportDefault'] | null;
@@ -61324,6 +61345,35 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Envelope'];
+				};
+			};
+		};
+	};
+	sign_agreement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Envelope'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

@@ -169,6 +169,7 @@ use crate::workforce_routes;
         crate::portal_email_routes::one_click,
         crate::sign_routes::list_envelopes,
         crate::sign_sources::sign_quote,
+        crate::sign_sources::sign_agreement,
         crate::sign_sources::portal_quote_signing,
         crate::sign_sources::portal_sign_quote,
         crate::sign_routes::upload_envelope,

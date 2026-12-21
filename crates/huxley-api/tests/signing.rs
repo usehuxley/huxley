@@ -1193,3 +1193,68 @@ async fn quotes_are_accepted_by_signing_them() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn agreements_are_sent_as_their_pdf() {
+    let Some(db) = isolated("signing_agreements").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "contracts", true, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let a = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            "/api/v1/agreements",
+            json!({ "orgId": s.acme, "agreement": {
+                "name": "Managed services 2027", "kind": "managed", "status": "draft",
+                "startsOn": "2027-01-01", "endsOn": "2027-12-31", "autoRenew": true,
+                "monthlyMinutes": 600, "notes": "Thirty days' notice.",
+                "rates": [{ "hourlyRate": "150" }],
+            } }),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = a["id"].as_str().unwrap();
+    let (status, _) = s
+        .call(
+            Some(&s.bob),
+            "POST",
+            &format!("/api/v1/sign/from-agreement/{id}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "technicians can't send");
+    let draft = s
+        .ok(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/from-agreement/{id}"),
+            Value::Null,
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(draft["status"], "draft");
+    assert_eq!(draft["sourceKind"], "agreement");
+    assert_eq!(draft["sourceId"], id);
+    assert_eq!(draft["title"], "Managed services 2027");
+    // Its page or more, and the signature page; signers are added after.
+    assert!(draft["pages"].as_array().unwrap().len() >= 2);
+    assert_eq!(draft["recipients"], json!([]));
+
+    // Not without reading agreements there.
+    let (status, _) = s
+        .call(
+            Some(&s.owner),
+            "POST",
+            &format!("/api/v1/sign/from-agreement/{}", Uuid::now_v7()),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

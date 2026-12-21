@@ -219,6 +219,8 @@ export async function loadCompany(
 		products: (products.data ?? []).filter((p) => p.kind !== 'bundle'),
 		slaPolicies: (slaPolicies.data ?? []).map((p) => ({ id: p.id, name: p.name })),
 		canManageAgreements: user.grantedPermissions.includes('agreement:manage'),
+		canSignAgreements:
+			user.activeModules.includes('signing') && user.grantedPermissions.includes('sign:send'),
 		canWriteAssets: user.grantedPermissions.includes('asset:write'),
 		canWriteDocs: user.grantedPermissions.includes('kb:write'),
 		canManageVault: user.grantedPermissions.includes('vault:manage'),
@@ -390,6 +392,25 @@ export const companyActions = {
 			});
 		}
 		return { agreement: { saved: agreementId ? 'Agreement saved.' : 'Agreement added.' } };
+	},
+	agreementSign: async (event) => {
+		const agreementId = formString(await event.request.formData(), 'agreementId');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/sign/from-agreement/{id}', {
+			params: { path: { id: agreementId } }
+		});
+		if (!data) {
+			return fail(response.status, {
+				agreement: {
+					errors: {},
+					message: problemMessage(problem, 'Could not start an envelope.')
+				}
+			});
+		}
+		redirect(303, `/signing/${data.id}`);
 	},
 	agreementDelete: async (event) => {
 		const agreementId = formString(await event.request.formData(), 'agreementId');

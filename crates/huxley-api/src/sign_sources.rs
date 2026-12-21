@@ -1,6 +1,6 @@
 //! Signing Huxley's own documents (ADR-136): envelopes made from a quote
-//! (by staff, or by the client accepting it in the portal), and what
-//! happens to the quote when its envelope ends.
+//! (by staff, or by the client accepting it in the portal) or an
+//! agreement, and what happens to the quote when its envelope ends.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -34,7 +34,9 @@ use crate::{ApiError, ApiResult, AppState};
 
 /// Staff routes, under `/api/v1`.
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/sign/from-quote/{id}", post(sign_quote))
+    Router::new()
+        .route("/sign/from-quote/{id}", post(sign_quote))
+        .route("/sign/from-agreement/{id}", post(sign_agreement))
 }
 
 /// Portal routes, under `/api/portal/v1`.
@@ -220,6 +222,56 @@ pub async fn sign_quote(
         pdf,
         blocks: signers.len(),
         signers,
+    };
+    let (document, fields) = store_generated(&state, &g).await.map_err(map)?;
+    let ctx = authed.user.ctx.clone();
+    let env = scoped(&state, &OrgScope::System, async |tx| {
+        draft_from(tx, &ctx, g, document, &fields).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(env)))
+}
+
+/// Starts a draft envelope for an agreement: its PDF with a signature page
+/// of two blocks (one for each side). Add the signers and place their
+/// fields on the blocks before sending.
+#[utoipa::path(post, path = "/api/v1/sign/from-agreement/{id}", operation_id = "sign_agreement", tag = "signing",
+    params(("id" = Uuid, Path)),
+    responses((status = 201, body = Envelope), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn sign_agreement(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<(StatusCode, Json<Envelope>)> {
+    let data = crate::agreement_routes::report_record(&state, &authed, id).await?;
+    let org = data.org_id;
+    require_module_at(&state, MODULE, org).await?;
+    authed
+        .require_at(&state, permissions::SIGN_SEND, org)
+        .await?;
+    let version = data.record["version"]
+        .as_i64()
+        .and_then(|v| i32::try_from(v).ok());
+    let title = data.title.clone();
+    let file_name = data.file_name.clone();
+    let pdf = crate::report_render::record_pdf(
+        &state,
+        RecordKind::Agreement,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+    )
+    .await?;
+    let g = Generated {
+        org_id: org,
+        title,
+        source: Source::Agreement,
+        source_id: id,
+        source_revision: version,
+        source_data: json!({}),
+        file_name,
+        pdf,
+        signers: Vec::new(),
+        blocks: 2,
     };
     let (document, fields) = store_generated(&state, &g).await.map_err(map)?;
     let ctx = authed.user.ctx.clone();

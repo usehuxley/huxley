@@ -37910,6 +37910,44 @@
 				}
 			}
 		},
+		"/api/v1/sign/from-agreement/{id}": {
+			"post": {
+				"tags": ["signing"],
+				"summary": "Starts a draft envelope for an agreement: its PDF with a signature page\nof two blocks (one for each side). Add the signers and place their\nfields on the blocks before sending.",
+				"operationId": "sign_agreement",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Envelope"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/sign/from-quote/{id}": {
 			"post": {
 				"tags": ["signing"],
@@ -73778,7 +73816,7 @@
 			"RecordKind": {
 				"type": "string",
 				"description": "The kinds of record a report can be the PDF of.",
-				"enum": ["invoice", "quote", "purchase_order", "business_review", "ticket"]
+				"enum": ["invoice", "quote", "purchase_order", "business_review", "ticket", "agreement"]
 			},
 			"RecordReport": {
 				"type": "object",

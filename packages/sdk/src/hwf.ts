@@ -2359,6 +2359,99 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.sign.send';
+			with: SignSend;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.sign.void';
+			with: SignVoid;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.sign.get';
+			with: SignGet;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.scope.context';
 			with: ScopeContext;
 	  }
@@ -4114,7 +4207,7 @@ export interface ReportSend {
 	record_id?: unknown;
 	/**
 	 * A report's key, or a record kind (`invoice`, `quote`,
-	 * `purchase_order`, `business_review`, `ticket`) for its PDF.
+	 * `purchase_order`, `business_review`, `ticket`, `agreement`) for its PDF.
 	 */
 	report?: unknown;
 	subject?: unknown;
@@ -4393,6 +4486,54 @@ export interface AdvisoryReviewsDue {}
  */
 export interface SalesLogEmail {
 	email_id: unknown;
+}
+/**
+ * Sends a document for signature (`core.sign.send`) from a template:
+ * `template_id`, the `org_id` it's for (default the run's organization;
+ * it must be the run's organization or below), and `roles`, a map of the
+ * template's role keys to who takes each: `{ user_id }` (staff),
+ * `{ contact_id }`, or `{ name, email }`. Optionally a `title`, a
+ * `message`, `require_code` (true or false), `expires_in_days`, and
+ * `send` (default true; false leaves a draft). Output: the envelope
+ * (`id`, `status`, `recipients`...). Then `envelope.completed` and the
+ * other `envelope.*` events follow it.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SignSend".
+ */
+export interface SignSend {
+	expires_in_days?: unknown;
+	message?: unknown;
+	org_id?: unknown;
+	require_code?: unknown;
+	roles: unknown;
+	send?: unknown;
+	template_id: unknown;
+	title?: unknown;
+}
+/**
+ * Voids an envelope out for signature (`core.sign.void`): `envelope_id`
+ * and a `reason` (signers still due to sign are told it). Output: the
+ * envelope.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SignVoid".
+ */
+export interface SignVoid {
+	envelope_id: unknown;
+	reason: unknown;
+}
+/**
+ * An envelope (`core.sign.get`) in the run's organization or below:
+ * `envelope_id`. Output: the envelope, with its `status` (`draft`,
+ * `sent`, `completed`, `declined`, `voided`, `expired`), recipients and
+ * their statuses, and `final_sha256` once sealed.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SignGet".
+ */
+export interface SignGet {
+	envelope_id: unknown;
 }
 /**
  * A scope to draft (`core.scope.context`): `scope_id`. Output: `{ text,
