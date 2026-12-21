@@ -12,6 +12,7 @@ publish = false
 huxley-advisory.workspace = true
 huxley-analytics.workspace = true
 huxley-billing.workspace = true
+huxley-contracts.workspace = true
 huxley-core.workspace = true
 huxley-db.workspace = true
 huxley-inventory.workspace = true

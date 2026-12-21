@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 use crate::doc::{RecordKind, ReportSpec};
 
-const FILES: [(RecordKind, &str); 5] = [
+const FILES: [(RecordKind, &str); 6] = [
     (RecordKind::Invoice, include_str!("../builtin/invoice.yaml")),
     (RecordKind::Quote, include_str!("../builtin/quote.yaml")),
     (
@@ -20,6 +20,10 @@ const FILES: [(RecordKind, &str); 5] = [
         include_str!("../builtin/business-review.yaml"),
     ),
     (RecordKind::Ticket, include_str!("../builtin/ticket.yaml")),
+    (
+        RecordKind::Agreement,
+        include_str!("../builtin/agreement.yaml"),
+    ),
 ];
 
 /// A built-in report.
@@ -201,5 +205,22 @@ mod tests {
         );
         assert!(markup.contains("T-5: Printer"));
         assert!(markup.contains("Cleared"));
+    }
+
+    #[test]
+    fn agreement_renders_its_term_charges_and_rates() {
+        let (_, markup) = render(
+            RecordKind::Agreement,
+            &json!({"name": "Managed services 2027", "orgName": "Globex", "kindLabel": "Managed services",
+                   "currency": "USD", "notes": "Thirty days' notice.",
+                   "facts": [["Starts", "2027-01-01"], ["Included", "10 hours a month"]],
+                   "lines": [{"description": "Endpoint care", "productSku": "EP-1", "quantity": "25", "effectivePrice": "45", "billing": "monthly"}],
+                   "rates": [{"workTypeName": null, "hourlyRate": "150"}]}),
+        );
+        assert!(markup.contains("Acme IT and Globex"));
+        assert!(markup.contains("10 hours a month"));
+        assert!(markup.contains("Endpoint care (EP-1)"));
+        assert!(markup.contains("USD 150.00"));
+        assert!(markup.contains("Thirty days"));
     }
 }

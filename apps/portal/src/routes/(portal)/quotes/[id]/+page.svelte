@@ -192,7 +192,12 @@
 		</div>
 	{:else if open}
 		<Card title={declining ? 'Decline this quote' : 'Accept this quote'}>
-			<form method="POST" class="flex flex-col gap-4" use:enhance>
+			<form
+				method="POST"
+				action={!declining && data.signatureRequired ? '?/sign' : '?/answer'}
+				class="flex flex-col gap-4"
+				use:enhance
+			>
 				<input type="hidden" name="revision" value={q.revision} />
 				<input type="hidden" name="decision" value={declining ? 'decline' : 'accept'} />
 				{#if !declining && options.length > 0}
@@ -207,14 +212,21 @@
 						{/each}
 					</fieldset>
 				{/if}
-				<Field label="Your full name" for="name">
-					<Input id="name" name="name" required maxlength={200} autocomplete="name" />
-				</Field>
+				{#if !declining && data.signatureRequired}
+					<p class="text-sm text-fg-muted">
+						You’ll review the quote as a document and sign it. Once you’ve signed, it’s accepted and
+						you’ll get the signed copy by email.
+					</p>
+				{:else}
+					<Field label="Your full name" for="name">
+						<Input id="name" name="name" required maxlength={200} autocomplete="name" />
+					</Field>
+				{/if}
 				{#if declining}
 					<Field label="Anything we should know?" for="reason">
 						<Input id="reason" name="reason" maxlength={2000} />
 					</Field>
-				{:else}
+				{:else if !data.signatureRequired}
 					<div>
 						<p class="mb-1 text-sm font-semibold text-fg" id="sign-label">Sign here</p>
 						<canvas
@@ -248,7 +260,11 @@
 						<Button type="submit" variant="primary">Decline the Quote</Button>
 						<Button type="button" variant="ghost" onclick={() => (declining = false)}>Back</Button>
 					{:else}
-						<Button type="submit" variant="primary" disabled={!signature}>Accept and Sign</Button>
+						{#if data.signatureRequired}
+							<Button type="submit" variant="primary">Review and Sign</Button>
+						{:else}
+							<Button type="submit" variant="primary" disabled={!signature}>Accept and Sign</Button>
+						{/if}
 						<Button type="button" variant="ghost" onclick={() => (declining = true)}>
 							Decline Instead
 						</Button>

@@ -310,6 +310,9 @@ impl Engine {
                 .await
                 .into(),
             Step::SalesLogEmail(_) => self.sales_log_email(org_id, input).await.into(),
+            Step::SignSend(_) => self.sign_send(org_id, input).await.into(),
+            Step::SignVoid(_) => self.sign_void(org_id, input).await.into(),
+            Step::SignGet(_) => self.sign_get(org_id, input).await.into(),
             Step::ScopeContext(_) => self.scope_context(org_id, input).await.into(),
             Step::ScopeWrite(_) => self.scope_write(org_id, input).await.into(),
             Step::ScopeEstimateContext(_) => {

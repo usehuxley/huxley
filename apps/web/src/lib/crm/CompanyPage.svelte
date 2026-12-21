@@ -522,6 +522,7 @@
 					products={data.products}
 					slaPolicies={data.slaPolicies}
 					canManage={data.canManageAgreements}
+					canSign={data.canSignAgreements}
 					provider={!isClient}
 					errors={form && 'agreement' in form && form.agreement && 'errors' in form.agreement
 						? (form.agreement.errors ?? {})

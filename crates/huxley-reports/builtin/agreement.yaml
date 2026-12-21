@@ -1,0 +1,57 @@
+apiVersion: usehuxley.io/v1
+kind: Report
+metadata:
+  key: agreement
+  name: Agreement
+  description: The built-in agreement, with its term, coverage, recurring charges and rates. Duplicate it to make your own.
+spec:
+  record: agreement
+  page: { size: a4, orientation: portrait }
+  blocks:
+    - type: header
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - { type: image, src: "{{ brand.logo }}", height: 28, optional: true }
+            - blocks:
+                - { type: text, text: "{{ brand.name }}", style: { align: right, bold: true, size: 10 } }
+    - type: footer
+      blocks:
+        - { type: page_number, style: { align: right, size: 8, color: "#666666" } }
+    - type: heading
+      text: "{{ record.name }}"
+      style: { size: 16 }
+    - type: text
+      text: "{{ brand.name }} and {{ record.orgName }} · {{ record.kindLabel }}"
+    - type: table
+      source: record.facts
+      header: false
+      columns:
+        - { label: "", value: "{{ row[0] }}", width: 1 }
+        - { label: "", value: "{{ row[1] }}", width: 3 }
+    - type: section
+      if: record.lines
+      blocks:
+        - { type: heading, level: 2, text: Recurring charges }
+        - type: table
+          source: record.lines
+          columns:
+            - { label: Item, value: "{{ row.description }}{% if row.productSku %} ({{ row.productSku }}){% endif %}", width: 3 }
+            - { label: Quantity, value: "{{ row.quantity | number }}", align: right }
+            - { label: Price, value: "{% if row.effectivePrice %}{{ row.effectivePrice | money(record.currency) }}{% endif %}", align: right }
+            - { label: Billed, value: "{{ row.billing }}" }
+    - type: section
+      if: record.rates
+      blocks:
+        - { type: heading, level: 2, text: Hourly rates }
+        - type: table
+          source: record.rates
+          columns:
+            - { label: Work, value: "{{ row.workTypeName or 'Other work' }}", width: 3 }
+            - { label: Rate, value: "{{ row.hourlyRate | money(record.currency) }}", align: right }
+    - type: section
+      if: record.notes
+      blocks:
+        - { type: heading, level: 2, text: Terms }
+        - { type: text, text: "{{ record.notes }}" }

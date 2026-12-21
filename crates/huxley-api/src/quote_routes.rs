@@ -149,6 +149,7 @@ pub async fn update_quote(
         quotes::update(tx, &ctx, id, &input).await
     })
     .await?;
+    crate::sign_sources::after_quote(&state, &ctx, id).await;
     Ok(Json(costs.one(q.org_id, &q)?))
 }
 
@@ -225,6 +226,7 @@ pub async fn decide_quote(
         quotes::decide(tx, &ctx, id, &body).await
     })
     .await?;
+    crate::sign_sources::after_quote(&state, &ctx, id).await;
     Ok(Json(
         CostView::load(&state, &authed).await?.one(q.org_id, &q)?,
     ))

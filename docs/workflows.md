@@ -385,6 +385,9 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Record a standards check** | `core.advisory.record_check` | Keep what an automatic check found as a client's alignment with a standard; a drift to misaligned raises standard.misaligned. | Advisory |
 | **Find business reviews due** | `core.advisory.reviews_due` | Create the next QBR, EBR or security review for clients whose tier's cadence says one is due, and find overdue action items. | Advisory |
 | **Log a sales email** | `core.sales.log_email` | File an email on the contacts and leads it is to or from, and on their client's open opportunity. | Sales |
+| **Send for signature** | `core.sign.send` | Send a signing template to people for their signature, each role filled with staff, a contact or anyone by email. envelope.completed follows when everyone has signed. | Document Signing |
+| **Void an envelope** | `core.sign.void` | Stop an envelope out for signature. Signers still due to sign are told why. | Document Signing |
+| **Get an envelope** | `core.sign.get` | An envelope’s status and its recipients, for example to wait until it’s signed. | Document Signing |
 | **Read a scope to draft** | `core.scope.context` | Gather an opportunity scope's discovery, the client's environment and past scopes, as text for AI. | Sales |
 | **Keep a drafted scope** | `core.scope.write` | Store the sections and open questions AI drafted (sections people edited are left alone). | Sales |
 | **Read a scope to estimate** | `core.scope.estimate_context` | Gather a scope's Scope of Work, the client's environment, project templates, past hours, and numbered roles and products, as text for AI. | Sales |
@@ -544,6 +547,9 @@ These need the [Service desk](servicedesk.md) module.
 |---|---|
 | `core.quote.review` | Records a quote review's decision (`review_id` from `quote.submitted_for_review`, `decision`: approved, changes_requested or rejected, `by`, `comment`). A changed quote fails it with `kind: conflict`. Raises `quote.approved`, `quote.changes_requested` or `quote.rejected` (see [Sales and quoting](sales.md)). |
 | `core.sales.log_email` | Logs an email from a sales mailbox (`email_id`) as activities on the contacts it's from or to and on open leads with those addresses, each once. Output: `{logged, unmatched}`. |
+| `core.sign.send` | Sends a signing template (`template_id`) for signature: `roles` maps each of its role keys to `{ "user_id" }`, `{ "contact_id" }` or `{ "name", "email" }`; optionally `org_id` (the run's organization or one below it; default the run's), `title`, `message`, `require_code`, `expires_in_days`, and `send: false` to leave a draft. The template must be the run organization's, one above it or one below it. Output: the envelope. `envelope.completed` and the other `envelope.*` events follow (see [Document signing](signing.md)). |
+| `core.sign.void` | Voids an envelope out for signature (`envelope_id`, `reason`). Output: the envelope. |
+| `core.sign.get` | An envelope (`envelope_id`) in the run's organization or below: its `status`, recipients and their statuses. Output: the envelope. |
 | `core.scope.context` | Gathers what drafting a scope reads (`scope_id`): the opportunity, its discovery numbered [1], [2]…, the client's environment and agreements, and past approved scopes. Output: `{text, sections, sources}`. |
 | `core.scope.write` | Keeps a drafted Scope of Work (`scope_id`, `sections: [{key, body, sources}]`, `questions: [{section, question}]`), leaving sections people edited alone; or, with `error`, records that drafting failed. Output: `{written}`. |
 | `core.scope.estimate_context` | Gathers what estimating a scope reads (`scope_id`): its Scope of Work, the client's environment, project templates, past hours, and numbered labour roles and catalog products. Output: `{text, roles, products}`. |

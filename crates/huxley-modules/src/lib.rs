@@ -181,6 +181,14 @@ pub const REGISTRY: &[Module] = &[
         phase: 14,
         released: true,
     },
+    Module {
+        key: "signing",
+        name: "Document Signing",
+        description: "Send PDFs, quotes, agreements and policies for signature, in order, with a sealed copy and an audit trail.",
+        requires: &["crm"],
+        phase: 15,
+        released: true,
+    },
 ];
 
 pub fn find(key: &str) -> Option<&'static Module> {

@@ -959,6 +959,63 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.email_id', label: 'Email', kind: 'expression' }]
 	},
 	{
+		type: 'core.sign.send',
+		label: 'Send for signature',
+		description:
+			'Send a signing template to people for their signature, each role filled with staff, a contact or anyone by email. envelope.completed follows when everyone has signed.',
+		group: 'Actions',
+		module: 'signing',
+		template: {
+			with: { template_id: '', roles: { client: { contact_id: '{{ trigger.contact_id }}' } } }
+		},
+		fields: [
+			{
+				path: 'with.template_id',
+				label: 'Template',
+				kind: 'expression',
+				hint: 'The template’s ID'
+			},
+			{
+				path: 'with.roles',
+				label: 'Who signs',
+				kind: 'json',
+				hint: 'Each role: { "user_id" }, { "contact_id" } or { "name", "email" }'
+			},
+			{
+				path: 'with.org_id',
+				label: 'For organization',
+				kind: 'expression',
+				hint: 'Default: the run’s'
+			},
+			{ path: 'with.title', label: 'Title', kind: 'expression' },
+			{ path: 'with.message', label: 'Message', kind: 'expression' },
+			{ path: 'with.expires_in_days', label: 'Expires after (days)', kind: 'expression' },
+			{ path: 'with.require_code', label: 'Ask for an emailed code', kind: 'boolean' },
+			{ path: 'with.send', label: 'Send now', kind: 'boolean' }
+		]
+	},
+	{
+		type: 'core.sign.void',
+		label: 'Void an envelope',
+		description: 'Stop an envelope out for signature. Signers still due to sign are told why.',
+		group: 'Actions',
+		module: 'signing',
+		template: { with: { envelope_id: '', reason: '' } },
+		fields: [
+			{ path: 'with.envelope_id', label: 'Envelope', kind: 'expression' },
+			{ path: 'with.reason', label: 'Reason', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.sign.get',
+		label: 'Get an envelope',
+		description: 'An envelope’s status and its recipients, for example to wait until it’s signed.',
+		group: 'Actions',
+		module: 'signing',
+		template: { with: { envelope_id: '' } },
+		fields: [{ path: 'with.envelope_id', label: 'Envelope', kind: 'expression' }]
+	},
+	{
 		type: 'core.scope.context',
 		label: 'Read a scope to draft',
 		description:
@@ -1121,7 +1178,7 @@ export const STEPS: StepSpec[] = [
 				path: 'with.report',
 				label: 'Report',
 				kind: 'expression',
-				hint: 'A report’s key, or a record kind (invoice, quote, purchase_order, business_review, ticket) for its PDF'
+				hint: 'A report’s key, or a record kind (invoice, quote, purchase_order, business_review, ticket, agreement) for its PDF'
 			},
 			{
 				path: 'with.record_id',

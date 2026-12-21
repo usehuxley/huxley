@@ -18,6 +18,7 @@ pub fn routes() -> Router<AppState> {
         .route("/quotes", get(list))
         .route("/quotes/{id}", get(get_one))
         .route("/quotes/{id}/answer", post(answer))
+        .merge(crate::sign_sources::portal_routes())
 }
 
 fn viewer(authed: &PortalAuthed) -> Viewer {
@@ -89,10 +90,17 @@ pub async fn answer(
 ) -> ApiResult<Json<PortalQuote>> {
     let who = viewer(&authed);
     let ctx = authed.ctx.clone();
-    Ok(Json(
-        crate::sales_routes::scoped(&state, &authed.scope(), async |tx| {
-            signing::answer(tx, &ctx, who, id, &body).await
-        })
-        .await?,
-    ))
+    if body.accept
+        && crate::sign_sources::signature_required(&state, authed.principal.org_id).await?
+    {
+        return Err(crate::ApiError::conflict(
+            "Accept this quote by signing it: open it for signing.",
+        ));
+    }
+    let answered = crate::sales_routes::scoped(&state, &authed.scope(), async |tx| {
+        signing::answer(tx, &ctx, who, id, &body).await
+    })
+    .await?;
+    crate::sign_sources::after_quote(&state, &ctx, id).await;
+    Ok(Json(answered))
 }

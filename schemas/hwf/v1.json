@@ -1242,7 +1242,7 @@
           "description": "For a record report: the record (at the run's organization or below)."
         },
         "report": {
-          "description": "A report's key, or a record kind (`invoice`, `quote`,\n`purchase_order`, `business_review`, `ticket`) for its PDF."
+          "description": "A report's key, or a record kind (`invoice`, `quote`,\n`purchase_order`, `business_review`, `ticket`, `agreement`) for its PDF."
         },
         "subject": true,
         "to": true
@@ -1394,6 +1394,49 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "SignGet": {
+      "additionalProperties": false,
+      "description": "An envelope (`core.sign.get`) in the run's organization or below:\n`envelope_id`. Output: the envelope, with its `status` (`draft`,\n`sent`, `completed`, `declined`, `voided`, `expired`), recipients and\ntheir statuses, and `final_sha256` once sealed.",
+      "properties": {
+        "envelope_id": true
+      },
+      "required": [
+        "envelope_id"
+      ],
+      "type": "object"
+    },
+    "SignSend": {
+      "additionalProperties": false,
+      "description": "Sends a document for signature (`core.sign.send`) from a template:\n`template_id`, the `org_id` it's for (default the run's organization;\nit must be the run's organization or below), and `roles`, a map of the\ntemplate's role keys to who takes each: `{ user_id }` (staff),\n`{ contact_id }`, or `{ name, email }`. Optionally a `title`, a\n`message`, `require_code` (true or false), `expires_in_days`, and\n`send` (default true; false leaves a draft). Output: the envelope\n(`id`, `status`, `recipients`...). Then `envelope.completed` and the\nother `envelope.*` events follow it.",
+      "properties": {
+        "expires_in_days": true,
+        "message": true,
+        "org_id": true,
+        "require_code": true,
+        "roles": true,
+        "send": true,
+        "template_id": true,
+        "title": true
+      },
+      "required": [
+        "template_id",
+        "roles"
+      ],
+      "type": "object"
+    },
+    "SignVoid": {
+      "additionalProperties": false,
+      "description": "Voids an envelope out for signature (`core.sign.void`): `envelope_id`\nand a `reason` (signers still due to sign are told it). Output: the\nenvelope.",
+      "properties": {
+        "envelope_id": true,
+        "reason": true
+      },
+      "required": [
+        "envelope_id",
+        "reason"
+      ],
       "type": "object"
     },
     "Spec": {
@@ -6324,6 +6367,207 @@
             },
             "with": {
               "$ref": "#/$defs/SalesLogEmail"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Send a document for signature from a template (the `signing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sign.send",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SignSend"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Void an envelope that's out for signature (the `signing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sign.void",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SignVoid"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An envelope's status and recipients (the `signing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sign.get",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SignGet"
             }
           },
           "required": [

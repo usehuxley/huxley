@@ -61,6 +61,10 @@ Click the agreement's name on the **Agreements** tab to open it, make your chang
 - To end an agreement, set its **Status** to **Cancelled**. Agreements that have been active are cancelled rather than deleted, so time already billed under them stays explained.
 - A **Draft** agreement can be removed with **Delete Draft**.
 
+## Have an agreement signed
+
+With the **Signing** module on, **Send for Signature** next to an agreement opens a draft envelope with the agreement as a PDF and a signature page. Add who signs, place their fields and send it. See [Document signing](signing.md#agreements).
+
 ## How time is decided
 
 Every time entry on a ticket falls under **one** agreement, or none.

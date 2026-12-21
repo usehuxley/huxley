@@ -1,14 +1,24 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { isApiProblem } from '@usehuxley/api-client';
 import { api } from '#lib/server/api.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
-	const { data } = await api(event).GET('/api/portal/v1/quotes/{id}', {
-		params: { path: { id: event.params.id } }
-	});
+	const client = api(event);
+	const params = { params: { path: { id: event.params.id } } };
+	const [{ data }, signing] = await Promise.all([
+		client.GET('/api/portal/v1/quotes/{id}', params),
+		client.GET('/api/portal/v1/quotes/{id}/signing', params)
+	]);
 	if (!data) error(404, 'There’s no such quote.');
-	return { quote: data };
+	return { quote: data, signatureRequired: signing.data?.required ?? false };
+};
+
+const said = (problem: unknown, fallback: string) => {
+	const detail = isApiProblem(problem)
+		? (problem.errors?.[0]?.message ?? problem.detail ?? undefined)
+		: undefined;
+	return detail ? `${detail.charAt(0).toUpperCase()}${detail.slice(1)}.` : fallback;
 };
 
 const text = (form: FormData, name: string) => {
@@ -17,7 +27,7 @@ const text = (form: FormData, name: string) => {
 };
 
 export const actions: Actions = {
-	default: async (event) => {
+	answer: async (event) => {
 		const form = await event.request.formData();
 		const accept = text(form, 'decision') === 'accept';
 		const {
@@ -37,15 +47,31 @@ export const actions: Actions = {
 			}
 		});
 		if (!data) {
-			const detail = isApiProblem(problem)
-				? (problem.errors?.[0]?.message ?? problem.detail ?? undefined)
-				: undefined;
 			return fail(response.status, {
-				message: detail
-					? `${detail.charAt(0).toUpperCase()}${detail.slice(1)}.`
-					: 'Your answer couldn’t be saved. Try again.'
+				message: said(problem, 'Your answer couldn’t be saved. Try again.')
 			});
 		}
 		return { answered: data.status };
+	},
+	/** Accepting by signing the quote as a document (ADR-136). */
+	sign: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/portal/v1/quotes/{id}/sign', {
+			params: { path: { id: event.params.id } },
+			body: {
+				options: form.getAll('options').map(String),
+				revision: Number(text(form, 'revision'))
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: said(problem, 'It couldn’t be opened for signing. Try again.')
+			});
+		}
+		redirect(303, `/sign/${encodeURIComponent(data.token)}`);
 	}
 };
