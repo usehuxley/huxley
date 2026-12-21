@@ -175,7 +175,7 @@ test.describe('engine project pack', () => {
 		// In the client organization: the project is made, with its pages.
 		await upload(clientId);
 		await expect(review).not.toContainText('Conflict');
-		const project = review.getByRole('group', { name: 'Engine project' });
+		const project = review.getByRole('group', { name: 'Engine Project' });
 		await expect(project).toContainText(`Makes the project Packing ${stamp}`);
 		const pages = project.getByRole('list', { name: 'Knowledge pages' });
 		await expect(pages.getByRole('listitem')).toHaveCount(2);

@@ -45,7 +45,7 @@ test.describe('git sync', () => {
 		const api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		await signIn(page);
 		await page.goto('/settings/git-sync');
-		await expect(page.getByRole('heading', { name: 'Git sync' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Git Sync' })).toBeVisible();
 		// Left from an earlier run against the same database.
 		const disconnect = page.getByRole('button', { name: 'Disconnect' });
 		if (await disconnect.isVisible()) {

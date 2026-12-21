@@ -98,7 +98,7 @@
 
 <Dialog
 	bind:open={adding}
-	title="Add a tag"
+	title="Add a Tag"
 	description={canManageTags
 		? 'Choose a tag, or make a new one.'
 		: 'Choose a tag. Ask someone who manages tags for a new one.'}

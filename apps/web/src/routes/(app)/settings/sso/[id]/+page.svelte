@@ -50,7 +50,7 @@
 	</Card>
 
 	<Card
-		title="Role mappings"
+		title="Role Mappings"
 		description={data.provider.roleClaim
 			? `Values of the “${data.provider.roleClaim}” claim grant roles. Synced at each sign-in; roles granted by hand are never removed.`
 			: 'Set a role claim above to map claim values to roles.'}
@@ -159,7 +159,7 @@
 						}}
 					>
 						<Button type="submit" variant={data.scim.enabled ? 'secondary' : 'primary'}>
-							{data.scim.enabled ? 'Make a New Token' : 'Turn on Provisioning'}
+							{data.scim.enabled ? 'Make a New Token' : 'Turn On Provisioning'}
 						</Button>
 					</form>
 					{#if data.scim.enabled}
@@ -173,7 +173,7 @@
 	</Card>
 
 	<Card
-		title="Delete provider"
+		title="Delete Provider"
 		description="Removes the provider, the identities linked to it, and the roles its mappings granted. Users are kept."
 	>
 		<form

@@ -133,7 +133,7 @@ To change them:
 2. Change **Finished workflow runs (months)**, **Delivered events (days)**, **Read notifications (days)** or **AI call records (days)**.
 3. Click **Save**.
 
-The sweep runs in the scheduler a few minutes after it starts, then daily. Under **The sweep**, the page shows what the last sweep removed, and **Sweep Now** runs it straight away. The sweep also clears expired short-lived records, such as used portal sign-in links and old rate-limit counters.
+The sweep runs in the scheduler a few minutes after it starts, then daily. Under **The Sweep**, the page shows what the last sweep removed, and **Sweep Now** runs it straight away. The sweep also clears expired short-lived records, such as used portal sign-in links and old rate-limit counters.
 
 The **audit log** isn't swept. Export or stream it to your SIEM or archive instead (see [The audit log](#the-audit-log)).
 
@@ -179,7 +179,7 @@ Streams go out through the same egress rules as workflow steps. A destination on
 
 A workflow job that keeps failing for reasons outside the workflow, such as the database or a worker crashing, is set aside rather than retried forever. You need permission to see and retry failed jobs (`platform:jobs:manage`).
 
-1. Go to **Settings → Workflow Jobs**. **Jobs set aside** lists each one with its kind, attempts and last error.
+1. Go to **Settings → Workflow Jobs**. **Jobs Set Aside** lists each one with its kind, attempts and last error.
 2. Fix the cause, then click **Retry** on an `advance` or `deadline` job.
 
 A failed `step` job has already failed its run, so it has no **Retry** button: click **Open the Run** and resume the run from there instead.
@@ -356,6 +356,6 @@ The server refuses to start if any data key was wrapped by a KEK it doesn't have
 | `verify-restore` | Checks a restored instance end to end; `--sample N` checks N files of each kind | [Backup and restore](backup.md) |
 | `runner-ca` | Lists the script runner CAs; `--pem` prints the trusted ones | [Scripts and runners](runners.md) |
 | `rotate-runner-ca` | Makes a new runner CA now; `--retire-previous` stops trusting the old ones at once | [Scripts and runners](runners.md) |
-| `agent-gateway-login` | Creates or resets the agent gateway's database login | [The Huxley agent](agents.md) |
+| `agent-gateway-login` | Creates or resets the agent gateway's database login | [The Huxley Agent](agents.md) |
 
 The other top-level commands are `huxley serve` (run the server roles), `huxley migrate` (apply migrations, then exit), `huxley openapi` (print the API's OpenAPI document), `huxley healthcheck`, `huxley agent-gateway` and `huxley runner`. Tools for people building automations (`huxley pack`, `huxley workflows`, `huxley sync`, `huxley mcp`) are covered in the Automation guides. The full API is described in the [API reference](https://docs.usehuxley.io/api/reference/).

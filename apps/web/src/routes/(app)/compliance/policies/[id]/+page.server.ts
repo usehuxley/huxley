@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { complianceAccess, failed } from '#lib/compliance/server.ts';
+import { assignees } from '#lib/tickets/server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -12,12 +13,15 @@ export const load: PageServerLoad = async (event) => {
 	const policy = await client.GET('/api/v1/grc/policies/{id}', { params: { path: { id } } });
 	if (!policy.data) error(policy.response.status === 404 ? 404 : 503, 'No such policy.');
 	const orgId = policy.data.orgId;
-	const [attestations, contacts, controls] = await Promise.all([
+	const canAssess = user.grantedPermissions.includes('grc:assess');
+	const [attestations, contacts, controls, staff] = await Promise.all([
 		client.GET('/api/v1/grc/policies/{id}/attestations', { params: { path: { id } } }),
 		user.activeModules.includes('crm') && user.grantedPermissions.includes('crm:read')
 			? client.GET('/api/v1/orgs/{id}/contacts', { params: { path: { id: orgId } } })
 			: Promise.resolve({ data: undefined }),
-		client.GET('/api/v1/grc/controls')
+		client.GET('/api/v1/grc/controls'),
+		// Staff and teams to ask, for those who ask.
+		canAssess ? assignees(event) : Promise.resolve({ people: [], teams: [] })
 	]);
 	return {
 		policy: policy.data,
@@ -27,7 +31,9 @@ export const load: PageServerLoad = async (event) => {
 			label: `${c.firstName} ${c.lastName}`.trim() || (c.email ?? 'Contact')
 		})),
 		controls: (controls.data ?? []).filter((c) => c.active),
-		canAssess: user.grantedPermissions.includes('grc:assess'),
+		people: staff.people.filter((p) => p.value !== user.id),
+		teams: staff.teams,
+		canAssess,
 		canManage: user.grantedPermissions.includes('grc:manage'),
 		me: user.id
 	};
@@ -90,7 +96,11 @@ export const actions: Actions = {
 			body: {
 				contactIds: form.getAll('contactIds').map(String),
 				allPortalContacts: form.get('allPortalContacts') === 'on',
-				userIds: form.get('askMe') === 'on' ? [formString(form, 'me')] : []
+				userIds: [
+					...(form.get('askMe') === 'on' ? [formString(form, 'me')] : []),
+					...form.getAll('userIds').map(String)
+				],
+				teamIds: form.getAll('teamIds').map(String)
 			}
 		});
 		if (!data) return failed(response.status, problem, 'Could not ask them.');

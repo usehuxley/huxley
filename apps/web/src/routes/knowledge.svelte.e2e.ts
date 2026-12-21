@@ -150,7 +150,7 @@ test.describe('knowledge base', () => {
 
 		// The article shows where it was used.
 		await page.goto(`/knowledge/${fix}`);
-		await expect(page.getByRole('list', { name: 'Linked tickets' })).toContainText(
+		await expect(page.getByRole('list', { name: 'Linked Tickets' })).toContainText(
 			ticket.reference
 		);
 

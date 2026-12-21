@@ -72,6 +72,14 @@
 
 	{#snippet actions()}
 		{#if canManage}
+			<Button href={resolve('/(app)/widget-layouts/[place]', { place: 'home' })}>
+				Home Page Widgets
+			</Button>
+			{#if data.user.activeModules.includes('portal')}
+				<Button href={resolve('/(app)/widget-layouts/[place]', { place: 'portal' })}>
+					Portal Home Widgets
+				</Button>
+			{/if}
 			<Button variant="primary" onclick={() => (creating = true)}>
 				<Plus size={15} /> New Widget
 			</Button>
@@ -102,7 +110,7 @@
 	{#snippet emptyIcon()}<ChartColumn size={20} />{/snippet}
 </ItemList>
 
-<Dialog bind:open={creating} title="New widget">
+<Dialog bind:open={creating} title="New Widget">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
 		<NameKeyFields />
 		<OrgProjectFields

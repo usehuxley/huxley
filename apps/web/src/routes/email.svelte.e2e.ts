@@ -81,7 +81,7 @@ test.describe('email', () => {
 
 		await page.goto('/login');
 		await page.getByRole('link', { name: 'Forgot Password?' }).click();
-		await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Reset Your Password' })).toBeVisible();
 		await page.getByLabel('Email').fill(email);
 		await page.getByRole('button', { name: 'Send Reset Link' }).click();
 		await expect(page.getByText('a reset link is on its way')).toBeVisible();

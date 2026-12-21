@@ -1,4 +1,4 @@
-import { fail, type RequestEvent } from '@sveltejs/kit';
+import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { serialList } from '#lib/inventory/labels.ts';
 import { api } from '#lib/server/api.ts';
@@ -7,7 +7,10 @@ import { problemMessage } from '#lib/server/problems.ts';
 type RefType = 'ticket' | 'project';
 type User = { activeModules: string[]; grantedPermissions: string[] };
 
-/** Parts on a ticket or project, and (for those who take parts) what can be taken. */
+/**
+ * Parts on a ticket or project, what can be taken (for those who take parts)
+ * and what can be bought for it (for those who draft purchase orders).
+ */
 export async function partsFor(event: RequestEvent, refType: RefType, refId: string, user: User) {
 	if (
 		!user.activeModules.includes('inventory') ||
@@ -17,28 +20,81 @@ export async function partsFor(event: RequestEvent, refType: RefType, refId: str
 	}
 	const client = api(event);
 	const canWrite = user.grantedPermissions.includes('inventory:write');
-	const [allocations, items, locations] = await Promise.all([
+	const canBuy = user.grantedPermissions.includes('procurement:write');
+	const [allocations, items, locations, vendors] = await Promise.all([
 		client.GET('/api/v1/inventory/allocations', { params: { query: { refType, refId } } }),
-		canWrite ? client.GET('/api/v1/inventory/items') : null,
-		canWrite ? client.GET('/api/v1/inventory/locations') : null
+		canWrite || canBuy ? client.GET('/api/v1/inventory/items') : null,
+		canWrite ? client.GET('/api/v1/inventory/locations') : null,
+		canBuy ? client.GET('/api/v1/vendors') : null
 	]);
+	const all = items?.data ?? [];
 	return {
+		refType,
 		allocations: allocations.data ?? [],
-		items: (items?.data ?? [])
-			.filter((i) => Number(i.available) > 0)
-			.map((i) => ({
-				id: i.id,
-				orgId: i.orgId,
-				label: `${i.name} · ${i.sku} (${Number(i.available)} available)`,
-				tracking: i.tracking
-			})),
+		items: canWrite
+			? all
+					.filter((i) => Number(i.available) > 0)
+					.map((i) => ({
+						id: i.id,
+						orgId: i.orgId,
+						label: `${i.name} · ${i.sku} (${Number(i.available)} available)`,
+						tracking: i.tracking
+					}))
+			: [],
 		locations: (locations?.data ?? []).map((l) => ({
 			value: l.id,
 			orgId: l.orgId,
 			label: l.parentName ? `${l.parentName} › ${l.name}` : l.name
 		})),
-		canWrite
+		canWrite,
+		// Stocked items to order from a vendor of the same organization.
+		buy: canBuy
+			? {
+					items: all.map((i) => ({
+						id: i.id,
+						orgId: i.orgId,
+						label: `${i.name} · ${i.sku}`,
+						tracking: i.tracking
+					})),
+					vendors: (vendors?.data ?? [])
+						.filter((v) => v.active)
+						.map((v) => ({ value: v.id, label: v.name, orgId: v.orgId }))
+				}
+			: null
 	};
+}
+
+/**
+ * Form action: drafts a purchase order for a stocked item, bought for the
+ * ticket or project (allocated to it when it arrives), and opens it.
+ */
+export async function buyPart(event: RequestEvent, refType: RefType, refId: string) {
+	const form = await event.request.formData();
+	const itemId = formString(form, 'itemId');
+	const item = await api(event).GET('/api/v1/inventory/items/{id}', {
+		params: { path: { id: itemId } }
+	});
+	if (!item.data) return fail(404, { message: 'That item isn’t stocked.' });
+	const { data, error, response } = await api(event).POST('/api/v1/purchase-orders', {
+		body: {
+			orgId: item.data.item.orgId,
+			order: {
+				vendorId: formString(form, 'vendorId'),
+				lines: [
+					{
+						itemId,
+						quantity: formString(form, 'quantity').trim() || '1',
+						forRefType: refType,
+						forRefId: refId
+					}
+				]
+			}
+		}
+	});
+	if (!data) {
+		return fail(response.status, { message: problemMessage(error, 'Could not start the order.') });
+	}
+	redirect(303, `/purchasing/${data.id}`);
 }
 
 /** Form action: takes a part for the ticket or project. */

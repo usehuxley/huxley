@@ -153,7 +153,7 @@
 	>
 		<input type="hidden" name="orgId" value={project.orgId} />
 		<section class="rounded-card border border-border bg-surface px-4 py-4">
-			<h2 class="text-[15px] font-bold text-fg">Pack details</h2>
+			<h2 class="text-[15px] font-bold text-fg">Pack Details</h2>
 			<p class="mt-0.5 text-[13px] text-fg-muted">
 				Workflows go in as their drafts. Connections, secrets and dataset rows never do.
 			</p>

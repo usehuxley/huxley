@@ -1174,7 +1174,7 @@
 	{/if}
 </div>
 
-<Drawer bind:open={moving} title="Move to folder" description={targetLabel(moveTargets)}>
+<Drawer bind:open={moving} title="Move to Folder" description={targetLabel(moveTargets)}>
 	{#if moveOrgs.size > 1}
 		<p class="text-sm text-fg-muted">
 			These {noun.many} belong to different organizations, so they can only go to no folder together.
@@ -1273,7 +1273,7 @@
 	{/snippet}
 </Drawer>
 
-<Drawer bind:open={projecting} title="Add to project" description={targetLabel(projectTargets)}>
+<Drawer bind:open={projecting} title="Add to Project" description={targetLabel(projectTargets)}>
 	{#if !projectFor.orgId}
 		<p class="text-sm text-fg-muted">
 			These {noun.many} belong to different organizations. A project holds one organization’s items, so

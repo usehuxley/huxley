@@ -36,7 +36,7 @@
 	</div>
 
 	{#if data.waiting.length > 0}
-		<Card title="Time off waiting for approval">
+		<Card title="Time Off Waiting for Approval">
 			<ul class="flex flex-col divide-y divide-border">
 				{#each data.waiting as t (t.id)}
 					<li class="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
@@ -120,7 +120,7 @@
 	{:else if data.skills.length === 0}
 		<EmptyState
 			title="No skills yet"
-			description="Add skills under Business → Skills, then people can rate themselves."
+			description="Add skills under Business → Team → Skills, then people can rate themselves."
 		/>
 	{:else if data.view === 'matrix'}
 		<section class="overflow-x-auto rounded-card border border-border bg-surface">

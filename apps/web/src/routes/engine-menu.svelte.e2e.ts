@@ -56,7 +56,7 @@ test.describe('engine menu', () => {
 
 		await menu.getByRole('link', { name: 'SQL Console', exact: true }).click();
 		await expect(page).toHaveURL(/\/datasets\/sql$/);
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('SQL console');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('SQL Console');
 		// The console is lit, not Datasets.
 		await expect(menu.getByRole('link', { name: 'SQL Console', exact: true })).toHaveAttribute(
 			'aria-current',

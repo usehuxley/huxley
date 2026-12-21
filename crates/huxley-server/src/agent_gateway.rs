@@ -11,7 +11,7 @@ use crate::config::Config;
 
 pub async fn run(config: Config) -> anyhow::Result<()> {
     if !config.agents.enabled {
-        bail!("the Huxley agent is off: set agents.enabled (HUXLEY_AGENTS__ENABLED=true)");
+        bail!("the Huxley Agent is off: set agents.enabled (HUXLEY_AGENTS__ENABLED=true)");
     }
     let gateway = &config.agents.gateway;
     let Some(url) = gateway.database_url.clone() else {

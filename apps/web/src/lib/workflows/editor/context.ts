@@ -29,6 +29,11 @@ export interface EditorContext {
 	problemsWithin(prefix: string): string[];
 	/** Integration actions the workflow can call. */
 	actions: ActionChoice[];
+	/** Published library scripts and their secret slots, by key (for Run a
+	 * script on devices). */
+	agentScripts?: { key: string; secrets: string[] }[];
+	/** Vault items (with a secret) to fill those slots with. */
+	vaultItems?: { id: string; name: string; orgName: string }[];
 	/** Evaluates an expression against the workflow's latest run, if offered. */
 	preview?: (expression: unknown) => Promise<PreviewResult>;
 	/** The server's problems with a document (not saved), if offered. */

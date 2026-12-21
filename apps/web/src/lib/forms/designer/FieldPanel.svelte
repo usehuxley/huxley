@@ -530,7 +530,7 @@
 	{/if}
 
 	<section class="flex flex-col gap-3 border-t border-border pt-4" aria-label="When it's shown">
-		<h3 class="text-sm font-semibold text-fg">When it's shown</h3>
+		<h3 class="text-sm font-semibold text-fg">When It's Shown</h3>
 		<Field label="Show only when" for={id('show-if')}>
 			<Select
 				id={id('show-if')}

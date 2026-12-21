@@ -137,7 +137,7 @@
 
 			{#if data.map && data.map.edges.length > 0}
 				<Card
-					title="Dependency map"
+					title="Dependency Map"
 					description="Click an asset to open it. Arrows point at what's depended on."
 				>
 					<DependencyMap map={data.map} centre={a.id} />
@@ -209,7 +209,7 @@
 
 		<div class="flex flex-col gap-6">
 			<Card
-				title="If it goes down"
+				title="If It Goes Down"
 				description="What runs on it, depends on it, or is hosted or licensed by it."
 			>
 				{#if data.impact.length === 0}

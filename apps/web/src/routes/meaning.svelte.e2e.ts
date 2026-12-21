@@ -169,7 +169,7 @@ test.describe('tickets by meaning', () => {
 			await page.getByRole('link', { name: 'By Meaning' }).click();
 			await page.getByLabel("Describe what you're looking for").fill('the printer is out of paper');
 			await page.getByRole('button', { name: 'Search', exact: true }).click();
-			const found = page.getByRole('list', { name: 'Tickets by meaning' }).getByRole('listitem');
+			const found = page.getByRole('list', { name: 'Tickets by Meaning' }).getByRole('listitem');
 			await expect(found).toHaveCount(3);
 			await expect(found.first()).toContainText(`Second floor ${stamp}`);
 			await expect(found.first()).toContainText('100%');
@@ -183,7 +183,7 @@ test.describe('tickets by meaning', () => {
 			await page.getByLabel("Describe what you're looking for").fill('my inbox is empty');
 			await page.getByRole('button', { name: 'Search', exact: true }).click();
 			const articles = page
-				.getByRole('list', { name: 'Articles by meaning' })
+				.getByRole('list', { name: 'Articles by Meaning' })
 				.getByRole('listitem');
 			await expect(articles.first()).toContainText(`Mail ${stamp}`);
 

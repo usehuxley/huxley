@@ -849,7 +849,7 @@ pub async fn announce(conn: &mut PgConnection, m: &Mapping, result: &SyncResult)
     Ok(())
 }
 
-/// A built-in source (the Huxley agent) that feeds assets record by record,
+/// A built-in source (the Huxley Agent) that feeds assets record by record,
 /// with the same matching and merging as a mapping rule (§6.10.4.7).
 #[derive(Debug, Clone)]
 pub struct SourceRule {

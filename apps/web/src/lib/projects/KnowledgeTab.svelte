@@ -493,7 +493,7 @@
 	</section>
 </div>
 
-<Dialog bind:open={newOpen} title="New page">
+<Dialog bind:open={newOpen} title="New Page">
 	<form
 		method="POST"
 		action="?/newPage"
@@ -523,7 +523,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={renameOpen} title="Rename page">
+<Dialog bind:open={renameOpen} title="Rename Page">
 	<form
 		method="POST"
 		action="?/renamePage"

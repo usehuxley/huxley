@@ -220,7 +220,7 @@
 	</Card>
 
 	{#if data.fields.length > 0}
-		<Card title="Custom fields">
+		<Card title="Custom Fields">
 			<form
 				method="POST"
 				action="?/fields"

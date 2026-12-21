@@ -10,7 +10,7 @@ import {
 	logExpense,
 	uploadReceipt
 } from '#lib/expenses/server.ts';
-import { addPart, closePart, partsFor } from '#lib/inventory/server.ts';
+import { addPart, buyPart, closePart, partsFor } from '#lib/inventory/server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const VIEWS = ['list', 'board', 'timeline', 'calendar'] as const;
@@ -114,6 +114,7 @@ const num = (form: FormData, key: string) => {
 
 export const actions: Actions = {
 	addPart: (event) => addPart(event, 'project', event.params.id),
+	buyPart: (event) => buyPart(event, 'project', event.params.id),
 	logExpense: (event) => logExpense(event, 'project', event.params.id),
 	uploadReceipt: (event) => uploadReceipt(event),
 	applyReading: (event) => applyReading(event),

@@ -33,7 +33,7 @@
 	</section>
 	{#if decided.length}
 		<section class="flex flex-col gap-4" aria-label="Decided recently">
-			<h2 class="text-lg font-semibold text-fg">Decided recently</h2>
+			<h2 class="text-lg font-semibold text-fg">Decided Recently</h2>
 			{#each decided as approval (approval.id)}
 				<ApprovalCard {approval} />
 			{/each}

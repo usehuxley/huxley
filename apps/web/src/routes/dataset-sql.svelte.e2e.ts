@@ -51,7 +51,7 @@ test.describe('datasets SQL console', () => {
 		const page = await signIn(browser);
 		await page.goto('/datasets');
 		await page.getByRole('main').getByRole('link', { name: 'SQL Console' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('SQL console');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('SQL Console');
 		// Typing before the page hydrates is undone when it does.
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		const query = page.getByLabel('SQL query');

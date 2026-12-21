@@ -24,12 +24,12 @@
 	}
 </script>
 
-<PageTitle title="Alignment reviews" />
+<PageTitle title="Alignment Reviews" />
 
 <div class="flex flex-col gap-5">
 	<div>
 		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">
-			Alignment reviews
+			Alignment Reviews
 		</h1>
 		<p class="mt-1 text-sm text-fg-subtle">
 			Clients checked against your standards. Start one from a client's advisory page.

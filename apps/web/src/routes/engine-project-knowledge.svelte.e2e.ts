@@ -55,7 +55,7 @@ test.describe('engine project knowledge', () => {
 		// New Page: the slug follows the title.
 		const list = page.getByRole('list', { name: 'Pages' });
 		await page.getByRole('button', { name: 'New Page' }).click();
-		let dialog = page.getByRole('dialog', { name: 'New page' });
+		let dialog = page.getByRole('dialog', { name: 'New Page' });
 		await dialog.getByLabel('Title').fill('Conventions');
 		await expect(dialog.getByLabel('Slug')).toHaveValue('conventions');
 		await dialog.getByRole('button', { name: 'Create' }).click();
@@ -75,7 +75,7 @@ test.describe('engine project knowledge', () => {
 
 		// A second page.
 		await page.getByRole('button', { name: 'New Page' }).click();
-		dialog = page.getByRole('dialog', { name: 'New page' });
+		dialog = page.getByRole('dialog', { name: 'New Page' });
 		await dialog.getByLabel('Title').fill('Glossary');
 		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(page).toHaveURL(/[?&]page=glossary/);
@@ -97,7 +97,7 @@ test.describe('engine project knowledge', () => {
 		await list.getByRole('link', { name: 'Conventions' }).click();
 		await expect(page).toHaveURL(/[?&]page=conventions/);
 		await page.getByRole('button', { name: 'Rename…' }).click();
-		dialog = page.getByRole('dialog', { name: 'Rename page' });
+		dialog = page.getByRole('dialog', { name: 'Rename Page' });
 		await dialog.getByLabel('Title').fill('House style');
 		await dialog.getByLabel('Slug').fill('house-style');
 		await dialog.getByRole('button', { name: 'Save' }).click();

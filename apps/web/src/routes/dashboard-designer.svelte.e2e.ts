@@ -59,7 +59,7 @@ test.describe('dashboard designer', () => {
 		await page.getByRole('button', { name: 'New Dashboard' }).click();
 		await expect(page.getByRole('region', { name: 'Dashboard designer' })).toBeVisible();
 		await page.getByRole('button', { name: 'Rename or describe the dashboard' }).click();
-		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		const rename = page.getByRole('dialog', { name: 'Name and Description' });
 		await rename.getByLabel('Name').fill(`Ops ${stamp}`);
 		await rename.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ops ${stamp}`);

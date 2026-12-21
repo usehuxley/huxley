@@ -50,7 +50,7 @@ test.describe('engine projects', () => {
 		// Add to Project… makes the project there and then.
 		await row.getByRole('button', { name: `Actions for ${name}` }).click();
 		await menu.getByRole('menuitem', { name: 'Add to Project…' }).click();
-		const drawer = page.getByRole('dialog', { name: 'Add to project' });
+		const drawer = page.getByRole('dialog', { name: 'Add to Project' });
 		await expect(drawer).toContainText(name);
 		const newProject = drawer.getByRole('button', { name: 'New Project…' });
 		if (await newProject.isVisible()) await newProject.click();

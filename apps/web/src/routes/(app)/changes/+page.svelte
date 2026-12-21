@@ -37,7 +37,7 @@
 
 	{#if data.calendar.freezes.length > 0 || data.canFreeze}
 		<Card
-			title="Freeze windows"
+			title="Freeze Windows"
 			description="No normal changes in these windows (emergencies can still go ahead)."
 		>
 			{#if data.calendar.freezes.length > 0}
@@ -88,7 +88,7 @@
 		</Card>
 	{/if}
 
-	<Card title="Planned changes">
+	<Card title="Planned Changes">
 		{#if byDay.length === 0}
 			<p class="text-sm text-fg-muted">No changes planned in the next four weeks.</p>
 		{:else}

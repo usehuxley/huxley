@@ -19,7 +19,7 @@ A few words you'll see everywhere on the service desk:
 - **Requester.** The contact at the client who raised the ticket.
 - **Queue.** Where a ticket waits to be picked up, such as *Helpdesk* or *Network*. Your administrator sets up the queues and who works each one.
 - **Assignee.** The person, the team, or both, who has the ticket now.
-- **Status.** Where the ticket is in its life: **New**, **In progress**, **Waiting on client**, **Waiting on third party**, **Resolved** or **Closed**.
+- **Status.** Where the ticket is in its life: **New**, **In Progress**, **Waiting on Client**, **Waiting on Third Party**, **Resolved** or **Closed**.
 - **Priority.** P1 (critical) to P4 (low). Huxley works it out from the ticket's **impact** (how many people or how much is affected) and **urgency** (how soon it matters). See [Priority](#priority).
 - **SLA.** The service level agreement: how soon the requester must get a first response, and how soon the ticket must be resolved. Huxley counts down both and warns you before a deadline. See [SLAs](#slas).
 - **Support tier.** The level of support a ticket is at, such as Tier 1 (helpdesk) or Tier 2 (engineers). Tickets move up a tier when they're escalated. See [Support tiers and escalation](#support-tiers-and-escalation).
@@ -134,7 +134,7 @@ Under a reply that was emailed you'll see who it was emailed to, or why sending 
 2. If you're resolving it, describe how under **Resolution**. A ticket can't be resolved without a resolution note.
 3. Click **Change Status**.
 
-While a ticket is **Waiting on client** or **Waiting on third party**, its resolution deadline is paused. Resolving it stops the clock, and reopening it starts the clock again.
+While a ticket is **Waiting on Client** or **Waiting on Third Party**, its resolution deadline is paused. Resolving it stops the clock, and reopening it starts the clock again.
 
 ### Change the assignee, queue, requester or priority
 
@@ -161,7 +161,7 @@ To time yourself instead, click **Timer** before you start. When you stop it, th
 
 The card lists each entry and the total. If the client has an [agreement](agreements.md), each entry shows how the agreement treats it, for example whether it's covered or billable. You can delete your own entries with the **×** next to them.
 
-**Time that isn't on a ticket.** **Home → My Time** shows your week, day by day, with your total and how much is billable. Log admin, meetings, training or travel there with **Log Time**, or use **Start Timer**. Under **Suggested from your tickets** you'll find time drafted for tickets you resolved without logging any (see [Auto-documentation](#auto-documentation)): check the minutes, choose a work type and click **Log It**, or **Dismiss** it.
+**Time that isn't on a ticket.** **Home → My Time** shows your week, day by day, with your total and how much is billable. Log admin, meetings, training or travel there with **Log Time**, or use **Start Timer**. Under **Suggested From Your Tickets** you'll find time drafted for tickets you resolved without logging any (see [Auto-documentation](#auto-documentation)): check the minutes, choose a work type and click **Log It**, or **Dismiss** it.
 
 Submitting your week for approval happens on **Timesheets**; see [Workforce](workforce.md).
 
@@ -312,7 +312,7 @@ The score adds up:
 | Tickets they've resolved in this queue in the last 90 days | 15 |
 | Tickets they've worked for this client in the last 180 days | 10 |
 
-- The skills needed are the ticket's own, its queue's and its type's (see [What work requires](workforce.md#what-work-requires)).
+- The skills needed are the ticket's own, its queue's and its type's (see [What work requires](workforce.md#what-work-requires)). With the Workforce module, the section shows what the ticket itself requires, and **Requirements** changes it.
 - Someone missing a required certification scores at most 30 and comes after everyone qualified.
 - The people considered are the queue's members or, for a ticket with no queue members, everyone who can work tickets there.
 - Without the [Workforce](workforce.md) module, skills and availability aren't weighed.
@@ -331,10 +331,10 @@ You can choose a priority yourself instead; see [Change the assignee, queue, req
 
 ## SLAs
 
-Each ticket gets two deadlines from its client's **SLA policy**, by priority:
+Each ticket gets two deadlines from its client's **SLA Policy**, by priority:
 
 - **First response:** your first reply to the requester meets it. This clock never pauses.
-- **Resolution:** resolving the ticket meets it. This clock pauses while the ticket is **Waiting on client** or **Waiting on third party**.
+- **Resolution:** resolving the ticket meets it. This clock pauses while the ticket is **Waiting on Client** or **Waiting on Third Party**.
 
 The **SLA** section of the side panel shows each deadline as **Due** (with how long is left), **Overdue**, **Met**, **Missed**, or **Paused while waiting**. A ticket's tab and list row show a countdown too.
 
@@ -370,7 +370,7 @@ When you resolve a ticket, Huxley can draft its paperwork for you:
 
 - **A resolution summary:** an internal note, "Resolution summary (AI draft): …", with the cause and the fix.
 - **A knowledge article**, when the fix would help others. It's drafted, tagged `ai-draft`, linked to the ticket and submitted for review in the [knowledge base](knowledge.md). It's only published once a reviewer approves it.
-- **Suggested time**, when you logged no time on the ticket. It waits under **Suggested from your tickets** on **Home → My Time** until you **Log It** or **Dismiss** it. Suggestions never count toward timesheets or billing until you log them.
+- **Suggested time**, when you logged no time on the ticket. It waits under **Suggested From Your Tickets** on **Home → My Time** until you **Log It** or **Dismiss** it. Suggestions never count toward timesheets or billing until you log them.
 
 ### Triage
 
@@ -380,12 +380,12 @@ With [AI triage](#ai-triage), tickets that clients raise by email or in the port
 
 Everything in this part is under **Settings**, in the **Service desk** group, unless it says otherwise. It needs permission to set up the service desk (`servicedesk:configure`), which the built-in **Owner** and **Admin** roles have.
 
-Several service desk features run as workflows from **built-in packs**: email, dispatch, notifications, search by meaning and the AI features. To use one, go to **Settings → Packs**, install it from **Built-in packs**, then switch on its workflows' triggers (they arrive switched off). See [Packs](packs.md).
+Several service desk features run as workflows from **built-in packs**: email, dispatch, notifications, search by meaning and the AI features. To use one, go to **Settings → Packs**, install it from **Built-In Packs**, then switch on its workflows' triggers (they arrive switched off). See [Packs](packs.md).
 
 ### Set up queues
 
 1. Go to **Settings → Service Queues**.
-2. In **New queue**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
+2. In **New Queue**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
 3. Choose how new tickets are assigned under **Dispatch** (see [Dispatch](#dispatch)).
 4. Tick its **Members**: the people and teams who work it.
 5. Click **Create Queue**.
@@ -433,7 +433,7 @@ Tickets use the tiers of the nearest organization at or above their own that has
 6. Tick **The default policy** if it should apply everywhere no other policy is chosen.
 7. Click **Save Policy**.
 
-**Choose a policy for a client.** Go to **Settings → Organizations**, open the organization, and under **SLA policy** choose the **Policy** and click **Save**. A policy chosen for an organization applies to the organizations below it too. An [agreement](agreements.md#sla) can also set a client's SLA; the nearest one wins, and an agreement wins over a policy set on the same organization. Where nothing is chosen, the default policy applies.
+**Choose a policy for a client.** Go to **Settings → Organizations**, open the organization, and under **SLA Policy** choose the **Policy** and click **Save**. A policy chosen for an organization applies to the organizations below it too. An [agreement](agreements.md#sla) can also set a client's SLA; the nearest one wins, and an agreement wins over a policy set on the same organization. Where nothing is chosen, the default policy applies.
 
 A ticket keeps the hours and holidays it was opened under (including holidays up to two years ahead), so changes to a policy only affect new tickets.
 
@@ -501,7 +501,7 @@ Mail sent to a service desk mailbox becomes new tickets and replies, and your te
 - **Strip quoted replies and signatures** (on by default).
 - **Sending replies:** see below.
 
-A mailbox's page shows its **Recent email**: what arrived and what became of it. **Archive Mailbox** stops it taking mail; its email and tickets stay.
+A mailbox's page shows its **Recent Email**: what arrived and what became of it. **Archive Mailbox** stops it taking mail; its email and tickets stay.
 
 **What happens to each email:**
 
@@ -542,13 +542,13 @@ Each does nothing until its variable or secret is set. Both packs' workflows are
 
 ### AI triage
 
-The **AI triage** built-in pack suggests a queue and priority for each ticket a client raises by email or in the portal, using your [AI provider](ai.md) and your queues' descriptions.
+The **AI Triage** built-in pack suggests a queue and priority for each ticket a client raises by email or in the portal, using your [AI provider](ai.md) and your queues' descriptions.
 
 **Set it up:** install the pack, publish *Triage new tickets with AI*, and give every queue a description of what it handles.
 
 **What it does:** it picks a queue (or none), a priority and, with the [Workforce](workforce.md) module, the skills the ticket needs, with a one-line reason. If nobody has changed the ticket yet, it applies them: the queue (only if the ticket has none), the priority, and the skills (as the ticket's own requirements, if it has none, so [Who should take it](#who-should-take-it) weighs them). Otherwise it only records its suggestion.
 
-To only record suggestions for an organization, turn off **Apply AI triage automatically** in its **Organization settings** (**Settings → Organizations**, then the organization).
+To only record suggestions for an organization, turn off **Apply AI triage automatically** in its **Organization Settings** (**Settings → Organizations**, then the organization).
 
 **Check how well it works** under **Settings → AI Triage**:
 
@@ -588,15 +588,15 @@ Huxley's ticket types are **Incident**, **Service request**, **Problem**, **Chan
 | Status | Category | Notes |
 |---|---|---|
 | New | `new` | Where tickets start |
-| In progress | `open` | |
-| Waiting on client | `pending` | Pauses the resolution clock |
-| Waiting on third party | `pending` | Pauses the resolution clock |
+| In Progress | `open` | |
+| Waiting on Client | `pending` | Pauses the resolution clock |
+| Waiting on Third Party | `pending` | Pauses the resolution clock |
 | Resolved | `resolved` | Needs a resolution note |
 | Closed | `closed` | |
 
 A status can require a resolution note or an assignee before a ticket enters it, and a type can limit which status may follow which. Moving a ticket to a resolved or closed status records when it was resolved; closing it records when it was closed; reopening clears both.
 
-**Numbers.** Tickets are numbered from one sequence across the instance, with the organization's **Ticket prefix** (**Settings → Organizations**, then the organization, under **Organization settings**; `T` by default), for example `ACME-1042`. A ticket keeps its number if the prefix changes later.
+**Numbers.** Tickets are numbered from one sequence across the instance, with the organization's **Ticket prefix** (**Settings → Organizations**, then the organization, under **Organization Settings**; `T` by default), for example `ACME-1042`. A ticket keeps its number if the prefix changes later.
 
 **Editing.** Edits send back the `version` they read. If the ticket changed in between, the edit is refused with `409` rather than overwriting the other change.
 

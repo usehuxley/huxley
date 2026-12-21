@@ -30,8 +30,8 @@
 
 	let { data, form }: Pick<PageProps, 'data' | 'form'> = $props();
 
-	// Agreements, the portal, health and actions are a client's; a provider
-	// has its users instead.
+	// The portal, health and actions are a client's; a provider has its users
+	// instead. Both have agreements.
 	let isClient = $derived(data.kind === 'client');
 	let noun = $derived(isClient ? 'Client' : 'Provider');
 	let listHref = $derived(isClient ? resolve('/(app)/clients') : resolve('/(app)/providers'));
@@ -190,7 +190,7 @@
 				{/if}
 				{#if data.health}<HealthCard health={data.health} />{/if}
 				<ActionsCard actions={data.actions} orgId={data.org.id} />
-				<Card title="Company details">
+				<Card title="Company Details">
 					<form
 						method="POST"
 						action="?/company"
@@ -522,13 +522,14 @@
 					products={data.products}
 					slaPolicies={data.slaPolicies}
 					canManage={data.canManageAgreements}
+					provider={!isClient}
 					errors={form && 'agreement' in form && form.agreement && 'errors' in form.agreement
 						? (form.agreement.errors ?? {})
 						: {}}
 				/>
 			{/if}
 			{#if value === 'compliance' && data.programs}
-				<Card title="Compliance programs">
+				<Card title="Compliance Programs">
 					{#snippet actions()}
 						<a
 							href="{resolve('/(app)/compliance/risks')}?org={data.org.id}"
@@ -570,7 +571,7 @@
 
 <Dialog
 	bind:open={addingContact}
-	title="Add contact"
+	title="Add Contact"
 	description="Their primary company is {data.org.name}."
 >
 	<form

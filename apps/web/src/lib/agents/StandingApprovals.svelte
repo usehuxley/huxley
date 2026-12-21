@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Standing approvals for the Huxley agent (§6.10.5.4): a person's passkey,
+	 * Standing approvals for the Huxley Agent (§6.10.5.4): a person's passkey,
 	 * ahead of time, lets this workflow's published version run scripts on
 	 * more devices or clients than the blast-radius guard allows without a
 	 * person present.
@@ -58,7 +58,7 @@
 
 <section class="flex flex-col gap-2" aria-label="Agent standing approvals">
 	<h3 class="text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">
-		Agent standing approvals
+		Agent Standing Approvals
 	</h3>
 	<p class="text-[13px] text-fg-muted">
 		Runs on more than 25 devices, or several clients, need a person's passkey. Scheduled and

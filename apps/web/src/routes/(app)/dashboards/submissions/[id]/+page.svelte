@@ -33,7 +33,7 @@
 		</h1>
 		{#if s.snapshot.description}<p class="text-fg-muted">{s.snapshot.description}</p>{/if}
 	</div>
-	<Card title="The request">
+	<Card title="The Request">
 		<dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
 			<dt class="text-fg-muted">Submitted by</dt>
 			<dd class="text-fg">

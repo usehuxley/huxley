@@ -16,7 +16,7 @@
 	>
 		<header class="flex items-center gap-2">
 			<Sparkles size={16} class="text-accent" />
-			<h3 class="text-sm font-semibold text-fg">What the AI makes of it</h3>
+			<h3 class="text-sm font-semibold text-fg">What the AI Makes of It</h3>
 			{#if asked.answer}
 				<span class="rounded-full border border-border bg-surface px-2 text-[11px] text-fg-muted">
 					{asked.answer.confidence} confidence

@@ -45,7 +45,7 @@ The **Status** card on **Settings → Git Sync** shows the **State**:
 - **Failing:** the last commit failed. **Problem** says why, for example an expired token or a protected branch. Huxley keeps retrying with growing pauses; saving the settings retries straight away.
 - **Paused:** **Syncing** is unticked.
 
-**Recent commits** links to each commit Huxley made. In pull request mode, **Pull request** links to the open one.
+**Recent Commits** links to each commit Huxley made. In pull request mode, **Pull request** links to the open one.
 
 ## Common tasks
 

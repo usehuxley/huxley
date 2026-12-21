@@ -1,4 +1,4 @@
-//! The Huxley agent's cryptography (design §6.10.3.8, ADR-120, ADR-123).
+//! The Huxley Agent's cryptography (design §6.10.3.8, ADR-120, ADR-123).
 //!
 //! Shared by the agent, the agent gateway, the worker and the `huxley` CLI,
 //! so every side builds and checks the same bytes.

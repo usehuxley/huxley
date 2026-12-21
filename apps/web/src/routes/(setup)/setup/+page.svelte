@@ -202,7 +202,7 @@
 			{/if}
 
 			{#if data.step === 'passkey'}
-				<h2 class="text-lg font-semibold text-fg">Add a passkey</h2>
+				<h2 class="text-lg font-semibold text-fg">Add a Passkey</h2>
 				{#if recoveryCodes}
 					<p class="mt-1 mb-4 text-sm text-fg-muted">
 						Your passkey is ready: Huxley asks for it every time you sign in with your password.
@@ -270,7 +270,7 @@
 					{/if}
 				{/if}
 			{:else if data.step === 'account'}
-				<h2 class="text-lg font-semibold text-fg">Your account</h2>
+				<h2 class="text-lg font-semibold text-fg">Your Account</h2>
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
 					You're signed in as {data.user.email}. Tell us your name, and replace the password you
 					were given with one only you know.
@@ -331,7 +331,7 @@
 					</div>
 				</form>
 			{:else if data.step === 'company' && data.company}
-				<h2 class="text-lg font-semibold text-fg">Your company</h2>
+				<h2 class="text-lg font-semibold text-fg">Your Company</h2>
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
 					The organization at the top of Huxley: your MSP, or the company that owns it. Clients go
 					below it.
@@ -410,7 +410,7 @@
 					</div>
 				</form>
 			{:else if data.step === 'packs' && data.builtin}
-				<h2 class="text-lg font-semibold text-fg">Built-in packs</h2>
+				<h2 class="text-lg font-semibold text-fg">Built-In Packs</h2>
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
 					Workflows and content that ship with Huxley, installed at your company. Their workflows
 					arrive in the System folder, published with their triggers off: switch them on when you're
@@ -453,7 +453,7 @@
 					</div>
 				</form>
 			{:else if data.step === 'registry' && data.registries}
-				<h2 class="text-lg font-semibold text-fg">From a registry</h2>
+				<h2 class="text-lg font-semibold text-fg">From a Registry</h2>
 				{#if data.registries.length === 0}
 					<p class="mt-1 mb-4 text-sm text-fg-muted">
 						Integrations (Microsoft 365, Slack, QuickBooks Online, Xero, ConnectWise Automate,

@@ -54,6 +54,7 @@
 	import TicketAssetsCard from '#lib/assets/TicketAssetsCard.svelte';
 	import ExpensesCard from '#lib/expenses/ExpensesCard.svelte';
 	import PartsCard from '#lib/inventory/PartsCard.svelte';
+	import RequirementsDialog from '#lib/workforce/RequirementsDialog.svelte';
 	import CsatCard from '#lib/tickets/CsatCard.svelte';
 	import SentimentCard from '#lib/tickets/SentimentCard.svelte';
 	import InsightCard from '#lib/tickets/InsightCard.svelte';
@@ -267,7 +268,7 @@
 	// Where the ticket is in its life, by status category.
 	const STAGES = [
 		{ key: 'new', label: 'New' },
-		{ key: 'open', label: 'In progress' },
+		{ key: 'open', label: 'In Progress' },
 		{ key: 'pending', label: 'Waiting' },
 		{ key: 'resolved', label: 'Resolved' },
 		{ key: 'closed', label: 'Closed' }
@@ -329,6 +330,7 @@
 	// ticket; read once, as navigating between tickets keeps this page.
 	let layout: TicketLayout = $state(normalize(untrack(() => data.layout)));
 	let customizing = $state(false);
+	let requiring = $state(false);
 	let saving: Promise<void> = Promise.resolve();
 	/** Shows `next` (the default when null) and saves it, one save at a time. */
 	function saveLayout(next: TicketLayout | null) {
@@ -358,7 +360,7 @@
 	let applies: Record<string, boolean> = $derived({
 		recommendations:
 			canWrite &&
-			data.recommendations.length > 0 &&
+			(data.recommendations.length > 0 || !!data.requirements) &&
 			ticket.statusCategory !== 'resolved' &&
 			ticket.statusCategory !== 'closed',
 		sla: !!ticket.slaPolicy,
@@ -855,6 +857,18 @@
 			{#if canWrite}<Button type="submit">Save</Button>{/if}
 		</form>
 	{:else if id === 'recommendations'}
+		{#if data.requirements}
+			<div class="flex items-start justify-between gap-2 text-xs text-fg-muted">
+				<span>
+					{data.requirements.current.length > 0
+						? `This ticket requires ${data.requirements.current
+								.map((r) => (r.certificationId ? r.name : `${r.name} (level ${r.minLevel})`))
+								.join(', ')}, on top of its queue and type.`
+						: 'Needs only what its queue and type require.'}
+				</span>
+				<Button size="sm" variant="ghost" onclick={() => (requiring = true)}>Requirements</Button>
+			</div>
+		{/if}
 		<ul class="flex flex-col gap-3" aria-label="Recommended people">
 			{#each data.recommendations as r (r.userId)}
 				<li class="flex flex-col gap-1">
@@ -1244,6 +1258,17 @@
 	{/if}
 {/snippet}
 
+{#if data.requirements}
+	<RequirementsDialog
+		bind:open={requiring}
+		title="What This Ticket Requires"
+		targetId={ticket.id}
+		current={data.requirements.current}
+		skills={data.requirements.skills}
+		certifications={data.requirements.certifications}
+	/>
+{/if}
+
 <Dialog bind:open={customizing} title="Customize Layout" size="wide">
 	<div class="flex flex-col gap-5">
 		<p class="text-sm text-fg-muted">
@@ -1274,7 +1299,7 @@
 	</div>
 </Dialog>
 
-<Dialog bind:open={editing} title="Edit ticket">
+<Dialog bind:open={editing} title="Edit Ticket">
 	<form
 		method="POST"
 		action="?/edit"

@@ -30,12 +30,12 @@
 	}
 </script>
 
-<PageTitle title="Business reviews" />
+<PageTitle title="Business Reviews" />
 
 <div class="flex flex-col gap-5">
 	<div>
 		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">
-			Business reviews
+			Business Reviews
 		</h1>
 		<p class="mt-1 text-sm text-fg-subtle">
 			QBRs, EBRs and security reviews. The cadence prepares them ahead of time; start one by hand

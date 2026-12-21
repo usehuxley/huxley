@@ -8,8 +8,8 @@
 
 	// Columns by what the status means, so custom statuses fall in place.
 	const COLUMNS = [
-		{ key: 'todo', label: 'To do', categories: ['new'] },
-		{ key: 'doing', label: 'In progress', categories: ['open'] },
+		{ key: 'todo', label: 'To Do', categories: ['new'] },
+		{ key: 'doing', label: 'In Progress', categories: ['open'] },
 		{ key: 'blocked', label: 'Blocked', categories: ['pending'] },
 		{ key: 'done', label: 'Done', categories: ['resolved', 'closed'] }
 	];

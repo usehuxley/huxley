@@ -18,7 +18,7 @@ This page shows you how to put your own name, logo and colours on Huxley: on the
 | **Brand name**, **Logo**, **Support email**, **Portal domain** | Your clients, in the portal and its emails | **Branding**, on any organization |
 | **Portal theme** | Your clients, in the portal | **Branding**, on any organization |
 
-All of them are in an organization's settings: **Settings → Organizations**, click the organization's name, then the **Organization settings** card.
+All of them are in an organization's settings: **Settings → Organizations**, click the organization's name, then the **Organization Settings** card.
 
 Without any branding, the staff app looks like Huxley, with the Huxley robot as its sign-in logo and tab icon, and the portal looks like Huxley with an indigo accent.
 
@@ -27,7 +27,7 @@ Without any branding, the staff app looks like Huxley, with the Huxley robot as 
 The **Platform branding** settings change what your own team sees. Clients never see them.
 
 1. Go to **Settings → Organizations** and click your top organization (your MSP).
-2. In the **Organization settings** card, find the **Platform branding** group.
+2. In the **Organization Settings** card, find the **Platform branding** group.
 3. Set any of these, clicking **Save** beside each one:
    - **Platform name**: replaces "Huxley" in browser tab titles and on the staff sign-in page. For example, "Acme Service Hub".
    - **Staff sign-in logo**: choose an image file. It's shown on the staff sign-in pages instead of the Huxley robot.
@@ -48,7 +48,7 @@ The Platform branding group only appears on the top organization, because it app
 The **Branding** settings change what your clients see in the [client portal](portal.md) and in the emails it sends: **Brand name**, **Logo**, **Support email**, **Portal theme** and **Portal domain**.
 
 1. Go to **Settings → Organizations** and click your top organization, to set the branding every client gets.
-2. In the **Organization settings** card, set the fields in the **Branding** group, clicking **Save** beside each one. For the **Portal theme**, click **Edit Theme**.
+2. In the **Organization Settings** card, set the fields in the **Branding** group, clicking **Save** beside each one. For the **Portal theme**, click **Edit Theme**.
 3. To stop clients changing a setting, tick **Lock** before you click **Save**.
 
 To give one client its own branding, open that client's organization and set the same fields there. Its values replace yours for that client and the organizations below it. See [Branding and domains](portal.md#branding-and-domains) for what each field does and how portal domains work.

@@ -149,7 +149,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={adding} title="Add a control">
+<Dialog bind:open={adding} title="Add a Control">
 	<form
 		id="control-form"
 		method="POST"

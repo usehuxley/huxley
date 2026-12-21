@@ -24,7 +24,7 @@ export const SIDEBAR_SECTIONS: readonly SectionInfo[] = [
 	{
 		id: 'recommendations',
 		label: 'Who Should Take It',
-		hint: 'Open tickets with suggestions, when you can change them'
+		hint: 'Open tickets with suggestions or skill requirements, when you can change them'
 	},
 	{ id: 'sla', label: 'SLA', hint: 'Tickets under an SLA' },
 	{ id: 'details', label: 'Details' },

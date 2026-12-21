@@ -45,7 +45,7 @@
 		{/if}
 	</div>
 
-	<Card title="Recent email" description="What arrived, and what became of it.">
+	<Card title="Recent Email" description="What arrived, and what became of it.">
 		{#if data.emails.length === 0}
 			<p class="text-sm text-fg-muted">Nothing yet.</p>
 		{:else}

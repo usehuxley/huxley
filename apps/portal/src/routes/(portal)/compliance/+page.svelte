@@ -13,7 +13,7 @@
 	<h1 class="text-2xl font-semibold text-fg">Compliance</h1>
 	{#if data.risks.some((r) => r.status === 'requested')}
 		<Card
-			title="Risks for you to decide"
+			title="Risks for You to Decide"
 			description="Your IT provider recommends fixing these. If you choose not to for now, accepting records that it's your decision."
 		>
 			<ul class="flex flex-col divide-y divide-border" aria-label="Risks to decide">
@@ -60,7 +60,7 @@
 		</Card>
 	{/if}
 	{#if data.risks.some((r) => r.status === 'accepted')}
-		<Card title="Risks you've accepted">
+		<Card title="Risks You've Accepted">
 			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Accepted risks">
 				{#each data.risks.filter((r) => r.status === 'accepted') as r (r.id)}
 					<li class="py-2">
@@ -75,7 +75,7 @@
 	{/if}
 	{#if data.requests.length > 0}
 		<Card
-			title="Evidence you're asked for"
+			title="Evidence You're Asked For"
 			description="Your IT provider needs these to show your compliance."
 		>
 			<ul class="flex flex-col divide-y divide-border" aria-label="Evidence requests">

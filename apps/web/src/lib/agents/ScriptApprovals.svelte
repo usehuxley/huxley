@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * A script version's approvals for the Huxley agent (§6.10.3.3): who
+	 * A script version's approvals for the Huxley Agent (§6.10.3.3): who
 	 * approved this exact version, how many the policy asks for, and an
 	 * Approve button that signs with the approver's passkey and ML-DSA-87
 	 * key in one touch.
@@ -73,6 +73,12 @@
 	<p class="font-mono text-[11.5px] break-all text-fg-subtle" title="SHA-384 of the source">
 		source {approvals.statement.sourceSha384}
 	</p>
+	{#if approvals.statement.secrets?.length}
+		<p class="text-[13px] text-fg-muted">
+			Approving it lets runs fill these secrets from the vault:
+			<span class="font-mono text-fg">{approvals.statement.secrets.join(', ')}</span>
+		</p>
+	{/if}
 	{#if canApprove && !mine}
 		{#if !approvals.me}
 			<p class="text-[13px] text-fg-muted">

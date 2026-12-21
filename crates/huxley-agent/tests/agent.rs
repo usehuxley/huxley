@@ -884,6 +884,7 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
                     parameters: serde_json::json!({}),
                     timeout_secs: None,
                     expires_in_minutes: None,
+                    secrets: std::collections::BTreeMap::new(),
                     confirmation: None,
                 },
                 None,
@@ -1392,6 +1393,7 @@ async fn an_adhoc_run_is_approved_with_a_passkey_and_runs() {
         device_ids: vec![device],
         timeout_secs: None,
         expires_in_minutes: None,
+        secrets: None,
     };
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     let run = adhoc::create(&mut tx, &ctx, &new_run("Say who approved"))

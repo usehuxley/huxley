@@ -101,7 +101,7 @@ What's submitted is the dashboard as it is now; later changes aren't included. W
 
 ### Review a submitted dashboard
 
-If you manage dashboards, submissions waiting for you appear under **Waiting for your approval** at the top of **Engine → Dashboards**.
+If you manage dashboards, submissions waiting for you appear under **Waiting for Your Approval** at the top of **Engine → Dashboards**.
 
 1. Click the dashboard's name. The review page shows it as submitted, with your own numbers.
 2. Click **Approve and Publish** to share it with the chosen audience, or write a **Comment** and click **Send Back**. A comment is required to send it back.
@@ -159,7 +159,9 @@ You can also place widgets on the Home page, on client pages and on the client p
 
 - **Home page:** click **Add Widgets to the Home Page** (or **Edit Home Widgets**) on the Home page. Everyone whose home organization is there or below sees them, each widget with their own numbers. There's one layout per organization, not one per person.
 - **Client pages:** click **Add Widgets to Client Pages** (or **Edit Client Widgets**) on a client's **Overview**. Each client's page shows the layout, each widget limited to that client and to what the viewer may see.
-- **The client portal:** a layout for the portal's home page, shown to client admins with their own company's numbers. Only library widgets marked **May show in the client portal** can be placed, plus text. See [Client portal](portal.md#reports).
+- **The client portal:** a layout for the portal's home page, shown to client admins with their own company's numbers. Only library widgets marked **May show in the client portal** can be placed, plus text. Open it from **Engine → Widgets → Portal Home Widgets**, or for one organization from **Settings → Organizations**, opening the organization and clicking **Edit Portal Home Widgets** in the **Portal Home Page** card. See [Client portal](portal.md#reports).
+
+**Engine → Widgets** also has **Home Page Widgets**, which opens the Home page layout of your top organization.
 
 <Screenshot alt="The Home page with three widgets placed above the ticket counters, and the Edit Home Widgets button" />
 
