@@ -38,6 +38,22 @@ Huxley comes with these dashboards. **Sales**, **Expenses** and **Finance** appe
 
 To change a built-in dashboard for yourself, click **Copy to Change It** to make a personal copy.
 
+#### Customize a built-in dashboard for an organization
+
+If you manage dashboards (`dashboard:manage`) at a provider or client, you can change a built-in dashboard for that organization and the organizations below it, without changing it for anyone else:
+
+1. Open the built-in dashboard and click **Customize for an Organization**.
+2. Pick the **Organization** and click **Customize**. Huxley copies the version that organization sees now and opens it in the dashboard designer.
+3. Change it, then click **Save Draft** and **Publish v…**.
+
+From then on, everyone at that organization and below sees its version instead of the built-in, unless an organization below has its own. That includes links, the **Email Regularly** schedules and workflows that send the dashboard. Its page says whose version it is, and the built-in's page lists the organizations with their own version. In **Engine → Dashboards**, each one shows **Customized for** and the organization's name.
+
+When Huxley ships a newer version of a built-in dashboard, it updates the built-in but not your organization's version. Your version then shows **A newer built-in version is available**. To take the newer version, or to go back to the built-in for any reason, open your version, click **Edit**, and choose **Reset to Built-In** from the menu. Your organization's version is removed and the organizations it covered see the version above them again.
+
+Your organization's version isn't exported in packs or Git sync. To share it, click **Copy** to make a dashboard of its own.
+
+At the top organization there's no separate version: people who manage dashboards there edit the built-in itself, for everyone who has no version of their own.
+
 ## Download and email
 
 **Download** a dashboard as it looks now, for the range and organization you picked:

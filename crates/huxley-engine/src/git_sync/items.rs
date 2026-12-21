@@ -425,7 +425,10 @@ async fn reports(
 
 /// Shared dashboards (ADR-134): their published versions, in their folders
 /// (personal ones stay out of the repository, and built-in ones unless
-/// system items are included, like built-in packs' items).
+/// system items are included, like built-in packs' items). An
+/// organization's own version of a built-in dashboard (sc-170) never goes:
+/// it's a change to the built-in for that organization, not a dashboard of
+/// its own, and it can't be installed anywhere else as one.
 async fn dashboards(
     conn: &mut PgConnection,
     c: &Scope<'_>,
@@ -435,7 +438,7 @@ async fn dashboards(
     let rows: Vec<(Uuid, String, Option<Uuid>, i32)> = sqlx::query_as(
         "SELECT id, key, folder_id, current_version FROM dashboards \
           WHERE org_id = $1 AND owner_user_id IS NULL AND current_version IS NOT NULL \
-            AND ($2 OR (builtin IS NULL AND NOT system)) ORDER BY key",
+            AND override_of IS NULL AND ($2 OR (builtin IS NULL AND NOT system)) ORDER BY key",
     )
     .bind(c.org_id)
     .bind(c.include_system)

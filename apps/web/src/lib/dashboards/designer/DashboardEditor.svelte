@@ -258,6 +258,12 @@
 				<Badge tone="neutral">Built-In</Badge>
 				{#if dashboard.builtinChanged}<Badge tone="warning">Changed From Built-In</Badge>{/if}
 			{/if}
+			{#if dashboard.customized}
+				<Badge tone="neutral">Customized for {dashboard.orgName ?? 'an organization'}</Badge>
+				{#if dashboard.builtinUpdate}
+					<Badge tone="warning">Newer built-in version available</Badge>
+				{/if}
+			{/if}
 			{#if dashboard.portal}<Badge tone="info">In the client portal</Badge>{/if}
 			{#if dashboard.currentVersion}
 				<Badge tone="success">Version {dashboard.currentVersion} published</Badge>
@@ -299,8 +305,9 @@
 			/>
 		{/snippet}
 		{#snippet menu(close: () => void)}
-			{#if dashboard.builtin}
-				<!-- Built-in dashboards can't be deleted: they go back to what Huxley ships. -->
+			{#if dashboard.builtin || dashboard.customized}
+				<!-- Built-in dashboards can't be deleted: they go back to what Huxley ships,
+				     and an organization's own version is removed. -->
 				<button
 					type="button"
 					class={menuButton()}
@@ -492,13 +499,21 @@
 	</form>
 </Dialog>
 
-<Dialog bind:open={resetOpen} title="Reset to the built-in dashboard?">
+<Dialog bind:open={resetOpen} title="Reset to the Built-In Dashboard?">
 	<form method="POST" action="?/reset" use:enhance class="flex flex-col gap-4">
-		<p class="text-sm text-fg-muted">
-			What Huxley ships for {dashboard.name} is published as the next version, with its name and description,
-			for everyone who sees it. Earlier versions stay in its history, and its widgets are left as they
-			are (reset each from Widgets).
-		</p>
+		{#if dashboard.customized}
+			<p class="text-sm text-fg-muted">
+				{dashboard.orgName ?? 'This organization'}'s own version of {dashboard.name} is removed, with
+				its versions. People there and below see the version above them again: the built-in, or an organization's
+				above theirs.
+			</p>
+		{:else}
+			<p class="text-sm text-fg-muted">
+				What Huxley ships for {dashboard.name} is published as the next version, with its name and description,
+				for everyone who sees it. Earlier versions stay in its history, and its widgets are left as they
+				are (reset each from Widgets).
+			</p>
+		{/if}
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (resetOpen = false)}>Cancel</Button>
 			<Button type="submit" variant="primary">Reset</Button>

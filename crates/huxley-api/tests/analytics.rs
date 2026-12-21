@@ -1119,3 +1119,264 @@ async fn built_in_dashboards_are_designer_dashboards_at_the_root() {
     assert_eq!(csat_after["spec"], csat["spec"]);
     assert_eq!(csat_after["builtinChanged"], false);
 }
+
+/// The id of the dashboard `cookie` gets for `uri`.
+async fn id_at(app: &axum::Router, cookie: &str, uri: &str) -> String {
+    let (status, got) = call(app, cookie, "GET", uri, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{uri}: {got}");
+    got["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // made, seen, kept apart, flagged, reset
+async fn organizations_have_their_own_versions_of_built_in_dashboards() {
+    let Some(db) = isolated("dashboards_overrides").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let app = app_for(&pools);
+    let root = ensure_root(&pools).await;
+    let provider = org(&pools, root, huxley_orgs::OrgKind::Provider, "Msp").await;
+    let acme = org(&pools, provider, huxley_orgs::OrgKind::Client, "Acme").await;
+    let beta = org(&pools, provider, huxley_orgs::OrgKind::Client, "Beta").await;
+    let owner = login(&app, &user(&pools, None).await.1).await;
+    let lead = login(&app, &user(&pools, Some(("admin", provider))).await.1).await;
+    let acme_admin = login(&app, &user(&pools, Some(("admin", acme))).await.1).await;
+    let beta_tech = login(&app, &user(&pools, Some(("technician", beta))).await.1).await;
+
+    let (_, all) = call(&app, &owner, "GET", "/api/v1/dashboards", Value::Null).await;
+    let builtin = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["builtinKey"] == "service-desk")
+        .unwrap_or_else(|| panic!("{all}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // The provider's lead gives the provider its own version.
+    let (status, made) = call(
+        &app,
+        &lead,
+        "POST",
+        "/api/v1/dashboards/service-desk/overrides",
+        json!({ "orgId": provider }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let mine = made["id"].as_str().unwrap().to_owned();
+    assert_ne!(mine, builtin);
+    assert_eq!(made["customized"], true);
+    assert_eq!(made["builtin"], false);
+    assert_eq!(made["builtinKey"], "service-desk");
+    assert_eq!(made["builtinUpdate"], false);
+    assert_eq!(made["orgId"], provider.to_string().as_str());
+    assert_eq!(made["system"], true, "kept with the built-ins: {made}");
+    assert!(made["draft"].is_object(), "the lead changes it: {made}");
+    // Not twice, not at the root, and not by those who don't manage there.
+    for (who, at, expect) in [
+        (&lead, provider, StatusCode::CONFLICT),
+        (&owner, root, StatusCode::CONFLICT),
+        (&beta_tech, beta, StatusCode::FORBIDDEN),
+    ] {
+        let (status, body) = call(
+            &app,
+            who,
+            "POST",
+            &format!("/api/v1/dashboards/{builtin}/overrides"),
+            json!({ "orgId": at }),
+        )
+        .await;
+        assert_eq!(status, expect, "{body}");
+    }
+
+    // The lead changes it: one cell, version 2.
+    let mut spec = made["spec"].clone();
+    spec["cells"].as_array_mut().unwrap().truncate(1);
+    let (status, _) = call(
+        &app,
+        &lead,
+        "PUT",
+        &format!("/api/v1/dashboards/{mine}/draft"),
+        json!({ "revision": made["revision"], "spec": spec }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, published) = call(
+        &app,
+        &lead,
+        "POST",
+        &format!("/api/v1/dashboards/{mine}/publish"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+
+    // By key, each sees the nearest version at or above them.
+    let sd = "/api/v1/dashboards/service-desk";
+    assert_eq!(id_at(&app, &lead, sd).await, mine);
+    assert_eq!(id_at(&app, &beta_tech, sd).await, mine);
+    assert_eq!(id_at(&app, &owner, sd).await, builtin);
+    assert_eq!(
+        id_at(&app, &owner, &format!("{sd}?orgId={beta}")).await,
+        mine
+    );
+    let (_, view) = call(&app, &beta_tech, "GET", &format!("{sd}/view"), Value::Null).await;
+    assert_eq!(view["dashboard"]["id"], mine.as_str());
+    assert_eq!(view["cells"].as_array().unwrap().len(), 1, "{view}");
+    // The provider's version is the one listed below it; the root's own
+    // list shows the built-in, and every version when asked.
+    let listed = |all: &Value| -> Vec<String> {
+        all.as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["builtinKey"] == "service-desk")
+            .map(|d| d["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (_, list) = call(&app, &beta_tech, "GET", "/api/v1/dashboards", Value::Null).await;
+    assert_eq!(listed(&list), vec![mine.clone()]);
+    let (_, list) = call(&app, &owner, "GET", "/api/v1/dashboards", Value::Null).await;
+    assert_eq!(listed(&list), vec![builtin.clone()]);
+    let (_, list) = call(
+        &app,
+        &owner,
+        "GET",
+        "/api/v1/dashboards?includeOverrides=true",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(listed(&list).len(), 2, "{list}");
+    // The beta technician can open it (it shows for them), not change it.
+    let (status, theirs) = call(
+        &app,
+        &beta_tech,
+        "GET",
+        &format!("/api/v1/dashboards/{mine}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{theirs}");
+    assert!(theirs["draft"].is_null());
+
+    // Acme has its own too: Beta still sees the provider's.
+    let (status, acme_own) = call(
+        &app,
+        &acme_admin,
+        "POST",
+        "/api/v1/dashboards/service-desk/overrides",
+        json!({ "orgId": acme }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{acme_own}");
+    assert_eq!(
+        acme_own["spec"]["cells"].as_array().unwrap().len(),
+        1,
+        "copied from the provider's: {acme_own}"
+    );
+    let acme_id = acme_own["id"].as_str().unwrap().to_owned();
+    assert_eq!(id_at(&app, &acme_admin, sd).await, acme_id);
+    assert_eq!(id_at(&app, &beta_tech, sd).await, mine);
+    // Beta's technician doesn't see Acme's (it isn't above them).
+    let (status, _) = call(
+        &app,
+        &beta_tech,
+        "GET",
+        &format!("/api/v1/dashboards/{acme_id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // The built-in lists the versions you can see.
+    let (_, full) = call(
+        &app,
+        &owner,
+        "GET",
+        &format!("/api/v1/dashboards/{builtin}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(full["overrides"].as_array().unwrap().len(), 2, "{full}");
+
+    // A workflow at Acme sending `service-desk` gets Acme's.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let found = huxley_analytics::builtin::effective(&mut tx, "service-desk", acme)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.id, acme_id);
+    // In the portal, the nearest version decides: the root's is in the
+    // portal, the provider's isn't, so Beta's portal doesn't show it.
+    sqlx::query("UPDATE dashboards SET portal = true WHERE builtin = 'service-desk'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let shown = |all: Vec<huxley_analytics::dashboards::Dashboard>| {
+        all.iter()
+            .any(|d| d.builtin_key.as_deref() == Some("service-desk"))
+    };
+    let portal = huxley_analytics::dashboards::for_portal(&mut tx, beta)
+        .await
+        .unwrap();
+    assert!(!shown(portal));
+    // Huxley ships something newer than the provider's was made from.
+    sqlx::query("UPDATE dashboards SET builtin_spec = '{}'::jsonb WHERE id = $1")
+        .bind(mine.parse::<Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, flagged) = call(&app, &lead, "GET", sd, Value::Null).await;
+    assert_eq!(flagged["builtinUpdate"], true, "{flagged}");
+    // Huxley's updates leave versions alone.
+    huxley_api::builtin_dashboards::ensure(&pools.app)
+        .await
+        .unwrap();
+    let (_, kept) = call(&app, &lead, "GET", sd, Value::Null).await;
+    assert_eq!(kept["currentVersion"], 2, "{kept}");
+
+    // Not deleted: reset, and the one above shows again.
+    let (status, _) = call(
+        &app,
+        &lead,
+        "DELETE",
+        &format!("/api/v1/dashboards/{mine}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, after) = call(
+        &app,
+        &lead,
+        "POST",
+        &format!("/api/v1/dashboards/{mine}/reset"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(after["id"], builtin.as_str());
+    assert_eq!(id_at(&app, &beta_tech, sd).await, builtin);
+    assert_eq!(id_at(&app, &acme_admin, sd).await, acme_id);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    assert!(shown(
+        huxley_analytics::dashboards::for_portal(&mut tx, beta)
+            .await
+            .unwrap()
+    ));
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE action LIKE 'dashboard.override%' ORDER BY id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        actions,
+        [
+            "dashboard.override_created",
+            "dashboard.override_created",
+            "dashboard.override_reset"
+        ]
+    );
+}

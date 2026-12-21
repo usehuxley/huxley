@@ -1849,6 +1849,14 @@ pub async fn export(
         if d.org_id != Some(request.org_id) || d.owner_user_id.is_some() {
             return Err(elsewhere("dashboard"));
         }
+        // An organization's own version of a built-in dashboard (sc-170)
+        // stays where it is: every installation has the built-in.
+        if d.customized {
+            return Err(InstallError::Content(format!(
+                "{} is this organization's version of a built-in dashboard: packs don't carry those (copy it to make a dashboard of its own)",
+                d.name
+            )));
+        }
         let key = d.key.clone().unwrap_or_default();
         let tags = tag_names(&mut *conn, huxley_entity::DASHBOARD, *id).await?;
         let file = json!({ "name": d.name, "description": d.description, "tags": tags,
