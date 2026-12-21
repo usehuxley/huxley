@@ -234,7 +234,7 @@
 		{@render answering()}
 
 		{#if conversation.pending.length && !live}
-			<Card title="Waiting for your approval">
+			<Card title="Waiting for Your Approval">
 				<form
 					method="POST"
 					action={actions.decide}

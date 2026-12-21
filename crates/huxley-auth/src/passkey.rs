@@ -573,7 +573,7 @@ impl AuthService {
     }
 }
 
-/// A passkey's public key in the form the Huxley agent's own assertion
+/// A passkey's public key in the form the Huxley Agent's own assertion
 /// verifier takes (design §6.10.3.3): the agent checks approvals offline
 /// and doesn't link webauthn-rs.
 #[derive(Debug, Clone, PartialEq, Eq)]

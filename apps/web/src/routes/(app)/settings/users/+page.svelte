@@ -108,7 +108,7 @@
 	{/if}
 </section>
 
-<Dialog bind:open title="Add user" description="They can sign in with email and password.">
+<Dialog bind:open title="Add User" description="They can sign in with email and password.">
 	<form method="POST" action="?/create" use:enhance={onCreate} class="flex flex-col gap-4">
 		{#if dialogError}
 			<p

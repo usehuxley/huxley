@@ -39,11 +39,22 @@ export const load: PageServerLoad = async (event) => {
 		? ((await client.GET('/api/v1/assistant/conversations/{id}', { params: { path: { id } } }))
 				.data ?? null)
 		: null;
+	const orgId = recordOrg ?? event.url.searchParams.get('org') ?? orgs.data?.[0]?.id ?? '';
+	// Whether an AI provider answers where the chat works: the open
+	// conversation's organization, or where a new one would start.
+	const answeringOrg = conversation?.orgId ?? orgId;
+	const availability = answeringOrg
+		? await client.GET('/api/v1/assistant/availability', {
+				params: { query: { orgId: answeringOrg } }
+			})
+		: null;
 	return {
 		conversations: list.data ?? [],
 		conversation,
 		context,
-		orgId: recordOrg ?? event.url.searchParams.get('org') ?? orgs.data?.[0]?.id ?? ''
+		orgId,
+		// Unknown (no organization, or the check failed): let the chat say.
+		provider: availability?.data?.provider ?? true
 	};
 };
 

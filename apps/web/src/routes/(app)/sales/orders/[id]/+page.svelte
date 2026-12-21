@@ -110,15 +110,15 @@
 			<div class="flex flex-wrap gap-2">
 				{#if open && stocked && data.can.stock}{@render act(
 						'allocate',
-						'Set aside stock',
+						'Set Aside Stock',
 						Boxes
 					)}{/if}
 				{#if open && stocked && data.can.buy}{@render act(
 						'purchase',
-						'Order what’s short',
+						'Order What’s Short',
 						ShoppingCart
 					)}{/if}
-				{#if open}{@render act('fulfil', 'Deliver what’s ready', PackageCheck, 'primary')}{/if}
+				{#if open}{@render act('fulfil', 'Deliver What’s Ready', PackageCheck, 'primary')}{/if}
 				{#if open && recurring && !o.agreementId && data.can.agreement}
 					<Button onclick={() => (agreementOpen = true)}>
 						<FileSignature size={16} /> Make the Agreement
@@ -200,7 +200,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={agreementOpen} title="Make the agreement">
+<Dialog bind:open={agreementOpen} title="Make the Agreement">
 	<form
 		id="agreement-form"
 		method="POST"
@@ -231,7 +231,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={projectOpen} title="Start a project">
+<Dialog bind:open={projectOpen} title="Start a Project">
 	<form
 		id="project-form"
 		method="POST"

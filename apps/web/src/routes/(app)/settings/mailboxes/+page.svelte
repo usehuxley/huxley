@@ -63,7 +63,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open={adding} title="New mailbox">
+<Dialog bind:open={adding} title="New Mailbox">
 	<form method="POST" action="?/create" class="flex flex-col gap-4" use:enhance>
 		{#if form?.message}<p role="alert" class="text-sm text-danger">{form.message}</p>{/if}
 		{#if data.providers.length > 1}

@@ -21,7 +21,7 @@ async function getWithToken(path: string, token: string): Promise<number> {
 	return res.status();
 }
 
-test.describe('API tokens', () => {
+test.describe('API Tokens', () => {
 	test.skip(!email || !password || !apiUrl, 'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL');
 
 	test('a personal token works from a script until revoked', async ({ page }) => {

@@ -44,12 +44,12 @@
 		};
 </script>
 
-<PageTitle title="Git sync · Settings" />
+<PageTitle title="Git Sync · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header class="flex flex-wrap items-end justify-between gap-4">
 		<div>
-			<h2 class="text-xl font-semibold text-fg">Git sync</h2>
+			<h2 class="text-xl font-semibold text-fg">Git Sync</h2>
 			<p class="mt-1 text-sm text-fg-muted">
 				Commit what this organization publishes to a Git repository on GitHub, GitLab, Gitea,
 				Forgejo, Bitbucket or Azure DevOps: workflows (as
@@ -216,7 +216,7 @@
 	</Card>
 
 	{#if c}
-		<Card title="Recent commits">
+		<Card title="Recent Commits">
 			{#if data.log.length === 0}
 				<p class="text-sm text-fg-muted">Nothing committed yet.</p>
 			{:else}

@@ -32,7 +32,7 @@ Type part of the name, or the start of the SKU, into **Search the catalog**. Nar
    - **Name** and **SKU**. The SKU must be unique within its organization (ignoring case) and may use letters, digits, dots, dashes, slashes and underscores.
    - **Kind**: **Product** (something physical you might stock), **Service** (work or a subscription) or **Bundle**.
    - **Organization**, if you keep catalogs for more than one.
-   - **Category**, **Vendor** and **Manufacturer part number** (all optional). Pick the **Vendor** from your [vendors directory](vendors.md): **Reorder Low Stock** and **Order what's short** buy the product from that vendor. Picking one needs **see vendors** (`vendor:read`) too. If the vendor isn't listed, add it under **Business → Vendors** first.
+   - **Category**, **Vendor** and **Manufacturer part number** (all optional). Pick the **Vendor** from your [vendors directory](vendors.md): **Reorder Low Stock** and **Order What's Short** buy the product from that vendor. Picking one needs **see vendors** (`vendor:read`) too. If the vendor isn't listed, add it under **Business → Vendors** first.
    - **Unit**: what one of it is, such as `each`, `hour`, `month`, `user` or `device`.
    - **Cost** and **Price**, and the **Currency** (three letters, `USD` by default).
    - **Billing**: **One time**, **Monthly**, **Quarterly** or **Annual**.
@@ -48,7 +48,7 @@ Before vendors were picked from the directory, the vendor was typed as text. Whe
 - The list shows **Unmatched vendor:** and the old text under the product's name.
 - Opening the product shows **Unmatched vendor: … — pick one under Vendor**. Pick the vendor and click **Save**, or click **Dismiss** and **Save** to drop the old text without picking one.
 
-Until it has a vendor, a product isn't reordered or bought automatically. **Reorder Low Stock** and **Order what's short** list it instead, so it isn't missed.
+Until it has a vendor, a product isn't reordered or bought automatically. **Reorder Low Stock** and **Order What's Short** list it instead, so it isn't missed.
 
 ## Make a bundle
 

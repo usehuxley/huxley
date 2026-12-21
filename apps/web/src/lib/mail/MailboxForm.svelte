@@ -58,7 +58,7 @@
 		label="What it's for"
 		for="mb-purpose"
 		class="sm:col-span-2"
-		hint="A sales mailbox is an address to BCC (or a synced mailbox): with the Sales email logging pack, its messages are filed on the contacts and leads they're to or from."
+		hint="A sales mailbox is an address to BCC (or a synced mailbox): with the Sales email logging pack, its messages are filed on the contacts and leads they're to or from (a contact's on their client's open opportunity)."
 	>
 		<Select
 			id="mb-purpose"

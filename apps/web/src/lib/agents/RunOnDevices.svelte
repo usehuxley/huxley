@@ -2,7 +2,9 @@
 	/**
 	 * Runs the approved script version on devices (agent:run): pick devices,
 	 * fill in the parameters (checked against the approved schema, on the
-	 * server and again on each device), and see the recent runs.
+	 * server and again on each device), choose the vault item for each of
+	 * the version's secrets (sealed to each device by the server), and see
+	 * the recent runs.
 	 */
 	import { invalidateAll } from '$app/navigation';
 	import { Badge, Button, FormRenderer, toast } from '@usehuxley/ui';
@@ -14,16 +16,35 @@
 	let {
 		version,
 		parameters,
+		secrets = [],
+		vaultItems = [],
+		providerOrgId = null,
 		devices,
 		runs,
 		approved
 	}: {
 		version: number;
 		parameters: unknown;
+		/** The version's secret slots. */
+		secrets?: { name: string; description?: string | null }[];
+		/** Vault items with a secret that the person can see. */
+		vaultItems?: { id: string; name: string; orgId: string; orgName: string }[];
+		providerOrgId?: string | null;
 		devices: { id: string; hostname: string; os: string; orgId: string }[];
 		runs: Task[];
 		approved: boolean;
 	} = $props();
+	// The vault item filling each secret, by slot name.
+	let filled = $state<Record<string, string>>({});
+	// Items each chosen device may receive: its own client's, or the
+	// provider's (the server checks this per device too).
+	let usable = $derived.by(() => {
+		const orgs = new Set(devices.filter((d) => chosen.includes(d.id)).map((d) => d.orgId));
+		return vaultItems.filter(
+			(i) => i.orgId === providerOrgId || orgs.size === 0 || (orgs.size === 1 && orgs.has(i.orgId))
+		);
+	});
+	let missing = $derived(secrets.filter((s) => !filled[s.name]).map((s) => s.name));
 
 	let values = $state<Record<string, unknown>>({});
 	let chosen = $state<string[]>([]);
@@ -39,7 +60,15 @@
 		busy = true;
 		message = '';
 		const base = window.location.pathname;
-		const request = { version, deviceIds: chosen, parameters: values, timeoutSecs: timeout };
+		const request = {
+			version,
+			deviceIds: chosen,
+			parameters: values,
+			timeoutSecs: timeout,
+			...(secrets.length
+				? { secrets: Object.fromEntries(secrets.map((s) => [s.name, filled[s.name]])) }
+				: {})
+		};
 		try {
 			const check = await postJson<{ statement: string; challenge: string; reason: string } | null>(
 				`${base}/run/confirm`,
@@ -112,6 +141,36 @@
 				{/each}
 			</fieldset>
 			<FormRenderer schema={parameters} bind:values idPrefix="run-param" />
+			{#if secrets.length}
+				<fieldset class="flex flex-col gap-2 text-[13px]">
+					<legend class="mb-1 font-semibold text-fg">Secrets</legend>
+					{#each secrets as slot (slot.name)}
+						<label class="flex flex-col gap-1">
+							<span class="font-mono text-fg">{slot.name}</span>
+							{#if slot.description}<span class="text-fg-subtle">{slot.description}</span>{/if}
+							<select
+								bind:value={filled[slot.name]}
+								aria-label="Vault item for {slot.name}"
+								class="rounded-control border border-border-strong bg-surface px-2 py-1.5 text-fg"
+							>
+								<option value={undefined}>Choose a vault item…</option>
+								{#each usable as item (item.id)}
+									<option value={item.id}>{item.name} · {item.orgName}</option>
+								{/each}
+							</select>
+						</label>
+					{/each}
+					{#if vaultItems.length === 0}
+						<p class="text-fg-subtle">
+							No vault items you can see. Add one in the Vault, or ask for access to it.
+						</p>
+					{/if}
+					<p class="text-[12px] text-fg-subtle">
+						You need permission to reveal each item. An item must belong to the device's own client
+						or to the provider. Each device gets the values encrypted to its own key.
+					</p>
+				</fieldset>
+			{/if}
 			<label class="flex items-center gap-2 text-[13px] text-fg-muted">
 				Timeout (seconds)
 				<input
@@ -123,7 +182,11 @@
 				/>
 			</label>
 			<div>
-				<Button size="sm" type="submit" disabled={chosen.length === 0 || busy}>
+				<Button
+					size="sm"
+					type="submit"
+					disabled={chosen.length === 0 || busy || missing.length > 0}
+				>
 					Run on {chosen.length || ''}
 					{chosen.length === 1 ? 'Device' : 'Devices'}
 				</Button>

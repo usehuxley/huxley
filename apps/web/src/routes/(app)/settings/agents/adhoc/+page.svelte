@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	/**
-	 * Ad-hoc scripts on Huxley agent devices (§6.10.3.4): a script that
+	 * Ad-hoc scripts on Huxley Agent devices (§6.10.3.4): a script that
 	 * isn't a library version, approved for one run with a passkey tap.
 	 */
 	import { enhance } from '$app/forms';
@@ -35,7 +35,7 @@
 	};
 </script>
 
-<PageTitle title="Ad-hoc scripts · Huxley agent · Settings" />
+<PageTitle title="Ad-Hoc Scripts · Huxley Agent · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header>
@@ -44,7 +44,7 @@
 				Huxley Agent
 			</a>
 		</p>
-		<h2 class="text-xl font-semibold text-fg">Ad-hoc scripts</h2>
+		<h2 class="text-xl font-semibold text-fg">Ad-Hoc Scripts</h2>
 		<p class="mt-1 text-sm text-fg-muted">
 			A script that isn't in the library, approved for one run. Approvers sign this exact source,
 			these parameters and these devices with their passkey; each device checks it all again and
@@ -53,7 +53,7 @@
 		</p>
 	</header>
 
-	<Card title="New run">
+	<Card title="New Run">
 		<form method="POST" action="?/create" use:enhance class="grid gap-4 md:grid-cols-2">
 			<Field label="Organization" for="adhoc-org">
 				<Select
@@ -149,7 +149,7 @@
 		</form>
 	</Card>
 
-	<Card title="Recent runs">
+	<Card title="Recent Runs">
 		{#if data.runs.length === 0}
 			<EmptyState title="No ad-hoc runs yet" description="Runs you write wait here for approval.">
 				{#snippet icon()}<Zap size={20} />{/snippet}

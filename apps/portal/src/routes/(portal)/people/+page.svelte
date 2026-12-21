@@ -109,7 +109,7 @@
 		</ul>
 	</Card>
 
-	<Card title="Add someone">
+	<Card title="Add Someone">
 		<form method="POST" action="?/add" class="flex flex-col gap-4" use:enhance>
 			<div class="grid gap-4 sm:grid-cols-3">
 				<Field label="First name" for="p-first">

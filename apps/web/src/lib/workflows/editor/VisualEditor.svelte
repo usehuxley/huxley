@@ -19,6 +19,8 @@
 		dirty = $bindable(false),
 		document = $bindable(),
 		actions = [],
+		agentScripts = [],
+		vaultItems = [],
 		modules = [],
 		preview,
 		check,
@@ -31,6 +33,9 @@
 		/** Edits to start from instead of the draft (unsaved ones kept from before). */
 		initial?: Record<string, unknown>;
 		actions?: ActionChoice[];
+		/** Scripts with secret slots, and vault items to fill them. */
+		agentScripts?: EditorContext['agentScripts'];
+		vaultItems?: EditorContext['vaultItems'];
 		/** Active feature modules (their steps are offered). */
 		modules?: string[];
 		preview?: (expression: unknown) => Promise<PreviewResult>;
@@ -119,6 +124,12 @@
 		},
 		get actions() {
 			return actions;
+		},
+		get agentScripts() {
+			return agentScripts;
+		},
+		get vaultItems() {
+			return vaultItems;
 		}
 	};
 </script>

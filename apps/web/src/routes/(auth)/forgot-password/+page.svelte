@@ -8,7 +8,7 @@
 	let { form }: PageProps = $props();
 </script>
 
-<AuthShell title="Reset your password">
+<AuthShell title="Reset Your Password">
 	{#if form?.sent}
 		<p role="status" class="text-sm text-fg">
 			If an account with a password uses that address, a reset link is on its way. It works for 30

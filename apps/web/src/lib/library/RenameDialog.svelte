@@ -25,7 +25,7 @@
 
 <Dialog
 	bind:open
-	title="Name and description"
+	title="Name and Description"
 	description="These change at once, not with the next version."
 >
 	<form

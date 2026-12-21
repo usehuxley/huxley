@@ -411,7 +411,7 @@
 
 <Dialog
 	bind:open={creating}
-	title="New project"
+	title="New Project"
 	description="Group the items you work on together. They stay in their own folders."
 >
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">

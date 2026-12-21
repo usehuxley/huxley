@@ -160,7 +160,7 @@
 	</Card>
 
 	{#if q.scope}
-		<Card title="Scope of work">
+		<Card title="Scope of Work">
 			<div class="flex flex-col gap-4 text-sm" aria-label="Scope of work">
 				{#each q.scope.sections as x, i (i)}
 					<section>

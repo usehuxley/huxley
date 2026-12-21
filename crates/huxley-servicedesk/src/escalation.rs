@@ -19,8 +19,13 @@
 //! ticket ask with an **escalation request** (one waiting per ticket),
 //! which someone holding it approves (escalating it) or declines with a
 //! note. Approvers hear about requests (those in the next tier's team or
-//! queue, when any of them may approve; otherwise everyone who may), and
-//! requesters about decisions, through notifications.
+//! queue, when any of them may approve; otherwise those who may whose role
+//! is granted at the ticket's provider or below it), and requesters about
+//! decisions, through notifications.
+//!
+//! A workflow's `core.ticket.escalate` step is keyed on the run's step
+//! ([`claim_step`]): run again, it returns what it did the first time
+//! rather than escalating a second time.
 //!
 //! Tier lookups read the configuration of the organizations above the
 //! ticket, so callers run these in system scope after checking access.
@@ -631,13 +636,78 @@ pub async fn escalate(
     Ok(after)
 }
 
+/// Claims a workflow step's escalation (`core.ticket.escalate`), keyed on
+/// the run's step, so that a step that runs again (its worker died after
+/// committing, or a retry policy) doesn't move the ticket up a second tier.
+/// `None` the first time: escalate, then [`remember_step`] the output, in
+/// the same transaction. Otherwise what the step returned the first time.
+/// Another worker running the same step meanwhile waits here for the first.
+pub async fn claim_step(
+    conn: &mut PgConnection,
+    run_id: Uuid,
+    step_key: &str,
+    ticket_id: Uuid,
+) -> DeskResult<Option<serde_json::Value>> {
+    let claimed = sqlx::query(
+        "INSERT INTO sd_escalation_steps (run_id, step_key, ticket_id, org_id) \
+         SELECT $1, $2, id, org_id FROM sd_tickets WHERE id = $3 \
+         ON CONFLICT (run_id, step_key) DO NOTHING",
+    )
+    .bind(run_id)
+    .bind(step_key)
+    .bind(ticket_id)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if claimed == 1 {
+        return Ok(None);
+    }
+    let first: Option<Option<serde_json::Value>> = sqlx::query_scalar(
+        "SELECT output FROM sd_escalation_steps WHERE run_id = $1 AND step_key = $2",
+    )
+    .bind(run_id)
+    .bind(step_key)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(first.flatten())
+}
+
+/// Records what a claimed step returned (see [`claim_step`]).
+pub async fn remember_step(
+    conn: &mut PgConnection,
+    run_id: Uuid,
+    step_key: &str,
+    output: &serde_json::Value,
+) -> DeskResult<()> {
+    sqlx::query("UPDATE sd_escalation_steps SET output = $3 WHERE run_id = $1 AND step_key = $2")
+        .bind(run_id)
+        .bind(step_key)
+        .bind(output)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Who hears about an escalation request: of `approvers` (everyone who may
+/// approve it, from `huxley_authz::holders`), those closest to the next
+/// tier's work; when none of them are, those whose role is granted at the
+/// ticket's provider (the provider that owns its client, or the provider
+/// itself for its own tickets) or below it, not everyone above.
+#[derive(Debug, Clone, Default)]
+pub struct Approvers {
+    /// Everyone who may approve.
+    pub all: Vec<Uuid>,
+    /// Those of them granted it at the ticket's provider or below.
+    pub provider: Vec<Uuid>,
+}
+
 /// Of the people who may approve, those closest to the work: in the next
-/// tier's team, or members of its queue (in person or through a team). All
-/// of them when none are.
+/// tier's team, or members of its queue (in person or through a team).
+/// Those at the ticket's provider when none are.
 async fn closest(
     conn: &mut PgConnection,
     to: &SupportTier,
-    holders: &[Uuid],
+    holders: &Approvers,
 ) -> DeskResult<Vec<Uuid>> {
     let near: Vec<Uuid> = sqlx::query_scalar(
         "SELECT user_id FROM team_members WHERE team_id = $1 \
@@ -650,12 +720,13 @@ async fn closest(
     .fetch_all(conn)
     .await?;
     let narrowed: Vec<Uuid> = holders
+        .all
         .iter()
         .copied()
         .filter(|h| near.contains(h))
         .collect();
     Ok(if narrowed.is_empty() {
-        holders.to_vec()
+        holders.provider.clone()
     } else {
         narrowed
     })
@@ -668,7 +739,7 @@ pub async fn request(
     ctx: &RequestContext,
     ticket_id: Uuid,
     reason: &str,
-    approvers: &[Uuid],
+    approvers: &Approvers,
 ) -> DeskResult<EscalationRequest> {
     let reason = text("reason", Some(reason), 2000)?
         .ok_or_else(|| DeskError::invalid("reason", "say why it needs escalating"))?;
@@ -711,11 +782,16 @@ pub async fn request(
         "{by} asks to escalate “{}” to {}: {reason}",
         ticket.title, to.name
     );
-    let approvers: Vec<Uuid> = approvers
-        .iter()
-        .copied()
-        .filter(|a| Some(*a) != ctx.actor.id())
-        .collect();
+    let others = |list: &[Uuid]| -> Vec<Uuid> {
+        list.iter()
+            .copied()
+            .filter(|a| Some(*a) != ctx.actor.id())
+            .collect()
+    };
+    let approvers = Approvers {
+        all: others(&approvers.all),
+        provider: others(&approvers.provider),
+    };
     for approver in closest(conn, &to, &approvers).await? {
         tell(
             conn,

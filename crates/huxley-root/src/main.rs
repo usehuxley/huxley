@@ -16,7 +16,7 @@ use huxley_root::{PolicyState, RootFile, SecurityKey};
 #[command(
     name = "huxley-root",
     version,
-    about = "The Huxley agent's org root, offline"
+    about = "The Huxley Agent's org root, offline"
 )]
 struct Cli {
     #[command(subcommand)]

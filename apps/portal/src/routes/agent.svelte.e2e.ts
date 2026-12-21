@@ -1,7 +1,7 @@
 import { expect, request, test } from '@playwright/test';
 import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
-// Full-stack with real email: a client admin opens the Huxley agent page,
+// Full-stack with real email: a client admin opens the Huxley Agent page,
 // with its CA fingerprints to check devices against. The API runs with
 // agents enabled (see the e2e job); no gateway runs here, so devices
 // themselves are covered by the API tests.
@@ -61,7 +61,7 @@ async function setUp(stamp: string): Promise<string> {
 	return email;
 }
 
-test.describe('Huxley agent in the portal', () => {
+test.describe('Huxley Agent in the portal', () => {
 	test.skip(
 		!ownerEmail || !ownerPassword || !apiUrl || !mailpit,
 		'set E2E_EMAIL, E2E_PASSWORD, HUXLEY_API_URL and MAILPIT_URL'
@@ -73,7 +73,7 @@ test.describe('Huxley agent in the portal', () => {
 		const email = await setUp(stamp);
 		await portalLinkIn(page, new URL(await linkIn(email)), email);
 		await page.getByRole('link', { name: 'Huxley Agent' }).first().click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Huxley agent');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Huxley Agent');
 		await expect(page.getByText('No devices have the agent')).toBeVisible();
 		await expect(
 			page.getByRole('list', { name: 'CA fingerprints' }).getByText(/^sha384:[0-9a-f]{96}$/)

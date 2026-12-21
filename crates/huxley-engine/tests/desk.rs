@@ -876,6 +876,94 @@ async fn the_escalate_step_moves_a_ticket_up_a_tier() {
     assert_eq!(error.unwrap()["kind"], "input");
 }
 
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // a run, a crash, and the step again
+async fn an_escalate_step_that_runs_again_does_not_escalate_twice() {
+    let Some(h) = harness().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let mut queues = Vec::new();
+    for _ in 0..3 {
+        queues.push(queue(&h, "manual", &[], &[]).await);
+    }
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    for (name, queue) in ["Tier 1", "Tier 2", "Tier 3"].iter().zip(&queues) {
+        let input: huxley_servicedesk::escalation::SupportTierInput =
+            serde_json::from_value(json!({ "name": name, "queueId": queue })).unwrap();
+        huxley_servicedesk::escalation::create(&mut tx, &ctx, h.provider, &input)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let ticket = ticket_in(&h, Some(queues[0])).await;
+
+    let yaml = workflow(&format!(
+        "  steps:\n    - id: up\n      type: core.ticket.escalate\n      with: {{ ticket_id: \"{ticket}\", reason: \"Stuck\" }}\n  outputs:\n    tier: \"{{{{ steps.up.output.ticket.tierName }}}}\"\n"
+    ));
+    let (status, outputs, error) = h.run(&yaml, json!({})).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(outputs.unwrap()["tier"], "Tier 2");
+    let (run, key): (Uuid, String) = sqlx::query_as(
+        "SELECT s.run_id, s.step_key FROM step_runs s JOIN sd_escalation_steps e \
+           ON e.run_id = s.run_id AND e.step_key = s.step_key \
+          WHERE e.ticket_id = $1",
+    )
+    .bind(ticket)
+    .fetch_one(&h.pools.owner)
+    .await
+    .unwrap();
+
+    // As if the worker died after the escalation committed but before the
+    // step was recorded: the step runs again.
+    for sql in [
+        "UPDATE runs SET status = 'running', outputs = NULL, finished_at = NULL WHERE id = $1",
+        "UPDATE step_runs SET status = 'running', output = NULL, finished_at = NULL \
+          WHERE run_id = $1 AND step_key = $2",
+        "INSERT INTO jobs (id, kind, org_id, run_id, step_key) \
+         SELECT gen_random_uuid(), 'step', org_id, id, $2 FROM runs WHERE id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(run)
+            .bind(&key)
+            .execute(&h.pools.owner)
+            .await
+            .unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let (status, outputs) = loop {
+        h.engine.drain("desk-test", 50).await.unwrap();
+        let (status, outputs): (RunStatus, Option<Json>) =
+            sqlx::query_as("SELECT status, outputs FROM runs WHERE id = $1")
+                .bind(run)
+                .fetch_one(&h.pools.owner)
+                .await
+                .unwrap();
+        if status.is_finished() {
+            break (status, outputs);
+        }
+        assert!(Instant::now() < deadline, "run didn't finish");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    // The same result as the first time, and the ticket only went up once.
+    assert_eq!(status, RunStatus::Succeeded);
+    assert_eq!(outputs.unwrap()["tier"], "Tier 2");
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let now = huxley_servicedesk::tickets::get(&mut tx, ticket)
+        .await
+        .unwrap();
+    let activity = huxley_servicedesk::tickets::activity(&mut tx, ticket)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(now.tier_name.as_deref(), Some("Tier 2"));
+    assert_eq!(now.queue_id, Some(queues[1]));
+    assert_eq!(activity.iter().filter(|a| a.kind == "escalated").count(), 1);
+
+    // Another run of the same workflow is another escalation.
+    let (status, outputs, error) = h.run(&yaml, json!({})).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(outputs.unwrap()["tier"], "Tier 3");
+}
+
 const DISPATCH_STEP: &str = r#"  inputs: { type: object, properties: { ticket: { type: string }, strategy: {} } }
   steps:
     - id: d

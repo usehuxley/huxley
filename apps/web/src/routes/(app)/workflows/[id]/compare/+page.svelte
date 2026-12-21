@@ -24,7 +24,7 @@
 		<ArrowLeft size={16} />
 		{data.workflow.name}
 	</a>
-	<h1 class="text-2xl font-semibold text-fg">Compare versions</h1>
+	<h1 class="text-2xl font-semibold text-fg">Compare Versions</h1>
 
 	<form method="GET" class="flex flex-wrap items-end gap-3">
 		<label class="flex flex-col gap-1 text-sm text-fg">

@@ -101,7 +101,7 @@ Keep paths short and prefer a vendor's own signature to anything else.
 
 ### Examples: ConnectWise Manage and Microsoft Graph
 
-These are tested against each vendor's documented payloads (`crates/huxley-integrations/tests/fixtures/events/`). The action keys are the ones the packs' specs need to have.
+These are tested against each vendor's documented payloads (`crates/huxley-integrations/tests/fixtures/events/`). The action keys are the ones the packs' specs need to have. Huxley's Microsoft Graph pack (`huxley/msgraph` 1.6.0 and later) ships the Graph declaration below, with the `/subscriptions` actions it calls. There's no ConnectWise Manage pack yet, so its declaration is an example to start one from.
 
 **ConnectWise Manage** callbacks are registered with `POST /system/callbacks` (`url`, `objectId`, `type`, `level`, `description`) and removed with `DELETE /system/callbacks/{id}`. A callback is JSON with `Action` (`added`, `updated`, `deleted`), `Type`, `ID`, `Entity` (the record, as a JSON string) and `Metadata.key_url`. It's signed in `x-content-signature`: base64 of an HMAC-SHA256 of the body, keyed with the SHA-256 of the `signing_key` that `key_url` returns. Callbacks carry no delivery id, so there's no `dedupe`. One callback per record type covers every action, so the types of one record type share `params`:
 
@@ -232,7 +232,7 @@ If the pack's items are an [engine project](engine-projects.md), open the projec
 
 **Include project and knowledge pages** (ticked to start with) puts the project in the pack too: its key, name and description in the manifest's `project`, and its knowledge pages as `knowledge/<NN>-<slug>.md`. Installers then get the project, with the items in it and its pages as the context for their assistant. Keep the pages about the automation (what it's for, its conventions, what to watch out for), not about one customer: they go to everyone who installs the pack. In a pack's source folder, add the `project` block to `pack.yaml` and the pages under `knowledge/` (see [the format](packs.md#the-format)).
 
-**Settings → Packs**, under **Export a pack**, does the same for items you pick one by one (see [Export a pack](packs.md#export-a-pack)). Either way, datasets go in as their columns and primary key, never their rows.
+**Settings → Packs**, under **Export a Pack**, does the same for items you pick one by one (see [Export a pack](packs.md#export-a-pack)). Either way, datasets go in as their columns and primary key, never their rows.
 
 ## Make it safe to review
 

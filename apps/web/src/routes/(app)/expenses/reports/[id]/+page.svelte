@@ -56,7 +56,7 @@
 	</div>
 
 	{#if data.approval}
-		<Card title="Your decision">
+		<Card title="Your Decision">
 			<form method="POST" action="?/decideReview" class="flex flex-col gap-2" use:enhance={said()}>
 				<input type="hidden" name="id" value={data.approval.id} />
 				<textarea
@@ -82,7 +82,7 @@
 	{/if}
 
 	{#if data.sync && data.canPay && (r.status === 'approved' || r.status === 'reimbursed')}
-		<Card title="Paying it back">
+		<Card title="Paying It Back">
 			<div class="flex flex-wrap items-center justify-between gap-3 text-sm">
 				<div class="min-w-0">
 					{#if r.status === 'reimbursed'}

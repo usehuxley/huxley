@@ -109,8 +109,9 @@ export async function loadCompany(
 	const { user } = await event.parent();
 	const has = (module: string, permission: string) =>
 		user.activeModules.includes(module) && user.grantedPermissions.includes(permission);
-	// Agreements, the portal and health are a client's; a provider has the rest.
-	const showAgreements = isClient && has('contracts', 'agreement:read');
+	// The portal and health are a client's; a provider has the rest, its own
+	// agreements included (they apply to the clients below it too).
+	const showAgreements = has('contracts', 'agreement:read');
 	const [
 		vault,
 		documents,

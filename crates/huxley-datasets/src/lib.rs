@@ -311,17 +311,69 @@ pub async fn create(
 }
 
 /// Changes a dataset's definition, and its table to match. Its key stays.
+/// A column left out is dropped with its values; a new one is added empty.
 pub async fn update(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
     input: &DatasetInput,
 ) -> DatasetResult<Dataset> {
+    update_renaming(conn, ctx, id, input, &BTreeMap::new()).await
+}
+
+/// Checks renames (old name → new name) against the current columns and
+/// the new definition: each old column exists and isn't in the new
+/// definition, and each new name is in it and isn't a current column.
+fn check_renames(
+    current: &Dataset,
+    input: &DatasetInput,
+    renames: &BTreeMap<String, String>,
+) -> DatasetResult<()> {
+    for (from, to) in renames {
+        let at = format!("renames.{from}");
+        if current.column(from).is_none() {
+            return Err(invalid(
+                at,
+                format!("{from:?} isn't a column of this dataset"),
+            ));
+        }
+        if input.columns.iter().any(|c| c.name == *from) {
+            return Err(invalid(at, format!("{from:?} is still a column")));
+        }
+        if !input.columns.iter().any(|c| c.name == *to) {
+            return Err(invalid(at, format!("{to:?} isn't in the new columns")));
+        }
+        if current.column(to).is_some() {
+            return Err(invalid(at, format!("{to:?} is already a column")));
+        }
+    }
+    Ok(())
+}
+
+/// [`update`], renaming columns (old name → new name) first so their
+/// values stay. A renamed column may change type too.
+pub async fn update_renaming(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    input: &DatasetInput,
+    renames: &BTreeMap<String, String>,
+) -> DatasetResult<Dataset> {
     check(input)?;
     lock_for_ddl(conn, false).await?;
     let current = get(&mut *conn, id).await?;
     if input.key != current.key {
         return Err(invalid("key", "a dataset's key can't change"));
+    }
+    check_renames(&current, input, renames)?;
+    for (from, to) in renames {
+        sqlx::query("SELECT huxley_dataset_rename_column($1, $2, $3)")
+            .bind(id)
+            .bind(from)
+            .bind(to)
+            .execute(&mut *conn)
+            .await
+            .map_err(apply_error)?;
     }
     sqlx::query(
         "UPDATE datasets SET name = $2, description = $3, columns = $4, primary_key = $5, updated_at = now() \
@@ -341,7 +393,11 @@ pub async fn update(
         AuditRecord::new("dataset.updated")
             .org(current.org_id)
             .target("dataset", id)
-            .details(json!({ "key": current.key, "columns": input.columns.len() })),
+            .details(json!({
+                "key": current.key,
+                "columns": input.columns.len(),
+                "renamed": renames,
+            })),
     )
     .await
     .map_err(db)?;

@@ -67,7 +67,7 @@
 		<Button type="submit" variant="ghost"><RefreshCw size={14} /> Refresh</Button>
 	</form>
 	{#if similar?.available && similar.tickets.length > 0}
-		<h3 class="mt-3 text-sm font-medium text-fg">Similar tickets</h3>
+		<h3 class="mt-3 text-sm font-medium text-fg">Similar Tickets</h3>
 		<ul class="mt-1 flex flex-col gap-1 text-sm" aria-label="Similar tickets">
 			{#each similar.tickets as t (t.id)}
 				<li class="flex items-center justify-between gap-2">

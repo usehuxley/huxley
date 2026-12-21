@@ -64,7 +64,7 @@ Click **Disqualify**, say **Why** (for example "No budget"), and click **Disqual
 - The stage strip across the top: click a stage to move the deal there. **Won** and **Lost** close it with a reason.
 - **Details**: change the fields and click **Save**.
 - **Value**: one-time, monthly, first year (one-time plus 12 months) and weighted.
-- **Scope of work**: **Open Scoping** (see below).
+- **Scope of Work**: **Open Scoping** (see below).
 - **Quotes**: the deal's quotes, and **New Quote**.
 - **History**: every stage change, by whom and when.
 - **Activity**: calls, meetings, tasks and notes (see [Log calls, meetings and tasks](#log-calls-meetings-and-tasks)).
@@ -89,7 +89,7 @@ Scoping writes down what the work is, before you price it. On an opportunity, cl
    It cites what it drew on and never invents facts. Anything it can't find out becomes an **open question**.
 4. **Open questions:** type the client's **Answer** to each, or add your own under **Ask the client…**. Answers inform the next draft.
 5. **Edit** any section and click **Save**. A section you've edited is yours: the AI leaves it alone from then on.
-6. Click **Approve** to keep the scope as a numbered version under **Approved versions**.
+6. Click **Approve** to keep the scope as a numbered version under **Approved Versions**.
 
 A quote can carry an approved version: the client then sees the scope in the portal, signs it along with the quote, and it's printed in the quote's PDF.
 
@@ -108,7 +108,7 @@ Before you build the quote, the estimate lists what to settle: an unapproved sco
 
 Click **Build the Quote** to create a draft quote on the opportunity. It has a labour line per role (hours with contingency, rounded up to the half hour, at the role's hourly price), then the materials, and it carries the latest approved scope.
 
-Once the deal is won and its project is running, **Estimate against actual** on the scoping page compares each task's estimated hours with the hours logged on it.
+Once the deal is won and its project is running, **Estimate Against Actual** on the scoping page compares each task's estimated hours with the hours logged on it.
 
 ## Build a quote
 
@@ -123,7 +123,7 @@ The quote page is the builder:
    - For each line set the **Billing** (one-time, monthly, quarterly or annual), **Qty**, **Unit price**, **Disc %** and **Unit cost**. Use the arrows to reorder lines.
    - Tick **Option** for something the client may take or leave. Options count in the totals only once the client takes them.
 3. Under **Wording**, write an **Introduction** and **Terms** for the client.
-4. Under **Scope of work**, choose which approved scope version the quote **Carries**, if any.
+4. Under **Scope of Work**, choose which approved scope version the quote **Carries**, if any.
 5. Click **Save**. **Totals** show one-time, monthly, first year and **Margin** as you type.
 
 <Screenshot alt="A draft quote in the builder: a section heading, three catalog lines and one optional line ticked as Option, the Totals card with One-time, Monthly, First year and Margin, and the Save, PDF and Mark Sent buttons" />
@@ -173,11 +173,11 @@ Leads and opportunities have an **Activity** card.
 
 Open tasks stay at the top until you click **Done** (**Reopen** brings one back).
 
-**Sales → Activities** lists your own tasks and meetings: **Overdue**, **Today**, **Coming up** and **Done lately**.
+**Sales → Activities** lists your own tasks and meetings: **Overdue**, **Today**, **Coming Up** and **Done Lately**.
 
 ### Log email automatically {#logging-email}
 
-You can have emails with clients filed on their contacts and deals without copying them in by hand. An administrator sets this up once (see [For administrators](#for-administrators)). Then:
+You can have emails with clients filed on their contacts, leads and opportunities without copying them in by hand. An administrator sets this up once (see [For administrators](#for-administrators)). Then:
 
 - **BCC the sales mailbox's address** on mail to clients and prospects. Or your administrator can sync a mailbox to it.
 - Each message is logged as an email activity on every contact it's from or to, on that client's most recently changed open opportunity, and on open leads with those addresses.
@@ -203,9 +203,9 @@ Accepting a quote, in Huxley or in the portal, creates a **sales order** (SO-*n*
 
 The order page shows each line: how much is **Set aside**, **On order** and **Delivered**, and its **State**. From there:
 
-- **Set aside stock** reserves what's in stock for the product lines. It takes from the nearest organization above the client that stocks the product, starting with the locations that hold the most. Needs **move stock** (`inventory:write`).
-- **Order what's short** drafts purchase orders, one per vendor, for what's still missing. When they arrive, the parts are set aside for this order. Products with no [vendor](vendors.md) picked in the [catalog](catalog.md), or whose vendor is turned off, are listed with why, so you can pick one or order them yourself. Needs **write purchase orders** (`procurement:write`). See [Purchasing](purchasing.md).
-- **Deliver what's ready** uses what's set aside: it leaves stock and counts as delivered. Services and unstocked lines are delivered with it.
+- **Set Aside Stock** reserves what's in stock for the product lines. It takes from the nearest organization above the client that stocks the product, starting with the locations that hold the most. Needs **move stock** (`inventory:write`).
+- **Order What's Short** drafts purchase orders, one per vendor, for what's still missing. When they arrive, the parts are set aside for this order. Products with no [vendor](vendors.md) picked in the [catalog](catalog.md), or whose vendor is turned off, are listed with why, so you can pick one or order them yourself. Needs **write purchase orders** (`procurement:write`). See [Purchasing](purchasing.md).
+- **Deliver What's Ready** uses what's set aside: it leaves stock and counts as delivered. Services and unstocked lines are delivered with it.
 - **Make the Agreement** turns the recurring lines into a new [agreement](agreements.md) for the client: give it a **Name** and **Starts** date and click **Make It**. Needs **manage agreements** (`agreement:manage`).
 - **Start a Project** creates the client's [project](projects.md): give it a **Name**, optionally choose a template **From template**, set **Starts**, and click **Start It**. Without a template, the project is laid out from the opportunity's work breakdown: phases, tasks with expected hours, and milestones. Needs **manage projects** (`project:manage`).
 
@@ -228,9 +228,9 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 
 **Packs that power sales automation** (install them from **Settings → Packs**, then switch on each pack's workflow trigger; see [Packs](packs.md)):
 
-- **Quote review** runs the review when a quote is submitted.
+- **Quote Review** runs the review when a quote is submitted.
 - **Presales scoping** runs **Draft with AI** and **Estimate with AI**. It needs an AI provider set up under **Settings → AI**.
-- **Sales email logging** files emails as activities. To set it up, add or edit a mailbox under **Settings → Mailboxes**, set **What it's for** to **Sales email: log messages on contacts and deals**, then install the pack and switch on its trigger.
+- **Sales email logging** files emails as activities. To set it up, add or edit a mailbox under **Settings → Mailboxes**, set **What it's for** to **Sales email: log messages on contacts and leads**, then install the pack and switch on its trigger.
 
 **Permissions**
 

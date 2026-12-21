@@ -29,7 +29,7 @@ const POLL: Duration = Duration::from_secs(2);
     reason = "parsed once from the command line"
 )]
 pub enum RunnerCommand {
-    /// Enrol this runner with a token from Settings → Runners.
+    /// Enrol this runner with a token from Settings → Script Runners.
     Enroll {
         /// Huxley's address, e.g. `https://huxley.example.com`.
         #[arg(long, env = "HUXLEY_SERVER")]

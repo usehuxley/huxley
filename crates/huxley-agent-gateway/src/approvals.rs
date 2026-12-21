@@ -459,18 +459,19 @@ pub async fn script_version(
         language: String,
         source: String,
         parameters: serde_json::Value,
+        secrets: serde_json::Value,
         created_by: Option<Uuid>,
     }
-    let row: Option<Row> =
-        sqlx::query_as(
-            "SELECT s.org_id, s.key, s.name, s.language::text AS language, v.source, v.parameters, v.created_by \
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT s.org_id, s.key, s.name, s.language::text AS language, v.source, v.parameters, \
+                    v.secrets, v.created_by \
                FROM scripts s JOIN script_versions v ON v.script_id = s.id \
               WHERE s.id = $1 AND v.version = $2",
-        )
-        .bind(script_id)
-        .bind(version)
-        .fetch_optional(&mut *conn)
-        .await?;
+    )
+    .bind(script_id)
+    .bind(version)
+    .fetch_optional(&mut *conn)
+    .await?;
     let Row {
         org_id,
         key,
@@ -478,6 +479,7 @@ pub async fn script_version(
         language,
         source,
         parameters,
+        secrets,
         created_by,
     } = row.ok_or(RegistryError::NotFound)?;
     let provider_org_id = crate::policy::provider_of(conn, org_id).await?;
@@ -497,6 +499,16 @@ pub async fn script_version(
         parameters_sha384: sha384_b64(
             &serde_json::to_vec(&parameters).map_err(|e| invalid(e.to_string()))?,
         ),
+        // The slots' names: approving the version approves exactly these.
+        secrets: secrets
+            .as_array()
+            .map(|slots| {
+                slots
+                    .iter()
+                    .filter_map(|s| s["name"].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default(),
     };
     let bytes = serde_json::to_vec(&statement).map_err(|e| invalid(e.to_string()))?;
     Ok(ScriptVersion {

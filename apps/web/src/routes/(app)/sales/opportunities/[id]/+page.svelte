@@ -182,7 +182,7 @@
 					</dd>
 				</dl>
 			</Card>
-			<Card title="Scope of work">
+			<Card title="Scope of Work">
 				<p class="text-sm text-fg-muted">
 					Scope the work from discovery, with an AI draft to start from, before quoting it.
 				</p>

@@ -246,7 +246,7 @@ pub struct AppState {
     /// Passkeys for portal accounts, bound to `portal_public_url` (ADR-124).
     /// `None` without a portal URL.
     pub portal_webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>,
-    /// The Huxley agent, when `agents.enabled`; its routes answer 404
+    /// The Huxley Agent, when `agents.enabled`; its routes answer 404
     /// otherwise.
     pub agents: Option<Arc<agent_routes::AgentsApi>>,
     /// Checks for new releases (`updates`, ADR-126). Off until the server

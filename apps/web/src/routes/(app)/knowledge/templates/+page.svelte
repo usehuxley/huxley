@@ -113,7 +113,7 @@
 
 	{#if data.canPublish}
 		<Card
-			title="Starter templates"
+			title="Starter Templates"
 			description="Huxley's how-to, troubleshooting, runbook and client overview templates, to use as they are or change. Ones already there by name are skipped."
 		>
 			<form

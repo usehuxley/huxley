@@ -86,7 +86,7 @@ With the service desk on, a ticket has a **Knowledge** card:
 - **Suggested:** published articles about the same thing as the ticket. When [search by meaning](#search-by-meaning) is set up, the closest in meaning come first with a percentage; then articles whose words match the ticket's title and description. Click **Link** to keep one with the ticket.
 - **Find an article to link:** search the knowledge base from the ticket.
 
-Linking needs permission to work the ticket (`ticket:write`). Archived articles can't be linked. An article's page lists its **Linked tickets**, so you can see where it's used.
+Linking needs permission to work the ticket (`ticket:write`). Archived articles can't be linked. An article's page lists its **Linked Tickets**, so you can see where it's used.
 
 <Screenshot alt="A ticket's Knowledge card: two linked articles, a Suggested list with 'About the same thing (84%)' on the first, and the Find an article to link box" />
 

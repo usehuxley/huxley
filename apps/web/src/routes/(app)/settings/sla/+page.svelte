@@ -73,10 +73,10 @@
 		};
 </script>
 
-<PageTitle title="SLA policies · Settings" />
+<PageTitle title="SLA Policies · Settings" />
 
 <Card
-	title="SLA policies"
+	title="SLA Policies"
 	description="Targets for the first response and for resolution, by priority, counted in business hours. Choose a policy for an organization on its settings page; the default applies everywhere else."
 >
 	{#snippet actions()}

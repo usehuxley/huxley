@@ -229,7 +229,7 @@
 	</Card>
 
 	<Card
-		title="Working hours"
+		title="Working Hours"
 		description={data.schedule
 			? `In ${data.schedule.timezone}. Work is sent to people within their hours.`
 			: 'No working hours set: counted as available at any time.'}
@@ -267,7 +267,7 @@
 		{/if}
 	</Card>
 
-	<Card title="Time off">
+	<Card title="Time Off">
 		{#snippet actions()}
 			{#if canEdit}
 				<Button size="sm" onclick={() => (timeOffOpen = true)}>

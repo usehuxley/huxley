@@ -28,7 +28,7 @@ export const load: PageServerLoad = async (event) => {
 					})
 				).data
 			: undefined;
-	// The Huxley agent's approvals of the version shown (none while agents
+	// The Huxley Agent's approvals of the version shown (none while agents
 	// are off, or the caller can't see them).
 	const shown = old?.version ?? script.data.currentVersion;
 	const agentApprovals = shown
@@ -59,10 +59,22 @@ export const load: PageServerLoad = async (event) => {
 					.then((r) => r.data ?? [])
 			])
 		: [null, [], []];
+	// Vault items to fill its secrets with (those the caller can see; the
+	// server checks vault:reveal when it runs).
+	const slots = runVersion?.secrets ?? [];
+	const vaultItems =
+		canRun && slots.length
+			? ((await client.GET('/api/v1/vault/items')).data ?? [])
+					.filter((i) => i.hasSecret)
+					.map((i) => ({ id: i.id, name: i.name, orgId: i.orgId, orgName: i.orgName }))
+			: [];
 	const agentRun = canRun
 		? {
 				version: shown ?? 0,
 				parameters: runVersion?.parameters ?? { type: 'object' },
+				secrets: slots,
+				vaultItems,
+				providerOrgId: agentApprovals?.statement.providerOrgId ?? null,
 				devices: devices
 					.filter((d) => d.status === 'active' && (d.ceiling ?? '').startsWith('scripts'))
 					.map((d) => ({ id: d.id, hostname: d.hostname, os: d.os, orgId: d.orgId })),
@@ -87,13 +99,17 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const source = formString(form, 'source');
 		const parametersText = formString(form, 'parameters');
+		const secretsText = formString(form, 'secrets') || '[]';
 		let parameters: Record<string, unknown>;
+		let secrets: { name: string; description?: string | null }[];
 		try {
 			parameters = JSON.parse(parametersText || '{}') as Record<string, unknown>;
+			secrets = JSON.parse(secretsText) as typeof secrets;
 		} catch {
 			return fail(400, {
 				source,
 				parametersText,
+				secretsText,
 				message: 'The parameters must be valid JSON.'
 			});
 		}
@@ -103,12 +119,13 @@ export const actions: Actions = {
 			response
 		} = await api(event).PUT('/api/v1/scripts/{id}/draft', {
 			params: { path: { id: event.params.id } },
-			body: { source, parameters, revision: Number(formString(form, 'revision')) }
+			body: { source, parameters, secrets, revision: Number(formString(form, 'revision')) }
 		});
 		if (!data) {
 			return fail(response.status, {
 				source,
 				parametersText,
+				secretsText,
 				message: problemMessage(problem, 'Could not save the draft.')
 			});
 		}

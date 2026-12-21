@@ -627,6 +627,7 @@ impl Core {
     /// Checks a task against the held policy (§6.10.3.4) and records the
     /// verdict in the local audit log. An accepted task's nonce is kept
     /// until it expires, so it's accepted only once.
+    #[allow(clippy::too_many_lines)] // the checks, the verdict and its log, in order
     async fn check_task(&self, task_json: &str) -> Response {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let reject = |task_id: Option<Uuid>, reason: String| async move {
@@ -703,6 +704,7 @@ impl Core {
             source_sha384: verified.statement.source_sha384().to_owned(),
             parameters: verified.envelope.parameters.clone(),
             secrets: verified.secrets.clone(),
+            secret_slots: huxley_agent_proto::task::secret_slots(&verified.statement).to_vec(),
             limits: verified.envelope.limits,
             run_as: verified.envelope.run_as.clone(),
             expires_at: verified.envelope.expires_at,
@@ -1021,16 +1023,36 @@ impl Core {
                     .store
                     .kem_key()
                     .and_then(|k| Ok(k.open(sealed, run.task_id.as_bytes())?));
-                if let Ok(Ok(text)) = opened.map(|b| String::from_utf8(b.to_vec())) {
-                    Some(text)
-                } else {
+                let Ok(Ok(text)) = opened.map(|b| String::from_utf8(b.to_vec())) else {
                     self.finish(
                         run.task_id,
                         outcome_failed("the secrets couldn't be opened on this device"),
                     )
                     .await;
                     return ipc::ExecResponse::Idle;
+                };
+                let mut text = zeroize::Zeroizing::new(text);
+                // Only the slots the approvers saw: a secret the approved
+                // statement doesn't name never reaches the script.
+                if let Err(why) = huxley_agent_proto::task::check_secrets(&text, &run.secret_slots)
+                {
+                    let reason = why.to_string();
+                    self.record(
+                        "task.rejected",
+                        json!({ "taskId": run.task_id, "reason": reason }),
+                    )
+                    .await;
+                    self.finish(
+                        run.task_id,
+                        ipc::RunOutcome {
+                            status: "rejected".into(),
+                            ..outcome_failed(&reason)
+                        },
+                    )
+                    .await;
+                    return ipc::ExecResponse::Idle;
                 }
+                Some(std::mem::take(&mut *text))
             }
         };
         self.record("task.started", json!({ "taskId": run.task_id }))
@@ -1058,7 +1080,7 @@ impl Core {
         };
         state.in_flight.remove(i);
         let status = match outcome.status.as_str() {
-            "succeeded" | "failed" | "timed_out" => outcome.status.clone(),
+            "succeeded" | "failed" | "timed_out" | "rejected" => outcome.status.clone(),
             _ => "failed".into(),
         };
         push_report(

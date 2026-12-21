@@ -56,7 +56,7 @@ test.describe('with the API', () => {
 		await signInPage(page, email, password, '/login?next=%2Fprofile');
 
 		await expect(page).toHaveURL(/\/profile$/);
-		await expect(page.getByRole('heading', { name: 'Your profile' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Your Profile' })).toBeVisible();
 		await expect(page.getByText('This device')).toBeVisible();
 	});
 
@@ -102,7 +102,7 @@ test.describe('with the API', () => {
 
 		await page.getByRole('button', { name: /^Your account/ }).click();
 		await page.getByRole('link', { name: 'Profile and Security' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your profile');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your Profile');
 		await page.getByRole('button', { name: 'Sign Out of Huxley' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 	});

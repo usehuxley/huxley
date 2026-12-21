@@ -8,14 +8,14 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageTitle title="New quote · Sales" />
+<PageTitle title="New Quote · Sales" />
 
 <div class="flex flex-col gap-6">
 	<div>
 		<a href={resolve('/(app)/sales/quotes')} class="text-sm text-fg-muted hover:text-fg">
 			← Quotes
 		</a>
-		<h1 class="mt-2 text-[26px] font-extrabold tracking-tight text-fg">New quote</h1>
+		<h1 class="mt-2 text-[26px] font-extrabold tracking-tight text-fg">New Quote</h1>
 		{#if data.opportunity}
 			<p class="mt-1 text-sm text-fg-subtle">
 				For {data.opportunity.name} · {data.opportunity.orgName}

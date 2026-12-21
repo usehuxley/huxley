@@ -33,6 +33,7 @@ huxley-integrations.workspace = true
 huxley-knowledge.workspace = true
 huxley-mail.workspace = true
 huxley-modules.workspace = true
+huxley-vault.workspace = true
 huxley-notify.workspace = true
 huxley-orgs.workspace = true
 huxley-scripts.workspace = true

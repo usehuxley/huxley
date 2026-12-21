@@ -191,7 +191,7 @@
 				</dl>
 			</Card>
 			{#if data.tickets.length > 0}
-				<Card title="Linked tickets">
+				<Card title="Linked Tickets">
 					<ul class="flex flex-col gap-2" aria-label="Linked tickets">
 						{#each data.tickets as t (t.id)}
 							<li>
@@ -234,7 +234,7 @@
 	</div>
 </div>
 
-<Dialog bind:open={rejecting} title="Send it back">
+<Dialog bind:open={rejecting} title="Send It Back">
 	<form method="POST" action="?/reject" use:enhance={done} class="flex flex-col gap-4">
 		<Field label="What needs changing" for="kb-reject">
 			<textarea

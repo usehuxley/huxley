@@ -208,7 +208,7 @@ test.describe('advisory', () => {
 		await expect(page).toHaveURL(/[?&]all=on/);
 		await expect(
 			page
-				.getByRole('list', { name: 'Alignment reviews' })
+				.getByRole('list', { name: 'Alignment Reviews' })
 				.getByRole('link', { name: `Florist review ${stamp}` })
 		).toBeVisible();
 
@@ -250,14 +250,14 @@ test.describe('advisory', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plan');
 
 		await page.getByRole('button', { name: 'Initiative' }).click();
-		const init = page.getByRole('dialog', { name: 'Add an initiative' });
+		const init = page.getByRole('dialog', { name: 'Add an Initiative' });
 		await init.locator('#ni-title').fill(`Network refresh ${stamp}`);
 		await init.locator('#ni-start').selectOption({ index: 2 });
 		await init.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.getByRole('heading', { name: `Network refresh ${stamp}` })).toBeVisible();
 
 		await page.getByRole('button', { name: 'Recommendation' }).click();
-		const add = page.getByRole('dialog', { name: 'Add a recommendation' });
+		const add = page.getByRole('dialog', { name: 'Add a Recommendation' });
 		await add.locator('#nr-title').fill(`Replace the switch ${stamp}`);
 		await add.locator('#nr-one').fill('1800');
 		await add.locator('#nr-initiative').selectOption({ label: `Network refresh ${stamp}` });
@@ -276,7 +276,7 @@ test.describe('advisory', () => {
 		await list.getByLabel('Who decided').fill('Jo Florist');
 		await list.getByRole('button', { name: 'Record the Decision' }).click();
 		await expect(list).toContainText('Approved');
-		await list.getByRole('button', { name: 'Make a ticket' }).click();
+		await list.getByRole('button', { name: 'Make a Ticket' }).click();
 		await expect(list.getByRole('link', { name: /\(new\)/ })).toBeVisible();
 	});
 
@@ -317,7 +317,7 @@ test.describe('advisory', () => {
 		await signIn(page);
 		await page.goto(`/advisory/clients/${client.id}`);
 		await page.getByRole('link', { name: 'Budget', exact: true }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Technology budget');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Technology Budget');
 		const table = page.getByRole('table', { name: 'Budget' });
 		await expect(table).toContainText(`Backup appliance ${stamp}`);
 		await expect(table).toContainText('4,200');
@@ -326,7 +326,7 @@ test.describe('advisory', () => {
 		await page.locator('#bi-category').fill('Licences');
 		await page.locator('#bi-one').fill('600');
 		await page.getByRole('button', { name: 'Add', exact: true }).click();
-		await expect(page.getByRole('list', { name: 'Budget lines' })).toContainText(
+		await expect(page.getByRole('list', { name: 'Budget Lines' })).toContainText(
 			`Copilot ${stamp}`
 		);
 		await expect(table).toContainText('4,800');
@@ -396,7 +396,7 @@ test.describe('advisory', () => {
 
 		await page.locator('#ai-title').fill(`Send the firewall quote ${stamp}`);
 		await page.getByRole('button', { name: 'Add', exact: true }).last().click();
-		await expect(page.getByRole('list', { name: 'Action items' })).toContainText(
+		await expect(page.getByRole('list', { name: 'Action Items' })).toContainText(
 			`Send the firewall quote ${stamp}`
 		);
 
@@ -456,11 +456,11 @@ test.describe('advisory', () => {
 
 		await signIn(page);
 		await openFromMenu(page, 'Advisor Dashboard');
-		await expect(page.getByRole('list', { name: 'Action items overdue' })).toContainText(
+		await expect(page.getByRole('list', { name: 'Action Items Overdue' })).toContainText(
 			`Overdue ${stamp}`
 		);
 		await openFromMenu(page, 'Compliance Overview');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compliance overview');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compliance Overview');
 
 		await page.goto(`/advisory/business-reviews/${review.id}`);
 		await page.getByRole('button', { name: 'Propose Times' }).click();

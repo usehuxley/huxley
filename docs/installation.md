@@ -17,7 +17,7 @@ Huxley hasn't had a release yet. Expect breaking changes between versions, and d
 | **Cloud templates (Terraform)** | AWS, Azure or DigitalOcean with managed services | [Cloud templates](cloud.md) |
 | **Marketplace image** | A ready-made server on a cloud marketplace, once Huxley is listed | [From a marketplace image](cloud.md#from-a-marketplace-image) |
 
-There are no operating system packages (deb, rpm) for the server. The installers under `packaging/` in the repository are for the [Huxley agent](agents.md) that runs on managed devices, not for the server.
+There are no operating system packages (deb, rpm) for the server. The installers under `packaging/` in the repository are for the [Huxley Agent](agents.md) that runs on managed devices, not for the server.
 
 ### What you're installing
 
@@ -139,7 +139,7 @@ Change modules any time under **Settings → Modules**.
 | `HUXLEY_METADEFENDER_URL`, `HUXLEY_METADEFENDER_API_KEY` | MetaDefender Cloud, (empty) | The MetaDefender server and its API key |
 | `HUXLEY_UPDATE_CHECK` | `true` | `false` stops the daily check for a new release; see [Updates](operations.md#updates) |
 | `HUXLEY_PACK_REGISTRIES`, `HUXLEY_PACK_TRUSTED_KEYS` | `[]` | Pack registries to browse, and publisher keys to trust; see [Packs](packs.md#from-a-registry) |
-| `HUXLEY_AGENTS_ENABLED`, `HUXLEY_AGENT_DOMAIN` | `false`, `agents.example.com` | The [Huxley agent](agents.md) and the name devices use to reach its gateway |
+| `HUXLEY_AGENTS_ENABLED`, `HUXLEY_AGENT_DOMAIN` | `false`, `agents.example.com` | The [Huxley Agent](agents.md) and the name devices use to reach its gateway |
 
 After changing `.env`, run `docker compose up -d` to apply it.
 
@@ -162,7 +162,7 @@ Compose profiles add services to the stack. Start one with `--profile`, for exam
 | `runner` | A script runner, for scripts in workflows. Enrol it first; see [Scripts and runners](runners.md). | |
 | `observability` | An OpenTelemetry Collector | `HUXLEY_OTLP_ENDPOINT=http://otel-collector:4317` |
 | `clamav` | ClamAV, to scan uploads | `HUXLEY_SCAN_PROVIDER=clamav` |
-| `agents` | The Huxley agent gateway, published on port 8444 | `HUXLEY_AGENTS_ENABLED=true` and `HUXLEY_AGENT_DOMAIN`; see [The Huxley agent](agents.md) |
+| `agents` | The Huxley Agent gateway, published on port 8444 | `HUXLEY_AGENTS_ENABLED=true` and `HUXLEY_AGENT_DOMAIN`; see [The Huxley Agent](agents.md) |
 
 ## Updating
 

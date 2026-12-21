@@ -190,7 +190,7 @@
 		</Card>
 
 		<div class="flex flex-col gap-5">
-			<Card title="Alignment reviews">
+			<Card title="Alignment Reviews">
 				{#if data.reviews.length > 0}
 					<ul class="mb-3 divide-y divide-border text-sm" aria-label="Alignment reviews">
 						{#each data.reviews as r (r.id)}
@@ -232,7 +232,7 @@
 				{/if}
 			</Card>
 
-			<Card title="Business reviews">
+			<Card title="Business Reviews">
 				{#if data.businessReviews.length > 0}
 					<ul class="mb-3 divide-y divide-border text-sm" aria-label="Business reviews">
 						{#each data.businessReviews as b (b.id)}

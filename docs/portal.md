@@ -24,7 +24,7 @@ This page has two parts:
 The portal shows your brand name, logo and colours. Set them once at your MSP, and every client's portal uses them.
 
 1. Go to **Settings → Organizations** and open your MSP.
-2. Under **Organization settings**, find the **Branding** settings:
+2. Under **Organization Settings**, find the **Branding** settings:
    - **Brand name:** shown on the sign-in page, in the portal's menu and in browser tab titles. It defaults to the organization's name.
    - **Logo:** a PNG, JPEG, WebP or SVG up to 200 KB, shown on the sign-in page and in the menu.
    - **Support email:** where contacts are told to write.
@@ -66,7 +66,7 @@ A page only appears when its module is on for the company: for example, **Quotes
 ### Invite a contact
 
 1. Open the contact (from the client's **Contacts** tab).
-2. In the **Portal access** card, choose a **Portal role**.
+2. In the **Portal Access** card, choose a **Portal role**.
 3. Click **Invite to the Portal**.
 
 They're emailed a sign-in link. The contact needs an email address, and each address can have portal access only once. The contact shows as **Invited** until they first sign in, then **Active**.
@@ -89,7 +89,7 @@ Client admins can also give their own colleagues access from the portal's **Peop
 Contacts can sign in with their company's own accounts, such as the client's Microsoft Entra ID (Azure AD) tenant, instead of emailed links.
 
 1. In the client's directory, register an app with the redirect URI `https://<portal address>/auth/sso/callback` (the client's portal domain, or your main portal address), and create a client secret.
-2. In Huxley, open the client, go to its **Portal** tab, and under **Sign-in with their organization** click **Add a Provider**.
+2. In Huxley, open the client, go to its **Portal** tab, and under **Sign-In With Their Organization** click **Add a Provider**.
 3. Choose the **Kind** and fill in the **Provider name** (shown to contacts), and the **Tenant ID**, **Client ID** and **Client secret**. For another OpenID Connect provider, give its **Issuer URL** instead of a tenant.
 4. Enter the **Email domains** it signs in, separated by commas, such as `contoso.com`. A domain can belong to only one provider.
 5. To let contacts in without inviting each one, tick **Give portal access to contacts with a matching address** and choose **Their role**.
@@ -118,7 +118,7 @@ When someone enters an address at that domain, the portal sends them to their co
 
 A form is offered to contacts of its organization and of the organizations below it, so a form at your MSP reaches every client. Forms that look up choices through an integration can't be offered in the portal.
 
-Contacts follow their requests under **Your requests**, with a status: **Received** (no workflow to run), **In progress**, **Done**, or **Being looked at** (a run failed or was cancelled: check the run history). See [Forms](forms.md).
+Contacts follow their requests under **Your Requests**, with a status: **Received** (no workflow to run), **In Progress**, **Done**, or **Being looked at** (a run failed or was cancelled: check the run history). See [Forms](forms.md).
 
 ### Approvals
 
@@ -138,7 +138,7 @@ See [Workflows](workflows.md) for approval steps.
 1. Open a shared dashboard's designer and choose **Show in the Client Portal**.
 2. Every widget on it must be one the portal may show: a library widget marked **May show in the client portal**, or a one-off widget over tickets, time entries or assets.
 
-A dashboard shows in the portal of its organization and those below it. Every widget is narrowed to the contact's company, whatever its query says, and the portal gets only the numbers, never the queries. Client admins can pick a range; the dashboard's own range is the default. Widgets published for the portal can also go on the portal's home page. See [Reports](reports.md) and [Reporting data](analytics.md).
+A dashboard shows in the portal of its organization and those below it. Every widget is narrowed to the contact's company, whatever its query says, and the portal gets only the numbers, never the queries. Client admins can pick a range; the dashboard's own range is the default. Widgets published for the portal can also go on the portal's home page: in **Settings → Organizations**, open the organization and click **Edit Portal Home Widgets** in the **Portal Home Page** card (you need `dashboard:manage`). See [Reports](reports.md) and [Reporting data](analytics.md).
 
 ### Other pages in the portal
 
@@ -152,7 +152,7 @@ Each of these appears only when its module is on for the client:
 - **Compliance:** the company's compliance programs, the shared responsibility matrix (**Who Does What**) for them to sign off, risks for them to accept, and evidence you've asked for. See [Compliance](compliance.md).
 - **Policies:** policies a contact has been asked to read and acknowledge. Every role sees this.
 - **Technology Plan** and **Business Reviews:** the client's roadmap and recommendations to decide on, and the reviews you've delivered. See [Advisory](advisory.md).
-- **Huxley Agent** (client admins): which of the company's devices run the [Huxley agent](agents.md), every script run on them, and controls to limit what the agent may do or to require their own approvals as well as yours.
+- **Huxley Agent** (client admins): which of the company's devices run the [Huxley Agent](agents.md), every script run on them, and controls to limit what the agent may do or to require their own approvals as well as yours.
 
 ### Announcements
 
@@ -205,7 +205,7 @@ Your IT provider is told straight away, and you'll get their replies by email an
 
 Open a ticket to see its details and the conversation. To answer, type in **Reply** and click **Send Reply**. Replying to a resolved ticket reopens it. A closed ticket can't be reopened: raise a new one.
 
-When a ticket is resolved, you may be asked how it went. Choose a rating under **Your rating** on the ticket, or click a rating in the email, add a comment if you like, and click **Send**.
+When a ticket is resolved, you may be asked how it went. Choose a rating under **Your Rating** on the ticket, or click a rating in the email, add a comment if you like, and click **Send**.
 
 <Screenshot alt="A ticket in the portal: its status and details, the conversation with a reply from the IT provider, the Reply box with the Send Reply button, and the Your rating card" />
 
@@ -216,7 +216,7 @@ When a ticket is resolved, you may be asked how it went. Choose a rating under *
 1. Click **Request Something** and choose the request.
 2. Fill in the form and click **Send Request**.
 
-**Your requests** shows each one's status: **Received**, **In progress**, **Done**, or **Being looked at** if something went wrong and your provider is checking it.
+**Your Requests** shows each one's status: **Received**, **In Progress**, **Done**, or **Being looked at** if something went wrong and your provider is checking it.
 
 ### Approve requests
 
@@ -258,7 +258,7 @@ To choose what the portal emails you, go to your profile and click **Manage Noti
 
 ### Your profile
 
-Click your name at the top of the portal to open **Your profile**. There you can:
+Click your name at the top of the portal to open **Your Profile**. There you can:
 
 - set a **Password**, so you can sign in without an emailed link (at least 12 characters; type it in **New password** and **Again**, then click **Set Password**);
 - **Manage Two-Factor Sign-In**: passkeys, your authenticator app and recovery codes;

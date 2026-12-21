@@ -188,7 +188,7 @@
 					{/if}
 					{#if r.status === 'approved' && !work}
 						<div class="flex flex-wrap gap-2 border-t border-border pt-2">
-							{#each [{ into: 'opportunity', ok: data.can.opportunity, label: 'Make an opportunity' }, { into: 'project', ok: data.can.project, label: 'Make a project' }, { into: 'ticket', ok: data.can.ticket, label: 'Make a ticket' }] as c (c.into)}
+							{#each [{ into: 'opportunity', ok: data.can.opportunity, label: 'Make an Opportunity' }, { into: 'project', ok: data.can.project, label: 'Make a Project' }, { into: 'ticket', ok: data.can.ticket, label: 'Make a Ticket' }] as c (c.into)}
 								{#if c.ok}
 									<form method="POST" action="?/convertRec" use:enhance={toasted()}>
 										<input type="hidden" name="id" value={r.id} />
@@ -428,7 +428,7 @@
 	</Card>
 
 	{#if data.decided.length > 0}
-		<Card title="Declined and done">
+		<Card title="Declined and Done">
 			<ul class="divide-y divide-border" aria-label="Declined and done">
 				{#each data.decided as r (r.id)}{@render recRow(r)}{/each}
 			</ul>
@@ -436,7 +436,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={addingRec} title="Add a recommendation">
+<Dialog bind:open={addingRec} title="Add a Recommendation">
 	<form
 		id="rec-form"
 		method="POST"
@@ -485,7 +485,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={addingInit} title="Add an initiative">
+<Dialog bind:open={addingInit} title="Add an Initiative">
 	<form
 		id="init-form"
 		method="POST"

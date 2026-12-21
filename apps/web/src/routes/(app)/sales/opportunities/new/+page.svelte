@@ -10,12 +10,12 @@
 	let errors = $derived(form?.errors ?? {});
 </script>
 
-<PageTitle title="New opportunity · Sales" />
+<PageTitle title="New Opportunity · Sales" />
 
 <div class="flex flex-col gap-6">
 	<div>
 		<a href={resolve('/(app)/sales')} class="text-sm text-fg-muted hover:text-fg">← Pipeline</a>
-		<h1 class="mt-2 text-[26px] font-extrabold tracking-tight text-fg">New opportunity</h1>
+		<h1 class="mt-2 text-[26px] font-extrabold tracking-tight text-fg">New Opportunity</h1>
 	</div>
 	<Card>
 		<form method="POST" class="flex flex-col gap-4" use:enhance>
