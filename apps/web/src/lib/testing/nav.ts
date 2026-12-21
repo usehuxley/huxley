@@ -70,15 +70,19 @@ const SPACE_OF: Record<string, string> = {
 export async function openFromMenu(page: Page, item: string) {
 	const space = SPACE_OF[item];
 	if (!space) throw new Error(`No space for ${item}`);
-	await page
+	const spaceLink = page
 		.getByRole('navigation', { name: 'Spaces' })
-		.getByRole('link', { name: space, exact: true })
-		.click();
+		.getByRole('link', { name: space, exact: true });
+	const spaceHref = await spaceLink.getAttribute('href');
+	await spaceLink.click();
 	const link = page
 		.getByRole('complementary', { name: `${space} menu` })
 		.getByRole('link', { name: item, exact: true });
 	const href = await link.getAttribute('href');
-	await link.click();
+	// A space opens on its first page: clicking that again would load it a
+	// second time while the test goes on, and that late load can replace
+	// what the test's first save brings back.
+	if (href !== spaceHref) await link.click();
 	// Wait for the page itself: the one before may have similar fields.
 	await page.waitForURL((url) => url.pathname === href);
 	await page.waitForLoadState();

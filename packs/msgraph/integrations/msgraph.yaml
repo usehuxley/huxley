@@ -36,6 +36,13 @@ components:
     message: { name: message, in: path, required: true, description: The message's ID, schema: { type: string } }
     orderby: { name: $orderby, in: query, description: "Sort order, e.g. receivedDateTime", schema: { type: string } }
   schemas:
+    Subscription:
+      type: object
+      properties:
+        id: { type: string }
+        resource: { type: string }
+        changeType: { type: string }
+        expirationDateTime: { type: string, format: date-time }
     DateTimeTimeZone:
       type: object
       required: [dateTime, timeZone]
@@ -589,5 +596,65 @@ paths:
                   id: { type: string }
                   displayName: { type: string }
                   isEnabled: { type: boolean }
+  /subscriptions:
+    post:
+      operationId: createSubscription
+      summary: Subscribe to change notifications
+      description: >-
+        Asks Graph to call a URL when users, groups or other resources change.
+        Huxley calls it for a connection's integration events; you rarely need
+        it in a workflow. Needs read permission on the resource (for example
+        User.Read.All).
+      tags: [Subscriptions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changeType, notificationUrl, resource, expirationDateTime]
+              properties:
+                changeType: { type: string, description: "created, updated and/or deleted, separated by commas" }
+                notificationUrl: { type: string }
+                lifecycleNotificationUrl: { type: string }
+                resource: { type: string, description: "e.g. users or groups" }
+                expirationDateTime: { type: string, format: date-time }
+                clientState: { type: string }
+      responses:
+        "201":
+          description: The subscription
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Subscription" }
+  /subscriptions/{subscription-id}:
+    patch:
+      operationId: updateSubscription
+      summary: Renew a change notification subscription
+      tags: [Subscriptions]
+      parameters:
+        - { name: subscription-id, in: path, required: true, description: The subscription's ID, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expirationDateTime]
+              properties:
+                expirationDateTime: { type: string, format: date-time }
+      responses:
+        "200":
+          description: The subscription
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Subscription" }
+    delete:
+      operationId: deleteSubscription
+      summary: Stop a change notification subscription
+      tags: [Subscriptions]
+      parameters:
+        - { name: subscription-id, in: path, required: true, description: The subscription's ID, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
 security:
   - app: [https://graph.microsoft.com/.default]

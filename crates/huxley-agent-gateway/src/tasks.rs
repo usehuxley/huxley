@@ -56,7 +56,8 @@ fn allowed(from: &str, to: &str) -> bool {
     matches!(
         (from, to),
         ("delivered", "accepted" | "rejected")
-            | ("accepted", "running" | "failed")
+            // An accepted task's secrets are checked once they're opened.
+            | ("accepted", "running" | "failed" | "rejected")
             | ("running", "succeeded" | "failed" | "timed_out")
     )
 }

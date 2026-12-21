@@ -39,7 +39,7 @@
 	</p>
 
 	<Card
-		title="Require multi-factor sign-in for everyone"
+		title="Require Multi-Factor Sign-In for Everyone"
 		description="Single sign-on without the identity provider's multi-factor needs a passkey too."
 	>
 		{#snippet actions()}
@@ -58,7 +58,7 @@
 		{/if}
 	</Card>
 
-	<Card title="By role" description="Everyone holding the role, at any organization.">
+	<Card title="By Role" description="Everyone holding the role, at any organization.">
 		<ul class="flex flex-col divide-y divide-border">
 			{#each data.roles as role (role.id)}
 				{@const required = requiredRoles.has(role.id)}
@@ -87,7 +87,7 @@
 	</Card>
 
 	<Card
-		title="By organization"
+		title="By Organization"
 		description="Everyone who can reach the organization: assigned at it or below it, or above it with access to sub-organizations."
 	>
 		<div class="flex flex-col gap-4">

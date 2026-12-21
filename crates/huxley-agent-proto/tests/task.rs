@@ -11,7 +11,7 @@ use huxley_agent_proto::policy::{
 };
 use huxley_agent_proto::task::{
     AdHocStatement, Device, Envelope, Limits, Rejected, ScriptStatement, Statement, Task,
-    approval_id, secrets_digest, verify,
+    approval_id, check_secrets, secrets_digest, verify,
 };
 use uuid::Uuid;
 
@@ -100,6 +100,7 @@ fn world(approvers: usize, quorum: u32) -> World {
         run_as: "system".into(),
         source_sha384: b64(&sha384(&[SOURCE.as_bytes()])),
         parameters_sha384: b64(&sha384(&[SCHEMA.as_bytes()])),
+        secrets: Vec::new(),
     })
     .unwrap();
     World {
@@ -119,6 +120,14 @@ fn world(approvers: usize, quorum: u32) -> World {
 }
 
 impl World {
+    /// The same script, but declaring these secret slots.
+    fn with_slots(mut self, slots: &[&str]) -> Self {
+        let mut statement: ScriptStatement = serde_json::from_slice(&self.statement).unwrap();
+        statement.secrets = slots.iter().map(|s| (*s).to_owned()).collect();
+        self.statement = serde_json::to_vec(&statement).unwrap();
+        self
+    }
+
     fn approval(&self, i: usize, origin: &str) -> Approval {
         let (passkey, pq) = &self.passkeys[i];
         Approval {
@@ -382,7 +391,7 @@ fn a_client_script_runs_only_on_that_clients_devices() {
 
 #[test]
 fn parameters_must_fit_the_schema_and_secrets_the_envelope() {
-    let w = world(1, 1);
+    let w = world(1, 1).with_slots(&["api_key"]);
     let approvals = vec![w.approval(0, ORIGIN)];
     let mut bad = w.envelope();
     bad.parameters = serde_json::json!({ "Path": "x", "Extra": "; rm -rf /" });
@@ -393,10 +402,11 @@ fn parameters_must_fit_the_schema_and_secrets_the_envelope() {
 
     let kem = DeviceKemKey::generate().unwrap();
     let mut env = w.envelope();
+    let plain = br#"{"api_key":"hunter2"}"#;
     let sealed = kem
         .public()
         .unwrap()
-        .seal(b"hunter2", env.task_id.as_bytes())
+        .seal(plain, env.task_id.as_bytes())
         .unwrap();
     // Secrets the envelope doesn't name are refused, and the reverse.
     let mut task = w.task(&env, approvals.clone());
@@ -411,7 +421,77 @@ fn parameters_must_fit_the_schema_and_secrets_the_envelope() {
     let opened = kem
         .open(ok.secrets.as_ref().unwrap(), ok.envelope.task_id.as_bytes())
         .unwrap();
-    assert_eq!(&opened[..], b"hunter2");
+    assert_eq!(&opened[..], plain);
+    let slots = huxley_agent_proto::task::secret_slots(&ok.statement);
+    assert_eq!(slots, ["api_key".to_owned()]);
+    check_secrets(std::str::from_utf8(&opened).unwrap(), slots).unwrap();
+}
+
+#[test]
+fn secrets_whose_digest_doesnt_match_the_envelope_are_refused() {
+    let w = world(1, 1).with_slots(&["api_key"]);
+    let kem = DeviceKemKey::generate().unwrap().public().unwrap();
+    let mut env = w.envelope();
+    let named = kem
+        .seal(br#"{"api_key":"one"}"#, env.task_id.as_bytes())
+        .unwrap();
+    let swapped = kem
+        .seal(br#"{"api_key":"two"}"#, env.task_id.as_bytes())
+        .unwrap();
+    env.secrets_sha384 = Some(secrets_digest(&named));
+    let mut task = w.task(&env, vec![w.approval(0, ORIGIN)]);
+    task.secrets = Some(swapped);
+    assert_eq!(w.check(&task).unwrap_err(), Rejected::Secrets);
+}
+
+#[test]
+fn only_a_statement_that_declares_slots_gets_secrets() {
+    // No slots: a task carrying secrets is refused before they're opened.
+    let w = world(1, 1);
+    let kem = DeviceKemKey::generate().unwrap().public().unwrap();
+    let mut env = w.envelope();
+    let sealed = kem
+        .seal(br#"{"api_key":"x"}"#, env.task_id.as_bytes())
+        .unwrap();
+    env.secrets_sha384 = Some(secrets_digest(&sealed));
+    let mut task = w.task(&env, vec![w.approval(0, ORIGIN)]);
+    task.secrets = Some(sealed);
+    assert_eq!(w.check(&task).unwrap_err(), Rejected::NoSecretSlots);
+
+    // Opened secrets carry only the declared names, as strings.
+    let slots = vec!["api_key".to_owned()];
+    assert_eq!(
+        check_secrets(r#"{"api_key":"x","admin_password":"y"}"#, &slots).unwrap_err(),
+        Rejected::UndeclaredSecret("admin_password".into())
+    );
+    assert_eq!(
+        check_secrets(r#"{"api_key":{"nested":"x"}}"#, &slots).unwrap_err(),
+        Rejected::Secrets
+    );
+    assert_eq!(
+        check_secrets(r#"["x"]"#, &slots).unwrap_err(),
+        Rejected::Secrets
+    );
+    assert!(check_secrets(r#"{"api_key":"x"}"#, &slots).is_ok());
+    assert!(check_secrets("{}", &slots).is_ok());
+}
+
+#[test]
+fn a_statement_without_slots_keeps_its_old_bytes() {
+    // What a statement looked like before slots: approvals of it still
+    // verify, because it serializes to exactly these bytes.
+    let old = r#"{"kind":"script","v":1,"providerOrgId":"0193d000-0000-7000-8000-000000000001","orgId":"0193d000-0000-7000-8000-000000000001","scriptId":"0193d000-0000-7000-8000-000000000002","key":"k","name":"N","language":"pwsh","version":1,"runAs":"system","sourceSha384":"s","parametersSha384":"p"}"#;
+    let parsed: ScriptStatement = serde_json::from_str(old).unwrap();
+    assert_eq!(parsed.secrets, Vec::<String>::new());
+    assert_eq!(serde_json::to_string(&parsed).unwrap(), old);
+    // With slots, the names are part of what's approved.
+    let mut with = parsed;
+    with.secrets = vec!["api_key".into()];
+    assert!(
+        serde_json::to_string(&with)
+            .unwrap()
+            .ends_with(r#""parametersSha384":"p","secrets":["api_key"]}"#)
+    );
 }
 
 #[test]

@@ -40,10 +40,10 @@
 	};
 </script>
 
-<PageTitle title="Fields & tags · Settings" />
+<PageTitle title="Fields & Tags · Settings" />
 
 <div class="flex flex-col gap-6">
-	<Card title="Organization fields" description="Extra details you track for each organization.">
+	<Card title="Organization Fields" description="Extra details you track for each organization.">
 		{#if data.fields.length === 0}
 			<p class="text-sm text-fg-muted">No custom fields yet.</p>
 		{:else}

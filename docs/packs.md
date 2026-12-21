@@ -43,7 +43,7 @@ If no registry cards appear, your server has none set up. An administrator adds 
 ### From a file
 
 1. Go to **Settings → Packs** and choose the **Organization**.
-2. Under **Install a pack**, choose the **Pack file** (a `.hxpack`) and click **Review**.
+2. Under **Install a Pack**, choose the **Pack file** (a `.hxpack`) and click **Review**.
 3. Read the review and click **Install**.
 
 ### Read the review
@@ -53,7 +53,7 @@ The review shows, before anything changes:
 - **Who made it:** its key, publisher and trust badge, with a warning if it's unsigned or signed by an unknown key.
 - **What it adds:** every item, marked as added, updated (something this pack installed before) or a **conflict** with something else of the same key. **View** opens an item as the pack has it: a workflow on a read-only canvas and as YAML, a form as it will look, and other items as their files.
 - **Engine project:** if the pack brings one, whether it makes a new project or puts the items in the one you already have with that key, and each knowledge page it adds or updates.
-- **Connections it needs:** the connections its workflows use, one per integration, with a choice of your connections to each (see [Connections a pack needs](#connections-a-pack-needs)).
+- **Connections It Needs:** the connections its workflows use, one per integration, with a choice of your connections to each (see [Connections a pack needs](#connections-a-pack-needs)).
 - **Where it connects:** the internet hosts its integrations and HTTP steps call.
 - **Scripts it adds:** these run in sandboxes on your [script runners](runners.md).
 
@@ -73,7 +73,7 @@ The review shows, before anything changes:
 
 A pack's workflows call their integrations through connections. Rather than expecting a connection with a particular name, a pack says which integrations it needs a connection to, and each install chooses which of your connections it uses.
 
-- **When you install or upgrade**, the review lists them under **Connections it needs**. Pick a connection for each. If there's exactly one, it's picked for you. If there's none yet, the review says so, with **Add One** when the integration is already installed: you can add the connection after installing too.
+- **When you install or upgrade**, the review lists them under **Connections It Needs**. Pick a connection for each. If there's exactly one, it's picked for you. If there's none yet, the review says so, with **Add One** when the integration is already installed: you can add the connection after installing too.
 - **Afterwards**, change it under **Settings → Packs → Installed here**: pick a connection next to the pack and click **Save**. Changes are audited.
 - **When nothing is chosen** and you have exactly one connection the organization can use, workflows use it. With several and none chosen, the workflow fails saying to choose one here.
 - The choice belongs to this install only. Exporting a pack, or syncing workflows to git, never takes it along.
@@ -102,13 +102,13 @@ An upgrade updates what the pack installed, in place. Your own work is protected
 
 ## Roll back a pack
 
-Huxley keeps the five most recent versions installed in each organization. Under **Installed here**, click **Roll Back to** an earlier version. You get the usual review, marked as older than the one installed, and **Roll Back** installs it.
+Huxley keeps the five most recent versions installed in each organization. Under **Installed Here**, click **Roll Back to** an earlier version. You get the usual review, marked as older than the one installed, and **Roll Back** installs it.
 
 ## Built-in packs
 
 These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them.
 
-Three are installed for you, at the top organization with their triggers on, because their module doesn't work without them: **Invoice review** when **Invoicing** is turned on, and **Expense approval** and **Receipt reading** when **Expenses** is turned on (for instances where the module was already on, when Huxley next starts). Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the Billing or Expenses page shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-in packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
+Three are installed for you, at the top organization with their triggers on, because their module doesn't work without them: **Invoice review** when **Invoicing** is turned on, and **Expense approval** and **Receipt reading** when **Expenses** is turned on (for instances where the module was already on, when Huxley next starts). Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the Billing or Expenses page shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-In Packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
 
 | Pack | What it does |
 |---|---|
@@ -159,7 +159,7 @@ On a server with no internet access, download the `.hxpack` from the registry's 
 To copy your own automation to another Huxley server, or share it:
 
 1. Go to **Settings → Packs** and choose the **Organization**.
-2. Under **Export a pack**, fill in the **Pack key** (`owner/name`, lowercase, such as `contoso/onboarding`), **Pack name**, **Version** (such as `1.0.0`), **Publisher** and **Description**.
+2. Under **Export a Pack**, fill in the **Pack key** (`owner/name`, lowercase, such as `contoso/onboarding`), **Pack name**, **Version** (such as `1.0.0`), **Publisher** and **Description**.
 3. Tick the items to include.
 4. Click **Download Pack**.
 

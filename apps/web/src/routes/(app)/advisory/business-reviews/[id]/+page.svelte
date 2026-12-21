@@ -116,7 +116,7 @@
 		</Card>
 
 		<div class="flex flex-col gap-5">
-			<Card title="Meeting and summary">
+			<Card title="Meeting and Summary">
 				<form method="POST" action="?/save" class="flex flex-col gap-2" use:enhance={toasted()}>
 					<fieldset class="contents" disabled={!data.canAdvise}>
 						<Field label="Title" for="rv-title">
@@ -204,7 +204,7 @@
 			</Card>
 
 			{#if edit}
-				<Card title="Help preparing">
+				<Card title="Help Preparing">
 					<div class="flex flex-col gap-3">
 						<form
 							method="POST"
@@ -343,7 +343,7 @@
 				</Card>
 			{/if}
 
-			<Card title="Action items">
+			<Card title="Action Items">
 				<ul class="mb-2 divide-y divide-border text-sm" aria-label="Action items">
 					{#each r.actionItems as a (a.id)}
 						<li class="flex items-center gap-2 py-1.5">

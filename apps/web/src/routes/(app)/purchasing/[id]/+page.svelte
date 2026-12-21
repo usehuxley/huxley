@@ -6,9 +6,23 @@
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast, tray } from '@usehuxley/ui';
 	import { qty } from '#lib/inventory/labels.ts';
 	import { PO_STATUSES, money, poRef, poTone } from '#lib/inventory/purchasing.ts';
+	import type { components } from '@usehuxley/api-client';
 	import type { PageProps } from './$types';
 
+	type RefType = components['schemas']['InventoryRefType'];
+
 	let { data }: PageProps = $props();
+
+	const REF_NOUN: Record<RefType, string> = {
+		ticket: 'a ticket',
+		project: 'a project',
+		sales_order: 'a sales order'
+	};
+	function refHref(kind: RefType, id: string) {
+		if (kind === 'ticket') return resolve('/(app)/tickets/[id]', { id });
+		if (kind === 'project') return resolve('/(app)/projects/[id]', { id });
+		return resolve('/(app)/sales/orders/[id]', { id });
+	}
 	let o = $derived(data.order);
 	// Every amount on a purchase order is a cost: they come only to those who
 	// may see costs (cost:read), and only they can change the lines.
@@ -33,6 +47,10 @@
 		name: string;
 		quantity: string;
 		unitCost: string;
+		/** Bought for a ticket, project or sales order: allocated to it on arrival. */
+		forRefType: RefType | null;
+		forRefId: string | null;
+		forRefName: string | null;
 	};
 	let seq = 0;
 	let vendorId = $state('');
@@ -56,7 +74,10 @@
 			sku: l.sku ?? '',
 			name: l.name,
 			quantity: l.quantity,
-			unitCost: l.unitCost ?? ''
+			unitCost: l.unitCost ?? '',
+			forRefType: l.forRefType ?? null,
+			forRefId: l.forRefId ?? null,
+			forRefName: l.forRefName ?? null
 		}));
 		dirty = false;
 	});
@@ -70,7 +91,17 @@
 	function addItem(id: string) {
 		const i = data.items.find((x) => x.id === id);
 		if (!i) return;
-		rows.push({ key: ++seq, itemId: i.id, sku: i.sku, name: i.name, quantity: '1', unitCost: '' });
+		rows.push({
+			key: ++seq,
+			itemId: i.id,
+			sku: i.sku,
+			name: i.name,
+			quantity: '1',
+			unitCost: '',
+			forRefType: null,
+			forRefId: null,
+			forRefName: null
+		});
 		change();
 	}
 
@@ -87,11 +118,14 @@
 				sku: r.itemId ? null : r.sku || null,
 				name: r.itemId ? null : r.name,
 				quantity: r.quantity || '0',
-				unitCost: r.unitCost === '' ? null : r.unitCost
+				unitCost: r.unitCost === '' ? null : r.unitCost,
+				forRefType: r.forRefType,
+				forRefId: r.forRefId
 			}))
 		})
 	);
 
+	let deleteOpen = $state(false);
 	let receiveOpen = $state(false);
 	let rejectOpen = $state(false);
 	let orderOpen = $state(false);
@@ -164,6 +198,9 @@
 						<Button type="submit" variant={dirty ? 'primary' : 'secondary'}>Save</Button>
 					</form>
 					{@render stepButton('submit', 'Submit', 'primary')}
+					<Button variant="ghost" onclick={() => (deleteOpen = true)}>
+						<Trash2 size={16} /> Delete Draft
+					</Button>
 				{/if}
 				{#if o.status === 'submitted' && data.canApprove}
 					{@render stepButton('approve', 'Approve', 'primary')}
@@ -178,10 +215,10 @@
 					<Button onclick={() => (receiveOpen = true)}><PackageCheck size={16} /> Receive</Button>
 				{/if}
 				{#if o.status === 'partially_received' && data.canWrite}
-					{@render stepButton('close', 'Close (the rest isn’t coming)', 'ghost')}
+					{@render stepButton('close', 'Close (the Rest Isn’t Coming)', 'ghost')}
 				{/if}
 				{#if ['draft', 'submitted', 'approved', 'ordered'].includes(o.status) && data.canWrite}
-					{@render stepButton('cancel', 'Cancel order', 'ghost')}
+					{@render stepButton('cancel', 'Cancel Order', 'ghost')}
 				{/if}
 			</div>
 		</div>
@@ -255,6 +292,30 @@
 							{#if r.itemId}
 								<span class="font-semibold text-fg">{r.name}</span>
 								<span class="block font-mono text-[11.5px] text-fg-subtle">{r.sku}</span>
+								{#if r.forRefType && r.forRefId}
+									<span class="flex items-center gap-1 text-xs text-fg-muted">
+										For
+										<a href={refHref(r.forRefType, r.forRefId)} class="text-accent hover:underline">
+											{r.forRefName ?? REF_NOUN[r.forRefType]}
+										</a>
+										{#if draft}
+											<button
+												type="button"
+												class="rounded px-1 text-fg-subtle hover:bg-surface-sunken hover:text-fg"
+												aria-label="Stop buying {r.name} for {r.forRefName ??
+													REF_NOUN[r.forRefType]}"
+												onclick={() => {
+													r.forRefType = null;
+													r.forRefId = null;
+													r.forRefName = null;
+													change();
+												}}
+											>
+												×
+											</button>
+										{/if}
+									</span>
+								{/if}
 							{:else}
 								<input
 									class={cell}
@@ -352,7 +413,10 @@
 							sku: '',
 							name: '',
 							quantity: '1',
-							unitCost: '0'
+							unitCost: '0',
+							forRefType: null,
+							forRefId: null,
+							forRefName: null
 						}),
 						change()
 					)}
@@ -364,7 +428,7 @@
 	</section>
 
 	{#if draft || o.notes}
-		<Card title="Notes for the vendor">
+		<Card title="Notes for the Vendor">
 			<textarea
 				aria-label="Notes for the vendor"
 				rows="3"
@@ -398,7 +462,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={receiveOpen} title="Receive a delivery">
+<Dialog bind:open={receiveOpen} title="Receive a Delivery">
 	<form
 		id="receive-form"
 		method="POST"
@@ -462,7 +526,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={rejectOpen} title="Send it back">
+<Dialog bind:open={rejectOpen} title="Send It Back">
 	<form
 		id="reject-form"
 		method="POST"
@@ -482,7 +546,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={orderOpen} title="Mark ordered">
+<Dialog bind:open={orderOpen} title="Mark Ordered">
 	<form
 		id="order-form"
 		method="POST"
@@ -502,5 +566,23 @@
 	{#snippet footer()}
 		<Button onclick={() => (orderOpen = false)}>Cancel</Button>
 		<Button type="submit" form="order-form" variant="primary">Mark Ordered</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={deleteOpen} title="Delete This Draft?">
+	<form
+		id="delete-form"
+		method="POST"
+		action="?/delete"
+		class="flex flex-col gap-4"
+		use:enhance={done(() => (deleteOpen = false))}
+	>
+		<p class="text-sm text-fg-muted">
+			{poRef(o.number)} and its lines are deleted. Nothing was sent to {o.vendorName}.
+		</p>
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (deleteOpen = false)}>Cancel</Button>
+		<Button type="submit" form="delete-form" variant="danger">Delete Draft</Button>
 	{/snippet}
 </Dialog>

@@ -137,7 +137,7 @@ test.describe('billing', () => {
 		await page.getByRole('button', { name: 'Mark Sent' }).click();
 		await expect(page.getByText('Sent', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Credit Memo' }).click();
-		const credit = page.getByRole('dialog', { name: 'Credit memo' });
+		const credit = page.getByRole('dialog', { name: 'Credit Memo' });
 		await credit.getByLabel('Why').fill('Goodwill');
 		await credit.getByRole('button', { name: 'Make the Credit Memo' }).click();
 		await expect(page.getByText('Credit memo', { exact: true }).first()).toBeVisible();
@@ -302,7 +302,7 @@ test.describe('billing', () => {
 			await expect(page.getByText(/isn't matched to a customer in quickbooks/)).toBeVisible();
 
 			await page.goto(`/billing/accounting?org=${root}`);
-			await expect(page.getByRole('list', { name: 'Sync errors' })).toContainText(name);
+			await expect(page.getByRole('list', { name: 'Sync Errors' })).toContainText(name);
 			const matches = page.getByRole('table', { name: 'Matches' });
 			await matches.getByLabel(`${name} in quickbooks`).fill('58');
 			await saved(
@@ -321,7 +321,7 @@ test.describe('billing', () => {
 			);
 
 			await page
-				.getByRole('list', { name: 'Sync errors' })
+				.getByRole('list', { name: 'Sync Errors' })
 				.getByRole('listitem')
 				.filter({ hasText: name })
 				.getByRole('button', { name: 'Retry' })

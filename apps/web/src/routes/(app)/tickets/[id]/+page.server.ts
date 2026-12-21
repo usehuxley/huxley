@@ -13,7 +13,12 @@ import {
 	logExpense,
 	uploadReceipt
 } from '#lib/expenses/server.ts';
-import { addPart, closePart, partsFor } from '#lib/inventory/server.ts';
+import { addPart, buyPart, closePart, partsFor } from '#lib/inventory/server.ts';
+import {
+	requirementOptions,
+	requirementsOf,
+	saveRequirements
+} from '#lib/workforce/requirements.server.ts';
 import { escalationActions, escalationFor } from '#lib/tickets/escalation.server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -90,11 +95,22 @@ export const load: PageServerLoad = async (event) => {
 			params: { path: { id: event.params.id }, query: { limit: 5 } }
 		})
 	]);
-	const [parts, expenses, layout] = await Promise.all([
+	// What this ticket requires, beyond its queue and type (workforce).
+	const requiring =
+		user.activeModules.includes('workforce') &&
+		user.grantedPermissions.includes('workforce:read') &&
+		user.grantedPermissions.includes('ticket:write');
+	const [parts, expenses, layout, requirements] = await Promise.all([
 		partsFor(event, 'ticket', event.params.id, user),
 		expensesFor(event, 'ticket', event.params.id, user),
 		// How you lay out ticket pages (sc-184).
-		client.GET('/api/v1/me/ui-preferences/{key}', { params: { path: { key: LAYOUT_KEY } } })
+		client.GET('/api/v1/me/ui-preferences/{key}', { params: { path: { key: LAYOUT_KEY } } }),
+		requiring
+			? Promise.all([
+					requirementOptions(event),
+					requirementsOf(event, 'ticket', [event.params.id])
+				]).then(([options, of]) => ({ ...options, current: of[event.params.id] ?? [] }))
+			: null
 	]);
 	// A change ticket: its change details, the risk questions, its impact
 	// and the client's assets to pick from.
@@ -135,6 +151,7 @@ export const load: PageServerLoad = async (event) => {
 		csat: csat.data ?? null,
 		sentiment: sentiment.data ?? [],
 		recommendations: recommendations.data ?? [],
+		requirements,
 		insight: insight.data ?? null,
 		change: change.data ?? null,
 		problem,
@@ -175,6 +192,8 @@ async function patch(
 export const actions: Actions = {
 	...escalationActions,
 	addPart: (event) => addPart(event, 'ticket', event.params.id),
+	buyPart: (event) => buyPart(event, 'ticket', event.params.id),
+	requirements: (event) => saveRequirements(event, 'ticket'),
 	logExpense: (event) => logExpense(event, 'ticket', event.params.id),
 	uploadReceipt: (event) => uploadReceipt(event),
 	applyReading: (event) => applyReading(event),

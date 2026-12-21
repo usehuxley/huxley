@@ -1,4 +1,4 @@
-//! The Huxley agent's API (ADR-123): enrolment tokens and devices, behind
+//! The Huxley Agent's API (ADR-123): enrolment tokens and devices, behind
 //! `agent:read` / `agent:manage` at the devices' organizations, and absent
 //! while agents are off.
 
@@ -2502,4 +2502,402 @@ async fn adhoc_runs_need_the_signed_policy_then_a_passkey_per_run() {
     ] {
         assert!(actions.iter().any(|a| a == action), "{action}");
     }
+}
+
+/// A device enrolled with `secret`, and the KEM key its secrets are sealed
+/// to.
+async fn enrol_with_kem(pools: &TestPools, secret: &str, hostname: &str) -> (Uuid, DeviceKemKey) {
+    let (_, csr) = ca::device_key_and_csr().unwrap();
+    let kem = DeviceKemKey::generate().unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let enrolled = registry::enroll(
+        &mut tx,
+        &registry::EnrollInput {
+            token: secret.to_owned(),
+            csr_pem: csr,
+            kem_public: kem.public().unwrap().to_bytes(),
+            hostname: hostname.to_owned(),
+            os: "windows".into(),
+            hardware: [("board".to_owned(), Uuid::now_v7().to_string())].into(),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (enrolled.device_id, kem)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story: declare, approve, refuse, seal, audit
+async fn secrets_come_sealed_from_vault_items_the_caller_may_reveal() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, digest};
+    use huxley_agent_proto::policy::Policy;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let ctx = RequestContext::system(Via::System);
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "vault", true, false)
+        .await
+        .unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let client = org(&pools, msp, "Client").await;
+    let other = org(&pools, msp, "Other client").await;
+    let owner_email = user(&pools, "owner", None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+
+    // Someone who may run scripts and see the vault, but not reveal it.
+    let runner_role = format!("run_{}", &Uuid::now_v7().simple().to_string()[20..]);
+    sqlx::query("INSERT INTO roles (id, key, name, permissions) VALUES ($1, $2, $2, $3)")
+        .bind(Uuid::now_v7())
+        .bind(&runner_role)
+        .bind(vec!["org:read", "agent:read", "agent:run", "vault:read"])
+        .execute(&pools.app)
+        .await
+        .unwrap();
+    let runner_email = format!("{}@example.com", unique("runner").replace(' ', "."));
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let runner_user = huxley_auth::create_user(&mut tx, &ctx, &runner_email, "Runner", PASSWORD)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+         SELECT $1, $2, id, $3 FROM roles WHERE key = $4",
+    )
+    .bind(Uuid::now_v7())
+    .bind(runner_user.id)
+    .bind(msp)
+    .bind(&runner_role)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let runner = huxley_testkit::sign_in(&app, &runner_email, PASSWORD).await;
+
+    // Vault items: the client's, another client's, and the provider's.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let item = |org_id: Uuid, name: &str, secret: &str| huxley_vault::ItemInput {
+        org_id,
+        name: name.into(),
+        kind: Some("api_key".into()),
+        username: None,
+        url: None,
+        notes: None,
+        tags: None,
+        secret: Some(secret.into()),
+    };
+    let ours = huxley_vault::create(
+        &mut tx,
+        &ctx,
+        &crypto,
+        &item(client, "Backup key", "s3cret-client-value"),
+    )
+    .await
+    .unwrap()
+    .id;
+    let theirs = huxley_vault::create(
+        &mut tx,
+        &ctx,
+        &crypto,
+        &item(other, "Their key", "s3cret-other-value"),
+    )
+    .await
+    .unwrap()
+    .id;
+    let shared = huxley_vault::create(
+        &mut tx,
+        &ctx,
+        &crypto,
+        &item(msp, "MSP key", "s3cret-msp-value"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+
+    // A provider script whose version 1 declares one secret.
+    let script = Uuid::now_v7();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, $3, 'Backup check', 'pwsh', '', '{}', 1)")
+        .bind(script).bind(msp).bind(format!("backup-{}", &script.simple().to_string()[..8]))
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters, secrets) VALUES ($1, 1, $2, 'Get-Date', '{\"type\":\"object\"}', '[{\"name\":\"api_key\",\"description\":\"The backup API key\"}]')")
+        .bind(script).bind(msp)
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    // The statement names the slot; the owner approves it.
+    let (pq, cred) = enrol_approver(&app, &owner_email, &owner, msp).await;
+    let (_, v1) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/approvals/scripts/{script}/versions/1"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(v1["statement"]["secrets"], json!(["api_key"]), "{v1}");
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(v1["statementBytes"].as_str().unwrap())
+        .unwrap();
+    let approval = Approval {
+        statement: b64(&bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(&bytes)).await,
+        ml_dsa_87: Some(pq.sign(&bytes).unwrap()),
+    };
+    let (status, body) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/approvals/scripts/{script}/versions/1"),
+        &owner,
+        Some(json!({ "approval": approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // A device in each client, active, allowing scripts.
+    let mut device_in = Vec::new();
+    for (org_id, host) in [(client, "client-pc"), (other, "other-pc")] {
+        let (_, token) = call(
+            &app,
+            "POST",
+            "/api/v1/agents/tokens",
+            &owner,
+            Some(json!({ "orgId": org_id, "name": "T", "expiresInDays": 1, "maxUses": 1 })),
+        )
+        .await;
+        let (device, kem) = enrol_with_kem(&pools, token["secret"].as_str().unwrap(), host).await;
+        let (status, _) = call(
+            &app,
+            "POST",
+            &format!("/api/v1/agents/devices/{device}/approve"),
+            &owner,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        sqlx::query("UPDATE agent_devices SET ceiling = 'scripts' WHERE id = $1")
+            .bind(device)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        device_in.push((device, kem));
+    }
+    let (device, kem) = &device_in[0];
+    let other_device = device_in[1].0;
+
+    // The root signs a policy listing the dispatch key and the approver.
+    let key = huxley_agent_crypto::SigningKey::generate(
+        huxley_agent_crypto::SignatureSuite::Ed25519SlhDsaSha2_256s,
+    )
+    .unwrap();
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(json!({ "orgId": msp, "publicKey": key.public().to_text(), "custody": "offline" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/policy?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    let draft: Policy = serde_json::from_value(state["draft"].clone()).unwrap();
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/policy",
+        &owner,
+        Some(json!({ "orgId": msp, "signed": draft.sign(&[&key]).unwrap() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let run = |secrets: Value, devices: Vec<Uuid>| json!({ "scriptId": script, "deviceIds": devices, "secrets": secrets });
+    let post = |cookie: &str, body: Value| {
+        let app = app.clone();
+        let cookie = cookie.to_owned();
+        async move { call(&app, "POST", "/api/v1/agents/tasks", &cookie, Some(body)).await }
+    };
+    // Every declared slot needs an item, and only declared slots.
+    let (status, body) = post(&owner, json!({ "scriptId": script, "deviceIds": [device] })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("api_key"), "{body}");
+    let (status, body) = post(
+        &owner,
+        run(json!({ "api_key": ours, "admin": ours }), vec![*device]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("admin"), "{body}");
+    // Someone without vault:reveal can't fill one.
+    let (status, body) = post(&runner, run(json!({ "api_key": ours }), vec![*device])).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks/confirm",
+        &runner,
+        Some(run(json!({ "api_key": ours }), vec![*device])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Another client's item doesn't go to this client's device, and a
+    // client's item doesn't go to another client's device in the same run.
+    let (status, body) = post(&owner, run(json!({ "api_key": theirs }), vec![*device])).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("another client"), "{body}");
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks/confirm",
+        &owner,
+        Some(run(json!({ "api_key": ours }), vec![*device, other_device])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let refused = huxley_agent_gateway::dispatch::create_tasks(
+        &mut tx,
+        &crypto,
+        &ctx,
+        &serde_json::from_value(run(json!({ "api_key": ours }), vec![*device, other_device]))
+            .unwrap(),
+        None,
+        true,
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.to_string().contains("other-pc"), "{refused}");
+    tx.rollback().await.unwrap();
+    // The provider's item fits both.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_agent_gateway::dispatch::create_tasks(
+        &mut tx,
+        &crypto,
+        &ctx,
+        &serde_json::from_value(run(
+            json!({ "api_key": shared }),
+            vec![*device, other_device],
+        ))
+        .unwrap(),
+        None,
+        true,
+    )
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+
+    // The client's own item, on its device.
+    let (status, tasks) = post(&owner, run(json!({ "api_key": ours }), vec![*device])).await;
+    assert_eq!(status, StatusCode::CREATED, "{tasks}");
+    let task_id: Uuid = tasks[0]["id"].as_str().unwrap().parse().unwrap();
+
+    // Stored sealed, never in clear.
+    let stored: Value = sqlx::query_scalar("SELECT task FROM agent_tasks WHERE id = $1")
+        .bind(task_id)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+    assert!(!stored.to_string().contains("s3cret-client-value"));
+
+    // The device's checks pass, and only it can open them.
+    let task: huxley_agent_proto::task::Task = serde_json::from_value(stored).unwrap();
+    let verified = huxley_agent_proto::task::verify(
+        &task,
+        &draft,
+        &huxley_agent_proto::task::Device {
+            device_id: *device,
+            org_id: client,
+            scripts_allowed: true,
+            adhoc_allowed: false,
+        },
+        time::OffsetDateTime::now_utc().unix_timestamp(),
+        |_| false,
+    )
+    .unwrap();
+    let opened = kem
+        .open(verified.secrets.as_ref().unwrap(), task_id.as_bytes())
+        .unwrap();
+    let opened = std::str::from_utf8(&opened).unwrap();
+    assert_eq!(opened, r#"{"api_key":"s3cret-client-value"}"#);
+    huxley_agent_proto::task::check_secrets(
+        opened,
+        huxley_agent_proto::task::secret_slots(&verified.statement),
+    )
+    .unwrap();
+    assert!(
+        device_in[1]
+            .1
+            .open(verified.secrets.as_ref().unwrap(), task_id.as_bytes())
+            .is_err(),
+        "another device's key can't open them"
+    );
+
+    // The audit trail names the item, never the value; the vault logs the
+    // reveal with the owner and the script as the reason.
+    let details: Value = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE action = 'agent.task_created' AND details->>'taskId' = $1",
+    )
+    .bind(task_id.to_string())
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(details["secrets"]["api_key"], json!(ours), "{details}");
+    let all: Vec<Value> = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE org_id = ANY($1) OR target_id = ANY($2)",
+    )
+    .bind(vec![client, other, msp])
+    .bind(vec![ours, theirs, shared])
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap();
+    assert!(all.iter().all(|d| !d.to_string().contains("s3cret-")));
+    let reason: String = sqlx::query_scalar(
+        "SELECT reason FROM vault_reveals WHERE item_id = $1 ORDER BY revealed_at DESC LIMIT 1",
+    )
+    .bind(ours)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert!(reason.contains("Backup check"), "{reason}");
+
+    // Ad-hoc runs never carry secrets.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/adhoc",
+        &owner,
+        Some(
+            json!({ "orgId": client, "title": "x", "language": "pwsh", "source": "Get-Date",
+                     "deviceIds": [device], "secrets": { "api_key": ours } }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("secrets"), "{body}");
 }

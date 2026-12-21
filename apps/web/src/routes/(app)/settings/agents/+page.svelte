@@ -49,11 +49,11 @@
 	);
 </script>
 
-<PageTitle title="Huxley agent · Settings" />
+<PageTitle title="Huxley Agent · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header>
-		<h2 class="text-xl font-semibold text-fg">Huxley agent</h2>
+		<h2 class="text-xl font-semibold text-fg">Huxley Agent</h2>
 		<p class="mt-1 text-sm text-fg-muted">
 			Devices with the agent connect to the agent gateway with their own certificate. New devices
 			wait for approval under Engine → Endpoints, unless their token approves them.
@@ -97,7 +97,7 @@
 		</Card>
 
 		<Card
-			title="Enrolment tokens"
+			title="Enrolment Tokens"
 			description="A token lets devices join one organization. Devices wait for approval unless the token approves them."
 		>
 			{#if data.tokens.length}
@@ -149,8 +149,9 @@
 					</Field>
 					{#if config}
 						<p class="text-fg-muted">
-							The agent's config: <code>/etc/huxley-agent/agent.toml</code> on Linux and macOS,
-							<code>huxley-agent.toml</code> next to the MSI on Windows.
+							Save this as the agent's config: <code>/etc/huxley-agent/agent.toml</code> on Linux,
+							<code>/Library/Application Support/Huxley Agent/agent.toml</code> on macOS and
+							<code>C:\ProgramData\Huxley\Agent\huxley-agent.toml</code> on Windows.
 						</p>
 						<pre
 							class="overflow-x-auto rounded-control bg-surface-sunken p-2 font-mono text-xs"
@@ -327,7 +328,7 @@
 								class="flex flex-wrap items-end gap-3"
 							>
 								<input type="hidden" name="orgId" value={provider.orgId} />
-								<Field label="Signed Policy (upload.json)" for="policy-{provider.orgId}">
+								<Field label="Signed policy (upload.json)" for="policy-{provider.orgId}">
 									<input
 										id="policy-{provider.orgId}"
 										name="policy"
@@ -345,13 +346,13 @@
 					<form method="POST" action="?/registerRoot" use:enhance class="grid gap-4 md:grid-cols-2">
 						<input type="hidden" name="orgId" value={provider.orgId} />
 						<Field
-							label="Root Public Key"
+							label="Root public key"
 							for="root-key-{provider.orgId}"
 							hint="As huxley-root init printed it. This works once: changing the root later takes a rotation."
 						>
 							<Input id="root-key-{provider.orgId}" name="publicKey" required maxlength={20000} />
 						</Field>
-						<Field label="Where the Root Is Kept" for="root-custody-{provider.orgId}">
+						<Field label="Where the root is kept" for="root-custody-{provider.orgId}">
 							<Select
 								id="root-custody-{provider.orgId}"
 								name="custody"
@@ -386,7 +387,7 @@
 						<form method="POST" action="?/setUpdates" use:enhance class="grid gap-4 md:grid-cols-3">
 							<input type="hidden" name="orgId" value={provider.orgId} />
 							<Field
-								label="Canary Devices (%)"
+								label="Canary devices (%)"
 								for="canary-{provider.orgId}"
 								hint="A stable share of devices that gets a new version first."
 							>
@@ -400,7 +401,7 @@
 								/>
 							</Field>
 							<Field
-								label="Delay for Everyone Else (Hours)"
+								label="Delay for everyone else (hours)"
 								for="delay-{provider.orgId}"
 								hint="And until a canary reports running it."
 							>
@@ -414,7 +415,7 @@
 								/>
 							</Field>
 							<Field
-								label="Pin to Version"
+								label="Pin to version"
 								for="pin-{provider.orgId}"
 								hint="Stay at or below it, e.g. 1.2.3. Empty: the newest."
 							>

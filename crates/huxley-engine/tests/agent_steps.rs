@@ -29,6 +29,10 @@ struct World {
     device: Uuid,
     other_device: Uuid,
     script_key: String,
+    /// A script whose approved version declares the secret `api_key`.
+    secret_script_key: String,
+    /// Someone with no roles (the approver).
+    nobody: Uuid,
 }
 
 fn b64(b: &[u8]) -> String {
@@ -136,6 +140,32 @@ async fn world() -> Option<World> {
     )
     .await
     .unwrap();
+    // A second script, whose version declares a secret slot.
+    let secret_script = Uuid::now_v7();
+    let secret_script_key = "backup-check".to_owned();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, $3, 'Backup check', 'python', '', '{}', 1)")
+        .bind(secret_script).bind(provider).bind(&secret_script_key).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters, secrets) VALUES ($1, 1, $2, 'print(2)', '{\"type\":\"object\"}', '[{\"name\":\"api_key\"}]')")
+        .bind(secret_script).bind(provider).execute(&mut *tx).await.unwrap();
+    let target = approvals::script_version(&mut tx, secret_script, 1)
+        .await
+        .unwrap();
+    assert_eq!(target.statement.secrets, vec!["api_key".to_owned()]);
+    approvals::approve_script(
+        &mut tx,
+        &ctx,
+        secret_script,
+        1,
+        approvals::Who::User(user),
+        &Approval {
+            statement: b64(&target.bytes),
+            assertion: passkey.assert(RP, ORIGIN, &digest(&target.bytes), UP_UV),
+            ml_dsa_87: Some(pq.sign(&target.bytes).unwrap()),
+        },
+        &check,
+    )
+    .await
+    .unwrap();
 
     // The root signs a policy listing the dispatch key and the approver.
     let root_key = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
@@ -173,6 +203,8 @@ async fn world() -> Option<World> {
         device,
         other_device,
         script_key,
+        secret_script_key,
+        nobody: user,
     })
 }
 
@@ -230,6 +262,10 @@ async fn device_in(
 
 impl World {
     async fn start(&self, org: Uuid, steps: &str, outputs: &str) -> Uuid {
+        self.start_as(org, steps, outputs, None).await
+    }
+
+    async fn start_as(&self, org: Uuid, steps: &str, outputs: &str, actor: Option<Uuid>) -> Uuid {
         let yaml = format!(
             "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: agent, name: Agent }}\nspec:\n  steps:\n{steps}\n  outputs:\n{outputs}\n"
         );
@@ -249,7 +285,7 @@ impl World {
                     trigger_type: "manual".into(),
                     trigger: json!({}),
                     inputs: json!({}),
-                    actor_id: None,
+                    actor_id: actor,
                 },
             )
             .await
@@ -535,4 +571,116 @@ async fn evidence_covers_the_runs_organization_and_not_others() {
     })
     .await;
     assert_eq!(w.run(id).await.0, RunStatus::Failed);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // three runs: no identity, no permission, then sealed
+async fn run_script_fills_secrets_from_the_vault_by_reference_only() {
+    let Some(w) = world().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let crypto =
+        huxley_crypto::Crypto::new(w.pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "vault", true, false)
+        .await
+        .unwrap();
+    let item = huxley_vault::create(
+        &mut tx,
+        &ctx,
+        &crypto,
+        &huxley_vault::ItemInput {
+            org_id: w.provider,
+            name: "Backup key".into(),
+            kind: Some("api_key".into()),
+            username: None,
+            url: None,
+            notes: None,
+            tags: None,
+            secret: Some("s3cret-wf-value".into()),
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let admin = huxley_auth::create_user(
+        &mut tx,
+        &ctx,
+        "vault-admin@example.com",
+        "Vault admin",
+        "correct horse battery staple 2",
+    )
+    .await
+    .unwrap()
+    .id;
+    huxley_authz::grant_root_owner(&mut tx, &ctx, admin)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let steps = format!(
+        "    - id: run\n      type: core.agent.run_script\n      with:\n        script: {}\n        devices: [\"{}\"]\n        secrets: {{ api_key: \"{item}\" }}\n        wait: false\n",
+        w.secret_script_key, w.device
+    );
+    let finished =
+        async |id: Uuid| matches!(w.run(id).await.0, RunStatus::Succeeded | RunStatus::Failed);
+
+    // No identity to check: refused.
+    let id = w.start(w.provider, &steps, "    x: \"1\"").await;
+    w.until("the refusal", 10, async || finished(id).await)
+        .await;
+    let (status, _, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Failed);
+    assert!(error.unwrap().to_string().contains("identity"));
+
+    // Someone who may not reveal the item: refused.
+    let id = w
+        .start_as(w.provider, &steps, "    x: \"1\"", Some(w.nobody))
+        .await;
+    w.until("the refusal", 10, async || finished(id).await)
+        .await;
+    let (status, _, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Failed);
+    assert!(error.unwrap().to_string().contains("vault:reveal"));
+
+    // Someone who may: queued, sealed, and the value is nowhere in the run.
+    let id = w
+        .start_as(
+            w.provider,
+            &steps,
+            "    tasks: \"{{ steps.run.output.tasks | length }}\"",
+            Some(admin),
+        )
+        .await;
+    w.until("the run", 10, async || finished(id).await).await;
+    let (status, outputs, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(outputs.unwrap()["tasks"], json!(1));
+    let (task_id, task): (Uuid, Json) =
+        sqlx::query_as("SELECT id, task FROM agent_tasks WHERE run_id = $1")
+            .bind(id)
+            .fetch_one(&w.pools.owner)
+            .await
+            .unwrap();
+    assert!(task["secrets"].is_object(), "sealed secrets ride with it");
+    assert!(task["envelope"].is_object());
+    let everything: Vec<String> = sqlx::query_scalar(
+        "SELECT r::text FROM runs r WHERE r.id = $1 \
+         UNION ALL SELECT s::text FROM step_runs s WHERE s.run_id = $1 \
+         UNION ALL SELECT t::text FROM agent_tasks t WHERE t.run_id = $1 \
+         UNION ALL SELECT e::text FROM audit_events e WHERE e.details->>'taskId' = $2",
+    )
+    .bind(id)
+    .bind(task_id.to_string())
+    .fetch_all(&w.pools.owner)
+    .await
+    .unwrap();
+    assert!(everything.len() >= 4, "{everything:?}");
+    assert!(everything.iter().all(|t| !t.contains("s3cret-wf-value")));
+    let audited: Json = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE action = 'agent.task_created' AND details->>'taskId' = $1",
+    )
+    .bind(task_id.to_string())
+    .fetch_one(&w.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(audited["secrets"]["api_key"], json!(item));
 }

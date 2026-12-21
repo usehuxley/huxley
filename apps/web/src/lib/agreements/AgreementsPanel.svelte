@@ -33,6 +33,8 @@
 		slaPolicies: { id: string; name: string }[];
 		canManage: boolean;
 		errors: Record<string, string>;
+		/** On a provider's page: its own agreements, which reach its clients too. */
+		provider?: boolean;
 	};
 	let {
 		agreements,
@@ -42,7 +44,8 @@
 		products,
 		slaPolicies,
 		canManage,
-		errors
+		errors,
+		provider = false
 	}: Props = $props();
 
 	const STATUS: { value: Status; label: string }[] = [
@@ -205,7 +208,9 @@
 
 <Card
 	title="Agreements"
-	description="What this client has agreed to, what it covers, and how this month's time falls under it."
+	description={provider
+		? "This provider's own agreements. They apply to its clients too, after a client's own agreements, and show how this month's time falls under them."
+		: "What this client has agreed to, what it covers, and how this month's time falls under it."}
 >
 	{#snippet actions()}
 		{#if canManage}
@@ -213,7 +218,12 @@
 		{/if}
 	{/snippet}
 	{#if agreements.length === 0}
-		<EmptyState title="No agreements" description="Time on this client's tickets is billable." />
+		<EmptyState
+			title="No Agreements"
+			description={provider
+				? 'None at this provider. Its clients’ own agreements still apply to them.'
+				: "Time on this client's tickets is billable."}
+		/>
 	{:else}
 		<ul class="flex flex-col divide-y divide-border" aria-label="Agreements">
 			{#each agreements as a (a.id)}

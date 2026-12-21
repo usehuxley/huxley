@@ -5,7 +5,7 @@
 	let { data }: PageProps = $props();
 	const STATUS: Record<string, string> = {
 		planned: 'Planned',
-		active: 'In progress',
+		active: 'In Progress',
 		on_hold: 'On hold',
 		completed: 'Completed'
 	};
@@ -62,7 +62,7 @@
 				</ul>
 			{/if}
 			{#if p.scopeChanges.length > 0}
-				<h2 class="mt-3 text-sm font-semibold text-fg">Scope changes</h2>
+				<h2 class="mt-3 text-sm font-semibold text-fg">Scope Changes</h2>
 				<ul class="mt-1 flex flex-col gap-1 text-sm" aria-label="Scope changes of {p.name}">
 					{#each p.scopeChanges as c (c.id)}
 						<li class="flex items-center justify-between gap-2">
@@ -94,7 +94,7 @@
 				</ul>
 			{/if}
 			{#if p.tasks.length > 0}
-				<h2 class="mt-3 text-sm font-semibold text-fg">For you to know</h2>
+				<h2 class="mt-3 text-sm font-semibold text-fg">For You to Know</h2>
 				<ul class="mt-1 flex flex-col gap-1 text-sm">
 					{#each p.tasks as t (t.title)}
 						<li class="flex items-center justify-between gap-2">

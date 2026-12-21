@@ -63,7 +63,7 @@ impl ItemKind {
     pub const fn spec_keys(self) -> &'static [&'static str] {
         match self {
             Self::Form => &["schema", "ui", "action_for", "portal", "portal_category"],
-            Self::Script => &["language", "parameters"],
+            Self::Script => &["language", "parameters", "secrets"],
             Self::Snippet => &["format", "content"],
             Self::Report => &["record", "page", "parameters", "data", "blocks", "template"],
             Self::ReportBlock => &["blocks", "template"],

@@ -21,7 +21,7 @@ Both describe the current development version (the `main` branch). Your own serv
 
 Choose who the token acts as:
 
-- **Yourself**, for your own scripts and tools: create a **personal API token** on your profile, under **API tokens**. It must expire within a year.
+- **Yourself**, for your own scripts and tools: create a **personal API token** on your profile, under **API Tokens**. It must expire within a year.
 - **An integration**, such as an RMM sync: ask an administrator to create a **service account** under **Settings → Service Accounts**, give it roles, and create a token for it. Service account tokens can be set never to expire.
 
 Either way, choose what the token **Can use**: **All permissions** (everything its owner's roles allow) or **Only selected permissions**. A token never gets more than its owner has. The token (`hxp_…`) is shown only once. See [API access](accounts.md#api-access) for the steps.

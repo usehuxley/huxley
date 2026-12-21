@@ -15,12 +15,12 @@
 	const today = new Date().toISOString().slice(0, 10);
 </script>
 
-<PageTitle title="New project" />
+<PageTitle title="New Project" />
 
 <div class="flex flex-col gap-4">
 	<div>
 		<a href={resolve('/(app)/projects')} class="text-sm text-accent hover:underline">Projects</a>
-		<h1 class="mt-1 text-2xl font-semibold text-fg">New project</h1>
+		<h1 class="mt-1 text-2xl font-semibold text-fg">New Project</h1>
 	</div>
 	<Card>
 		<form method="POST" class="flex flex-col gap-4" use:enhance>

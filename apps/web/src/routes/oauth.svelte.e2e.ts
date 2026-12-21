@@ -95,7 +95,7 @@ test.describe('OAuth for MCP clients', () => {
 		expect(await mcpStatus(access)).toBe(200);
 
 		await page.goto('/profile');
-		const apps = page.getByRole('list', { name: 'Connected apps' });
+		const apps = page.getByRole('list', { name: 'Connected Apps' });
 		const row = apps.getByRole('listitem').filter({ hasText: name });
 		await expect(row).toContainText('Full access');
 		await row.getByRole('button', { name: 'Disconnect' }).click();

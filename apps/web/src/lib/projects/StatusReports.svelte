@@ -14,7 +14,7 @@
 </script>
 
 <Card
-	title="Status reports"
+	title="Status Reports"
 	description="Written here, or drafted weekly by the AI project status reports pack. Share one to show it in the client’s portal."
 >
 	<div class="flex flex-col gap-4">

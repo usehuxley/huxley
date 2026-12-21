@@ -2,6 +2,29 @@
  * The fields a connection asks for, per auth kind. Mirrors
  * `huxley_integrations::connections::fields`.
  */
+import type { components } from '@usehuxley/api-client';
+
+type AuthScheme = components['schemas']['AuthScheme'];
+
+/** How an auth scheme reads to a person. */
+export function describeAuth(scheme: AuthScheme): string {
+	switch (scheme.type) {
+		case 'apiKey':
+			return `API key in ${scheme.location} ${scheme.name}`;
+		case 'basic':
+			return 'Username and password (HTTP basic)';
+		case 'bearer':
+			return `Bearer token${scheme.format ? ` (${scheme.format})` : ''}`;
+		case 'oAuth2ClientCredentials':
+			return 'OAuth 2.0 client credentials';
+		case 'oAuth2AuthorizationCode':
+			return 'OAuth 2.0 sign-in (authorization code)';
+		case 'openIdConnect':
+			return 'OpenID Connect';
+		case 'tokenExchange':
+			return `Sign in for a token (${scheme.path})`;
+	}
+}
 
 export interface ConnectionField {
 	name: string;

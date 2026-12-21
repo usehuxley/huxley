@@ -9,11 +9,11 @@
 	const when = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : 'never');
 </script>
 
-<PageTitle title="Script runners · Settings" />
+<PageTitle title="Script Runners · Settings" />
 
 <div class="flex flex-col gap-6">
 	<header>
-		<h2 class="text-xl font-semibold text-fg">Script runners</h2>
+		<h2 class="text-xl font-semibold text-fg">Script Runners</h2>
 		<p class="mt-1 text-sm text-fg-muted">
 			Runners run scripts in sandboxes and connect to Huxley with a client certificate.
 		</p>
@@ -57,7 +57,7 @@
 	</Card>
 
 	<Card
-		title="Enrol a runner"
+		title="Enrol a Runner"
 		description="Makes a single-use token, valid for 24 hours. The runner trades it for its certificate."
 	>
 		{#if form && 'token' in form && form.token}
@@ -86,7 +86,7 @@ huxley runner run</pre>
 	</Card>
 
 	<Card
-		title="Use your own CA"
+		title="Use Your Own CA"
 		description="Runners with certificates from the CA in runners.client_ca_file are accepted once registered here under their certificate's common name."
 	>
 		<form method="POST" action="?/external" use:enhance class="flex flex-wrap items-end gap-3">

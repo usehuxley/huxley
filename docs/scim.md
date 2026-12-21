@@ -15,7 +15,7 @@ SCIM (System for Cross-domain Identity Management) is the standard identity prov
 ## Turn on provisioning in Huxley
 
 1. Go to **Settings → Single Sign-On** and click the provider.
-2. In the **Provisioning (SCIM)** card, click **Turn on Provisioning**.
+2. In the **Provisioning (SCIM)** card, click **Turn On Provisioning**.
 3. Copy the **Tenant URL** and the secret token into your identity provider (below). The token is shown only once.
 
 The tenant URL is your Huxley address followed by `/scim/v2`, for example `https://huxley.example.com/scim/v2`. The card's **Status** then shows how many people and teams have been provisioned, and when the provider last called.

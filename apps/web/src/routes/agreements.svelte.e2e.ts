@@ -109,4 +109,51 @@ test.describe('agreements', () => {
 		await expect(entries).toContainText('Billable');
 		await expect(entries).toContainText(`Managed ${stamp}`);
 	});
+
+	test("a provider's own agreements are on its page", async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const on = await api.put('/api/v1/modules/contracts', { data: { enabled: true } });
+		expect(on.status(), await on.text()).toBe(200);
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const made = await api.post('/api/v1/orgs', {
+			data: {
+				parentId: orgs.find((o) => o.parentId === null)!.id,
+				kind: 'provider',
+				name: `Reseller ${stamp}`
+			}
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		const { id } = (await made.json()) as { id: string };
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/providers/${id}`);
+		const tabs = page.getByRole('tablist', { name: 'Provider sections' });
+		await tabs.getByRole('tab', { name: /^Agreements/ }).click();
+		await expect(page.getByText('None at this provider.', { exact: false })).toBeVisible();
+		await expect(async () => {
+			await page.getByRole('button', { name: 'New Agreement' }).click();
+			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
+		}).toPass({ timeout: 15_000 });
+		const dialog = page.getByRole('dialog');
+		await dialog.locator('#ag-name').fill(`Standard rates ${stamp}`);
+		await dialog.locator('#ag-kind').selectOption('time_materials');
+		await dialog.locator('#ag-status').selectOption('active');
+		await dialog.locator('#ag-starts').fill(`${new Date().toISOString().slice(0, 8)}01`);
+		await dialog.locator('#ag-rate').fill('120');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Agreement added.')).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Agreements' })).toContainText(
+			`Standard rates ${stamp}`
+		);
+		await expect(tabs.getByRole('tab', { name: 'Agreements (1)' })).toBeVisible();
+	});
 });

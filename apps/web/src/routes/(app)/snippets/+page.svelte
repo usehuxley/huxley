@@ -123,7 +123,7 @@
 	{#snippet emptyIcon()}<TextQuote size={20} />{/snippet}
 </ItemList>
 
-<Dialog bind:open={creating} title="New snippet">
+<Dialog bind:open={creating} title="New Snippet">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
 		<NameKeyFields />
 		<Field label="Format" for="format">

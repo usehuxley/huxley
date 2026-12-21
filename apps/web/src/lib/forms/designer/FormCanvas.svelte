@@ -241,8 +241,8 @@
 									<button
 										type="button"
 										class={toolButton}
-										aria-label="Move up"
-										title="Move up"
+										aria-label="Move Up"
+										title="Move Up"
 										disabled={i === 0}
 										onclick={() => move(i, i - 1)}
 									>
@@ -251,8 +251,8 @@
 									<button
 										type="button"
 										class={toolButton}
-										aria-label="Move down"
-										title="Move down"
+										aria-label="Move Down"
+										title="Move Down"
 										disabled={i === fields.length - 1}
 										onclick={() => move(i, i + 2)}
 									>

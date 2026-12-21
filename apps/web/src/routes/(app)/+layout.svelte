@@ -182,7 +182,7 @@
 				id: 'advisory',
 				label: 'Advisory',
 				icon: ShieldCheck,
-				href: '/compliance/programs',
+				href: '/advisory',
 				paths: ['/advisory', '/compliance', '/vendors/risk'],
 				menu: [
 					{

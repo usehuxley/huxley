@@ -76,7 +76,7 @@ test.describe('inventory', () => {
 		await openFromMenu(page, 'Inventory');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inventory');
 		await page.getByRole('button', { name: 'Stock a Product' }).click();
-		const stock = page.getByRole('dialog', { name: 'Stock a product' });
+		const stock = page.getByRole('dialog', { name: 'Stock a Product' });
 		await stock.getByLabel('Product').selectOption({ label: `SSD ${stamp} · SSD-${stamp}` });
 		await stock.getByRole('button', { name: 'Stock It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`SSD ${stamp}`);
@@ -92,7 +92,7 @@ test.describe('inventory', () => {
 		await expect(where).toContainText('10');
 
 		await where.getByRole('button', { name: 'Reorder Point' }).click();
-		const reorder = page.getByRole('dialog', { name: 'Reorder point' });
+		const reorder = page.getByRole('dialog', { name: 'Reorder Point' });
 		await reorder.getByLabel('Reorder when available falls to').fill('5');
 		await reorder.getByRole('button', { name: 'Save' }).click();
 		await expect(where).toContainText('5');
@@ -100,7 +100,7 @@ test.describe('inventory', () => {
 		// Used on a ticket.
 		await page.goto(`/tickets/${ticket.id}`);
 		await page.getByRole('button', { name: 'Add Part' }).click();
-		const add = page.getByRole('dialog', { name: 'Add a part' });
+		const add = page.getByRole('dialog', { name: 'Add a Part' });
 		await add
 			.getByLabel('Item')
 			.selectOption({ label: `SSD ${stamp} · SSD-${stamp} (10 available)` });
@@ -189,7 +189,7 @@ test.describe('inventory', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Purchasing');
 		await page.getByRole('main').getByRole('link', { name: 'Vendors' }).click();
 		await page.getByRole('button', { name: 'New Vendor' }).click();
-		const vendor = page.getByRole('dialog', { name: 'New vendor' });
+		const vendor = page.getByRole('dialog', { name: 'New Vendor' });
 		await vendor.getByLabel('Name').fill(`Ingram ${stamp}`);
 		await vendor.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ingram ${stamp}`);
@@ -214,7 +214,7 @@ test.describe('inventory', () => {
 
 		await openFromMenu(page, 'Purchasing');
 		await page.getByRole('button', { name: 'New Order' }).click();
-		const start = page.getByRole('dialog', { name: 'New purchase order' });
+		const start = page.getByRole('dialog', { name: 'New Purchase Order' });
 		await start.getByLabel('Vendor').selectOption({ label: `Ingram ${stamp}` });
 		await start.getByRole('button', { name: 'Start the Order' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ingram ${stamp}`);
@@ -232,7 +232,7 @@ test.describe('inventory', () => {
 		await page.getByRole('button', { name: 'Submit' }).click();
 		await expect(page.getByText('Approved', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Mark Ordered' }).click();
-		const order = page.getByRole('dialog', { name: 'Mark ordered' });
+		const order = page.getByRole('dialog', { name: 'Mark Ordered' });
 		await order.getByLabel('Their order reference').fill(`SO-${stamp}`);
 		await order.getByRole('button', { name: 'Mark Ordered' }).click();
 		await expect(page.getByText('Ordered', { exact: true })).toBeVisible();
@@ -256,7 +256,7 @@ test.describe('inventory', () => {
 		await orders.getByRole('link', { name: new RegExp(`Ingram ${stamp}`) }).click();
 
 		await page.getByRole('button', { name: 'Receive' }).click();
-		const receive = page.getByRole('dialog', { name: 'Receive a delivery' });
+		const receive = page.getByRole('dialog', { name: 'Receive a Delivery' });
 		await receive.getByLabel('Quantity arrived').fill('5');
 		await receive.getByRole('button', { name: 'Receive' }).click();
 		await expect(page.getByText('Received', { exact: true })).toBeVisible();
@@ -267,5 +267,98 @@ test.describe('inventory', () => {
 			`Stores ${stamp}`
 		);
 		await expect(page.getByLabel('Totals')).toContainText('5');
+	});
+});
+
+test.describe('screens for what was API-only (sc-202)', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'tickets are off in this run');
+
+	test('tracking changes, parts are ordered for a ticket, and a draft is deleted', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		const json = async <T>(res: Promise<APIResponse>) => {
+			const r = await res;
+			expect(r.ok(), await r.text()).toBeTruthy();
+			return (await r.json()) as T;
+		};
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const module of ['contracts', 'inventory']) {
+			await json(api.put(`/api/v1/modules/${module}`, { data: { enabled: true } }));
+		}
+		const orgs = await json<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const product = await json<{ id: string }>(
+			api.post('/api/v1/catalog/products', {
+				data: {
+					orgId: root,
+					product: { sku: `CAM-${stamp}`, name: `Camera ${stamp}`, kind: 'product', cost: '150' }
+				}
+			})
+		);
+		const item = await json<{ id: string }>(
+			api.post('/api/v1/inventory/items', {
+				data: { orgId: root, item: { productId: product.id } }
+			})
+		);
+		await json(
+			api.post('/api/v1/vendors', { data: { orgId: root, vendor: { name: `Axis ${stamp}` } } })
+		);
+		const client = await json<{ id: string }>(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Lobby ${stamp}` }
+			})
+		);
+		const ticket = await json<{ id: string; reference: string }>(
+			api.post('/api/v1/tickets', { data: { orgId: client.id, title: `New camera ${stamp}` } })
+		);
+		await api.dispose();
+
+		await signIn(page);
+		// None on hand, so how it's tracked can change.
+		await page.goto(`/inventory/items/${item.id}`);
+		await page.getByRole('button', { name: 'Change Tracking' }).click();
+		const tracking = page.getByRole('dialog', { name: "Change How It's Tracked" });
+		await tracking.getByLabel('Track it').selectOption('serial');
+		await tracking.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Tracking changed.')).toBeVisible();
+		await expect(page.getByText(`CAM-${stamp} · By serial number`)).toBeVisible();
+
+		// Ordered for a ticket: a draft order with the line marked for it.
+		await page.goto(`/tickets/${ticket.id}`);
+		await page.getByRole('button', { name: 'Order Parts' }).click();
+		const buy = page.getByRole('dialog', { name: 'Order Parts for This Ticket' });
+		await buy.getByLabel('Item').selectOption({ label: `Camera ${stamp} · CAM-${stamp}` });
+		await buy.getByLabel('Vendor').selectOption({ label: `Axis ${stamp}` });
+		await buy.getByLabel('Quantity').fill('2');
+		await buy.getByRole('button', { name: 'Start Order' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Axis ${stamp}`);
+		const lines = page.getByRole('region', { name: 'Lines' });
+		await expect(lines).toContainText(`Camera ${stamp}`);
+		await expect(
+			lines.getByRole('link', { name: `${ticket.reference} New camera ${stamp}` })
+		).toBeVisible();
+		// Saving keeps what it's for.
+		await page.getByLabel('Quantity').first().fill('3');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Unsaved changes')).toBeHidden();
+		await expect(
+			lines.getByRole('link', { name: `${ticket.reference} New camera ${stamp}` })
+		).toBeVisible();
+
+		// The draft isn't wanted after all.
+		await page.getByRole('button', { name: 'Delete Draft' }).click();
+		const confirm = page.getByRole('dialog', { name: 'Delete This Draft?' });
+		await confirm.getByRole('button', { name: 'Delete Draft' }).click();
+		await expect(page).toHaveURL(/\/purchasing$/);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Purchasing');
 	});
 });

@@ -116,7 +116,7 @@
 
 	{#if !data.everyone && ready.length > 0}
 		<Card
-			title="Submit for approval"
+			title="Submit for Approval"
 			description="Your drafts (and expenses sent back), as one report to your team lead."
 		>
 			<form

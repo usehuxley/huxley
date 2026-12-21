@@ -175,7 +175,7 @@
 
 <Dialog
 	bind:open={creating}
-	title="New form"
+	title="New Form"
 	description="Add its fields next, then the workflows that run when it's filled in."
 >
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">

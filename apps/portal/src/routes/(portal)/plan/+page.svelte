@@ -41,7 +41,7 @@
 	);
 </script>
 
-<svelte:head><title>Technology plan</title></svelte:head>
+<svelte:head><title>Technology Plan</title></svelte:head>
 
 {#snippet rec(r: (typeof plan.recommendations)[number], decide: boolean)}
 	<li class="flex flex-col gap-2 py-3">
@@ -81,7 +81,7 @@
 {/snippet}
 
 <div class="mx-auto flex max-w-5xl flex-col gap-4">
-	<h1 class="text-2xl font-semibold text-fg">Technology plan</h1>
+	<h1 class="text-2xl font-semibold text-fg">Technology Plan</h1>
 
 	<Card title="Roadmap" description="What's planned, by quarter.">
 		{#if plan.initiatives.length === 0 && plan.quarters.every((q) => q.recommendations.length === 0)}
@@ -108,7 +108,7 @@
 		{/if}
 	</Card>
 
-	<Card title="Recommendations for your decision">
+	<Card title="Recommendations for Your Decision">
 		{#if waiting.length === 0}
 			<p class="text-sm text-fg-muted">Nothing is waiting for you.</p>
 		{:else}

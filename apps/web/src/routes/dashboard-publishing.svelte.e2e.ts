@@ -96,7 +96,7 @@ test.describe('dashboard publishing', () => {
 		const authorPage = await signIn(browser, author.email, PASSWORD);
 		await authorPage.goto(`/dashboards/${id}`);
 		await authorPage.getByRole('button', { name: 'Submit for Sharing' }).click();
-		const dialog = authorPage.getByRole('dialog', { name: 'Submit for publishing' });
+		const dialog = authorPage.getByRole('dialog', { name: 'Submit for Publishing' });
 		await dialog.getByLabel(`Ops ${stamp}`).check();
 		await dialog.getByLabel('Note for the reviewer').fill('For the ops stand-up');
 		await dialog.getByRole('button', { name: 'Submit' }).click();
@@ -106,7 +106,7 @@ test.describe('dashboard publishing', () => {
 		const ownerPage = await signIn(browser, ownerEmail!, ownerPassword!);
 		await ownerPage.goto('/engine/dashboards');
 		await ownerPage
-			.getByRole('list', { name: 'Waiting for your approval' })
+			.getByRole('list', { name: 'Waiting for Your Approval' })
 			.getByRole('link', { name: `Ops board ${stamp}` })
 			.click();
 		await expect(ownerPage.getByText('For the ops stand-up')).toBeVisible();

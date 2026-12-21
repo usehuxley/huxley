@@ -247,7 +247,7 @@ test.describe('packs', () => {
 			buffer: connectedPack(suffix)
 		});
 		await page.getByRole('button', { name: 'Review', exact: true }).click();
-		const needs = page.getByRole('group', { name: 'Connections it needs' });
+		const needs = page.getByRole('group', { name: 'Connections It Needs' });
 		await expect(needs).toContainText('Where things are');
 		await expect(needs).toContainText('No connection yet');
 		await page.getByRole('button', { name: 'Install' }).click();
@@ -287,7 +287,7 @@ test.describe('packs', () => {
 
 		// The connection's key is shown, read-only.
 		await page.goto(integrationPage);
-		await page.getByRole('link', { name: `Second ${suffix}` }).click();
+		await page.getByRole('link', { name: `Second ${suffix}`, exact: true }).click();
 		await expect(page.getByLabel('Connection key')).toContainText(`second-${suffix}`);
 	});
 

@@ -56,7 +56,7 @@ test.describe('expenses', () => {
 			.or(page.locator('section', { has: page.getByRole('heading', { name: 'Expenses' }) }));
 		// Mileage: 20 miles at the default 0.70.
 		await card.getByRole('button', { name: 'Log' }).click();
-		let dialog = page.getByRole('dialog', { name: 'Log an expense' });
+		let dialog = page.getByRole('dialog', { name: 'Log an Expense' });
 		await dialog.getByLabel('Category').selectOption({ label: 'Mileage' });
 		await dialog.getByLabel('What for').fill('To the client');
 		await dialog.getByLabel('Distance').fill('20');
@@ -67,7 +67,7 @@ test.describe('expenses', () => {
 
 		// Parts, with the receipt.
 		await card.getByRole('button', { name: 'Log' }).click();
-		dialog = page.getByRole('dialog', { name: 'Log an expense' });
+		dialog = page.getByRole('dialog', { name: 'Log an Expense' });
 		await dialog.getByLabel('Category').selectOption({ label: 'Parts and supplies' });
 		await dialog.getByLabel('What for').fill('New router');
 		await dialog.getByLabel('Amount (tax included)').fill('89.50');
@@ -86,7 +86,7 @@ test.describe('expenses', () => {
 		await openFromMenu(page, 'Expenses');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Expenses');
 		await page.getByRole('button', { name: 'Log an Expense' }).click();
-		dialog = page.getByRole('dialog', { name: 'Log an expense' });
+		dialog = page.getByRole('dialog', { name: 'Log an Expense' });
 		await dialog.getByLabel('Category').selectOption({ label: 'Software and subscriptions' });
 		await dialog.getByLabel('What for').fill(`Password manager ${stamp}`);
 		await dialog.getByLabel('Amount (tax included)').fill('36');
@@ -133,7 +133,7 @@ test.describe('expenses', () => {
 
 		// Mileage rates stay in Settings.
 		await page.goto('/settings/expenses');
-		await expect(page.getByRole('heading', { name: 'Mileage rates' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Mileage Rates' })).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Expense categories' })).toHaveCount(0);
 	});
 
@@ -274,7 +274,7 @@ test.describe('expenses', () => {
 		});
 		await page.getByRole('button', { name: 'Import' }).click();
 		await expect(page.getByText('2 imported (1 matched to expenses).')).toBeVisible();
-		const list = page.getByRole('list', { name: 'Card charges' });
+		const list = page.getByRole('list', { name: 'Card Charges' });
 		await expect(list.getByRole('listitem').filter({ hasText: `BISTRO ${stamp}` })).toContainText(
 			`matched to “Client lunch ${stamp}”`
 		);

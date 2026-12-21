@@ -66,7 +66,7 @@ test.describe('scripts', () => {
 
 		// Renamed from the title, at once.
 		await page.getByRole('button', { name: 'Rename or describe the script' }).click();
-		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		const rename = page.getByRole('dialog', { name: 'Name and Description' });
 		await rename.getByLabel('Name').fill(`${name} v2`);
 		await rename.getByLabel('Description').fill('Says hello.');
 		await rename.getByRole('button', { name: 'Save' }).click();
@@ -121,6 +121,49 @@ test.describe('scripts', () => {
 		await page.getByRole('tab', { name: 'Source' }).click();
 		await expect(source).toContainText('"$name');
 		expect(blocked).toEqual([]);
+	});
+
+	test('a script declares secrets that a version carries', async ({ browser }) => {
+		const page = await signIn(browser);
+		const name = `Backup ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		await openFromMenu(page, 'Scripts');
+		await openNew(page, 'script');
+		await page.getByLabel('Name').fill(name);
+		await page.getByLabel('Language').selectOption('pwsh');
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+		await hydrated(page);
+
+		await page.getByRole('tab', { name: 'Secrets' }).click();
+		await expect(page.getByText('This script asks for no secrets.')).toBeVisible();
+		await page.getByRole('button', { name: 'Add Secret' }).click();
+		// A name that isn't one blocks saving until it's fixed.
+		await page.getByLabel('Secret 1 name').fill('API key');
+		await expect(page.getByRole('alert')).toContainText('lowercase letter');
+		await expect(page.getByRole('button', { name: 'Save Draft' })).toBeDisabled();
+		await page.getByLabel('Secret 1 name').fill('api_key');
+		await page.getByLabel('Secret 1 description').fill('The backup service key');
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		await expect(page.getByLabel('Secrets summary')).toContainText('api_key');
+
+		// Published, the version carries it; a reload keeps it.
+		await publishVersion(page, 1);
+		await expect(page.getByText('Version 1 published')).toBeVisible();
+		await page.reload();
+		await hydrated(page);
+		await page.getByRole('tab', { name: 'Secrets' }).click();
+		await expect(page.getByLabel('Secret 1 name')).toHaveValue('api_key');
+		await expect(page.getByLabel('Secret 1 description')).toHaveValue('The backup service key');
+		await expect(page.getByText('Draft not published')).toHaveCount(0);
+
+		// Removed again, the draft differs from the published version (which
+		// keeps it).
+		await page.getByRole('button', { name: 'Remove secret api_key' }).click();
+		await expect(page.getByText('This script asks for no secrets.')).toBeVisible();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Draft saved.')).toBeVisible();
+		await expect(page.getByText('Draft not published')).toBeVisible();
 	});
 
 	test('an admin enrols a script runner', async ({ browser }) => {

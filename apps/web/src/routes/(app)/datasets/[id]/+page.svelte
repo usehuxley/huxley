@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import TagsButton from '#lib/tags/TagsButton.svelte';
+	import ColumnsEditor from '#lib/datasets/ColumnsEditor.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -190,7 +191,15 @@
 					<p class="text-xs text-fg-muted">
 						action, map (column → path in each item), mode (replace | upsert), orgs (own | clients |
 						all), schedule (&#123; cron | interval, timezone &#125;), and optionally connection,
-						with, maxPages. See docs/datasets.md.
+						with, maxPages. See
+						<a
+							class="underline"
+							href="https://docs.usehuxley.io/datasets#sync-settings"
+							target="_blank"
+							rel="noreferrer"
+						>
+							Sync settings
+						</a> in the docs.
 					</p>
 					<div class="flex gap-2">
 						<Button type="submit" variant="secondary">Save Sync</Button>
@@ -214,8 +223,21 @@
 		</div>
 	</Card>
 
+	{#if canManage && !data.dataset.system}
+		<Card
+			title="Columns"
+			description="Add, rename, retype or remove columns. Changes apply to every organization's rows."
+		>
+			<ColumnsEditor
+				{columns}
+				primaryKey={data.dataset.primaryKey}
+				message={form && 'columnsMessage' in form ? (form.columnsMessage ?? null) : null}
+			/>
+		</Card>
+	{/if}
+
 	{#if canManage}
-		<Card title="Add rows" description="Rows with an existing key are updated.">
+		<Card title="Add Rows" description="Rows with an existing key are updated.">
 			<form method="POST" action="?/addRows" use:enhance class="flex flex-col gap-3">
 				<Field label="Organization" for="add-org">
 					<Select id="add-org" name="orgId" options={orgOptions} bind:value={addOrg} />

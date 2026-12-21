@@ -248,7 +248,7 @@
 
 <Dialog
 	bind:open={creating}
-	title="New workflow"
+	title="New Workflow"
 	description="Starts as a draft with one step to show the shape."
 >
 	<form method="POST" action="?/create" class="flex flex-col gap-4" use:enhance>

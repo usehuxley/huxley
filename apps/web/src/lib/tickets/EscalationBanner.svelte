@@ -62,9 +62,9 @@
 				<p class="mt-1 break-words whitespace-pre-wrap">{pending.reason}</p>
 			</div>
 		</div>
-		{#if escalation?.canEscalate || pending.requestedBy === userId}
+		{#if escalation?.canEscalate || (escalation?.canRequest && pending.requestedBy === userId)}
 			<div class="flex flex-wrap justify-end gap-2">
-				{#if pending.requestedBy === userId}
+				{#if escalation?.canRequest && pending.requestedBy === userId}
 					<form
 						method="POST"
 						action="?/withdrawEscalation"
@@ -89,7 +89,7 @@
 		{/if}
 	</div>
 
-	<Dialog bind:open={declining} title="Decline the escalation request">
+	<Dialog bind:open={declining} title="Decline the Escalation Request">
 		<form
 			method="POST"
 			action="?/declineEscalation"

@@ -110,7 +110,7 @@ test.describe('portal requests', () => {
 		await page.getByRole('button', { name: 'Send Request' }).click();
 
 		await expect(page.getByText('Thanks: your request is in.')).toBeVisible();
-		const mine = page.getByRole('list', { name: 'Your requests' });
+		const mine = page.getByRole('list', { name: 'Your Requests' });
 		await expect(mine.getByText(`New starter ${stamp}`)).toBeVisible();
 		await expect(mine.getByText('Received')).toBeVisible();
 	});

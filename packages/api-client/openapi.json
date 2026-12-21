@@ -13,7 +13,7 @@
 		"/api/portal/v1/agents": {
 			"get": {
 				"tags": ["portal"],
-				"summary": "Your company's devices with the Huxley agent (client admins).",
+				"summary": "Your company's devices with the Huxley Agent (client admins).",
 				"operationId": "portal_agents",
 				"responses": {
 					"200": {
@@ -6455,7 +6455,7 @@
 		"/api/v1/agents/evidence": {
 			"get": {
 				"tags": ["agents"],
-				"summary": "An organization's Huxley agent posture and what ran on its devices,\nfor audits and GRC evidence: the signing root, the signed policy's\nrules, the organization's controls, approvers, devices, and runs by\nscript with who approved them. Metadata only (no sources or output).",
+				"summary": "An organization's Huxley Agent posture and what ran on its devices,\nfor audits and GRC evidence: the signing root, the signed policy's\nrules, the organization's controls, approvers, devices, and runs by\nscript with who approved them. Metadata only (no sources or output).",
 				"operationId": "get_agent_evidence",
 				"parameters": [
 					{
@@ -7364,7 +7364,7 @@
 					{
 						"name": "approvedOnly",
 						"in": "query",
-						"description": "Only time on approved timesheets (default: the timesheet setting\n\"bill only approved time\").",
+						"description": "Only time on approved timesheets (default: the billing setting\n\"bill only time on approved timesheets\" that applies to the client).",
 						"required": false,
 						"schema": {
 							"type": "boolean"
@@ -13998,7 +13998,7 @@
 			},
 			"put": {
 				"tags": ["datasets"],
-				"summary": "Changes a dataset's definition and migrates its table (a type change\nwhose values don't convert is refused, and nothing changes).",
+				"summary": "Changes a dataset's definition and migrates its table: new columns are\nadded empty, columns left out are dropped with their values, `renames`\nkeep theirs, and a type change whose values don't convert is refused\n(nothing changes).",
 				"operationId": "update_dataset",
 				"parameters": [
 					{
@@ -35837,7 +35837,7 @@
 		"/api/v1/scripts/{id}/versions/{version}": {
 			"get": {
 				"tags": ["scripts"],
-				"summary": "One version's source and parameters.",
+				"summary": "One version's source, parameters and secret slots.",
 				"operationId": "get_script_version",
 				"parameters": [
 					{
@@ -39317,7 +39317,7 @@
 		"/api/v1/tickets/{id}/escalation-request": {
 			"post": {
 				"tags": ["servicedesk"],
-				"summary": "Asks for a ticket to be escalated: those who may (`ticket:escalate`)\nare told, and approve or decline it. One request waits per ticket.\nNeeds `ticket:write`.",
+				"summary": "Asks for a ticket to be escalated: those who may (`ticket:escalate`)\nare told (those in the next tier's team or queue, or else those at the\nticket's provider), and approve or decline it. One request waits per\nticket.\nNeeds `ticket:write`.",
 				"operationId": "request_escalation",
 				"parameters": [
 					{
@@ -65153,6 +65153,10 @@
 						"type": "object",
 						"description": "The values the script gets (approved as they are; no schema)."
 					},
+					"secrets": {
+						"type": ["object", "null"],
+						"description": "Refused if given: ad-hoc runs never carry secrets. Save the script\nin the library with secret slots and have it approved instead."
+					},
 					"source": {
 						"type": "string"
 					},
@@ -65195,6 +65199,17 @@
 					"scriptId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"secrets": {
+						"type": "object",
+						"description": "The vault item that fills each of the version's secret slots, by\nslot name. Every slot needs one. The caller needs `vault:reveal`\nwhere each item is, and an item must belong to each device's own\norganization or its provider. Each device gets the values sealed to\nits own key; they're never stored or logged in clear.",
+						"additionalProperties": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
 					},
 					"timeoutSecs": {
 						"type": ["integer", "null"],
@@ -65587,6 +65602,13 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"secrets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ScriptSecretSlot"
+						},
+						"description": "Secret slots a Huxley Agent run fills from the vault; default: none."
 					},
 					"source": {
 						"type": "string"
@@ -67373,6 +67395,14 @@
 							"format": "uuid"
 						},
 						"description": "Client contacts of the policy's organization."
+					},
+					"teamIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Staff teams: their active members."
 					},
 					"userIds": {
 						"type": "array",
@@ -71198,6 +71228,10 @@
 					"forRefId": {
 						"type": ["string", "null"],
 						"format": "uuid"
+					},
+					"forRefName": {
+						"type": ["string", "null"],
+						"description": "What it's bought for, by name: the ticket's reference and title, or\nthe project's or sales order's name."
 					},
 					"forRefType": {
 						"oneOf": [
@@ -77141,7 +77175,7 @@
 					},
 					{
 						"type": "object",
-						"required": ["draft"],
+						"required": ["secrets", "draft"],
 						"properties": {
 							"draft": {
 								"$ref": "#/components/schemas/ScriptDraftContent"
@@ -77153,6 +77187,13 @@
 								"propertyNames": {
 									"type": "string"
 								}
+							},
+							"secrets": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ScriptSecretSlot"
+								},
+								"description": "The published version's secret slots."
 							},
 							"source": {
 								"type": ["string", "null"],
@@ -77264,6 +77305,13 @@
 						"format": "int32",
 						"description": "The revision the edit started from: if the draft has been saved\nsince, nothing is saved (409)."
 					},
+					"secrets": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ScriptSecretSlot"
+						},
+						"description": "Secret slots a Huxley Agent run fills from the vault (left out: the\ndraft's stay as they are)."
+					},
 					"source": {
 						"type": "string"
 					}
@@ -77273,7 +77321,7 @@
 			"ScriptDraftContent": {
 				"type": "object",
 				"description": "What a script's draft holds.",
-				"required": ["source", "parameters"],
+				"required": ["source", "parameters", "secrets"],
 				"properties": {
 					"parameters": {
 						"type": "object",
@@ -77282,10 +77330,33 @@
 							"type": "string"
 						}
 					},
+					"secrets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ScriptSecretSlot"
+						},
+						"description": "The secret slots it declares (Huxley Agent runs fill them from the\nvault)."
+					},
 					"source": {
 						"type": "string"
 					}
 				}
+			},
+			"ScriptSecretSlot": {
+				"type": "object",
+				"description": "A secret a script asks for by name: a Huxley Agent run fills\nit from a vault item, sealed to each device. Approving a version\napproves its slots' names.",
+				"required": ["name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"],
+						"description": "What to fill it with, for the person running it."
+					},
+					"name": {
+						"type": "string",
+						"description": "A lowercase letter, then lowercase letters, digits or underscores:\nthe key in the run's `HUXLEY_SECRETS` file."
+					}
+				},
+				"additionalProperties": false
 			},
 			"ScriptStatement": {
 				"type": "object",
@@ -77341,6 +77412,13 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"secrets": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The secret slots the script declares: the only names a run's\nsealed secrets may carry. Left out when there are none, so a\nstatement without slots has the same bytes as before slots existed."
+					},
 					"sourceSha384": {
 						"type": "string",
 						"description": "base64url SHA-384 of the source's UTF-8 bytes."
@@ -77365,6 +77443,7 @@
 					"key",
 					"name",
 					"language",
+					"secretSlots",
 					"revision",
 					"draftChanged",
 					"archived",
@@ -77418,6 +77497,13 @@
 						"type": "integer",
 						"format": "int32",
 						"description": "The draft's revision, for saving it (it changes with each save)."
+					},
+					"secretSlots": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The names of the published version's secret slots."
 					},
 					"system": {
 						"type": "boolean",
@@ -81824,15 +81910,11 @@
 			},
 			"TimesheetSettings": {
 				"type": "object",
-				"required": ["periodDays", "anchor", "billApprovedOnly"],
+				"required": ["periodDays", "anchor"],
 				"properties": {
 					"anchor": {
 						"type": "string",
 						"description": "`YYYY-MM-DD`: a day periods start on."
-					},
-					"billApprovedOnly": {
-						"type": "boolean",
-						"description": "Billing previews use only time on approved timesheets."
 					},
 					"periodDays": {
 						"type": "integer",
@@ -82485,6 +82567,16 @@
 				"properties": {
 					"dataset": {
 						"$ref": "#/components/schemas/DatasetInput"
+					},
+					"renames": {
+						"type": "object",
+						"description": "Columns to rename, old name → new name, keeping their values. The\nnew name must be in `dataset.columns` and the old one not.",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
 					}
 				},
 				"additionalProperties": false
@@ -83268,7 +83360,7 @@
 			},
 			"VersionSource": {
 				"type": "object",
-				"required": ["version", "source", "parameters"],
+				"required": ["version", "source", "parameters", "secrets"],
 				"properties": {
 					"parameters": {
 						"type": "object",
@@ -83276,6 +83368,13 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"secrets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ScriptSecretSlot"
+						},
+						"description": "The secret slots it declares (part of what approving it approves)."
 					},
 					"source": {
 						"type": "string"
@@ -84147,7 +84246,7 @@
 		},
 		{
 			"name": "agents",
-			"description": "The Huxley agent: enrolment tokens and devices"
+			"description": "The Huxley Agent: enrolment tokens and devices"
 		},
 		{
 			"name": "scripts",

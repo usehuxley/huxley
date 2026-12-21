@@ -20,7 +20,7 @@
 				{data.article.title}
 			</a>
 		</p>
-		<h1 class="text-2xl font-semibold text-fg">Edit article</h1>
+		<h1 class="text-2xl font-semibold text-fg">Edit Article</h1>
 		{#if data.article.publishedRevision}
 			<p class="mt-1 text-fg-muted">
 				Changes to the title or text are a new draft: readers keep the published version until it's

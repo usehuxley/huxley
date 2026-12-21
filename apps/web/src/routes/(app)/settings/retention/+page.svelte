@@ -19,12 +19,12 @@
 		};
 </script>
 
-<PageTitle title="Data retention · Settings" />
+<PageTitle title="Data Retention · Settings" />
 
 {#if r}
 	<div class="flex flex-col gap-6">
 		<Card
-			title="Data retention"
+			title="Data Retention"
 			description="How long Huxley keeps what grows without end. A daily sweep removes what's older. The audit log is kept: export it instead."
 		>
 			<form
@@ -80,7 +80,7 @@
 				<div class="sm:col-span-2"><Button type="submit" variant="primary">Save</Button></div>
 			</form>
 		</Card>
-		<Card title="The sweep">
+		<Card title="The Sweep">
 			<div class="flex flex-wrap items-center justify-between gap-3 text-sm">
 				<p class="text-fg-muted">
 					{#if r.lastSweptAt && r.lastSweep}

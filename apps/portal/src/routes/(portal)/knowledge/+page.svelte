@@ -8,12 +8,12 @@
 </script>
 
 <svelte:head>
-	<title>Help articles · {data.me.branding?.name ?? 'Support portal'}</title>
+	<title>Help Articles · {data.me.branding?.name ?? 'Support portal'}</title>
 </svelte:head>
 
 <div class="mx-auto flex max-w-4xl flex-col gap-6">
 	<div>
-		<h1 class="text-2xl font-semibold text-fg">Help articles</h1>
+		<h1 class="text-2xl font-semibold text-fg">Help Articles</h1>
 		<p class="mt-1 text-fg-muted">Answers to common questions, and how-tos.</p>
 	</div>
 	<form method="GET" class="flex gap-2" role="search">

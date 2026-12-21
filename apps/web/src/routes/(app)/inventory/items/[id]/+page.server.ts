@@ -7,6 +7,7 @@ import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
 
 type MovementKind = components['schemas']['InventoryMovementKind'];
+type Tracking = components['schemas']['Tracking'];
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
@@ -38,6 +39,19 @@ const failed = (status: number, problem: unknown, fallback: string) =>
 	fail(status, { message: problemMessage(problem, fallback) });
 
 export const actions: Actions = {
+	tracking: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/inventory/items/{id}', {
+			params: { path: { id: event.params.id } },
+			body: { tracking: formString(form, 'tracking') as Tracking }
+		});
+		if (!data) return failed(response.status, problem, 'Could not change it.');
+		return { tracking: data.tracking };
+	},
 	move: async (event) => {
 		const form = await event.request.formData();
 		const kind = formString(form, 'kind') as MovementKind;

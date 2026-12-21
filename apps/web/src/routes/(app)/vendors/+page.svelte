@@ -145,7 +145,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open={adding} title="New vendor">
+<Dialog bind:open={adding} title="New Vendor">
 	<form
 		id="vendor-form"
 		method="POST"
