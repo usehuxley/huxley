@@ -21,7 +21,7 @@
 	{/if}
 	{#if data.documents.length === 0}
 		<EmptyState
-			title="Nothing to sign"
+			title="Nothing to Sign"
 			description="Documents sent to you for signature show here."
 		/>
 	{:else}

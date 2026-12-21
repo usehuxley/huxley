@@ -38,7 +38,7 @@
 
 	{#if data.templates.length === 0}
 		<EmptyState
-			title="No templates"
+			title="No Templates"
 			description="Upload a PDF as a template, or save a sent envelope as one."
 		/>
 	{:else}
