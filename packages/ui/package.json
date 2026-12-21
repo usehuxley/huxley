@@ -47,7 +47,8 @@
 		"@internationalized/date": "^3.8.1",
 		"@lezer/highlight": "1.2.5",
 		"@lucide/svelte": "^1.77.0",
-		"bits-ui": "~2.21.0"
+		"bits-ui": "~2.21.0",
+		"pdfjs-dist": "6.5.438"
 	},
 	"devDependencies": {
 		"prettier": "^3.10.1",

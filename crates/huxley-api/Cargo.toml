@@ -50,6 +50,7 @@ huxley-vault.workspace = true
 huxley-cmdb.workspace = true
 huxley-contracts.workspace = true
 huxley-sales.workspace = true
+huxley-sign.workspace = true
 huxley-inventory.workspace = true
 huxley-billing.workspace = true
 huxley-expenses.workspace = true

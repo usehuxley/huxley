@@ -133,6 +133,10 @@ permissions! {
     SALES_WRITE = "sales:write", Org, "Capture and work leads, convert them, and create, change and move opportunities";
     SALES_CONFIGURE = "sales:configure", Instance, "Keep the pipeline's stages, the win and loss reasons, and the quote review rules";
     SALES_OVERRIDE = "sales:review:override", Org, "Send a quote that needs review without an approved review (it's recorded)";
+    SIGN_READ = "sign:read", Org, "View documents sent for signature, their audit trails and signed copies";
+    SIGN_SEND = "sign:send", Org, "Send documents for signature, and remind, void and copy them";
+    SIGN_TEMPLATE_WRITE = "sign:template:write", Org, "Create, change and delete signing templates";
+    SIGN_CONFIGURE = "sign:configure", Instance, "Set up signing: the sealing certificate, timestamping and defaults";
     INVENTORY_READ = "inventory:read", Org, "View stock, locations, serial numbers and movements";
     INVENTORY_WRITE = "inventory:write", Org, "Receive, move, adjust and return stock, and allocate parts to tickets and projects";
     INVENTORY_CONFIGURE = "inventory:configure", Org, "Keep locations (warehouses, bins, vehicles), which products are stocked, and reorder points";

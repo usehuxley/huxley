@@ -396,7 +396,9 @@ async fn recipient_emails(
 
 /// The dashboard a report is of: a built-in one by its key (e.g.
 /// `service-desk`, ADR-134), or shared at the run's organization, above it
-/// or below it.
+/// or below it. A built-in one is the version the run's organization sees
+/// (sc-170): its own, or the nearest above, by its key or the built-in's
+/// id.
 async fn report_dashboard(
     tx: &mut sqlx::PgConnection,
     key: &str,
@@ -407,7 +409,7 @@ async fn report_dashboard(
             huxley_reports::builtin_dashboards::ensure_in(&mut *tx)
                 .await
                 .map_err(internal)?;
-            huxley_analytics::builtin::find(&mut *tx, key)
+            huxley_analytics::builtin::effective(&mut *tx, key, org_id)
                 .await
                 .map_err(internal)?
         }
@@ -440,6 +442,14 @@ async fn report_dashboard(
         }
     };
     let mut found = found.ok_or_else(|| error("not_found", "No such shared dashboard here"))?;
+    if found.builtin
+        && let Some(key) = found.builtin_key.clone()
+        && let Some(nearest) = huxley_analytics::builtin::effective(&mut *tx, &key, org_id)
+            .await
+            .map_err(internal)?
+    {
+        found = nearest;
+    }
     // Its library widgets, found from its organization up (ADR-134).
     huxley_analytics::dashboards::resolve(&mut *tx, &mut found)
         .await

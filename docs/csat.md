@@ -65,7 +65,7 @@ A net promoter survey asks: how likely are you to recommend us, from 0 to 10?
 1. Go to **Settings → Packs** and install the built-in **Net promoter surveys** pack.
 2. Switch on the triggers of its two workflows:
    - **Ask the net promoter question** runs on the first day of each quarter. You can also run it by hand.
-   - **Tell account managers about a detractor** notifies your administrators when someone answers 0 to 6.
+   - **Tell account managers about a detractor** notifies the client's account managers when someone answers 0 to 6: the people in the **Account Manager** role on its [account team](crm.md#account-teams). If the client has none, it notifies your administrators instead.
 
 ### Choose who's asked
 

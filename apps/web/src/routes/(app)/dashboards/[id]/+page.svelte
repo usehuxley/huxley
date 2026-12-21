@@ -4,8 +4,16 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { CalendarClock, Copy, Download, Pencil, RefreshCw, Send } from '@lucide/svelte';
-	import { Badge, Button, Select } from '@usehuxley/ui';
+	import {
+		CalendarClock,
+		Copy,
+		Download,
+		Pencil,
+		RefreshCw,
+		Send,
+		SlidersHorizontal
+	} from '@lucide/svelte';
+	import { Badge, Button, Dialog, Field, Select } from '@usehuxley/ui';
 	import { WidgetGrid } from '@usehuxley/widgets';
 	import { RANGES } from '#lib/dashboards/spec.ts';
 	import PublishDialog from '#lib/dashboards/PublishDialog.svelte';
@@ -14,6 +22,13 @@
 
 	let { data, form }: PageProps = $props();
 	let publishing = $state(false);
+	let customizing = $state(false);
+	let customizeOrg = $state('');
+	$effect(() => {
+		if (form && 'customize' in form) customizing = true;
+	});
+	// Other organizations' own versions of this built-in dashboard.
+	let others = $derived(data.dashboard.overrides.filter((o) => o.id !== data.dashboard.id));
 	let scheduling = $state(false);
 	let exportQuery = $derived(
 		`range=${encodeURIComponent(data.range)}${data.orgId ? `&org=${encodeURIComponent(data.orgId)}` : ''}`
@@ -53,7 +68,25 @@
 				{#if data.dashboard.portal}<Badge tone="info">In the client portal</Badge>{/if}
 			</h1>
 			{#if data.dashboard.description}<p class="text-fg-muted">{data.dashboard.description}</p>{/if}
-			{#if !data.dashboard.builtin && !data.dashboard.ownerUserId && audience}
+			{#if data.dashboard.customized}
+				<p class="text-sm text-fg-muted">
+					{data.dashboard.orgName ?? 'An organization'}'s own version of a built-in dashboard, for
+					it and the organizations below it.
+				</p>
+			{/if}
+			{#if others.length > 0}
+				<p class="text-sm text-fg-muted">
+					Organizations with their own version:
+					{#each others as o, i (o.id)}{#if i > 0},
+						{/if}<a
+							href={resolve('/(app)/dashboards/[id]', { id: o.id })}
+							class="text-accent hover:underline"
+						>
+							{o.orgName}
+						</a>{/each}
+				</p>
+			{/if}
+			{#if !data.dashboard.builtinKey && !data.dashboard.ownerUserId && audience}
 				<p class="text-sm text-fg-muted">Shared with {audience}</p>
 			{/if}
 		</div>
@@ -112,11 +145,24 @@
 			{#if data.canSubmit && !pending}
 				<Button onclick={() => (publishing = true)}><Send size={16} /> Submit for Sharing</Button>
 			{/if}
+			{#if data.canCustomize && data.customizeOrgs.length > 0}
+				<Button
+					onclick={() => {
+						customizeOrg =
+							data.customizeOrgs.find((o) => o.value === data.orgId)?.value ??
+							data.customizeOrgs[0]?.value ??
+							'';
+						customizing = true;
+					}}
+				>
+					<SlidersHorizontal size={16} /> Customize for an Organization
+				</Button>
+			{/if}
 			{#if data.canEdit}
 				<Button href={resolve('/(app)/dashboards/[id]/edit', { id: data.dashboard.id })}>
 					<Pencil size={16} /> Edit
 				</Button>
-				{#if data.dashboard.builtin}
+				{#if data.dashboard.builtinKey}
 					<form method="POST" action="?/copy" use:enhance>
 						<Button type="submit"><Copy size={16} /> Copy</Button>
 					</form>
@@ -150,6 +196,17 @@
 			<strong>Sent back</strong> by {latest.decidedByName ?? 'a reviewer'}: {latest.comment}
 		</div>
 	{/if}
+	{#if data.dashboard.builtinUpdate && data.canEdit}
+		<div
+			class="rounded-card border border-border bg-surface-raised p-3 text-sm text-fg"
+			role="status"
+		>
+			<strong>A newer built-in version is available.</strong> Huxley ships a newer version of this
+			dashboard than this organization's version was made from. To take it, open
+			<strong>Edit</strong> and choose <strong>Reset to Built-In</strong> (this organization's changes
+			are removed).
+		</div>
+	{/if}
 	{#if data.version}
 		<div
 			class="flex flex-wrap items-center gap-3 rounded-card border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-fg"
@@ -176,6 +233,32 @@
 	audiences={data.audiences}
 	problem={form && 'publish' in form ? (form.publish as string) : null}
 />
+
+<Dialog bind:open={customizing} title="Customize for an Organization">
+	<form method="POST" action="?/customize" use:enhance class="flex flex-col gap-4">
+		<p class="text-sm text-fg-muted">
+			The organization gets its own copy of {data.dashboard.name}, for it and the organizations
+			below it, and it opens in the designer. People there see it instead of the built-in (or a
+			version above them). Links, workflows and schedules that use the dashboard's key show each
+			organization's own version. <strong>Reset to Built-In</strong> removes it again.
+		</p>
+		<Field label="Organization" for="customize-org">
+			<Select
+				id="customize-org"
+				name="orgId"
+				bind:value={customizeOrg}
+				options={data.customizeOrgs}
+			/>
+		</Field>
+		{#if form && 'customize' in form}
+			<p class="text-sm text-danger" role="alert">{form.customize}</p>
+		{/if}
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (customizing = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Customize</Button>
+		</div>
+	</form>
+</Dialog>
 
 <ScheduleDialog
 	bind:open={scheduling}

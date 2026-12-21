@@ -51,6 +51,7 @@ pub mod runs;
 pub mod scan;
 pub mod script;
 mod script_credentials;
+mod sign;
 mod step;
 mod tickets;
 mod timesheets;

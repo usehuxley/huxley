@@ -91,6 +91,7 @@ export default defineConfig({
 					{ text: 'Purchasing', link: '/purchasing' },
 					{ text: 'Vendors', link: '/vendors' },
 					{ text: 'Agreements', link: '/agreements' },
+					{ text: 'Document signing', link: '/signing' },
 					{ text: 'Invoicing', link: '/billing' },
 					{ text: 'Expenses', link: '/expenses' },
 					{ text: 'Workforce', link: '/workforce' },

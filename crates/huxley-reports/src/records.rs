@@ -121,6 +121,65 @@ pub fn ticket(
     }
 }
 
+/// An agreement (ADR-136), with `kindLabel` and `facts`: its term,
+/// renewal and coverage as label and value pairs.
+pub fn agreement(a: &huxley_contracts::agreements::Agreement) -> RecordData {
+    use huxley_contracts::agreements::AgreementKind;
+    let mut record = serde_json::to_value(a).unwrap_or_default();
+    let kind = match a.kind {
+        AgreementKind::Managed => "Managed services",
+        AgreementKind::BlockHours => "Block hours",
+        AgreementKind::TimeMaterials => "Time and materials",
+        AgreementKind::Project => "Project",
+    };
+    let hours = |m: i32| {
+        let h = f64::from(m) / 60.0;
+        if h.fract() == 0.0 {
+            format!("{h:.0}")
+        } else {
+            format!("{h:.1}")
+        }
+    };
+    let mut facts = vec![
+        json!(["Starts", a.starts_on.to_string()]),
+        json!([
+            "Ends",
+            a.ends_on
+                .map_or_else(|| "No end date".to_owned(), |d| d.to_string())
+        ]),
+    ];
+    if a.ends_on.is_some() {
+        facts.push(json!([
+            "Renewal",
+            if a.auto_renew {
+                format!(
+                    "Renews automatically unless notice is given {} days before it ends",
+                    a.renewal_notice_days
+                )
+            } else {
+                "Doesn't renew automatically".to_owned()
+            }
+        ]));
+    }
+    if let Some(m) = a.monthly_minutes {
+        facts.push(json!(["Included", format!("{} hours a month", hours(m))]));
+    }
+    if let Some(m) = a.block_minutes {
+        facts.push(json!(["Hours bought", hours(m)]));
+    }
+    if let Some(sla) = &a.sla_policy_name {
+        facts.push(json!(["Service levels", sla]));
+    }
+    record["kindLabel"] = json!(kind);
+    record["facts"] = json!(facts);
+    RecordData {
+        org_id: a.org_id,
+        file_name: format!("{}.pdf", a.name),
+        title: a.name.clone(),
+        record,
+    }
+}
+
 /// A business review with its snapshot and action items (those agreed in
 /// it and those still open from before), and `sections`: each section as a
 /// table (`title`, `columns`, `rows` of two cells), as the built-in report
@@ -208,6 +267,11 @@ pub async fn load(
                 let items = review_items(conn, &r).await?;
                 Some(business_review(&r, &snapshot, &items))
             }
+            Err(e) if gone(&e) => None,
+            Err(e) => return Err(e.to_string()),
+        },
+        RecordKind::Agreement => match huxley_contracts::agreements::get(&mut *conn, id).await {
+            Ok(a) => Some(agreement(&a)),
             Err(e) if gone(&e) => None,
             Err(e) => return Err(e.to_string()),
         },

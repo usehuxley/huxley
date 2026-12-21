@@ -190,11 +190,23 @@ pub struct Dashboard {
     /// Shipped with Huxley (stored at the root organization, ADR-134):
     /// it can't be deleted, and can be reset to what Huxley ships.
     pub builtin: bool,
-    /// A built-in dashboard's key as Huxley ships it (e.g. `service-desk`).
+    /// A built-in dashboard's key as Huxley ships it (e.g. `service-desk`),
+    /// on the built-in itself and on organizations' versions of it.
     pub builtin_key: Option<String>,
     /// A built-in dashboard's published version differs from what Huxley
     /// ships (set by the API).
     pub builtin_changed: bool,
+    /// An organization's own version of a built-in dashboard (sc-170): it
+    /// shows instead of the built-in at its organization and below.
+    pub customized: bool,
+    /// An organization's version made from an older built-in: Huxley ships
+    /// a newer one (set by the API). Resetting it takes the newer one.
+    pub builtin_update: bool,
+    /// Its organization's name.
+    pub org_name: Option<String>,
+    /// A built-in dashboard's versions for organizations that you can see
+    /// (set by the API when one dashboard is asked for).
+    pub overrides: Vec<DashboardOverride>,
     /// Shown in the client portal (shared dashboards only).
     pub portal: bool,
     /// Who sees a shared dashboard: members of these teams or holders of
@@ -218,6 +230,20 @@ pub struct Dashboard {
     /// A built-in dashboard's module: it's listed only while that's on.
     #[serde(skip)]
     pub module: Option<String>,
+    /// What Huxley shipped when it was installed (a built-in) or made (an
+    /// organization's version).
+    #[serde(skip)]
+    pub installed_spec: Option<Json>,
+}
+
+/// An organization's own version of a built-in dashboard.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardOverride {
+    /// The version's dashboard id.
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub org_name: String,
 }
 
 impl Dashboard {
@@ -592,7 +618,7 @@ pub async fn resolve(conn: &mut PgConnection, d: &mut Dashboard) -> AnalyticsRes
 }
 
 #[derive(sqlx::FromRow)]
-struct Row {
+pub(crate) struct Row {
     id: Uuid,
     key: String,
     org_id: Uuid,
@@ -614,6 +640,9 @@ struct Row {
     updated_at: OffsetDateTime,
     builtin: Option<String>,
     module: Option<String>,
+    override_of: Option<String>,
+    builtin_spec: Option<Json>,
+    org_name: Option<String>,
 }
 
 impl From<Row> for Dashboard {
@@ -633,8 +662,13 @@ impl From<Row> for Dashboard {
             draft_changed: r.draft_changed,
             library: BTreeMap::new(),
             builtin: r.builtin.is_some(),
-            builtin_key: r.builtin,
+            customized: r.override_of.is_some(),
+            builtin_key: r.builtin.or(r.override_of),
             builtin_changed: false,
+            builtin_update: false,
+            org_name: r.org_name,
+            overrides: Vec::new(),
+            installed_spec: r.builtin_spec,
             portal: r.portal,
             audience_teams: r.audience_teams,
             audience_roles: r.audience_roles,
@@ -649,11 +683,12 @@ impl From<Row> for Dashboard {
     }
 }
 
-const SELECT: &str = "SELECT d.id, d.key, d.org_id, d.owner_user_id, d.name, d.description, \
+pub(crate) const SELECT: &str = "SELECT d.id, d.key, d.org_id, d.owner_user_id, d.name, d.description, \
        v.spec AS published, d.draft, d.current_version, d.revision, \
        (d.current_version IS NULL OR d.draft IS DISTINCT FROM v.spec) AS draft_changed, \
        d.portal, d.audience_teams, d.audience_roles, d.folder_id, d.project_id, d.system, \
-       d.created_by, d.updated_at, d.builtin, d.module \
+       d.created_by, d.updated_at, d.builtin, d.module, d.override_of, d.builtin_spec, \
+       (SELECT name FROM organizations WHERE id = d.org_id) AS org_name \
   FROM dashboards d \
   LEFT JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.current_version";
 
@@ -709,11 +744,13 @@ pub(crate) async fn where_(
 }
 
 /// Shared dashboards in the transaction's scope meant for `viewer`, and
-/// their own, by name (not resolved). Built-in ones aren't here: they're
-/// for everyone ([`crate::builtin::stored`]).
+/// their own, by name (not resolved). Built-in ones and organizations'
+/// versions of them aren't here: they're for everyone
+/// ([`crate::builtin::effective_all`]).
 pub async fn list(conn: &mut PgConnection, viewer: &Viewer) -> AnalyticsResult<Vec<Dashboard>> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE {VISIBLE} AND d.builtin IS NULL ORDER BY lower(d.name), d.id"
+        "{SELECT} WHERE {VISIBLE} AND d.builtin IS NULL AND d.override_of IS NULL \
+          ORDER BY lower(d.name), d.id"
     )))
     .bind(viewer.user)
     .bind(viewer.manager)
@@ -752,14 +789,16 @@ pub async fn get_any(conn: &mut PgConnection, id: Uuid) -> AnalyticsResult<Optio
     Ok(row.map(Dashboard::from))
 }
 
-/// A shared dashboard of `org_id` by key (not resolved).
+/// A shared dashboard of `org_id` by key (not resolved). An organization's
+/// version of a built-in isn't found this way: packs and Git sync never
+/// change one.
 pub async fn by_key(
     conn: &mut PgConnection,
     org_id: Uuid,
     key: &str,
 ) -> AnalyticsResult<Option<Dashboard>> {
     let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE d.org_id = $1 AND d.key = $2"
+        "{SELECT} WHERE d.org_id = $1 AND d.key = $2 AND d.override_of IS NULL"
     )))
     .bind(org_id)
     .bind(key)
@@ -769,7 +808,14 @@ pub async fn by_key(
 }
 
 /// A key for `name` that `org_id` hasn't used.
-async fn free_key(conn: &mut PgConnection, org_id: Uuid, name: &str) -> AnalyticsResult<String> {
+///
+/// # Errors
+/// The database's.
+pub async fn free_key(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    name: &str,
+) -> AnalyticsResult<String> {
     let mut slug: String = name
         .to_lowercase()
         .chars()
@@ -1254,6 +1300,10 @@ fn prebuilt(key: &str, name: &str, description: &str, widgets: Vec<Widget>) -> D
         builtin: true,
         builtin_key: Some(key.into()),
         builtin_changed: false,
+        customized: false,
+        builtin_update: false,
+        org_name: None,
+        overrides: Vec::new(),
         portal: false,
         audience_teams: Vec::new(),
         audience_roles: Vec::new(),
@@ -1264,6 +1314,7 @@ fn prebuilt(key: &str, name: &str, description: &str, widgets: Vec<Widget>) -> D
         updated_at: None,
         widgets,
         module: None,
+        installed_spec: None,
     }
 }
 
@@ -1933,11 +1984,17 @@ fn sales_widgets() -> Dashboard {
 pub const PORTAL_SOURCES: &[&str] = widgets::PORTAL_SOURCES;
 
 /// The dashboards shown in a company's portal: published at it or above
-/// (not resolved).
+/// (not resolved). Of a built-in dashboard and organizations' versions of
+/// it, only the nearest at or above the company counts (sc-170): when it
+/// isn't in the portal, none is.
 pub async fn for_portal(conn: &mut PgConnection, org_id: Uuid) -> AnalyticsResult<Vec<Dashboard>> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE d.portal AND d.owner_user_id IS NULL \
            AND (SELECT path FROM organizations WHERE id = $1) <@ (SELECT path FROM organizations o WHERE o.id = d.org_id) \
+           AND NOT EXISTS (SELECT 1 FROM dashboards n JOIN organizations no ON no.id = n.org_id \
+                 WHERE coalesce(n.builtin, n.override_of) = coalesce(d.builtin, d.override_of) \
+                   AND no.path @> (SELECT path FROM organizations WHERE id = $1) \
+                   AND nlevel(no.path) > (SELECT nlevel(path) FROM organizations WHERE id = d.org_id)) \
          ORDER BY lower(d.name), d.id"
     )))
     .bind(org_id)

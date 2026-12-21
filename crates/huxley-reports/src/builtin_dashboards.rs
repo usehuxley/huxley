@@ -7,14 +7,20 @@
 //! everything is in place, so it runs when the API starts and whenever
 //! dashboards are listed or a built-in one is asked for by key (the API,
 //! and workflows sending a built-in dashboard).
+//!
+//! An organization below the root can have its own version of a built-in
+//! dashboard (sc-170): [`create_override`] makes one from the version it
+//! sees now, and [`remove_override`] (its Reset to Built-In) deletes it.
+//! Huxley's updates leave those alone.
 
 use crate::store::{self, ItemDetails, Kind, NewItem};
 use huxley_analytics::builtin::{self, Installed};
 use huxley_analytics::dashboards::{self, DashboardDetails, DashboardInput, DashboardSpec};
 use huxley_core::{RequestContext, Via};
+use huxley_db::audit::{self, AuditRecord};
 use huxley_db::folders::{self, FolderKind};
 use huxley_db::{OrgScope, begin_scoped};
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -337,4 +343,140 @@ pub async fn reset_widget(
     .await?;
     shipped(&mut *conn, "widgets", id, &spec).await?;
     Ok(true)
+}
+
+/// Whether an organization's version of a built-in dashboard was made from
+/// an older built-in than Huxley ships now.
+pub fn update_available(d: &dashboards::Dashboard) -> bool {
+    if !d.customized {
+        return false;
+    }
+    d.builtin_key
+        .as_deref()
+        .and_then(builtin::dashboard)
+        .is_some_and(|b| d.installed_spec.as_ref() != Some(&spec_json(&b.spec)))
+}
+
+/// What [`create_override`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OverrideMade {
+    /// The new version's id.
+    Made(Uuid),
+    /// The organization is the root: the built-in itself is changed there.
+    Root,
+    /// The organization has its own version already (its id).
+    Exists(Uuid),
+    /// There's no such built-in dashboard (or its organization).
+    NotFound,
+}
+
+/// Gives `org_id` its own version of the built-in dashboard `key`, for it
+/// and the organizations below it: a copy of the version it sees now (the
+/// nearest above, or the built-in), published as version 1 and filed in
+/// its System → Dashboards folder.
+///
+/// # Errors
+/// The database's.
+pub async fn create_override(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    key: &str,
+    org_id: Uuid,
+) -> Result<OverrideMade, Failed> {
+    let root: Option<bool> =
+        sqlx::query_scalar("SELECT parent_id IS NULL FROM organizations WHERE id = $1")
+            .bind(org_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    match root {
+        None => return Ok(OverrideMade::NotFound),
+        Some(true) => return Ok(OverrideMade::Root),
+        Some(false) => {}
+    }
+    let prev = dashboards::widen(&mut *conn).await?;
+    let existing: Result<Option<Uuid>, _> =
+        sqlx::query_scalar("SELECT id FROM dashboards WHERE org_id = $1 AND override_of = $2")
+            .bind(org_id)
+            .bind(key)
+            .fetch_optional(&mut *conn)
+            .await;
+    dashboards::restore(&mut *conn, prev).await?;
+    if let Some(id) = existing? {
+        return Ok(OverrideMade::Exists(id));
+    }
+    let Some(from) = builtin::effective(&mut *conn, key, org_id).await? else {
+        return Ok(OverrideMade::NotFound);
+    };
+    let shipped = builtin::dashboard(key).map(|b| spec_json(&b.spec));
+    let free = dashboards::free_key(&mut *conn, org_id, key).await?;
+    let input = DashboardInput {
+        name: from.name.clone(),
+        description: from.description.clone(),
+        spec: Some(from.spec.clone()),
+    };
+    let made = dashboards::create(&mut *conn, ctx, org_id, None, Some(&free), &input).await?;
+    let id = made.id.parse::<Uuid>()?;
+    sqlx::query(
+        "UPDATE dashboards SET override_of = $2, builtin_spec = $3, module = $4, portal = $5 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(key)
+    .bind(shipped)
+    .bind(from.module.as_deref())
+    .bind(from.portal)
+    .execute(&mut *conn)
+    .await?;
+    folders::file_installed(
+        &mut *conn,
+        FolderKind::Dashboard,
+        id,
+        org_id,
+        true,
+        FOLDER,
+        true,
+    )
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("dashboard.override_created")
+            .org(org_id)
+            .target("dashboard", id)
+            .details(json!({ "builtin": key, "from": from.id, "fromOrg": from.org_id })),
+    )
+    .await?;
+    Ok(OverrideMade::Made(id))
+}
+
+/// Deletes an organization's version of a built-in dashboard (its Reset to
+/// Built-In): the version above it shows there again. Returns its
+/// organization and the built-in's key (`None`: it isn't one).
+///
+/// # Errors
+/// The database's.
+pub async fn remove_override(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+) -> Result<Option<(Uuid, String)>, Failed> {
+    let gone: Option<(Uuid, String, String)> = sqlx::query_as(
+        "DELETE FROM dashboards WHERE id = $1 AND override_of IS NOT NULL \
+         RETURNING org_id, override_of, name",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((org, key, name)) = gone else {
+        return Ok(None);
+    };
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("dashboard.override_reset")
+            .org(org)
+            .target("dashboard", id)
+            .details(json!({ "builtin": key, "name": name })),
+    )
+    .await?;
+    Ok(Some((org, key)))
 }

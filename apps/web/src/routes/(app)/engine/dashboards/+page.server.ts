@@ -10,7 +10,8 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const [{ data, response }, orgs, folders, tagging, projects] = await Promise.all([
-		client.GET('/api/v1/dashboards'),
+		// Organizations' own versions of built-in dashboards too (sc-170).
+		client.GET('/api/v1/dashboards', { params: { query: { includeOverrides: true } } }),
 		client.GET('/api/v1/orgs'),
 		loadFolders(event, 'dashboard'),
 		loadTags(event, 'dashboard'),

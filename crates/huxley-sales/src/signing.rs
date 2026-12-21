@@ -284,10 +284,49 @@ pub async fn answer(
     } else {
         None
     };
+    record(
+        &mut *conn,
+        ctx,
+        &q,
+        Answer {
+            accept: input.accept,
+            name,
+            image: png,
+            contact_id: Some(who.contact_id),
+            account_id: Some(who.account_id),
+            envelope_id: None,
+            reason: text("reason", input.reason.as_deref(), 2000)?,
+            options: input.options.clone(),
+        },
+    )
+    .await?;
+    portal_get(conn, who, id).await
+}
+
+/// An answer to record: by whom, how, and what was chosen.
+struct Answer {
+    accept: bool,
+    name: String,
+    image: Option<Vec<u8>>,
+    contact_id: Option<Uuid>,
+    account_id: Option<Uuid>,
+    envelope_id: Option<Uuid>,
+    reason: Option<String>,
+    options: Vec<Uuid>,
+}
+
+/// Keeps the answer (with the SHA-256 of the sent revision) and decides
+/// the quote.
+async fn record(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    q: &Quote,
+    a: Answer,
+) -> SalesResult<()> {
     let snapshot: serde_json::Value = sqlx::query_scalar(
         "SELECT snapshot FROM sales_quote_revisions WHERE quote_id = $1 AND revision = $2",
     )
-    .bind(id)
+    .bind(q.id)
     .bind(q.revision)
     .fetch_optional(&mut *conn)
     .await?
@@ -304,37 +343,147 @@ pub async fn answer(
         .map(|u| u.chars().take(512).collect::<String>());
     sqlx::query(
         "INSERT INTO sales_quote_signatures (id, quote_id, org_id, revision, accepted, name, image, \
-            contact_id, portal_account_id, document_sha256, ip, user_agent) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet, $12)",
+            contact_id, portal_account_id, document_sha256, ip, user_agent, envelope_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet, $12, $13)",
     )
     .bind(huxley_core::new_id())
-    .bind(id)
+    .bind(q.id)
     .bind(q.org_id)
     .bind(q.revision)
-    .bind(input.accept)
-    .bind(&name)
-    .bind(&png)
-    .bind(who.contact_id)
-    .bind(who.account_id)
+    .bind(a.accept)
+    .bind(&a.name)
+    .bind(&a.image)
+    .bind(a.contact_id)
+    .bind(a.account_id)
     .bind(&sha)
     .bind(ctx.ip.map(|ip| ip.to_string()))
     .bind(&user_agent)
+    .bind(a.envelope_id)
     .execute(&mut *conn)
     .await?;
     quotes::decide(
         &mut *conn,
         ctx,
-        id,
+        q.id,
         &DecisionInput {
-            accept: input.accept,
-            name,
-            reason: text("reason", input.reason.as_deref(), 2000)?,
-            options: input.options.clone(),
+            accept: a.accept,
+            name: a.name,
+            reason: a.reason,
+            options: a.options,
             version: q.version,
         },
     )
     .await?;
-    portal_get(conn, who, id).await
+    Ok(())
+}
+
+/// A quote the viewer may accept now: sent, the revision they saw, and
+/// not past its "valid until" date; with the options they chose checked.
+///
+/// # Errors
+/// Not theirs to see, already answered, changed since, expired, or an
+/// option that isn't one.
+pub async fn acceptable(
+    conn: &mut PgConnection,
+    who: Viewer,
+    id: Uuid,
+    revision: i32,
+    options: &[Uuid],
+) -> SalesResult<Quote> {
+    let q = visible(&mut *conn, who, id).await?;
+    if q.status != Status::Sent {
+        return Err(SalesError::Conflict("it's already been answered".into()));
+    }
+    if q.revision != revision {
+        return Err(SalesError::Conflict(
+            "it has changed since you opened it; look again".into(),
+        ));
+    }
+    if q.valid_until.is_some_and(|d| d < today()) {
+        return Err(SalesError::Conflict(
+            "it's past its valid-until date; ask for a new one".into(),
+        ));
+    }
+    if let Some(bad) = options
+        .iter()
+        .find(|o| !q.lines.iter().any(|l| l.optional && l.id == **o))
+    {
+        return Err(SalesError::invalid(
+            "options",
+            format!("{bad} isn't an option on it"),
+        ));
+    }
+    Ok(q)
+}
+
+/// A signed acceptance (ADR-136): the envelope for the quote was
+/// completed.
+#[derive(Debug, Clone)]
+pub struct SignedAcceptance {
+    pub quote_id: Uuid,
+    /// The revision that was signed.
+    pub revision: i32,
+    pub envelope_id: Uuid,
+    /// The signer's name and adopted signature.
+    pub name: String,
+    pub image: Option<Vec<u8>>,
+    pub contact_id: Option<Uuid>,
+    pub account_id: Option<Uuid>,
+    /// The options taken; `None` keeps those selected when it was sent.
+    pub options: Option<Vec<Uuid>>,
+}
+
+/// Accepts a quote because its envelope was signed. Returns `false`
+/// (and changes nothing) when the quote has moved on: answered already,
+/// or a different revision.
+///
+/// # Errors
+/// Database errors.
+pub async fn accept_signed(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    s: SignedAcceptance,
+) -> SalesResult<bool> {
+    let q = quotes::get(&mut *conn, s.quote_id).await?;
+    if q.status != Status::Sent || q.revision != s.revision {
+        return Ok(false);
+    }
+    let options = s.options.unwrap_or_else(|| {
+        q.lines
+            .iter()
+            .filter(|l| l.optional && l.selected)
+            .map(|l| l.id)
+            .collect()
+    });
+    let options = options
+        .into_iter()
+        .filter(|o| q.lines.iter().any(|l| l.optional && l.id == *o))
+        .collect();
+    let image = s
+        .image
+        .filter(|i| i.starts_with(PNG) && i.len() <= MAX_IMAGE);
+    let name: String = s.name.trim().chars().take(200).collect();
+    record(
+        &mut *conn,
+        ctx,
+        &q,
+        Answer {
+            accept: true,
+            name: if name.is_empty() {
+                "Signer".into()
+            } else {
+                name
+            },
+            image,
+            contact_id: s.contact_id,
+            account_id: s.account_id,
+            envelope_id: Some(s.envelope_id),
+            reason: None,
+            options,
+        },
+    )
+    .await?;
+    Ok(true)
 }
 
 /// How a quote was answered in the portal, for staff.
@@ -352,13 +501,16 @@ pub struct Signature {
     pub user_agent: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub signed_at: OffsetDateTime,
+    /// The envelope it was signed in, when it was signed as a document
+    /// (ADR-136).
+    pub envelope_id: Option<Uuid>,
 }
 
 pub async fn signature(conn: &mut PgConnection, quote: Uuid) -> SalesResult<Option<Signature>> {
     Ok(sqlx::query_as(
         "SELECT s.revision, s.accepted, s.name, s.image IS NOT NULL AS has_image, \
                 nullif(btrim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), '') AS contact_name, \
-                s.document_sha256, host(s.ip) AS ip, s.user_agent, s.signed_at \
+                s.document_sha256, host(s.ip) AS ip, s.user_agent, s.signed_at, s.envelope_id \
            FROM sales_quote_signatures s LEFT JOIN crm_contacts c ON c.id = s.contact_id \
           WHERE s.quote_id = $1",
     )
