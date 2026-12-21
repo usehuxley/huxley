@@ -52,6 +52,7 @@ impl Origin {
 /// An event as listed.
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignEvent)]
 pub struct Event {
     pub seq: i32,
     #[serde(with = "time::serde::rfc3339")]
@@ -72,6 +73,7 @@ pub struct Event {
 /// The trail with whether it re-hashes.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignTrail)]
 pub struct Trail {
     pub events: Vec<Event>,
     /// Every event's hash recomputes and links to the one before, and the

@@ -38,6 +38,7 @@ pub fn file_name(name: &str) -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignTemplateRole)]
 pub struct TemplateRole {
     /// Short and stable, e.g. `client`.
     pub key: String,
@@ -55,6 +56,7 @@ fn one() -> i32 {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignTemplateField)]
 pub struct TemplateField {
     pub role: String,
     pub kind: FieldKind,
@@ -75,6 +77,7 @@ fn yes() -> bool {
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignTemplate)]
 pub struct Template {
     pub id: Uuid,
     pub org_id: Uuid,
@@ -188,6 +191,7 @@ pub async fn create(
 /// A template's editable parts.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = SignTemplateInput)]
 pub struct TemplateInput {
     pub name: String,
     #[serde(default)]
@@ -337,6 +341,7 @@ pub async fn delete(
 /// Who takes a role.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = SignRoleFill)]
 pub struct RoleFill {
     pub role: String,
     pub user_id: Option<Uuid>,
@@ -348,6 +353,7 @@ pub struct RoleFill {
 /// Using a template.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = UseSignTemplate)]
 pub struct UseTemplate {
     /// The organization the envelope is for.
     pub org_id: Uuid,

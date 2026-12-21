@@ -44,6 +44,7 @@ pub enum PdfError {
 
 /// A page as it's displayed: its crop box, turned by its rotation.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+#[schema(as = SignPageSize)]
 pub struct PageSize {
     /// Width in points, as displayed.
     pub width: f64,

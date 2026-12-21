@@ -23,6 +23,7 @@ const PURPOSE: &str = "sign_seal_key";
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignSettings)]
 pub struct Settings {
     /// An RFC 3161 timestamp authority; seals are timestamped (`PAdES` B-T)
     /// when set.
@@ -167,6 +168,7 @@ impl From<&CertInfo> for CertInfoRow {
 /// Changes to the settings.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = SignSettingsInput)]
 pub struct SettingsInput {
     pub tsa_url: Option<String>,
     pub reminder_days: Option<i32>,

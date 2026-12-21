@@ -99,6 +99,7 @@ pub struct KeyMaterial {
 /// What Settings → Signing shows about a certificate.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SealCertificate)]
 pub struct CertInfo {
     pub subject: String,
     pub issuer: String,

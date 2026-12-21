@@ -493,6 +493,7 @@ pub async fn downloaded(
 /// One field's value.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = SignFieldValue)]
 pub struct FieldValue {
     pub field_id: Uuid,
     /// Text, a name, or `true`/`false` for a checkbox. Ignored for

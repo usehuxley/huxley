@@ -90,6 +90,7 @@ pub enum FieldKind {
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignRecipient)]
 pub struct Recipient {
     pub id: Uuid,
     pub role: Role,
@@ -122,6 +123,7 @@ pub struct Recipient {
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignField)]
 pub struct Field {
     pub id: Uuid,
     pub recipient_id: Uuid,
@@ -327,6 +329,7 @@ pub async fn org_of(conn: &mut PgConnection, id: Uuid) -> SignResult<Option<Uuid
 /// An envelope in a list.
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = EnvelopeSummary)]
 pub struct Summary {
     pub id: Uuid,
     pub org_id: Uuid,
@@ -552,6 +555,7 @@ fn draft(env: &Envelope) -> SignResult<()> {
 /// Changes to a draft.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = EnvelopePatch)]
 pub struct Patch {
     pub title: Option<String>,
     pub message: Option<String>,
@@ -605,6 +609,7 @@ pub async fn update(
 /// A recipient as the sender gives it.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = SignRecipientInput)]
 pub struct RecipientInput {
     /// Keep this recipient (and its fields); omit for a new one.
     pub id: Option<Uuid>,
@@ -773,6 +778,7 @@ pub async fn set_recipients(
 /// A field as the sender places it.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = SignFieldInput)]
 pub struct FieldInput {
     pub recipient_id: Uuid,
     pub kind: FieldKind,
@@ -1423,6 +1429,7 @@ pub async fn copy(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> Si
 /// Something waiting for a person's signature.
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = SignWaiting)]
 pub struct Waiting {
     pub recipient_id: Uuid,
     pub envelope_id: Uuid,

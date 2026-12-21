@@ -19764,21 +19764,6 @@ export interface components {
 			 */
 			options: Record<string, never>;
 		};
-		/** @description What Settings → Signing shows about a certificate. */
-		CertInfo: {
-			/** @description `ECDSA P-256`, `RSA 3072`, … */
-			algorithm: string;
-			/** @description SHA-256 of the leaf certificate, hex. */
-			fingerprint: string;
-			issuer: string;
-			/** Format: date-time */
-			notAfter: string;
-			/** Format: date-time */
-			notBefore: string;
-			selfSigned: boolean;
-			serial: string;
-			subject: string;
-		};
 		Certification: {
 			/** @description The vendor's code, e.g. `AZ-104`. */
 			code: string;
@@ -22207,7 +22192,7 @@ export interface components {
 			expiredAt?: string | null;
 			/** Format: date-time */
 			expiresAt?: string | null;
-			fields: components['schemas']['Field'][];
+			fields: components['schemas']['SignField'][];
 			finalSha256?: string | null;
 			/** Format: uuid */
 			id: string;
@@ -22215,8 +22200,8 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			orgName: string;
-			pages: components['schemas']['PageSize'][];
-			recipients: components['schemas']['Recipient'][];
+			pages: components['schemas']['SignPageSize'][];
+			recipients: components['schemas']['SignRecipient'][];
 			/** Format: int32 */
 			reminderDays?: number | null;
 			requireCode: boolean;
@@ -22239,10 +22224,53 @@ export interface components {
 			/** Format: date-time */
 			voidedAt?: string | null;
 		};
+		/** @description Changes to a draft. */
+		EnvelopePatch: {
+			/** Format: date-time */
+			expiresAt?: string | null;
+			message?: string | null;
+			/**
+			 * Format: int32
+			 * @description `0` turns reminders off.
+			 */
+			reminderDays?: number | null;
+			requireCode?: boolean | null;
+			title?: string | null;
+		};
 		/** @enum {string} */
 		EnvelopeSource: 'upload' | 'template' | 'quote' | 'quote_acceptance' | 'agreement' | 'policy';
 		/** @enum {string} */
 		EnvelopeStatus: 'draft' | 'sent' | 'completed' | 'declined' | 'voided' | 'expired';
+		/** @description An envelope in a list. */
+		EnvelopeSummary: {
+			/** Format: date-time */
+			completedAt?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			createdByName?: string | null;
+			documentName: string;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			sealed: boolean;
+			/** Format: date-time */
+			sentAt?: string | null;
+			/** Format: int64 */
+			signed: number;
+			/** Format: int64 */
+			signers: number;
+			/** Format: uuid */
+			sourceId?: string | null;
+			sourceKind: components['schemas']['EnvelopeSource'];
+			status: components['schemas']['EnvelopeStatus'];
+			title: string;
+			/** @description Names of the signers who still have to sign now. */
+			waitingOn: string[];
+		};
 		/** @enum {string} */
 		EpicState: 'todo' | 'in_progress' | 'done';
 		EscalateInput: {
@@ -22292,26 +22320,6 @@ export interface components {
 			tier?: components['schemas']['SupportTierRef'] | null;
 			/** @description The tiers that apply to it, lowest first. */
 			tiers: components['schemas']['SupportTierRef'][];
-		};
-		/** @description An event as listed. */
-		Event: {
-			/** Format: uuid */
-			actorId?: string | null;
-			actorName?: string | null;
-			/** Format: date-time */
-			at: string;
-			details: components['schemas']['Value'];
-			hash: string;
-			ip?: string | null;
-			kind: string;
-			prevHash: string;
-			/** Format: uuid */
-			recipientId?: string | null;
-			/** @description The recipient's name, when it's theirs. */
-			recipientName?: string | null;
-			/** Format: int32 */
-			seq: number;
-			userAgent?: string | null;
 		};
 		/** @description A connection's inbound event endpoint. */
 		EventEndpointView: {
@@ -22798,28 +22806,6 @@ export interface components {
 			/** Format: int64 */
 			slotSeconds: number;
 		};
-		Field: {
-			/** Format: date-time */
-			filledAt?: string | null;
-			/** Format: double */
-			height: number;
-			/** Format: uuid */
-			id: string;
-			kind: components['schemas']['SignFieldKind'];
-			label: string;
-			/** Format: int32 */
-			page: number;
-			/** Format: uuid */
-			recipientId: string;
-			required: boolean;
-			value?: string | null;
-			/** Format: double */
-			width: number;
-			/** Format: double */
-			x: number;
-			/** Format: double */
-			y: number;
-		};
 		FieldChange: {
 			after: string;
 			before: string;
@@ -22867,30 +22853,6 @@ export interface components {
 			/** @description JSON Pointer to the invalid field, e.g. `/name`. */
 			pointer: string;
 		};
-		/** @description A field as the sender places it. */
-		FieldInput: {
-			/** Format: double */
-			height: number;
-			kind: components['schemas']['SignFieldKind'];
-			label?: string;
-			/**
-			 * Format: int32
-			 * @description 1-based.
-			 */
-			page: number;
-			/** Format: uuid */
-			recipientId: string;
-			required?: boolean;
-			/** Format: double */
-			width: number;
-			/**
-			 * Format: double
-			 * @description Fractions of the page as displayed, from its top left.
-			 */
-			x: number;
-			/** Format: double */
-			y: number;
-		};
 		/** @enum {string} */
 		FieldType:
 			| 'text'
@@ -22902,15 +22864,9 @@ export interface components {
 			| 'multi_select'
 			| 'url'
 			| 'email';
-		/** @description One field's value. */
-		FieldValue: {
-			/** Format: uuid */
-			fieldId: string;
-			/**
-			 * @description Text, a name, or `true`/`false` for a checkbox. Ignored for
-			 *     signatures, initials and dates.
-			 */
-			value?: string;
+		/** @description A field that applies to an entity, with its value (null when unset). */
+		FieldValue: components['schemas']['FieldDef'] & {
+			value: Record<string, never>;
 		};
 		/** @description One of an item's files as installed and as the pack has it. */
 		FileChange: {
@@ -26054,19 +26010,6 @@ export interface components {
 			items: components['schemas']['PlanItem'][];
 			variables: components['schemas']['PlanVariable'][];
 		};
-		/** @description A page as it's displayed: its crop box, turned by its rotation. */
-		PageSize: {
-			/**
-			 * Format: double
-			 * @description Height in points, as displayed.
-			 */
-			height: number;
-			/**
-			 * Format: double
-			 * @description Width in points, as displayed.
-			 */
-			width: number;
-		};
 		/**
 		 * @description How the next page is asked for.
 		 * @enum {string}
@@ -26177,19 +26120,6 @@ export interface components {
 		};
 		PasswordResetRequest: {
 			email: string;
-		};
-		/** @description Changes to a draft. */
-		Patch: {
-			/** Format: date-time */
-			expiresAt?: string | null;
-			message?: string | null;
-			/**
-			 * Format: int32
-			 * @description `0` turns reminders off.
-			 */
-			reminderDays?: number | null;
-			requireCode?: boolean | null;
-			title?: string | null;
 		};
 		/**
 		 * @description Which half of a step attempt.
@@ -28481,64 +28411,6 @@ export interface components {
 		Received: {
 			received: boolean;
 		};
-		Recipient: {
-			/** Format: date-time */
-			consentedAt?: string | null;
-			/** Format: uuid */
-			contactId?: string | null;
-			declineReason?: string | null;
-			/** Format: date-time */
-			declinedAt?: string | null;
-			email: string;
-			/** Format: uuid */
-			id: string;
-			ip?: string | null;
-			kind: components['schemas']['RecipientKind'];
-			/** Format: date-time */
-			lastRemindedAt?: string | null;
-			name: string;
-			role: components['schemas']['RecipientRole'];
-			/** Format: date-time */
-			sentAt?: string | null;
-			signatureKind?: string | null;
-			/** Format: date-time */
-			signedAt?: string | null;
-			status: components['schemas']['RecipientStatus'];
-			/** Format: int32 */
-			step: number;
-			templateRole?: string | null;
-			userAgent?: string | null;
-			/** Format: uuid */
-			userId?: string | null;
-			verifiedBy?: string | null;
-			/** Format: date-time */
-			viewedAt?: string | null;
-		};
-		/** @description A recipient as the sender gives it. */
-		RecipientInput: {
-			/**
-			 * Format: uuid
-			 * @description A contact of the envelope's organization or one below it.
-			 */
-			contactId?: string | null;
-			email?: string | null;
-			/**
-			 * Format: uuid
-			 * @description Keep this recipient (and its fields); omit for a new one.
-			 */
-			id?: string | null;
-			/** @description For someone outside Huxley: their name and email. */
-			name?: string | null;
-			role?: components['schemas']['RecipientRole'];
-			/** Format: int32 */
-			step?: number;
-			templateRole?: string | null;
-			/**
-			 * Format: uuid
-			 * @description A person in Huxley.
-			 */
-			userId?: string | null;
-		};
 		/** @enum {string} */
 		RecipientKind: 'staff' | 'contact' | 'external';
 		/** @enum {string} */
@@ -29646,16 +29518,6 @@ export interface components {
 			/** @description Holders must have a second factor. */
 			requireMfa: boolean;
 		};
-		/** @description Who takes a role. */
-		RoleFill: {
-			/** Format: uuid */
-			contactId?: string | null;
-			email?: string | null;
-			name?: string | null;
-			role: string;
-			/** Format: uuid */
-			userId?: string | null;
-		};
 		RoleInput: {
 			description?: string;
 			/**
@@ -30572,9 +30434,24 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		/** @description What Settings → Signing shows about a certificate. */
+		SealCertificate: {
+			/** @description `ECDSA P-256`, `RSA 3072`, … */
+			algorithm: string;
+			/** @description SHA-256 of the leaf certificate, hex. */
+			fingerprint: string;
+			issuer: string;
+			/** Format: date-time */
+			notAfter: string;
+			/** Format: date-time */
+			notBefore: string;
+			selfSigned: boolean;
+			serial: string;
+			subject: string;
+		};
 		/** @description The active sealing certificate. */
 		SealView: {
-			certificate: components['schemas']['CertInfo'];
+			certificate: components['schemas']['SealCertificate'];
 			/** @description Certificates in the chain, the leaf first. */
 			chainLength: number;
 			/** Format: date-time */
@@ -30808,30 +30685,6 @@ export interface components {
 			| 'days'
 			| 'favicon'
 			| 'theme';
-		Settings: {
-			/** @description The consent as shown (the default when not set). */
-			consent: string;
-			/** @description The consent signers give; empty means the default. */
-			consentText: string;
-			/**
-			 * Format: int32
-			 * @description New envelopes expire after this many days.
-			 */
-			expiryDays: number;
-			/**
-			 * Format: int32
-			 * @description Remind signers every this many days (none when empty).
-			 */
-			reminderDays?: number | null;
-			/** @description New envelopes ask signers for an emailed code. */
-			requireCode: boolean;
-			seal?: components['schemas']['SealView'] | null;
-			/**
-			 * @description An RFC 3161 timestamp authority; seals are timestamped (`PAdES` B-T)
-			 *     when set.
-			 */
-			tsaUrl?: string | null;
-		};
 		/**
 		 * @description The settings installed for an item a pack upgrades, to compare with the
 		 *     pack's.
@@ -30841,16 +30694,6 @@ export interface components {
 			installed: string;
 			/** @description The pack's, as JSON. */
 			pack: string;
-		};
-		/** @description Changes to the settings. */
-		SettingsInput: {
-			consentText?: string;
-			/** Format: int32 */
-			expiryDays: number;
-			/** Format: int32 */
-			reminderDays?: number | null;
-			requireCode: boolean;
-			tsaUrl?: string | null;
 		};
 		SettingsRequest: components['schemas']['BillingSettings'] & {
 			/** Format: uuid */
@@ -30912,8 +30755,84 @@ export interface components {
 			text: string;
 			toolCalls?: components['schemas']['ShownCall'][];
 		};
+		/** @description An event as listed. */
+		SignEvent: {
+			/** Format: uuid */
+			actorId?: string | null;
+			actorName?: string | null;
+			/** Format: date-time */
+			at: string;
+			details: components['schemas']['Value'];
+			hash: string;
+			ip?: string | null;
+			kind: string;
+			prevHash: string;
+			/** Format: uuid */
+			recipientId?: string | null;
+			/** @description The recipient's name, when it's theirs. */
+			recipientName?: string | null;
+			/** Format: int32 */
+			seq: number;
+			userAgent?: string | null;
+		};
+		SignField: {
+			/** Format: date-time */
+			filledAt?: string | null;
+			/** Format: double */
+			height: number;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['SignFieldKind'];
+			label: string;
+			/** Format: int32 */
+			page: number;
+			/** Format: uuid */
+			recipientId: string;
+			required: boolean;
+			value?: string | null;
+			/** Format: double */
+			width: number;
+			/** Format: double */
+			x: number;
+			/** Format: double */
+			y: number;
+		};
+		/** @description A field as the sender places it. */
+		SignFieldInput: {
+			/** Format: double */
+			height: number;
+			kind: components['schemas']['SignFieldKind'];
+			label?: string;
+			/**
+			 * Format: int32
+			 * @description 1-based.
+			 */
+			page: number;
+			/** Format: uuid */
+			recipientId: string;
+			required?: boolean;
+			/** Format: double */
+			width: number;
+			/**
+			 * Format: double
+			 * @description Fractions of the page as displayed, from its top left.
+			 */
+			x: number;
+			/** Format: double */
+			y: number;
+		};
 		/** @enum {string} */
 		SignFieldKind: 'signature' | 'initials' | 'date' | 'name' | 'text' | 'checkbox';
+		/** @description One field's value. */
+		SignFieldValue: {
+			/** Format: uuid */
+			fieldId: string;
+			/**
+			 * @description Text, a name, or `true`/`false` for a checkbox. Ignored for
+			 *     signatures, initials and dates.
+			 */
+			value?: string;
+		};
 		SignInComplete: {
 			/** @description The `code` the provider sent back. */
 			code: string;
@@ -30931,6 +30850,212 @@ export interface components {
 			digest: string;
 			/** @description Their full name, as their signature. */
 			name: string;
+		};
+		/** @description A page as it's displayed: its crop box, turned by its rotation. */
+		SignPageSize: {
+			/**
+			 * Format: double
+			 * @description Height in points, as displayed.
+			 */
+			height: number;
+			/**
+			 * Format: double
+			 * @description Width in points, as displayed.
+			 */
+			width: number;
+		};
+		SignRecipient: {
+			/** Format: date-time */
+			consentedAt?: string | null;
+			/** Format: uuid */
+			contactId?: string | null;
+			declineReason?: string | null;
+			/** Format: date-time */
+			declinedAt?: string | null;
+			email: string;
+			/** Format: uuid */
+			id: string;
+			ip?: string | null;
+			kind: components['schemas']['RecipientKind'];
+			/** Format: date-time */
+			lastRemindedAt?: string | null;
+			name: string;
+			role: components['schemas']['RecipientRole'];
+			/** Format: date-time */
+			sentAt?: string | null;
+			signatureKind?: string | null;
+			/** Format: date-time */
+			signedAt?: string | null;
+			status: components['schemas']['RecipientStatus'];
+			/** Format: int32 */
+			step: number;
+			templateRole?: string | null;
+			userAgent?: string | null;
+			/** Format: uuid */
+			userId?: string | null;
+			verifiedBy?: string | null;
+			/** Format: date-time */
+			viewedAt?: string | null;
+		};
+		/** @description A recipient as the sender gives it. */
+		SignRecipientInput: {
+			/**
+			 * Format: uuid
+			 * @description A contact of the envelope's organization or one below it.
+			 */
+			contactId?: string | null;
+			email?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Keep this recipient (and its fields); omit for a new one.
+			 */
+			id?: string | null;
+			/** @description For someone outside Huxley: their name and email. */
+			name?: string | null;
+			role?: components['schemas']['RecipientRole'];
+			/** Format: int32 */
+			step?: number;
+			templateRole?: string | null;
+			/**
+			 * Format: uuid
+			 * @description A person in Huxley.
+			 */
+			userId?: string | null;
+		};
+		/** @description Who takes a role. */
+		SignRoleFill: {
+			/** Format: uuid */
+			contactId?: string | null;
+			email?: string | null;
+			name?: string | null;
+			role: string;
+			/** Format: uuid */
+			userId?: string | null;
+		};
+		SignSettings: {
+			/** @description The consent as shown (the default when not set). */
+			consent: string;
+			/** @description The consent signers give; empty means the default. */
+			consentText: string;
+			/**
+			 * Format: int32
+			 * @description New envelopes expire after this many days.
+			 */
+			expiryDays: number;
+			/**
+			 * Format: int32
+			 * @description Remind signers every this many days (none when empty).
+			 */
+			reminderDays?: number | null;
+			/** @description New envelopes ask signers for an emailed code. */
+			requireCode: boolean;
+			seal?: components['schemas']['SealView'] | null;
+			/**
+			 * @description An RFC 3161 timestamp authority; seals are timestamped (`PAdES` B-T)
+			 *     when set.
+			 */
+			tsaUrl?: string | null;
+		};
+		/** @description Changes to the settings. */
+		SignSettingsInput: {
+			consentText?: string;
+			/** Format: int32 */
+			expiryDays: number;
+			/** Format: int32 */
+			reminderDays?: number | null;
+			requireCode: boolean;
+			tsaUrl?: string | null;
+		};
+		SignTemplate: {
+			/** Format: date-time */
+			createdAt: string;
+			description: string;
+			documentName: string;
+			documentSha256: string;
+			/** Format: int32 */
+			expiryDays?: number | null;
+			fields: components['schemas']['SignTemplateField'][];
+			/** Format: uuid */
+			id: string;
+			message: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			pages: components['schemas']['SignPageSize'][];
+			/** Format: int32 */
+			reminderDays?: number | null;
+			requireCode: boolean;
+			roles: components['schemas']['SignTemplateRole'][];
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+		};
+		SignTemplateField: {
+			/** Format: double */
+			height: number;
+			kind: components['schemas']['SignFieldKind'];
+			label?: string;
+			/** Format: int32 */
+			page: number;
+			required?: boolean;
+			role: string;
+			/** Format: double */
+			width: number;
+			/** Format: double */
+			x: number;
+			/** Format: double */
+			y: number;
+		};
+		/** @description A template's editable parts. */
+		SignTemplateInput: {
+			description?: string;
+			/** Format: int32 */
+			expiryDays?: number | null;
+			fields: components['schemas']['SignTemplateField'][];
+			message?: string;
+			name: string;
+			/** Format: int32 */
+			reminderDays?: number | null;
+			requireCode?: boolean;
+			roles: components['schemas']['SignTemplateRole'][];
+			title?: string;
+		};
+		SignTemplateRole: {
+			/** @description Gets a copy instead of signing. */
+			cc?: boolean;
+			/** @description Short and stable, e.g. `client`. */
+			key: string;
+			name: string;
+			/** Format: int32 */
+			step?: number;
+		};
+		/** @description The trail with whether it re-hashes. */
+		SignTrail: {
+			events: components['schemas']['SignEvent'][];
+			head?: string | null;
+			/**
+			 * @description Every event's hash recomputes and links to the one before, and the
+			 *     last is the envelope's head.
+			 */
+			valid: boolean;
+		};
+		/** @description Something waiting for a person's signature. */
+		SignWaiting: {
+			/** @description Signed and sealed: the signed copy can be downloaded. */
+			completed: boolean;
+			/** Format: uuid */
+			envelopeId: string;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			orgName: string;
+			/** Format: uuid */
+			recipientId: string;
+			sender?: string | null;
+			/** Format: date-time */
+			sentAt?: string | null;
+			status: components['schemas']['RecipientStatus'];
+			title: string;
 		};
 		/** @description How a quote was answered in the portal, for staff. */
 		Signature: {
@@ -30997,7 +31122,7 @@ export interface components {
 			/** @description A code must be entered before anything else is shown. */
 			needsCode: boolean;
 			orgName: string;
-			pages: components['schemas']['PageSize'][];
+			pages: components['schemas']['SignPageSize'][];
 			/** Format: uuid */
 			recipientId: string;
 			recipientStatus: components['schemas']['RecipientStatus'];
@@ -31655,36 +31780,6 @@ export interface components {
 			/** @description Drafted now. */
 			drafted: number;
 		};
-		/** @description An envelope in a list. */
-		Summary: {
-			/** Format: date-time */
-			completedAt?: string | null;
-			/** Format: date-time */
-			createdAt: string;
-			createdByName?: string | null;
-			documentName: string;
-			/** Format: date-time */
-			expiresAt?: string | null;
-			/** Format: uuid */
-			id: string;
-			/** Format: uuid */
-			orgId: string;
-			orgName: string;
-			sealed: boolean;
-			/** Format: date-time */
-			sentAt?: string | null;
-			/** Format: int64 */
-			signed: number;
-			/** Format: int64 */
-			signers: number;
-			/** Format: uuid */
-			sourceId?: string | null;
-			sourceKind: components['schemas']['EnvelopeSource'];
-			status: components['schemas']['EnvelopeStatus'];
-			title: string;
-			/** @description Names of the signers who still have to sign now. */
-			waitingOn: string[];
-		};
 		SupportTier: {
 			/** Format: date-time */
 			createdAt: string;
@@ -31956,47 +32051,6 @@ export interface components {
 			/** Format: uuid */
 			userId: string;
 		};
-		Template: {
-			/** Format: date-time */
-			createdAt: string;
-			description: string;
-			documentName: string;
-			documentSha256: string;
-			/** Format: int32 */
-			expiryDays?: number | null;
-			fields: components['schemas']['TemplateField'][];
-			/** Format: uuid */
-			id: string;
-			message: string;
-			name: string;
-			/** Format: uuid */
-			orgId: string;
-			orgName: string;
-			pages: components['schemas']['PageSize'][];
-			/** Format: int32 */
-			reminderDays?: number | null;
-			requireCode: boolean;
-			roles: components['schemas']['TemplateRole'][];
-			title: string;
-			/** Format: date-time */
-			updatedAt: string;
-		};
-		TemplateField: {
-			/** Format: double */
-			height: number;
-			kind: components['schemas']['SignFieldKind'];
-			label?: string;
-			/** Format: int32 */
-			page: number;
-			required?: boolean;
-			role: string;
-			/** Format: double */
-			width: number;
-			/** Format: double */
-			x: number;
-			/** Format: double */
-			y: number;
-		};
 		/** @description A template as the gallery shows it. */
 		TemplateInfo: {
 			bindings?: components['schemas']['Binding'][];
@@ -32012,20 +32066,6 @@ export interface components {
 			 *     where it lives. Built-ins have none.
 			 */
 			orgId?: string | null;
-		};
-		/** @description A template's editable parts. */
-		TemplateInput: {
-			description?: string;
-			/** Format: int32 */
-			expiryDays?: number | null;
-			fields: components['schemas']['TemplateField'][];
-			message?: string;
-			name: string;
-			/** Format: int32 */
-			reminderDays?: number | null;
-			requireCode?: boolean;
-			roles: components['schemas']['TemplateRole'][];
-			title?: string;
 		};
 		TemplateMilestone: {
 			clientVisible?: boolean;
@@ -32043,15 +32083,6 @@ export interface components {
 			/** @description QC/QA checklist items for the phase. */
 			qc?: string[];
 			tasks?: components['schemas']['TemplateTask'][];
-		};
-		TemplateRole: {
-			/** @description Gets a copy instead of signing. */
-			cc?: boolean;
-			/** @description Short and stable, e.g. `client`. */
-			key: string;
-			name: string;
-			/** Format: int32 */
-			step?: number;
 		};
 		/** @description A skill a template task needs, at a level (1 learning … 4 expert). */
 		TemplateSkill: {
@@ -32782,16 +32813,6 @@ export interface components {
 		};
 		/** @enum {string} */
 		Tracking: 'none' | 'serial' | 'lot';
-		/** @description The trail with whether it re-hashes. */
-		Trail: {
-			events: components['schemas']['Event'][];
-			head?: string | null;
-			/**
-			 * @description Every event's hash recomputes and links to the one before, and the
-			 *     last is the envelope's head.
-			 */
-			valid: boolean;
-		};
 		/** @enum {string} */
 		Treatment: 'mitigate' | 'transfer' | 'avoid' | 'accept';
 		/** @description How often the AI's suggestions matched where tickets ended up. */
@@ -33064,14 +33085,14 @@ export interface components {
 			signed: Record<string, never>;
 		};
 		/** @description Using a template. */
-		UseTemplate: {
+		UseSignTemplate: {
 			message?: string | null;
 			/**
 			 * Format: uuid
 			 * @description The organization the envelope is for.
 			 */
 			orgId: string;
-			roles: components['schemas']['RoleFill'][];
+			roles: components['schemas']['SignRoleFill'][];
 			title?: string | null;
 		};
 		UseTemplateRequest: {
@@ -33379,23 +33400,6 @@ export interface components {
 		};
 		VoidInput: {
 			reason: string;
-		};
-		/** @description Something waiting for a person's signature. */
-		Waiting: {
-			/** @description Signed and sealed: the signed copy can be downloaded. */
-			completed: boolean;
-			/** Format: uuid */
-			envelopeId: string;
-			/** Format: date-time */
-			expiresAt?: string | null;
-			orgName: string;
-			/** Format: uuid */
-			recipientId: string;
-			sender?: string | null;
-			/** Format: date-time */
-			sentAt?: string | null;
-			status: components['schemas']['RecipientStatus'];
-			title: string;
 		};
 		/** @description Something the importer skipped or guessed, and where. */
 		Warning: {
@@ -35674,7 +35678,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Waiting'][];
+					'application/json': components['schemas']['SignWaiting'][];
 				};
 			};
 		};
@@ -60818,7 +60822,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Summary'][];
+					'application/json': components['schemas']['EnvelopeSummary'][];
 				};
 			};
 		};
@@ -60898,7 +60902,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Patch'];
+				'application/json': components['schemas']['EnvelopePatch'];
 			};
 		};
 		responses: {
@@ -60928,7 +60932,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Trail'];
+					'application/json': components['schemas']['SignTrail'];
 				};
 			};
 		};
@@ -61005,7 +61009,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['FieldInput'][];
+				'application/json': components['schemas']['SignFieldInput'][];
 			};
 		};
 		responses: {
@@ -61050,7 +61054,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['RecipientInput'][];
+				'application/json': components['schemas']['SignRecipientInput'][];
 			};
 		};
 		responses: {
@@ -61130,7 +61134,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Template'];
+					'application/json': components['schemas']['SignTemplate'];
 				};
 			};
 		};
@@ -61195,7 +61199,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Waiting'][];
+					'application/json': components['schemas']['SignWaiting'][];
 				};
 			};
 		};
@@ -61235,7 +61239,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Settings'];
+					'application/json': components['schemas']['SignSettings'];
 				};
 			};
 		};
@@ -61249,7 +61253,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['SettingsInput'];
+				'application/json': components['schemas']['SignSettingsInput'];
 			};
 		};
 		responses: {
@@ -61258,7 +61262,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Settings'];
+					'application/json': components['schemas']['SignSettings'];
 				};
 			};
 		};
@@ -61320,7 +61324,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Template'][];
+					'application/json': components['schemas']['SignTemplate'][];
 				};
 			};
 		};
@@ -61344,7 +61348,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Template'];
+					'application/json': components['schemas']['SignTemplate'];
 				};
 			};
 		};
@@ -61365,7 +61369,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Template'];
+					'application/json': components['schemas']['SignTemplate'];
 				};
 			};
 		};
@@ -61381,7 +61385,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['TemplateInput'];
+				'application/json': components['schemas']['SignTemplateInput'];
 			};
 		};
 		responses: {
@@ -61390,7 +61394,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Template'];
+					'application/json': components['schemas']['SignTemplate'];
 				};
 			};
 		};
@@ -61445,7 +61449,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['UseTemplate'];
+				'application/json': components['schemas']['UseSignTemplate'];
 			};
 		};
 		responses: {
