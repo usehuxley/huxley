@@ -4536,7 +4536,7 @@ export interface AssetWarranty {
 	starts_on?: unknown;
 }
 /**
- * Runs an approved library script on Huxley agent devices
+ * Runs an approved library script on Huxley Agent devices
  * (`core.agent.run_script`, design §6.10.5.5): the script's published
  * version (or `version`), which needs enough approvals in the org root's
  * policy, on `devices` (a list of device IDs, at most 25 of one client),
@@ -4572,7 +4572,7 @@ export interface AgentRunScript {
 	wait?: unknown;
 }
 /**
- * A Huxley agent task (`core.agent.get_task`) in the run's organization or
+ * A Huxley Agent task (`core.agent.get_task`) in the run's organization or
  * below: `{ id, deviceId, hostname, status, exitCode, stdout, stderr,
  * reason, ... }`.
  *
@@ -4583,7 +4583,7 @@ export interface AgentGetTask {
 	task_id: unknown;
 }
 /**
- * Huxley agent devices (`core.agent.list_devices`) in the run's
+ * Huxley Agent devices (`core.agent.list_devices`) in the run's
  * organization and below, optionally only those with a `status` (e.g.
  * `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
  */
@@ -4592,7 +4592,7 @@ export interface AgentListDevices {
 	status?: unknown;
 }
 /**
- * A Huxley agent device's latest inventory (`core.agent.get_inventory`):
+ * A Huxley Agent device's latest inventory (`core.agent.get_inventory`):
  * hardware, OS, disks, network, software. Output: the inventory.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
@@ -4602,7 +4602,7 @@ export interface AgentGetInventory {
 	device_id: unknown;
 }
 /**
- * An organization's Huxley agent posture and what ran on its devices
+ * An organization's Huxley Agent posture and what ran on its devices
  * (`core.agent.get_evidence`), for GRC control tests and audits: the
  * signing root, the signed policy's rules, the organization's controls,
  * approvers, devices, and runs by script with who approved them, over the
@@ -4723,7 +4723,7 @@ export interface Settings {
  */
 export interface AdvisoryReviewsDue1 {}
 /**
- * An organization's Huxley agent posture and what ran on its devices
+ * An organization's Huxley Agent posture and what ran on its devices
  * (`core.agent.get_evidence`), for GRC control tests and audits: the
  * signing root, the signed policy's rules, the organization's controls,
  * approvers, devices, and runs by script with who approved them, over the
@@ -4738,7 +4738,7 @@ export interface AgentGetEvidence1 {
 	org_id?: unknown;
 }
 /**
- * Huxley agent devices (`core.agent.list_devices`) in the run's
+ * Huxley Agent devices (`core.agent.list_devices`) in the run's
  * organization and below, optionally only those with a `status` (e.g.
  * `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
  *
