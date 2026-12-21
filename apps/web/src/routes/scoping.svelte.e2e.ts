@@ -242,6 +242,9 @@ test.describe('presales scoping', () => {
 
 			await signIn(page);
 			await page.goto(`/sales/opportunities/${opp.id}/scope`);
+			// The risk saves when it changes, which needs the page's script:
+			// a choice made before it runs is lost.
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 			const totals = page.getByLabel('Estimate totals');
 			// 5 hours, plus 20% (medium risk) = 6 hours at 160.
 			await expect(totals).toContainText('$960');

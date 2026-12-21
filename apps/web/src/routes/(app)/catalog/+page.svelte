@@ -82,7 +82,10 @@
 		query = '';
 		refilter({ q: undefined, kind: undefined, category: undefined, state: undefined });
 	}
-	/** A form action that keeps the list's search and filters in the address. */
+	/**
+	 * A form action that keeps the list's search and filters in the address
+	 * (for a submission without JavaScript; with it, `done` stays on the page).
+	 */
 	const action = (name: string) => {
 		const query = page.url.searchParams.toString();
 		return query ? `?${query}&/${name}` : `?/${name}`;
@@ -173,7 +176,10 @@
 		(after?: () => void): SubmitFunction =>
 		() =>
 		async ({ result, update }) => {
-			await update({ reset: false });
+			// Stay on the page as it is now: a search typed while this was
+			// saving has changed the address, and following the result to
+			// where it was sent from would undo that search.
+			await update({ reset: false, navigate: false });
 			if (result.type === 'success') {
 				const saved = (result.data as { saved?: string } | undefined)?.saved ?? 'Saved.';
 				toast.push({ title: saved, tone: 'success' });

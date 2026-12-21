@@ -85,10 +85,23 @@ test.describe('product catalog', () => {
 		await dialog.getByRole('button', { name: 'Add a Product' }).click();
 		await dialog.locator('#part-1').selectOption({ label: `Setup ${stamp} (SETUP-${stamp})` });
 		await dialog.locator('#qty-1').fill('2');
+		// A search typed while a save is under way stays: the save doesn't
+		// take the page back to the address it was sent from.
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route(
+			/\/catalog\?.*\/save$/,
+			async (route) => {
+				await held;
+				await route.continue();
+			},
+			{ times: 1 }
+		);
 		await dialog.getByRole('button', { name: 'Save' }).click();
-		await expect(page.getByText('Product added.')).toBeVisible();
-
 		await page.getByLabel('Search the catalog').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		release();
+		await expect(dialog).toBeHidden();
 		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
 		const table = page.getByRole('table', { name: 'Products' });
 		const kit = table.getByRole('row').filter({ hasText: `Kit ${stamp}` });
