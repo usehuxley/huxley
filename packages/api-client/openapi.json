@@ -70722,6 +70722,10 @@
 						"type": ["string", "null"],
 						"format": "uuid"
 					},
+					"forRefName": {
+						"type": ["string", "null"],
+						"description": "What it's bought for, by name: the ticket's reference and title, or\nthe project's or sales order's name."
+					},
 					"forRefType": {
 						"oneOf": [
 							{
