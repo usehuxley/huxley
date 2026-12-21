@@ -36,6 +36,7 @@ export { default as Toaster } from './components/Toaster.svelte';
 export { default as Workbench } from './components/Workbench.svelte';
 export { default as GridBackdrop } from './components/GridBackdrop.svelte';
 export { default as HuxleyMark } from './components/HuxleyMark.svelte';
+export { default as PdfPages, type PdfPageSize } from './components/PdfPages.svelte';
 /** The Huxley robot head, as an image URL. */
 export { default as huxleyMarkUrl } from './assets/huxley-mark.png';
 export { default as UserMenu } from './components/UserMenu.svelte';

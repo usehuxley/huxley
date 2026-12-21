@@ -151,6 +151,7 @@ Each of these appears only when its module is on for the client:
 - **Invoices:** the company's invoices, with a PDF of each and, where your accounting system gives one, a **Pay** link. See [Invoicing](billing.md).
 - **Compliance:** the company's compliance programs, the shared responsibility matrix (**Who Does What**) for them to sign off, risks for them to accept, and evidence you've asked for. See [Compliance](compliance.md).
 - **Policies:** policies a contact has been asked to read and acknowledge. Every role sees this.
+- **Documents to Sign:** documents sent to the contact for signature, and ones they've signed. See [Document signing](signing.md).
 - **Technology Plan** and **Business Reviews:** the client's roadmap and recommendations to decide on, and the reviews you've delivered. See [Advisory](advisory.md).
 - **Huxley Agent** (client admins): which of the company's devices run the [Huxley agent](agents.md), every script run on them, and controls to limit what the agent may do or to require their own approvals as well as yours.
 
@@ -232,6 +233,20 @@ If you're an approver, your IT provider may ask you to approve things, such as a
 2. Read what's quoted, the scope of work and the terms. If it has options, tick the ones you want.
 3. To accept, type **Your full name**, sign in the **Sign here** box, and click **Accept and Sign**.
 4. To decline, click **Decline the Quote** and, if you like, tell your provider why under **Anything we should know?**.
+
+### Sign a document
+
+When someone sends you a document to sign, you get an email with a **Review and Sign** button. You don't need a portal account: the link is just for you, so don't forward it. If you have a portal account, the document also shows under **Documents to Sign**: click **Review and Sign** there.
+
+1. If the sender asked for a code, click **Email Me a Code**, then type the six-digit code and click **Verify**.
+2. Read the note on electronic records and signatures, and click **I Agree**.
+3. Read the document. Click **Download** to keep a copy first if you like.
+4. Fill in your fields (they're highlighted): click **Sign Here** to draw or type your signature and click **Adopt**; fill in any text boxes and tick any boxes you're asked to. Dates and your name fill themselves in.
+5. Click **Finish**.
+
+When everyone has signed, you're emailed a link to **Download the Signed Copy**, with its certificate of completion. To refuse, click **Decline to Sign** and say why: the sender sees your reason.
+
+To check that a signed copy hasn't changed, open `/verify` on the portal (**Verify a Signed Document**) and choose the PDF. The file stays on your computer: only its fingerprint is checked.
 
 ### See invoices and projects
 
