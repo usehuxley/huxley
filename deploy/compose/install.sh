@@ -43,6 +43,10 @@ if [ ! -f secrets/agent_gateway_db_url ]; then
 	echo "Generated secrets/agent_gateway_db_url."
 fi
 
+# The agent gateway serves agent updates from here (--profile agents):
+# copy the release repository in (docs/agents.md, "Updates").
+mkdir -p agent-updates
+
 chmod 644 secrets/db_password secrets/db_url secrets/kek \
 	secrets/agent_gateway_db_password secrets/agent_gateway_db_url
 

@@ -788,10 +788,14 @@ pub async fn enroll(
         .execute(&mut *conn)
         .await?;
 
-    // The same hardware or identity key already enrolled in this org:
-    // a clone or a re-image. Quarantine until an admin decides.
-    let duplicate: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM agent_devices WHERE org_id = $1 AND status <> 'revoked' \
+    // The same hardware, TPM or identity key already enrolled in this org:
+    // a clone or a re-image. Quarantine until an admin decides. A device
+    // without a TPM endorsement key (none, or macOS) sends none: that's
+    // "not known", never a match.
+    let duplicate: Option<(Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT id, identity_key_hash = $2, \
+                coalesce($4::bytea IS NOT NULL AND tpm_ek_hash = $4, false) \
+           FROM agent_devices WHERE org_id = $1 AND status <> 'revoked' \
             AND (identity_key_hash = $2 OR ($3::bytea IS NOT NULL AND hardware_hash = $3) \
                  OR ($4::bytea IS NOT NULL AND tpm_ek_hash = $4)) LIMIT 1",
     )
@@ -808,9 +812,15 @@ pub async fn enroll(
             .as_deref()
             .is_none_or(|p| hostname_matches(p, &hostname));
     let (status, reason) = match (duplicate, auto) {
-        (Some(other), _) => (
+        (Some((other, same_key, same_tpm)), _) => (
             DeviceStatus::Quarantined,
-            Some(format!("same hardware or key as device {other}")),
+            Some(if same_key {
+                format!("same identity key as device {other}")
+            } else if same_tpm {
+                format!("same TPM (endorsement key) as device {other}")
+            } else {
+                format!("same hardware as device {other}")
+            }),
         ),
         (None, true) => (DeviceStatus::Active, None),
         (None, false) => (DeviceStatus::Pending, None),

@@ -38,6 +38,14 @@ test.describe('product catalog', () => {
 			parentId: string | null;
 		}[];
 		const msp = orgs.find((o) => o.parentId === null)!;
+		// Products link to the vendors directory (kept with inventory).
+		const inventory = await api.put('/api/v1/modules/inventory', { data: { enabled: true } });
+		expect(inventory.status(), await inventory.text()).toBe(200);
+		const dell = await api.post('/api/v1/vendors', {
+			data: { orgId: msp.id, vendor: { name: `Dell ${stamp}` } }
+		});
+		expect(dell.status(), await dell.text()).toBe(201);
+		const dellId = ((await dell.json()) as { id: string }).id;
 		const laptop = await api.post('/api/v1/catalog/products', {
 			data: {
 				orgId: msp.id,
@@ -45,7 +53,7 @@ test.describe('product catalog', () => {
 					sku: `LAT-${stamp}`,
 					name: `Laptop ${stamp}`,
 					kind: 'product',
-					vendor: 'Dell',
+					vendorId: dellId,
 					cost: '800',
 					price: '1000.00'
 				}
@@ -68,6 +76,7 @@ test.describe('product catalog', () => {
 			await dialog.locator('#p-org').selectOption({ label: msp.name });
 		}
 		await dialog.locator('#p-unit').fill('hour');
+		await dialog.locator('#p-vendor').selectOption({ label: `Dell ${stamp}` });
 		await dialog.locator('#p-price').fill('125.50');
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Product added.')).toBeVisible();
@@ -85,16 +94,34 @@ test.describe('product catalog', () => {
 		await dialog.getByRole('button', { name: 'Add a Product' }).click();
 		await dialog.locator('#part-1').selectOption({ label: `Setup ${stamp} (SETUP-${stamp})` });
 		await dialog.locator('#qty-1').fill('2');
+		// A search typed while a save is under way stays: the save doesn't
+		// take the page back to the address it was sent from.
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route(
+			/\/catalog\?.*\/save$/,
+			async (route) => {
+				await held;
+				await route.continue();
+			},
+			{ times: 1 }
+		);
 		await dialog.getByRole('button', { name: 'Save' }).click();
-		await expect(page.getByText('Product added.')).toBeVisible();
-
 		await page.getByLabel('Search the catalog').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		release();
+		await expect(dialog).toBeHidden();
 		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
 		const table = page.getByRole('table', { name: 'Products' });
 		const kit = table.getByRole('row').filter({ hasText: `Kit ${stamp}` });
 		await expect(kit).toContainText('1 × Laptop');
 		await expect(kit).toContainText('2 × Setup');
 		await expect(kit).toContainText('1,251');
+		// The vendor shows by name.
+		const setup = table.getByRole('row').filter({
+			has: page.getByRole('button', { name: `Setup ${stamp}`, exact: true })
+		});
+		await expect(setup).toContainText(`Dell ${stamp}`);
 
 		// Retired: hidden unless asked for.
 		await table.getByRole('button', { name: `Laptop ${stamp}` }).click();

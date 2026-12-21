@@ -193,6 +193,34 @@ pub fn platform_hardware() -> Hardware {
     })
 }
 
+/// The public part of this platform's TPM endorsement key, for clone
+/// detection (§6.10.4.4): the ECC P-256 EK's point on Linux, the RSA EK's
+/// modulus on Windows. Stable on one TPM, different on every other. `None`
+/// without a TPM, when it won't say, and on macOS (the Secure Enclave has
+/// no endorsement key); the gateway then has nothing to compare.
+pub fn platform_endorsement_key() -> Option<Vec<u8>> {
+    if cfg!(windows) {
+        return match huxley_agent_tpm_win::endorsement_key() {
+            Ok(ek) => ek,
+            Err(e) => {
+                tracing::warn!(error = %e, "couldn't read the TPM's endorsement key");
+                None
+            }
+        };
+    }
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let mut device = crate::tpm::Device::open()?;
+    match crate::tpm::endorsement_key(&mut device) {
+        Ok(ek) => Some(ek),
+        Err(e) => {
+            tracing::warn!(error = %e, "couldn't read the TPM's endorsement key");
+            None
+        }
+    }
+}
+
 /// The identity key: the backing the device enrolled with, or for a new
 /// device, hardware when there is any and a file otherwise. Returns it and
 /// the backing to record.

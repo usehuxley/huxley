@@ -386,6 +386,61 @@ async fn auto_approval_token_limits_and_clones() {
     assert_eq!(spent.message(), unknown.message());
 }
 
+/// Clone detection by TPM endorsement key (§6.10.4.4): a second device
+/// with the same EK is quarantined even when everything else differs; a
+/// device without one (no TPM, or macOS) never matches another without one.
+#[tokio::test]
+async fn the_same_tpm_twice_is_quarantined_and_no_tpm_matches_nothing() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let gw = start(&pools).await;
+    let token = token(&pools, org, new_token(10, Some(10), None)).await;
+    let mut anon = anonymous(&gw).await;
+    let ek = Uuid::now_v7().as_bytes().repeat(4);
+    let enrol = |ek: Vec<u8>| {
+        let (_, csr) = ca::device_key_and_csr().unwrap();
+        let board = Uuid::now_v7().to_string();
+        let mut request = enroll_request(&token, &csr, &format!("ws-{}", &board[24..]), &board);
+        request.tpm_ek = ek;
+        request
+    };
+
+    let first = anon.enroll(enrol(ek.clone())).await.unwrap().into_inner();
+    assert_eq!(first.status, "active");
+    // Another TPM: a different device.
+    let other_tpm = anon
+        .enroll(enrol(Uuid::now_v7().as_bytes().repeat(4)))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(other_tpm.status, "active");
+    // The same TPM, with new keys and hardware facts: a clone.
+    let clone = anon.enroll(enrol(ek.clone())).await.unwrap().into_inner();
+    assert_eq!(clone.status, "quarantined");
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let reason: Option<String> =
+        sqlx::query_scalar("SELECT status_reason FROM agent_devices WHERE id = $1")
+            .bind(clone.device_id.parse::<Uuid>().unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        reason.as_deref(),
+        Some(format!("same TPM (endorsement key) as device {}", first.device_id).as_str())
+    );
+
+    // No endorsement key twice: "not known", not a match.
+    let without = anon.enroll(enrol(Vec::new())).await.unwrap().into_inner();
+    assert_eq!(without.status, "active");
+    let without_again = anon.enroll(enrol(Vec::new())).await.unwrap().into_inner();
+    assert_eq!(without_again.status, "active");
+
+    // An oversized one is refused.
+    let too_big = anon.enroll(enrol(vec![7; 4097])).await.unwrap_err();
+    assert_eq!(too_big.code(), Code::InvalidArgument);
+}
+
 #[tokio::test]
 async fn bad_input_is_refused_before_the_token_is_spent() {
     let Some(pools) = pools().await else { return };

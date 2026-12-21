@@ -361,10 +361,10 @@ pub async fn reorder_suggestions(
     ))
 }
 
-/// Drafts an order per vendor for what's running low (items whose catalog
-/// vendor matches a vendor's name).
+/// Drafts an order per vendor for what's running low (by its catalog
+/// product's vendor), and lists what couldn't be ordered and why.
 #[utoipa::path(post, path = "/api/v1/purchase-orders/reorder", operation_id = "draft_reorders",
-    tag = "purchasing", request_body = OrgBody, responses((status = 200, body = Vec<Order>)))]
+    tag = "purchasing", request_body = OrgBody, responses((status = 200, body = orders::Reordered)))]
 pub async fn draft_reorders(
     State(state): State<AppState>,
     authed: Authed,
@@ -376,7 +376,10 @@ pub async fn draft_reorders(
         orders::draft_reorders(tx, &ctx, body.org_id).await
     })
     .await?;
-    costed_purchase(&state, &authed, &out).await
+    let Json(orders) = costed_purchase(&state, &authed, &out.orders).await?;
+    Ok(Json(
+        serde_json::json!({ "orders": orders, "noVendor": out.no_vendor }),
+    ))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

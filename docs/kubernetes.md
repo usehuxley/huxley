@@ -178,7 +178,7 @@ Set `clientIp.header` (for example `CF-Connecting-IP`), or `clientIp.proxyHops: 
 
 ## The Huxley agent
 
-`agents.enabled: true` turns the [Huxley agent](agents.md) on. The chart then runs the agent gateway as its own Deployment with its own database login (a post-install Job creates it), behind a TCP load balancer on port 8444. Set `agents.gateway.hosts` to the names devices use, and `agents.gateway.database.existingSecret` to a Secret with the login's password. See [The Huxley agent](agents.md) for the rest.
+`agents.enabled: true` turns the [Huxley agent](agents.md) on. The chart then runs the agent gateway as its own Deployment with its own database login (a post-install Job creates it), behind a TCP load balancer on port 8444. Set `agents.gateway.hosts` to the names devices use, and `agents.gateway.database.existingSecret` to a Secret with the login's password. To serve agent updates, set `agents.gateway.updates.enabled` and give the release repository's volume as `agents.gateway.updates.existingClaim` (a PersistentVolumeClaim) or `agents.gateway.updates.volume` (any volume source); it's mounted read-only. See [The Huxley agent](agents.md) for the rest.
 
 ## Script runners
 

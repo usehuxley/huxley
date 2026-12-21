@@ -58,6 +58,8 @@ Every template:
 
    Edit the email and name in it first. It sets the instance up and prints the first user's password.
 
+   On DigitalOcean App Platform the output is a few commands instead: the server image has no shell, so App Platform's console can't run Huxley's admin commands. You run the setup from your own machine with Docker and `doctl`. The commands let your address reach the database, run `huxley admin bootstrap` with the app's database login (the `database_url` output) and key, then shut your address out again. Fill in your public IP address first, and for DigitalOcean Container Registry your registry's name.
+
 5. Sign in at your staff host name and complete the [setup wizard](installation.md#complete-the-setup-wizard).
 
 ## AWS
@@ -110,7 +112,7 @@ Choose a shape with the `shape` variable.
 
 - **Email:** the setup wizard asks how to send email (SMTP or Microsoft 365) when the first owner signs in. See [Email](operations.md#email).
 - **Behind a CDN:** see [Behind a CDN](operations.md#behind-a-cdn). The AWS template has CloudFront built in.
-- **Telemetry:** on AWS and Azure, set the `otlp_endpoint` variable to send telemetry to a collector. See [Observability](observability.md).
+- **Telemetry:** set the `otlp_endpoint` variable to send telemetry to a collector. See [Observability](observability.md).
 - **Key-encryption key:** it's in the cloud's key service (or the DigitalOcean secret). Keep track of it alongside the database's backups, because encrypted data can't be recovered without it. See [Protecting secrets](operations.md#protecting-secrets) and [Backup and restore](backup.md).
 
 ## From a marketplace image

@@ -109,6 +109,10 @@ pub enum Response {
         arch: String,
         serial: String,
         hardware: std::collections::BTreeMap<String, String>,
+        /// base64url of the TPM endorsement key's public part; empty
+        /// without one.
+        #[serde(default)]
+        tpm_ek: String,
         agent_version: String,
         ceiling: String,
         suites: Vec<String>,

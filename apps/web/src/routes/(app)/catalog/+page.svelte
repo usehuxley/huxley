@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
-	import { CircleDot, Package, Plus, Shapes, Tag, Trash2 } from '@lucide/svelte';
+	import { CircleDot, Package, Plus, Shapes, Tag, Trash2, TriangleAlert } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -82,7 +82,10 @@
 		query = '';
 		refilter({ q: undefined, kind: undefined, category: undefined, state: undefined });
 	}
-	/** A form action that keeps the list's search and filters in the address. */
+	/**
+	 * A form action that keeps the list's search and filters in the address
+	 * (for a submission without JavaScript; with it, `done` stays on the page).
+	 */
 	const action = (name: string) => {
 		const query = page.url.searchParams.toString();
 		return query ? `?${query}&/${name}` : `?/${name}`;
@@ -107,7 +110,9 @@
 	let description = $state('');
 	let kind = $state<Kind>('product');
 	let productCategory = $state('');
-	let vendor = $state('');
+	let vendorId = $state('');
+	let unmatchedVendor = $state('');
+	let dismissUnmatched = $state(false);
 	let manufacturerPart = $state('');
 	let unit = $state('each');
 	let currency = $state('USD');
@@ -127,6 +132,26 @@
 			.map((p) => ({ value: p.id, label: `${p.name} (${p.sku})` }))
 	]);
 
+	// Vendors are a provider's (the vendors directory): a product picks one
+	// of its organization's provider's.
+	let orgsById = $derived(new Map(data.orgs.map((o) => [o.id, o])));
+	function providerOf(id: string): string | null {
+		let o = orgsById.get(id);
+		while (o && o.kind !== 'provider') o = o.parentId ? orgsById.get(o.parentId) : undefined;
+		return o?.id ?? null;
+	}
+	let vendorOptions = $derived.by(() => {
+		const provider = providerOf(orgId);
+		const options = data.vendors
+			.filter((v) => !provider || v.orgId === provider)
+			.map((v) => ({ value: v.id, label: v.name }));
+		// The product's own vendor, even if it's turned off or out of sight.
+		const own = editing?.vendorId;
+		if (own && !options.some((o) => o.value === own))
+			options.unshift({ value: own, label: editing?.vendorName ?? 'Its vendor' });
+		return [{ value: '', label: 'No vendor' }, ...options];
+	});
+
 	function edit(p: Product | null) {
 		editing = p;
 		orgId = p?.orgId ?? data.orgs[0]?.id ?? '';
@@ -135,7 +160,9 @@
 		description = p?.description ?? '';
 		kind = p?.kind ?? 'product';
 		productCategory = p?.category ?? '';
-		vendor = p?.vendor ?? '';
+		vendorId = p?.vendorId ?? '';
+		unmatchedVendor = p?.unmatchedVendor ?? '';
+		dismissUnmatched = false;
 		manufacturerPart = p?.manufacturerPart ?? '';
 		unit = p?.unit ?? 'each';
 		currency = p?.currency ?? data.defaultCurrency;
@@ -155,7 +182,8 @@
 			description,
 			kind,
 			category: productCategory || null,
-			vendor: vendor || null,
+			vendorId: vendorId || null,
+			dismissUnmatchedVendor: dismissUnmatched,
 			manufacturerPart: manufacturerPart || null,
 			unit,
 			currency,
@@ -173,7 +201,10 @@
 		(after?: () => void): SubmitFunction =>
 		() =>
 		async ({ result, update }) => {
-			await update({ reset: false });
+			// Stay on the page as it is now: a search typed while this was
+			// saving has changed the address, and following the result to
+			// where it was sent from would undo that search.
+			await update({ reset: false, navigate: false });
 			if (result.type === 'success') {
 				const saved = (result.data as { saved?: string } | undefined)?.saved ?? 'Saved.';
 				toast.push({ title: saved, tone: 'success' });
@@ -286,10 +317,15 @@
 									{/if}
 									{#if !p.active}<Badge tone="neutral">Retired</Badge>{/if}
 									<p class="text-xs text-fg-muted">
-										{[p.vendor, p.category, manyOrgs ? orgName.get(p.orgId) : null]
+										{[p.vendorName, p.category, manyOrgs ? orgName.get(p.orgId) : null]
 											.filter(Boolean)
 											.join(' · ')}
 									</p>
+									{#if p.unmatchedVendor && !p.vendorId}
+										<p class="flex items-center gap-1 text-xs text-warning">
+											<TriangleAlert size={12} /> Unmatched vendor: {p.unmatchedVendor}
+										</p>
+									{/if}
 									{#if p.kind === 'bundle' && p.components.length > 0}
 										<p class="text-xs text-fg-muted">
 											{p.components.map((c) => `${c.quantity} × ${c.name}`).join(', ')}
@@ -353,8 +389,18 @@
 			<Field label="Category" for="p-category" error={errors.category}>
 				<Input id="p-category" bind:value={productCategory} maxlength={100} />
 			</Field>
-			<Field label="Vendor" for="p-vendor" error={errors.vendor}>
-				<Input id="p-vendor" bind:value={vendor} maxlength={200} />
+			<Field
+				label="Vendor"
+				for="p-vendor"
+				hint="Who you buy it from: reorders and purchases go to them"
+				error={errors.vendorId}
+			>
+				<Select
+					id="p-vendor"
+					bind:value={vendorId}
+					options={vendorOptions}
+					disabled={!data.canPickVendor}
+				/>
 			</Field>
 			<Field label="Manufacturer part number" for="p-mpn" error={errors.manufacturerPart}>
 				<Input id="p-mpn" bind:value={manufacturerPart} maxlength={100} />
@@ -380,6 +426,19 @@
 				<Select id="p-billing" bind:value={billing} options={BILLING} />
 			</Field>
 		</div>
+		{#if unmatchedVendor && !vendorId && !dismissUnmatched}
+			<div
+				class="flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-fg"
+				role="note"
+			>
+				<TriangleAlert size={16} class="text-warning" />
+				<span class="min-w-0 flex-1">
+					Unmatched vendor: <strong>{unmatchedVendor}</strong> — pick one under
+					<strong>Vendor</strong>. Until then it isn’t reordered or bought automatically.
+				</span>
+				<Button size="sm" variant="ghost" onclick={() => (dismissUnmatched = true)}>Dismiss</Button>
+			</div>
+		{/if}
 		<Field label="Description" for="p-description" error={errors.description}>
 			<textarea
 				id="p-description"
