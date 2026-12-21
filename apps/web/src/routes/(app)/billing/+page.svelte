@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Building2, CalendarRange, Receipt } from '@lucide/svelte';
@@ -17,7 +18,7 @@
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	let picked = $state<string[]>([]);
 	let total = $derived(data.unbilled.reduce((t, u) => t + Number(u.total), 0));
 	let currency = $derived(data.unbilled[0]?.currency ?? 'USD');
@@ -42,6 +43,12 @@
 <PageTitle title="Billing" />
 
 <div class="flex flex-col gap-5">
+	<ModulePacksBanner
+		module="billing"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Billing</h1>

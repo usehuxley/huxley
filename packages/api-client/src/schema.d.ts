@@ -10684,6 +10684,47 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/packs/module-packs/{module}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Whether the built-in packs a module relies on (`billing`: invoice
+		 *     review; `expenses`: expense approval and receipt reading) are installed
+		 *     and working.
+		 */
+		get: operations['list_module_packs'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/packs/module-packs/{module}/{owner}/{name}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Installs (or reinstalls) a built-in pack a module relies on at the top
+		 *     organization, with its triggers on, so it works straight away.
+		 */
+		post: operations['install_module_pack'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/packs/registry': {
 		parameters: {
 			query?: never;
@@ -23189,6 +23230,17 @@ export interface components {
 			op: components['schemas']['Op'];
 			value?: components['schemas']['Value'];
 		};
+		/** @description Whether a module's built-in pack is doing its job. */
+		FinancePack: {
+			/**
+			 * @description Installed at the top organization, with a published workflow whose
+			 *     automatic trigger is on.
+			 */
+			active: boolean;
+			key: string;
+			module: string;
+			name: string;
+		};
 		Finding: {
 			/** Format: uuid */
 			assessmentId?: string | null;
@@ -25607,6 +25659,11 @@ export interface components {
 			released: boolean;
 			/** @description Modules that must be enabled for this one to work. */
 			requires: string[];
+		};
+		ModulePacks: {
+			/** @description Whether the caller may install them (at the top organization). */
+			canInstall: boolean;
+			packs: components['schemas']['FinancePack'][];
 		};
 		/** @description A module's state for the instance. */
 		ModuleState: components['schemas']['Module'] & {
@@ -55073,6 +55130,74 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_module_packs: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				module: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ModulePacks'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	install_module_pack: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				module: string;
+				owner: string;
+				name: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ModulePacks'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

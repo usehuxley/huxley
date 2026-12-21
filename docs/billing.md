@@ -179,7 +179,7 @@ Review rules are kept at the top organization. In **Settings → Billing → Inv
 4. Under **Reviewed by**, list reviewers as `role:<key>`, `team:<id>` or `user:<id>`, separated by commas. The first decision counts.
 5. Click **Save**.
 
-Reviews run through the built-in **Invoice Review** pack. Install it under **Settings → Packs → Built-In Packs**: click **Review** next to it, then **Install**. See [Packs](packs.md).
+Reviews run through the built-in **Invoice review** pack. Huxley installs it at the top organization, with its trigger on, when **Invoicing** is turned on, so there's nothing to do. If it's been taken away since (its workflow archived, unpublished or its trigger switched off), **Business → Billing** says **Invoice review isn't set up**: people who can install packs click **Install** there to put it back. See [Packs](packs.md#built-in-packs).
 
 ### Permissions
 

@@ -38,6 +38,11 @@ pub fn routes() -> Router<AppState> {
         .route("/history", get(list_history))
         .route("/history/{id}/review", post(review_from_history))
         .route("/connections", get(list_connections).put(set_connection))
+        .route("/module-packs/{module}", get(module_packs))
+        .route(
+            "/module-packs/{module}/{owner}/{name}",
+            post(install_module_pack),
+        )
         .layer(DefaultBodyLimit::max(huxley_packs::MAX_BYTES + 1024))
 }
 
@@ -292,6 +297,7 @@ pub async fn install(
             replace_settings: body.replace_settings.iter().cloned().collect(),
             archive_removed: body.archive_removed.iter().cloned().collect(),
             connections: body.connections.clone(),
+            triggers_on: false,
         },
     )
     .await
@@ -788,4 +794,107 @@ pub async fn set_connection(
     })?;
     tx.commit().await.map_err(db_err)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ModulePacks {
+    pub packs: Vec<crate::finance_packs::FinancePack>,
+    /// Whether the caller may install them (at the top organization).
+    pub can_install: bool,
+}
+
+/// Whether the built-in packs a module relies on (`billing`: invoice
+/// review; `expenses`: expense approval and receipt reading) are installed
+/// and working.
+#[utoipa::path(get, path = "/api/v1/packs/module-packs/{module}", operation_id = "list_module_packs", tag = "packs",
+    params(("module" = String, Path)),
+    responses((status = 200, body = ModulePacks), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn module_packs(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(module): Path<String>,
+) -> ApiResult<Json<ModulePacks>> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let root: Uuid = sqlx::query_scalar("SELECT id FROM organizations WHERE parent_id IS NULL")
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let (permission, module_key) = match module.as_str() {
+        "billing" => (permissions::BILLING_READ, "billing"),
+        "expenses" => (permissions::EXPENSE_WRITE, "expenses"),
+        _ => return Err(ApiError::not_found()),
+    };
+    // Anyone who can use the module somewhere may see whether it's set up.
+    match authed
+        .permission_scope(&state, permission, Some(module_key))
+        .await?
+    {
+        OrgScope::Orgs(orgs) if orgs.is_empty() => return Err(ApiError::forbidden()),
+        _ => {}
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let packs = crate::finance_packs::status(&mut tx, &module)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let can_install = authed
+        .require_at(&state, permissions::PACK_INSTALL, root)
+        .await
+        .is_ok()
+        && authed
+            .require_at(&state, permissions::WORKFLOW_WRITE, root)
+            .await
+            .is_ok();
+    Ok(Json(ModulePacks { packs, can_install }))
+}
+
+/// Installs (or reinstalls) a built-in pack a module relies on at the top
+/// organization, with its triggers on, so it works straight away.
+#[utoipa::path(post, path = "/api/v1/packs/module-packs/{module}/{owner}/{name}", operation_id = "install_module_pack", tag = "packs",
+    params(("module" = String, Path), ("owner" = String, Path), ("name" = String, Path)),
+    responses((status = 200, body = ModulePacks),
+              (status = 404, body = ApiError, content_type = "application/problem+json"),
+              (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn install_module_pack(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((module, owner, name)): Path<(String, String, String)>,
+) -> ApiResult<Json<ModulePacks>> {
+    let key = format!("{owner}/{name}");
+    if !crate::finance_packs::PACKS
+        .iter()
+        .any(|(m, k)| *m == module && *k == key)
+    {
+        return Err(ApiError::not_found());
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let root: Uuid = sqlx::query_scalar("SELECT id FROM organizations WHERE parent_id IS NULL")
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    authed
+        .require_at(&state, permissions::PACK_INSTALL, root)
+        .await?;
+    authed
+        .require_at(&state, permissions::WORKFLOW_WRITE, root)
+        .await?;
+    crate::finance_packs::install_at_root(&mut tx, &authed.user.ctx, state.engine.expr(), &key)
+        .await
+        .map_err(install_err)?;
+    let packs = crate::finance_packs::status(&mut tx, &module)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(ModulePacks {
+        packs,
+        can_install: true,
+    }))
 }

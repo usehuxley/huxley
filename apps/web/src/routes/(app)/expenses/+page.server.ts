@@ -3,6 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { applyReading, deleteExpense, logExpense, uploadReceipt } from '#lib/expenses/server.ts';
 import { api } from '#lib/server/api.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -43,11 +44,13 @@ export const load: PageServerLoad = async (event) => {
 		canReadAll: user.grantedPermissions.includes('expense:read'),
 		canWrite: user.grantedPermissions.includes('expense:write'),
 		canConfigure: user.grantedPermissions.includes('expense:configure'),
-		me: user.id
+		me: user.id,
+		setup: await modulePacks(event, 'expenses')
 	};
 };
 
 export const actions: Actions = {
+	installModulePack,
 	logExpense: (event) => logExpense(event, 'org', null),
 	uploadReceipt: (event) => uploadReceipt(event),
 	applyReading: (event) => applyReading(event),

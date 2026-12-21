@@ -53,6 +53,7 @@ mod engine_project_routes;
 pub mod entity_routes;
 pub mod escalation_routes;
 pub mod expense_routes;
+pub mod finance_packs;
 mod folder_routes;
 mod form_routes;
 pub mod git_sync_routes;

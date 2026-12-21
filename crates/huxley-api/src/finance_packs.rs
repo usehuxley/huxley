@@ -1,0 +1,267 @@
+//! The built-in packs Billing and Expenses rely on (sc-197): invoice
+//! review, expense approval and receipt reading. Without them, invoices
+//! submitted for review and expense reports wait for a workflow that
+//! isn't there. Huxley installs each one itself at the top organization,
+//! with its triggers on, the first time its module is on: when the
+//! module is turned on, and at startup for instances where it already was.
+//! Each is installed this way once (`builtin_pack_auto_installs`): if
+//! someone removes it later, it stays removed, and the module's pages say
+//! it isn't set up, with an Install button for people who may install packs.
+
+use huxley_core::{RequestContext, Via};
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_packs::{Pack, Trust};
+use serde::Serialize;
+use serde_json::{Value as Json, json};
+use sqlx::{PgConnection, PgPool};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::packs::{InstallChoices, InstallError};
+
+/// Each built-in pack a module relies on: (module, pack key).
+pub const PACKS: [(&str, &str); 3] = [
+    ("billing", "huxley/invoice-review"),
+    ("expenses", "huxley/expense-approval"),
+    ("expenses", "huxley/receipt-reading"),
+];
+
+/// Whether `key` is one of them.
+pub fn is_finance_pack(key: &str) -> bool {
+    PACKS.iter().any(|(_, k)| *k == key)
+}
+
+async fn root(conn: &mut PgConnection) -> sqlx::Result<Uuid> {
+    sqlx::query_scalar("SELECT id FROM organizations WHERE parent_id IS NULL")
+        .fetch_one(conn)
+        .await
+}
+
+/// Installs built-in pack `key` at the top organization with its triggers
+/// on (an upgrade, if it's there already), and notes it was installed
+/// this way. Returns the organization.
+pub async fn install_at_root(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    expr: &huxley_expr::Engine,
+    key: &str,
+) -> Result<Uuid, InstallError> {
+    let bytes = huxley_packs::builtin::bytes(key)
+        .ok_or_else(|| InstallError::Content(format!("there's no built-in pack {key}")))?;
+    let pack = Pack::read(bytes).map_err(|e| InstallError::Content(e.to_string()))?;
+    let org_id = root(&mut *conn).await?;
+    let trust = Trust::BuiltIn {
+        publisher: pack.manifest.publisher.clone(),
+    };
+    // Put back to work: its workflows archived here come back first
+    // (installing over an archived workflow is refused).
+    let archived: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT w.id FROM pack_installs p \
+           CROSS JOIN LATERAL jsonb_each_text(p.items->'workflows') AS i(key, id) \
+           JOIN workflows w ON w.id = i.id::uuid \
+          WHERE p.org_id = $1 AND p.pack_key = $2 AND w.status = 'archived'",
+    )
+    .bind(org_id)
+    .bind(key)
+    .fetch_all(&mut *conn)
+    .await?;
+    for id in archived {
+        huxley_workflows::set_archived(&mut *conn, ctx, id, false)
+            .await
+            .map_err(|e| InstallError::Content(e.to_string()))?;
+    }
+    crate::packs::install(
+        &mut *conn,
+        ctx,
+        expr,
+        &pack,
+        org_id,
+        &trust,
+        &InstallChoices {
+            triggers_on: true,
+            ..InstallChoices::default()
+        },
+    )
+    .await?;
+    // Kept, to roll back to, as installing by hand does.
+    sqlx::query(
+        "INSERT INTO pack_install_history (id, org_id, pack_key, version, bytes, installed_by) \
+         VALUES ($1, $2, $3, $4, $5, $6) \
+         ON CONFLICT (org_id, pack_key, version) DO UPDATE \
+             SET bytes = EXCLUDED.bytes, installed_by = EXCLUDED.installed_by, installed_at = now()",
+    )
+    .bind(huxley_core::new_id())
+    .bind(org_id)
+    .bind(key)
+    .bind(&pack.manifest.version)
+    .bind(bytes)
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO builtin_pack_auto_installs (pack_key, org_id) VALUES ($1, $2) \
+         ON CONFLICT (pack_key) DO NOTHING",
+    )
+    .bind(key)
+    .bind(org_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(org_id)
+}
+
+/// Installs each pack whose module is on and that Huxley hasn't installed
+/// this way before. A pack that's installed already (by hand, or by the
+/// setup wizard) is only noted. Returns the keys installed. Idempotent.
+pub async fn ensure_in(
+    conn: &mut PgConnection,
+    expr: &huxley_expr::Engine,
+) -> Result<Vec<&'static str>, InstallError> {
+    // One at a time: startup on several API processes, or a module turned
+    // on twice at once, installs each pack once.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('huxley_finance_packs'))")
+        .execute(&mut *conn)
+        .await?;
+    let ctx = RequestContext::system(Via::System);
+    let enabled = huxley_modules::enabled_set(&mut *conn)
+        .await
+        .map_err(|e| InstallError::Db(sqlx::Error::Protocol(e.to_string())))?;
+    let mut installed = Vec::new();
+    for (module, key) in PACKS {
+        if !enabled.contains(module) {
+            continue;
+        }
+        let done: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM builtin_pack_auto_installs WHERE pack_key = $1)",
+        )
+        .bind(key)
+        .fetch_one(&mut *conn)
+        .await?;
+        if done {
+            continue;
+        }
+        let org_id = root(&mut *conn).await?;
+        let there: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pack_installs WHERE org_id = $1 AND pack_key = $2)",
+        )
+        .bind(org_id)
+        .bind(key)
+        .fetch_one(&mut *conn)
+        .await?;
+        if there {
+            sqlx::query(
+                "INSERT INTO builtin_pack_auto_installs (pack_key, org_id) VALUES ($1, $2) \
+                 ON CONFLICT (pack_key) DO NOTHING",
+            )
+            .bind(key)
+            .bind(org_id)
+            .execute(&mut *conn)
+            .await?;
+            continue;
+        }
+        install_at_root(&mut *conn, &ctx, expr, key).await?;
+        huxley_db::audit::record(
+            &mut *conn,
+            &ctx,
+            huxley_db::audit::AuditRecord::new("pack.auto_installed")
+                .org(org_id)
+                .details(json!({ "pack": key, "module": module })),
+        )
+        .await
+        .map_err(|e| InstallError::Db(sqlx::Error::Protocol(e.to_string())))?;
+        installed.push(key);
+    }
+    Ok(installed)
+}
+
+/// [`ensure_in`] in a transaction of its own; failures are logged, never
+/// fatal (startup and module changes go ahead).
+pub async fn ensure(db: &PgPool) {
+    let expr = huxley_expr::Engine::new();
+    let result = async {
+        let mut tx = begin_scoped(db, &OrgScope::System)
+            .await
+            .map_err(|e| InstallError::Db(sqlx::Error::Protocol(e.to_string())))?;
+        let installed = ensure_in(&mut tx, &expr).await?;
+        tx.commit().await?;
+        Ok::<_, InstallError>(installed)
+    }
+    .await;
+    match result {
+        Ok(installed) if !installed.is_empty() => {
+            tracing::info!(packs = ?installed, "installed the built-in finance packs");
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "couldn't install the built-in finance packs"),
+    }
+}
+
+/// Whether a module's built-in pack is doing its job.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancePack {
+    pub key: String,
+    pub name: String,
+    pub module: String,
+    /// Installed at the top organization, with a published workflow whose
+    /// automatic trigger is on.
+    pub active: bool,
+}
+
+/// The state of each pack `module` relies on.
+pub async fn status(conn: &mut PgConnection, module: &str) -> sqlx::Result<Vec<FinancePack>> {
+    let org_id = root(&mut *conn).await?;
+    let mut out = Vec::new();
+    for (m, key) in PACKS.iter().filter(|(m, _)| *m == module) {
+        let Some(pack) = huxley_packs::builtin::list()
+            .into_iter()
+            .find(|p| p.manifest.key == *key)
+        else {
+            continue;
+        };
+        let items: Option<Json> = sqlx::query_scalar(
+            "SELECT items FROM pack_installs WHERE org_id = $1 AND pack_key = $2",
+        )
+        .bind(org_id)
+        .bind(key)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let ids: Vec<Uuid> = items
+            .as_ref()
+            .and_then(|i| i["workflows"].as_object())
+            .map(|m| {
+                m.values()
+                    .filter_map(|v| v.as_str()?.parse().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let active = !ids.is_empty() && live_with_trigger(&mut *conn, &ids).await?;
+        out.push(FinancePack {
+            key: (*key).to_owned(),
+            name: pack.manifest.name,
+            module: (*m).to_owned(),
+            active,
+        });
+    }
+    Ok(out)
+}
+
+/// Whether every one of these workflows is published, not archived, and
+/// has an automatic trigger switched on.
+async fn live_with_trigger(conn: &mut PgConnection, ids: &[Uuid]) -> sqlx::Result<bool> {
+    let documents: Vec<Json> = sqlx::query_scalar(
+        "SELECT v.document FROM workflows w \
+           JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version \
+          WHERE w.id = ANY($1) AND w.status = 'active'",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(documents.len() == ids.len()
+        && documents.iter().all(|d| {
+            d["spec"]["triggers"].as_array().is_some_and(|triggers| {
+                triggers
+                    .iter()
+                    .any(|t| t["type"] != "manual" && t["disabled"] != json!(true))
+            })
+        }))
+}

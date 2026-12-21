@@ -9,7 +9,6 @@ import {
 } from '@playwright/test';
 import { signInApi, signInPage } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
-import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack: needs the API and the service-desk preset (tickets and time).
 // The contracts and billing modules are turned on here.
@@ -178,17 +177,14 @@ test.describe('billing', () => {
 				}
 			})
 		);
-		const pack = await ok<{ uploadId: string; version: string }>(
-			api.post(`/api/v1/packs/builtin/huxley/invoice-review?orgId=${client.id}`)
+		// Turning Billing on installed the Invoice review pack at the top,
+		// with its trigger on (sc-197).
+		const setup = await ok<{ packs: { key: string; active: boolean }[] }>(
+			api.get('/api/v1/packs/module-packs/billing')
 		);
-		const installed = await ok<{ items: { workflows: Record<string, string> } }>(
-			api.post(`/api/v1/packs/uploads/${pack.uploadId}/install`, {
-				data: { orgId: client.id, version: pack.version }
-			})
-		);
-		for (const id of Object.values(installed.items.workflows)) {
-			await switchOnTriggers(api, id);
-		}
+		expect(setup.packs).toEqual([
+			expect.objectContaining({ key: 'huxley/invoice-review', active: true })
+		]);
 		const ticket = await ok<{ id: string }>(
 			api.post('/api/v1/tickets', { data: { orgId: client.id, title: `Backups ${stamp}` } })
 		);
