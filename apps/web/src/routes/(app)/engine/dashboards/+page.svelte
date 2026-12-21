@@ -15,7 +15,7 @@
 	let { data, form }: PageProps = $props();
 	type Item = (typeof data.dashboards)[number];
 
-	const kind = (d: Item) => (d.builtin ? 'builtin' : d.ownerUserId ? 'personal' : 'shared');
+	const kind = (d: Item) => (d.builtinKey ? 'builtin' : d.ownerUserId ? 'personal' : 'shared');
 	const KINDS = { builtin: 'Built-In', shared: 'Shared', personal: 'Personal' };
 	let canManageProjects = $derived(data.user.grantedPermissions.includes('engine_project:manage'));
 
@@ -145,6 +145,11 @@
 	{/snippet}
 
 	{#snippet badges(d: Item)}
+		{#if d.customized}
+			<Chip title="This organization's own version of a built-in dashboard">
+				Customized for {d.orgName ?? 'an organization'}
+			</Chip>
+		{/if}
 		{#if d.portal}<Chip tone="info">In the Client Portal</Chip>{/if}
 	{/snippet}
 
@@ -156,6 +161,11 @@
 				<VersionCell currentVersion={d.currentVersion} draftChanged={d.draftChanged} />
 				{#if d.builtinChanged}
 					<Chip tone="warning" title="Differs from what Huxley ships">Changed</Chip>
+				{/if}
+				{#if d.builtinUpdate}
+					<Chip tone="warning" title="Huxley ships a newer version of this built-in dashboard">
+						Update available
+					</Chip>
 				{/if}
 			</div>
 		</td>

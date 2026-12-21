@@ -113,6 +113,8 @@ export const actions: Actions = {
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not reset it.') });
 		}
+		// An organization's own version is removed: show the one above it.
+		if (data.id !== event.params.id) redirect(303, `/dashboards/${data.id}`);
 		redirect(303, `/dashboards/${data.id}/edit`);
 	},
 	delete: async (event) => {

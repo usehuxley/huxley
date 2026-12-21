@@ -34,12 +34,14 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	const entries: Entry[] = [
 		...(dashboards?.data ?? []).map((d): Entry => ({
-			id: d.id,
+			// A built-in opens by its key: the version your organization sees
+			// (an organization's own, or the built-in itself; sc-170).
+			id: d.builtinKey ?? d.id,
 			kind: 'dashboard',
 			name: d.name,
 			description: d.description ?? null,
 			orgId: d.orgId ?? null,
-			group: d.builtin ? 'builtin' : d.ownerUserId ? 'personal' : 'shared',
+			group: d.builtinKey ? 'builtin' : d.ownerUserId ? 'personal' : 'shared',
 			updatedAt: d.updatedAt ?? null
 		})),
 		...(reports?.data ?? [])

@@ -431,6 +431,7 @@ use crate::workforce_routes;
         crate::dashboard_routes::delete_dashboard,
         crate::dashboard_routes::copy_dashboard,
         crate::dashboard_routes::reset_dashboard,
+        crate::dashboard_routes::create_override,
         crate::dashboard_routes::export_dashboard,
         crate::dashboard_routes::submit_dashboard,
         crate::dashboard_routes::dashboard_submissions,

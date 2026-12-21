@@ -5166,7 +5166,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Built-in dashboards, then shared ones and your own. */
+		/**
+		 * Built-in dashboards (each as your organization sees it), then shared
+		 *     ones and your own.
+		 */
 		get: operations['list_dashboards'];
 		put?: never;
 		/**
@@ -5209,9 +5212,9 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * One dashboard: a uuid, or a prebuilt one's key (e.g. `service-desk`),
-		 *     with the library widgets it places, and its draft for those who may
-		 *     change it.
+		 * One dashboard: a uuid, or a built-in one's key (e.g. `service-desk`, the
+		 *     version your organization sees), with the library widgets it places,
+		 *     and its draft for those who may change it.
 		 */
 		get: operations['get_dashboard'];
 		put?: never;
@@ -5288,6 +5291,29 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/dashboards/{id}/overrides': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Gives an organization its own version of a built-in dashboard (sc-170),
+		 *     for it and the organizations below it: a copy of the version it sees now,
+		 *     published as version 1, which the designer then changes. Needs
+		 *     `dashboard:manage` there. `id` is the built-in's key or the id of any
+		 *     version of it. 409 at the root, or when it has its own version already.
+		 */
+		post: operations['create_dashboard_override'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dashboards/{id}/publish': {
 		parameters: {
 			query?: never;
@@ -5315,10 +5341,12 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Publishes what Huxley ships for a built-in dashboard as its next
-		 *     version, with the shipped name and description (`dashboard:manage` at
-		 *     the root organization, where built-in dashboards live). Its widgets are
-		 *     reset on their own.
+		 * Resets a built-in dashboard. The built-in itself (`dashboard:manage` at
+		 *     the root organization, where it lives): what Huxley ships is published
+		 *     as its next version, with the shipped name and description; its widgets
+		 *     are reset on their own. An organization's version of one
+		 *     (`dashboard:manage` there): it's deleted, and the version above it
+		 *     shows there again, which is returned.
 		 */
 		post: operations['reset_dashboard'];
 		delete?: never;
@@ -20231,6 +20259,14 @@ export interface components {
 			/** @description Share it (needs `dashboard:manage` there); otherwise it's yours. */
 			shared?: boolean;
 		};
+		CreateDashboardOverride: {
+			/**
+			 * Format: uuid
+			 * @description The organization that gets its own version (not the root: the
+			 *     built-in itself is changed there).
+			 */
+			orgId: string;
+		};
 		CreateDatasetRequest: {
 			dataset: components['schemas']['DatasetInput'];
 			/** Format: uuid */
@@ -20569,12 +20605,25 @@ export interface components {
 			 *     ships (set by the API).
 			 */
 			builtinChanged: boolean;
-			/** @description A built-in dashboard's key as Huxley ships it (e.g. `service-desk`). */
+			/**
+			 * @description A built-in dashboard's key as Huxley ships it (e.g. `service-desk`),
+			 *     on the built-in itself and on organizations' versions of it.
+			 */
 			builtinKey?: string | null;
+			/**
+			 * @description An organization's version made from an older built-in: Huxley ships
+			 *     a newer one (set by the API). Resetting it takes the newer one.
+			 */
+			builtinUpdate: boolean;
 			/** Format: uuid */
 			createdBy?: string | null;
 			/** Format: int32 */
 			currentVersion?: number | null;
+			/**
+			 * @description An organization's own version of a built-in dashboard (sc-170): it
+			 *     shows instead of the built-in at its organization and below.
+			 */
+			customized: boolean;
 			description?: string | null;
 			draft?: components['schemas']['DashboardSpec'] | null;
 			/** @description The draft differs from the published version. */
@@ -20598,6 +20647,13 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId?: string | null;
+			/** @description Its organization's name. */
+			orgName?: string | null;
+			/**
+			 * @description A built-in dashboard's versions for organizations that you can see
+			 *     (set by the API when one dashboard is asked for).
+			 */
+			overrides: components['schemas']['DashboardOverride'][];
 			/** Format: uuid */
 			ownerUserId?: string | null;
 			/** @description Shown in the client portal (shared dashboards only). */
@@ -20678,6 +20734,17 @@ export interface components {
 			description?: string | null;
 			name: string;
 			spec?: components['schemas']['DashboardSpec'] | null;
+		};
+		/** @description An organization's own version of a built-in dashboard. */
+		DashboardOverride: {
+			/**
+			 * Format: uuid
+			 * @description The version's dashboard id.
+			 */
+			id: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
 		};
 		/** @description A grid that isn't published (a draft, a submission), rendered. */
 		DashboardPreview: {
@@ -42255,7 +42322,19 @@ export interface operations {
 	};
 	list_dashboards: {
 		parameters: {
-			query?: never;
+			query?: {
+				/**
+				 * @description Built-in dashboards as this organization sees them (its own version,
+				 *     or the nearest above). Default: the deepest organization at or above
+				 *     every one where you can see dashboards.
+				 */
+				orgId?: string;
+				/**
+				 * @description Also every organization's own version of a built-in dashboard that
+				 *     you can see (Engine → Dashboards).
+				 */
+				includeOverrides?: boolean;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
@@ -42336,7 +42415,13 @@ export interface operations {
 	};
 	get_dashboard: {
 		parameters: {
-			query?: never;
+			query?: {
+				/**
+				 * @description For a built-in dashboard's key: the version this organization sees
+				 *     (default: your organization's).
+				 */
+				orgId?: string;
+			};
 			header?: never;
 			path: {
 				id: string;
@@ -42500,6 +42585,39 @@ export interface operations {
 				};
 				content: {
 					'application/octet-stream': number[];
+				};
+			};
+		};
+	};
+	create_dashboard_override: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateDashboardOverride'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Dashboard'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -42668,7 +42786,10 @@ export interface operations {
 			query?: {
 				/** @description A named range (default: the dashboard's). */
 				range?: string;
-				/** @description Only this organization and those below. */
+				/**
+				 * @description Only this organization and those below (and for a built-in
+				 *     dashboard's key, the version this organization sees).
+				 */
 				orgId?: string;
 			};
 			header?: never;
