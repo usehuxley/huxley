@@ -245,6 +245,7 @@
 				icon: Briefcase,
 				href: '/billing',
 				paths: [
+					'/agreements',
 					'/vendors',
 					'/inventory',
 					'/purchasing',
@@ -259,6 +260,7 @@
 						label: 'Finance',
 						items: [
 							...item(on('billing') && can('billing:read'), '/billing', 'Billing'),
+							...item(on('contracts') && can('agreement:read'), '/agreements', 'Agreements'),
 							...item(
 								on('expenses') && (can('expense:write') || can('expense:read')),
 								'/expenses',

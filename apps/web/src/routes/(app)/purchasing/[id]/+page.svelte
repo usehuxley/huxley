@@ -5,6 +5,8 @@
 	import { Download, PackageCheck, Plus, Send, Trash2 } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast, tray } from '@usehuxley/ui';
 	import { qty } from '#lib/inventory/labels.ts';
+	import SearchField from '#lib/search/SearchField.svelte';
+	import TicketSearchField from '#lib/tickets/TicketSearchField.svelte';
 	import { PO_STATUSES, money, poRef, poTone } from '#lib/inventory/purchasing.ts';
 	import type { components } from '@usehuxley/api-client';
 	import type { PageProps } from './$types';
@@ -124,6 +126,25 @@
 			}))
 		})
 	);
+
+	// Buying a line for a ticket or project: the line being pointed.
+	let forRow = $state<Row | null>(null);
+	let forOpen = $state(false);
+	let forKind = $state<'ticket' | 'project'>('ticket');
+	function buyFor(r: Row) {
+		forRow = r;
+		forKind = 'ticket';
+		forOpen = true;
+	}
+	function pickFor(found: { id: string; label: string }) {
+		if (forRow) {
+			forRow.forRefType = forKind;
+			forRow.forRefId = found.id;
+			forRow.forRefName = found.label;
+			change();
+		}
+		forOpen = false;
+	}
 
 	let deleteOpen = $state(false);
 	let receiveOpen = $state(false);
@@ -315,6 +336,15 @@
 											</button>
 										{/if}
 									</span>
+								{:else if draft}
+									<button
+										type="button"
+										class="text-xs text-accent hover:underline"
+										aria-label="Buy {r.name} for a ticket or project"
+										onclick={() => buyFor(r)}
+									>
+										Buy for a Ticket or Project
+									</button>
 								{/if}
 							{:else}
 								<input
@@ -566,6 +596,43 @@
 	{#snippet footer()}
 		<Button onclick={() => (orderOpen = false)}>Cancel</Button>
 		<Button type="submit" form="order-form" variant="primary">Mark Ordered</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={forOpen} title="Buy for a Ticket or Project">
+	<div class="flex flex-col gap-4">
+		<p class="text-sm text-fg-muted">
+			When {forRow?.name ?? 'it'} arrives, it's set aside for the ticket or project you pick.
+		</p>
+		<Field label="For a" for="for-kind">
+			<Select
+				id="for-kind"
+				bind:value={forKind}
+				options={[
+					{ value: 'ticket', label: 'Ticket' },
+					{ value: 'project', label: 'Project' }
+				]}
+			/>
+		</Field>
+		{#if forKind === 'ticket'}
+			<Field label="Ticket" for="for-ticket">
+				<TicketSearchField id="for-ticket" inline autofocus onpick={pickFor} />
+			</Field>
+		{:else}
+			<Field label="Project" for="for-project">
+				<SearchField
+					id="for-project"
+					source="/projects/find"
+					placeholder="Project or company name"
+					inline
+					autofocus
+					onpick={pickFor}
+				/>
+			</Field>
+		{/if}
+	</div>
+	{#snippet footer()}
+		<Button onclick={() => (forOpen = false)}>Cancel</Button>
 	{/snippet}
 </Dialog>
 
