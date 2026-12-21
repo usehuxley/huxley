@@ -65,7 +65,7 @@ test.describe('snippets', () => {
 
 		// A new name, from the title: no new version.
 		await page.getByRole('button', { name: 'Rename or describe the snippet' }).click();
-		const rename = page.getByRole('dialog', { name: 'Name and description' });
+		const rename = page.getByRole('dialog', { name: 'Name and Description' });
 		await rename.getByLabel('Name').fill(`Welcome email ${stamp}`);
 		await rename.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Details saved.')).toBeVisible();

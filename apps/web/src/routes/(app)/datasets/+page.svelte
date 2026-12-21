@@ -137,7 +137,7 @@
 	{#snippet emptyIcon()}<Database size={20} />{/snippet}
 </ItemList>
 
-<Dialog bind:open={creating} title="New dataset">
+<Dialog bind:open={creating} title="New Dataset">
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">
 		<NameKeyFields />
 		<OrgProjectFields

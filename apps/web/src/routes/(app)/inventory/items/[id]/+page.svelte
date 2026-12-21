@@ -112,7 +112,7 @@
 		</div>
 	</div>
 
-	<Card title="Where it is">
+	<Card title="Where It Is">
 		{#if data.levels.length === 0}
 			<p class="text-sm text-fg-muted">None in stock anywhere yet.</p>
 		{:else}
@@ -190,7 +190,7 @@
 	</Card>
 
 	{#if serial}
-		<Card title="Serial numbers">
+		<Card title="Serial Numbers">
 			{#if inStock.length === 0}
 				<p class="text-sm text-fg-muted">No units in stock.</p>
 			{:else}
@@ -333,7 +333,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={reorderOpen} title="Reorder point">
+<Dialog bind:open={reorderOpen} title="Reorder Point">
 	<form
 		id="reorder-form"
 		method="POST"

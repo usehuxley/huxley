@@ -1,4 +1,4 @@
-//! The Huxley agent in the client portal (design §6.10.8): client admins
+//! The Huxley Agent in the client portal (design §6.10.8): client admins
 //! see which of their company's devices have the agent, each one's
 //! capability ceiling, version and last check-in, and the CA fingerprints
 //! their installs pin, to check out of band; the org root's custody and
@@ -91,7 +91,7 @@ pub struct PortalAgentRoot {
     pub fingerprint: String,
 }
 
-/// Your company's devices with the Huxley agent (client admins).
+/// Your company's devices with the Huxley Agent (client admins).
 #[utoipa::path(get, path = "/api/portal/v1/agents", operation_id = "portal_agents", tag = "portal",
     responses((status = 200, body = PortalAgents), (status = 403, body = ApiError, content_type = "application/problem+json"),
               (status = 404, body = ApiError, content_type = "application/problem+json")))]

@@ -192,9 +192,9 @@ See [Scripts and runners](runners.md).
 | `HUXLEY_RUNNERS__PUBLIC_URL` | (unset) | The gateway's address as runners see it, for example `https://runners.example.com:8443`, given to them when they enrol |
 | `HUXLEY_RUNNERS__CLIENT_CA_FILE` | (unset) | A PEM bundle of your own CA: runners with certificates from it are accepted when registered by name |
 
-## The Huxley agent
+## The Huxley Agent
 
-Off by default. See [The Huxley agent](agents.md).
+Off by default. See [The Huxley Agent](agents.md).
 
 | Variable | Default | What it does |
 |---|---|---|

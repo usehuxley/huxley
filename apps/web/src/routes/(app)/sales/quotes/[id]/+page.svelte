@@ -425,7 +425,7 @@
 												class="grid size-6 place-items-center rounded text-fg-subtle hover:bg-surface-sunken disabled:opacity-30"
 												disabled={i === 0}
 												onclick={() => move(i, -1)}
-												aria-label="Move up"
+												aria-label="Move Up"
 											>
 												<ArrowUp size={13} />
 											</button>
@@ -434,7 +434,7 @@
 												class="grid size-6 place-items-center rounded text-fg-subtle hover:bg-surface-sunken disabled:opacity-30"
 												disabled={i === rows.length - 1}
 												onclick={() => move(i, 1)}
-												aria-label="Move down"
+												aria-label="Move Down"
 											>
 												<ArrowDown size={13} />
 											</button>
@@ -602,7 +602,7 @@
 			</section>
 
 			{#if data.scopeVersions.length > 0 || q.scope}
-				<Card title="Scope of work">
+				<Card title="Scope of Work">
 					<Field
 						label="Carries"
 						for="scopeVersionId"

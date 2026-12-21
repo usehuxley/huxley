@@ -50,7 +50,7 @@ test.describe('knowledge templates', () => {
 
 		// Using it fills in a new article.
 		await page.getByRole('link', { name: `Use ${name}` }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('New article');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('New Article');
 		await expect(page.getByLabel('Start from')).toHaveValue(/.+/);
 		await expect(page.getByText('A problem many clients hit, and its fix.')).toBeVisible();
 		await expect(page.getByLabel('Title')).toHaveValue('Known issue: ');
@@ -69,7 +69,7 @@ test.describe('knowledge templates', () => {
 		await page.goBack();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 		await page.getByRole('link', { name: 'Save as Template' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('New template');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('New Template');
 		await expect(page.getByLabel('Name')).toHaveValue(title);
 		await page.getByLabel('Name').fill(`From article ${stamp}`);
 		await page.getByRole('button', { name: 'Save Template' }).click();

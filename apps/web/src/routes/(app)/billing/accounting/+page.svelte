@@ -93,7 +93,7 @@
 
 	{#if data.queue.length}
 		<Card
-			title="Sync errors"
+			title="Sync Errors"
 			description="Invoices the accounting system didn't take. Fix the cause, then retry."
 		>
 			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Sync errors">

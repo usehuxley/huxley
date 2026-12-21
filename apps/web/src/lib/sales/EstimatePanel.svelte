@@ -197,7 +197,7 @@
 		{/if}
 
 		<section aria-label="Work breakdown">
-			<h3 class="mb-2 text-sm font-semibold text-fg">Work breakdown</h3>
+			<h3 class="mb-2 text-sm font-semibold text-fg">Work Breakdown</h3>
 			<div class="overflow-x-auto">
 				<table class="w-full min-w-[860px] text-left text-sm">
 					<thead class="text-xs font-bold text-fg-subtle">
@@ -347,7 +347,7 @@
 		</section>
 
 		<section aria-label="Bill of materials">
-			<h3 class="mb-2 text-sm font-semibold text-fg">Bill of materials</h3>
+			<h3 class="mb-2 text-sm font-semibold text-fg">Bill of Materials</h3>
 			<div class="overflow-x-auto">
 				<table class="w-full min-w-[720px] text-left text-sm">
 					<thead class="text-xs font-bold text-fg-subtle">

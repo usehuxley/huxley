@@ -34,7 +34,7 @@
 	{/if}
 
 	{#if t.survey}
-		<Card title="Your rating">
+		<Card title="Your Rating">
 			{#if t.survey.rating}
 				<p class="text-fg">
 					{ratingText(t.survey.scale, t.survey.rating)}{form && 'rated' in form

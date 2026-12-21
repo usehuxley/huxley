@@ -190,7 +190,7 @@
 				{/if}
 				{#if data.health}<HealthCard health={data.health} />{/if}
 				<ActionsCard actions={data.actions} orgId={data.org.id} />
-				<Card title="Company details">
+				<Card title="Company Details">
 					<form
 						method="POST"
 						action="?/company"
@@ -529,7 +529,7 @@
 				/>
 			{/if}
 			{#if value === 'compliance' && data.programs}
-				<Card title="Compliance programs">
+				<Card title="Compliance Programs">
 					{#snippet actions()}
 						<a
 							href="{resolve('/(app)/compliance/risks')}?org={data.org.id}"
@@ -571,7 +571,7 @@
 
 <Dialog
 	bind:open={addingContact}
-	title="Add contact"
+	title="Add Contact"
 	description="Their primary company is {data.org.name}."
 >
 	<form

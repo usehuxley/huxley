@@ -188,7 +188,7 @@ test.describe('integrations', () => {
 		await page.goto('/integrations');
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'Add Integration' }).click();
-		await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Add Integration' })).toBeVisible();
 		await page.getByRole('button', { name: 'Review Microsoft Graph' }).click();
 		// The review is the Packs page's.
 		await expect(page).toHaveURL(/\/settings\/packs/);
@@ -233,7 +233,7 @@ test.describe('integrations', () => {
 		);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'Add Integration' }).click();
-		await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Add Integration' })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Review Microsoft Graph' })).toHaveCount(0);
 	});
 });

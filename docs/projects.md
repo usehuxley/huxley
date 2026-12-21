@@ -43,7 +43,7 @@ The **Workflows** card on a template lists the workflows that run for projects m
 2. Choose the **Client** and give it a **Name** and **Description**.
 3. Set when it **Starts** and, optionally, when it **Ends (optional)**.
 4. Choose how it's **Billing**: **Time and materials**, **Fixed fee**, **Fixed fee, by milestone**, **Not to exceed**, or **Covered by an agreement**. Pick the client's **Agreement** it bills against, if any.
-5. Choose a **Template**. Its tasks appear under **Who does what**: pick who does each one.
+5. Choose a **Template**. Its tasks appear under **Who Does What**: pick who does each one.
 6. Check **Budget hours**. It starts as the template's phase budgets added up.
 7. Click **Create Project**.
 
@@ -121,7 +121,7 @@ By default a project can't be set to **Completed** until every item is checked. 
 
 When the work grows or shrinks, record a scope change so the budget and the client stay in step.
 
-1. On the project, in **Scope changes**, click **Draft Scope Change**.
+1. On the project, in **Scope Changes**, click **Draft Scope Change**.
 2. Describe the **Change**, give the **Hours (+/−)** it adds (negative to remove hours), an optional **Price**, and **Why**.
 3. Click **Submit** to send it for approval. Until it's decided you can **Withdraw** it.
 
@@ -133,7 +133,7 @@ Status reports tell the client, and your own team, how a project is going.
 
 **To write one** (you need `project:manage`):
 
-1. On the project, find **Status reports** and **Write a report**.
+1. On the project, find **Status Reports** and **Write a report**.
 2. Write what got done, what's next and anything in the way. A line in `**bold**` becomes a heading, and lines starting with `- ` become a list.
 3. Tick **Share with the client** to show it in the client portal straight away, or leave it for your team.
 4. Click **Save Report**.

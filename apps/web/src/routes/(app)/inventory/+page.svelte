@@ -137,7 +137,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={stockOpen} title="Stock a product">
+<Dialog bind:open={stockOpen} title="Stock a Product">
 	<form
 		id="stock-form"
 		method="POST"

@@ -8,7 +8,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageTitle title="New asset" />
+<PageTitle title="New Asset" />
 
 <div class="flex flex-col gap-6">
 	<header>

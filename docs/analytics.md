@@ -85,7 +85,7 @@ What's submitted is the dashboard as it is now; later changes aren't included. W
 
 ### Review a submitted dashboard
 
-If you manage dashboards, submissions waiting for you appear under **Waiting for your approval** at the top of **Engine → Dashboards**.
+If you manage dashboards, submissions waiting for you appear under **Waiting for Your Approval** at the top of **Engine → Dashboards**.
 
 1. Click the dashboard's name. The review page shows it as submitted, with your own numbers.
 2. Click **Approve and Publish** to share it with the chosen audience, or write a **Comment** and click **Send Back**. A comment is required to send it back.

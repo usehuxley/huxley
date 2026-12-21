@@ -268,7 +268,7 @@
 	// Where the ticket is in its life, by status category.
 	const STAGES = [
 		{ key: 'new', label: 'New' },
-		{ key: 'open', label: 'In progress' },
+		{ key: 'open', label: 'In Progress' },
 		{ key: 'pending', label: 'Waiting' },
 		{ key: 'resolved', label: 'Resolved' },
 		{ key: 'closed', label: 'Closed' }
@@ -1299,7 +1299,7 @@
 	</div>
 </Dialog>
 
-<Dialog bind:open={editing} title="Edit ticket">
+<Dialog bind:open={editing} title="Edit Ticket">
 	<form
 		method="POST"
 		action="?/edit"

@@ -103,7 +103,7 @@ test.describe('portal two-factor sign-in', () => {
 		await page.getByRole('button', { name: 'Sign In' }).click();
 
 		// Setting up a second step comes first, wherever they go.
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two-factor sign-in');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two-Factor Sign-In');
 		await page.goto('/tickets');
 		await expect(page).toHaveURL(/\/profile\/security$/);
 		await expect(page.getByTestId('mfa-required')).toBeVisible();
@@ -112,7 +112,7 @@ test.describe('portal two-factor sign-in', () => {
 		await page.getByLabel('Code from the app').fill(totp(key));
 		await page.getByRole('button', { name: 'Turn On' }).click();
 		await expect(
-			page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')
+			page.getByRole('list', { name: 'Recovery Codes' }).getByRole('listitem')
 		).toHaveCount(10);
 		await page.getByRole('link', { name: 'Done' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Bea?');
@@ -127,7 +127,7 @@ test.describe('portal two-factor sign-in', () => {
 		const second = new URL(await linkIn(email, first));
 		await page.goto(second.pathname + second.search);
 		await page.getByRole('button', { name: 'Sign In' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm it’s you');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm It’s You');
 		await expect(page.getByRole('button', { name: 'Use a Passkey' })).toHaveCount(0);
 		await page.getByLabel('Code').fill('000000');
 		await page.getByRole('button', { name: 'Sign In' }).click();
@@ -151,7 +151,7 @@ test.describe('portal two-factor sign-in', () => {
 		await page.locator('#passkeyName').fill('Bea’s laptop');
 		await page.getByRole('button', { name: 'Add a Passkey' }).click();
 		await expect(
-			page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')
+			page.getByRole('list', { name: 'Recovery Codes' }).getByRole('listitem')
 		).toHaveCount(10);
 		await expect(page.getByTestId('mfa-required')).toHaveCount(0);
 		await expect(page.getByRole('list', { name: 'Passkeys' })).toContainText('Bea’s laptop');
@@ -167,7 +167,7 @@ test.describe('portal two-factor sign-in', () => {
 		const second = new URL(await linkIn(email, first));
 		await page.goto(second.pathname + second.search);
 		await page.getByRole('button', { name: 'Sign In' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm it’s you');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm It’s You');
 		await page.getByRole('button', { name: 'Use a Passkey' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(/How can we help, Bea/);
 	});

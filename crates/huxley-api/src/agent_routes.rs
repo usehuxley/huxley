@@ -1,4 +1,4 @@
-//! `/api/v1/agents`: the Huxley agent's enrolment tokens and devices
+//! `/api/v1/agents`: the Huxley Agent's enrolment tokens and devices
 //! (design §6.10.4.4, ADR-117, ADR-123). Answers 404 while agents are off
 //! (`agents.enabled`).
 //!
@@ -360,7 +360,7 @@ pub struct EvidenceParams {
     pub days: Option<i64>,
 }
 
-/// An organization's Huxley agent posture and what ran on its devices,
+/// An organization's Huxley Agent posture and what ran on its devices,
 /// for audits and GRC evidence: the signing root, the signed policy's
 /// rules, the organization's controls, approvers, devices, and runs by
 /// script with who approved them. Metadata only (no sources or output).

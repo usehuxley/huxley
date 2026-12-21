@@ -59,7 +59,7 @@
 
 <main class="flex min-h-screen items-center justify-center bg-bg px-4">
 	<div class="w-full max-w-sm rounded-card border border-border bg-surface p-6 shadow-card">
-		<h1 class="text-xl font-semibold text-fg">Confirm it’s you</h1>
+		<h1 class="text-xl font-semibold text-fg">Confirm It’s You</h1>
 		{#if hasPasskey && supported}
 			<Button variant="primary" block class="mt-5" disabled={waiting} onclick={signInWithPasskey}>
 				{waiting ? 'Waiting for Your Device…' : 'Use a Passkey'}

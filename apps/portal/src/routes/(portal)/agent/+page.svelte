@@ -132,14 +132,14 @@
 </script>
 
 <svelte:head>
-	<title>Huxley agent · {data.me.branding?.name ?? 'Support portal'}</title>
+	<title>Huxley Agent · {data.me.branding?.name ?? 'Support portal'}</title>
 </svelte:head>
 
 <div class="mx-auto flex max-w-4xl flex-col gap-6">
 	<div>
-		<h1 class="text-2xl font-semibold text-fg">Huxley agent</h1>
+		<h1 class="text-2xl font-semibold text-fg">Huxley Agent</h1>
 		<p class="mt-1 text-fg-muted">
-			{data.me.orgName}’s devices with the Huxley agent, and what it may do on each. A device’s
+			{data.me.orgName}’s devices with the Huxley Agent, and what it may do on each. A device’s
 			ceiling is set on the device itself: your provider can lower it, but can’t raise it.
 		</p>
 	</div>
@@ -181,7 +181,7 @@
 	</Card>
 
 	<Card
-		title="Check the connection yourself"
+		title="Check the Connection Yourself"
 		description="On a device, run huxley-agent status: the pinned CA it prints should be one of these."
 	>
 		<ul class="flex flex-col gap-1 font-mono text-xs break-all" aria-label="CA fingerprints">
@@ -192,7 +192,7 @@
 	</Card>
 
 	<Card
-		title="What the agent may do here"
+		title="What the Agent May Do Here"
 		description="Lower what your provider can run on your devices. Huxley stops sending scripts at once; your devices enforce it themselves once your provider signs its next policy. You can't raise it past what's installed on a device."
 	>
 		{#if data.agents.canManage}
@@ -233,7 +233,7 @@
 	</Card>
 
 	<Card
-		title="Runs on your devices"
+		title="Runs on Your Devices"
 		description="Every script your provider ran here, who approved it, and how it went."
 	>
 		{#if data.runs.length === 0}
@@ -269,7 +269,7 @@
 
 	{#if data.approvals}
 		<Card
-			title="Approve scripts for your devices"
+			title="Approve Scripts for Your Devices"
 			description={data.approvals.required > 0
 				? `Scripts run on your devices only once ${data.approvals.required} of your approvers have approved them, as well as your provider's.`
 				: 'Your approvals are optional now; require them above to make them count.'}
@@ -315,7 +315,7 @@
 				</ul>
 			{/if}
 			{#if data.approvals.me && data.approvals.adhoc.length}
-				<h3 class="mt-4 text-sm font-semibold text-fg">One-off scripts waiting for approval</h3>
+				<h3 class="mt-4 text-sm font-semibold text-fg">One-Off Scripts Waiting for Approval</h3>
 				<p class="text-xs text-fg-muted">
 					Each is approved for one run, on the devices listed, before it expires. Read the script
 					before you approve it.
@@ -361,7 +361,7 @@
 
 	{#if data.agents.root}
 		<Card
-			title="Your provider’s signing root"
+			title="Your Provider’s Signing Root"
 			description="Your devices accept policies only from this key. Compare the fingerprint with what your provider tells you."
 		>
 			<p class="text-sm text-fg">

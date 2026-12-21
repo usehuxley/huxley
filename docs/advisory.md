@@ -25,12 +25,12 @@ The pages are in the **Advisory** space on the rail, under the **Advisory** grou
 
 **Advisory → Advisor Dashboard** shows, for the clients you advise:
 
-- **Business reviews coming up**
-- **Preparation overdue**: reviews past their due date, or meeting within two days, still being prepared
-- **Past their review cadence**: clients whose tier says a review is overdue, with none being prepared
-- **Alignment reviews overdue**
-- **Waiting on clients**: recommendations waiting two weeks or more for the client's decision
-- **Action items overdue**
+- **Business Reviews Coming Up**
+- **Preparation Overdue**: reviews past their due date, or meeting within two days, still being prepared
+- **Past Their Review Cadence**: clients whose tier says a review is overdue, with none being prepared
+- **Alignment Reviews Overdue**
+- **Waiting on Clients**: recommendations waiting two weeks or more for the client's decision
+- **Action Items Overdue**
 
 Tick **Every client** and click **Show** to see every client you can see instead.
 
@@ -62,7 +62,7 @@ Recording sets the standard's next review one review interval from today.
 
 An alignment review goes through many standards at once and is assigned to someone.
 
-1. On the client's advisory page, under **Alignment reviews**, give it a **Title** (for example "Q2 alignment review"), choose who it's **Assigned to** and when it's **Due**.
+1. On the client's advisory page, under **Alignment Reviews**, give it a **Title** (for example "Q2 alignment review"), choose who it's **Assigned to** and when it's **Due**.
 2. Tick **Every standard, not only those due** if you want all of them. Leave **Run checks first** ticked to run automatic checks before you start.
 3. Click **Start a Review**.
 4. Work through the standards. Each answer starts from the client's current alignment and its last automatic check, marked **Prefilled**. Click **Save** as you go.
@@ -118,7 +118,7 @@ When a recommendation is approved, its buttons turn it into:
 - a project (needs the Projects module and `project:manage`)
 - a ticket (needs the service desk and `ticket:write`)
 
-An initiative with approved recommendations can become an opportunity or a project with **Make an Opportunity** or **Make a Project**. The plan links to the work and shows its status. Click **Mark Done** when the recommendation is finished. Declined and done ones move to **Declined and done**.
+An initiative with approved recommendations can become an opportunity or a project with **Make an Opportunity** or **Make a Project**. The plan links to the work and shows its status. Click **Mark Done** when the recommendation is finished. Declined and done ones move to **Declined and Done**.
 
 <Screenshot alt="A client's Plan and Roadmap page: the Roadmap across eight quarters with two initiatives, and below it the Recommendations list with one approved recommendation open showing the Make an opportunity, Make a project, Make a ticket and Mark Done buttons" />
 
@@ -130,17 +130,17 @@ Click **Budget** on a client's advisory page.
    - **Recommended** includes everything.
    - **Minimum** leaves out recommendations the client hasn't approved yet, and budget lines marked recommended only.
 2. Read the budget by quarter and category, with **Totals by year**. Under the totals, **Invoiced** and **Committed by accepted quotes** show what's actually been spent.
-3. To add a cost that isn't anywhere else, such as a licence increase, go to **Budget lines**, fill in **Item**, **Category**, **Quarter**, **One-time cost** and **Monthly cost**, tick **Recommended scenario only** if it applies, and click **Add**.
+3. To add a cost that isn't anywhere else, such as a licence increase, go to **Budget Lines**, fill in **Item**, **Category**, **Quarter**, **One-time cost** and **Monthly cost**, tick **Recommended scenario only** if it applies, and click **Add**.
 4. Click **Export CSV** to download it, a row per line and a column per quarter.
 
 The budget is built from:
 
 - **Active agreements**: their lines' monthly value in each quarter the agreement runs.
 - **The plan**: each recommendation's one-time cost in its quarter (or its initiative's first quarter), and its monthly cost from then on. Recommendations without a quarter are left out.
-- **Hardware coming due**: assets due for replacement, by asset type, until replacement recommendations are on the plan.
-- **Budget lines** you added.
+- **Hardware Coming Due**: assets due for replacement, by asset type, until replacement recommendations are on the plan.
+- **Budget Lines** you added.
 
-**Hardware coming due** lists the client's assets due for replacement, with overdue ones flagged. Click **Draft Replacement Recommendations** to add one recommendation per asset type and quarter to the plan, costed. Running it again doesn't repeat them.
+**Hardware Coming Due** lists the client's assets due for replacement, with overdue ones flagged. Click **Draft Replacement Recommendations** to add one recommendation per asset type and quarter to the plan, costed. Running it again doesn't repeat them.
 
 You only see the parts you're allowed to read at that client: agreements need `agreement:read`, hardware `asset:read`, invoiced totals `billing:read` and accepted quotes `sales:read`. Missing parts are left out.
 
@@ -156,10 +156,10 @@ A business review is assembled from live data for its period and frozen when you
 
 ### Prepare it
 
-1. On the client's advisory page, under **Business reviews**, choose a **Template** and click **Prepare a Review**. (The business review cadence pack can also create them for you; see below.)
-2. In **Meeting and summary**, set the **Title**, **From** and **To** times, **Where (room or link)**, the **Executive summary**, and **Talking points (staff only)**. Click **Save**.
+1. On the client's advisory page, under **Business Reviews**, choose a **Template** and click **Prepare a Review**. (The business review cadence pack can also create them for you; see below.)
+2. In **Meeting and Summary**, set the **Title**, **From** and **To** times, **Where (room or link)**, the **Executive summary**, and **Talking points (staff only)**. Click **Save**.
 3. Under **Attendees**, add your staff and the client's contacts in **Who**.
-4. Under **Help preparing**:
+4. Under **Help Preparing**:
    - **Propose Times** suggests five times in the next two weeks when every staff attendee is free, for the **Meeting length (minutes)** you set. It checks their working hours, time off and synced calendars, not the client's.
    - **Draft the Summary with AI** writes an executive summary and talking points from the review's data, citing each claim as [1], [2]… with the facts listed under **Cited facts**. Nothing is saved until you click **Save**. It needs an AI provider (**Settings → AI**).
 5. **Refresh the Data** assembles the sections again while you prepare.
@@ -172,7 +172,7 @@ The review's sections depend on the template: the executive summary, service (ti
 1. Click **Present** to show it full screen, one section at a time. Use **Next** and **Back**, or the arrow keys.
 2. Click **PDF** to download it.
 3. Under **Decisions**, record the client's decision on each recommendation waiting for one (**Approve**, **Defer** or **Decline**, and **Who decided**). Each decision records the review it was made in.
-4. Under **Action items**, add an **Action**, **Who** owns it (your staff or the client's), and **By** when, and click **Add**. Open action items show in every review until they're marked **Done**.
+4. Under **Action Items**, add an **Action**, **Who** owns it (your staff or the client's), and **By** when, and click **Add**. Open action items show in every review until they're marked **Done**.
 5. Mark each attendee as **Came** or **Didn't come**, and keep **Meeting notes (staff only)**.
 
 <Video title="Presenting a business review" summary="60–90s: open a ready QBR, click Present and step through the sections with the arrow keys, exit, record an Approve decision and add an action item, then click Deliver" />
@@ -196,15 +196,15 @@ The built-in **MSP standards library** pack (**Settings → Packs**) adds 34 sta
 
 ### Service tiers
 
-Under **Service tiers**, type a **Tier name** (for example "Premium") and click **Add**. A client's tier decides which standards apply to it and how often it gets business reviews. Removing a tier leaves its clients without one, and standards limited to it apply to every client again.
+Under **Service Tiers**, type a **Tier name** (for example "Premium") and click **Add**. A client's tier decides which standards apply to it and how often it gets business reviews. Removing a tier leaves its clients without one, and standards limited to it apply to every client again.
 
 ### Hardware lifecycle
 
-Under **Hardware lifecycle**, set for each asset type **Replace after (years)** and the **Replacement cost**. An asset is due after that many years from purchase, or when its warranty ends, whichever comes first. The starting values are workstations 5, servers 6, network devices 7, printers 6 and mobile devices 3.
+Under **Hardware Lifecycle**, set for each asset type **Replace after (years)** and the **Replacement cost**. An asset is due after that many years from purchase, or when its warranty ends, whichever comes first. The starting values are workstations 5, servers 6, network devices 7, printers 6 and mobile devices 3.
 
 ### Business review cadence
 
-Under **Business review cadence**, set how often each service tier gets each kind of review (or **Never**). Install the built-in **Business review cadence** pack. Every weekday morning it finds clients due within three weeks with no review being prepared, creates the next review assigned to the client's vCIO, assembles it, and tells the vCIO. It also tells owners about overdue action items, once each.
+Under **Business Review Cadence**, set how often each service tier gets each kind of review (or **Never**). Install the built-in **Business Review Cadence** pack. Every weekday morning it finds clients due within three weeks with no review being prepared, creates the next review assigned to the client's vCIO, assembles it, and tells the vCIO. It also tells owners about overdue action items, once each.
 
 ### Automatic standards checks
 

@@ -52,7 +52,7 @@
 		};
 </script>
 
-<Dialog bind:open title="Log an expense">
+<Dialog bind:open title="Log an Expense">
 	<form
 		id="expense-form"
 		method="POST"

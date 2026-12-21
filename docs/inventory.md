@@ -25,7 +25,7 @@ Go to **Business → Inventory**. Each item shows how it's **Tracked**, and how 
 - **Search items** by SKU or name.
 - Filter by **Location**, or choose **Stock: Running Low** to see what needs ordering.
 
-Click an item to see **Where it is** (stock at each location, with lots), its **Serial numbers** (for serial-tracked items) and every **Movement**.
+Click an item to see **Where It Is** (stock at each location, with lots), its **Serial Numbers** (for serial-tracked items) and every **Movement**.
 
 <Screenshot alt="An inventory item's page: the On hand / Allocated / Available totals, the Receive, Transfer and Adjust buttons, the Where it is table with two locations and their reorder points, and the Movements list" />
 
@@ -48,7 +48,7 @@ Open the item and use the buttons at the top. Each opens a dialog where you can 
 **Receive stock**
 
 1. Click **Receive**.
-2. Choose the **Location**, the **Quantity** (or the **Serial numbers**, one per line, or the **Lot**), the **Unit cost** and a **Reference** such as the delivery note.
+2. Choose the **Location**, the **Quantity** (or the **Serial Numbers**, one per line, or the **Lot**), the **Unit cost** and a **Reference** such as the delivery note.
 3. Click **Record**.
 
 Deliveries against a purchase order are received from the order instead. See [Purchasing](purchasing.md).
@@ -73,7 +73,7 @@ The movement list is a permanent record: movements are never changed after they'
 Tickets and projects have a **Parts** card.
 
 1. Click **Add Part**.
-2. Choose the **Item** and where it comes **From**, then the **Quantity** (or **Serial numbers**, or **Lot**), and an optional **Note**.
+2. Choose the **Item** and where it comes **From**, then the **Quantity** (or **Serial Numbers**, or **Lot**), and an optional **Note**.
 3. Choose what happens:
    - Leave **Used already (not just set aside)** unticked to **set aside** the parts. They stay on hand but are no longer available.
    - Tick it if you've already used them. They leave stock straight away.
@@ -91,7 +91,7 @@ Used parts record the last cost paid, so job costing and billing can use it. A s
 
 A reorder point tells Huxley when to buy more of an item at a location.
 
-1. Open the item. On a location's row in **Where it is**, click **Reorder Point**, or click **Set a Reorder Point at Another Location**.
+1. Open the item. On a location's row in **Where It Is**, click **Reorder Point**, or click **Set a Reorder Point at Another Location**.
 2. Set **Reorder when available falls to** and **Order this many**.
 3. Click **Save**.
 
@@ -111,7 +111,7 @@ When what's available at that location falls to the point, Huxley raises the `st
 
 A location that has held stock can't be removed, so its history stays readable. Untick **In use** to retire it instead.
 
-The **Purchase order approval** settings are on the same page; see [Purchasing](purchasing.md#approval-threshold).
+The **Purchase Order Approval** settings are on the same page; see [Purchasing](purchasing.md#approval-threshold).
 
 | Permission | What it allows |
 | --- | --- |

@@ -127,7 +127,7 @@ A **form** collects answers from someone and starts the workflows that listen fo
 Now tell the workflow to start when the form is submitted:
 
 1. Open the *Greeter* workflow again (**Engine → Workflows**, then click it).
-2. Click **Start** at the top of the canvas. The side panel shows **What starts this workflow**, with the **Manual** trigger every workflow has.
+2. Click **Start** at the top of the canvas. The side panel shows **What Starts This Workflow**, with the **Manual** trigger every workflow has.
 3. Under **Add a trigger**, choose **Form**.
 4. In **Form key**, type `greeting-request`.
 5. Click **Save Draft**, then **Publish v2** and **Publish Version 2**.

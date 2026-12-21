@@ -61,7 +61,7 @@ To narrow them down, pick a **Column** and the value it **Equals**, and/or an **
 
 ## Add rows by hand
 
-1. On the dataset's page, find **Add rows**.
+1. On the dataset's page, find **Add Rows**.
 2. Pick the **Organization** the rows belong to.
 3. Type the rows as a JSON object (one row) or list (several), for example `[{ "upn": "ann@contoso.com", "name": "Ann" }]`.
 4. Click **Write Rows**. Rows whose key already exists are updated.

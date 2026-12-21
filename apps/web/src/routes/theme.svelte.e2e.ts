@@ -18,7 +18,7 @@ async function token(page: Page, name: string): Promise<string> {
 async function openSettings(page: Page) {
 	await page.goto('/settings/organizations');
 	await page.getByRole('link', { name: 'E2E MSP', exact: true }).click();
-	await expect(page.getByRole('heading', { name: 'Organization settings' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Organization Settings' })).toBeVisible();
 	return page.url();
 }
 

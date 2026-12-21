@@ -42,7 +42,7 @@ test('by default the sign-in pages show the Huxley robot, with the robot favicon
 	await expect(page.getByRole('heading', { level: 1, name: 'Sign In to Huxley' })).toHaveClass(
 		/\bsr-only\b/
 	);
-	await expect(page).toHaveTitle('Sign in · Huxley');
+	await expect(page).toHaveTitle('Sign In · Huxley');
 
 	const hrefs = await iconHrefs(page);
 	expect(hrefs).toEqual(['/favicon-32x32.png', '/icon-192.png', '/apple-touch-icon.png']);
@@ -67,7 +67,7 @@ test.describe('with the API', () => {
 		await signInPage(page, email, password);
 		await page.goto('/settings/organizations');
 		await page.getByRole('link', { name: 'E2E MSP', exact: true }).click();
-		await expect(page.getByRole('heading', { name: 'Organization settings' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Organization Settings' })).toBeVisible();
 		const settingsUrl = page.url();
 
 		try {
@@ -103,7 +103,7 @@ test.describe('with the API', () => {
 			const context = await browser.newContext();
 			const anon = await context.newPage();
 			await anon.goto('/login');
-			await expect(anon).toHaveTitle(`Sign in · ${name}`);
+			await expect(anon).toHaveTitle(`Sign In · ${name}`);
 			await expect(anon.getByRole('heading', { level: 1, name: `Sign In to ${name}` })).toHaveCount(
 				1
 			);

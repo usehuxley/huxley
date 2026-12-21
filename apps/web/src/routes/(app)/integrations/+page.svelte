@@ -470,7 +470,7 @@
 <Dialog
 	bind:open={adding}
 	size="wide"
-	title="Add integration"
+	title="Add Integration"
 	description="Integration packs from your registries, or import any API with an OpenAPI spec."
 >
 	<div class="flex flex-col gap-3">

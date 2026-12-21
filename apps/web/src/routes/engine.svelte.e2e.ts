@@ -84,7 +84,7 @@ test.describe('engine dashboard', () => {
 		await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Engine numbers' })).toContainText('Success rate');
 
-		const failures = page.getByRole('list', { name: 'Top failures' });
+		const failures = page.getByRole('list', { name: 'Top Failures' });
 		const group = failures.getByRole('link').filter({ hasText: name });
 		await expect(group).toContainText('at boom');
 		await expect(group).toContainText('quota B22 exceeded');

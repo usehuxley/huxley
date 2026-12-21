@@ -2,7 +2,7 @@ template:
   key: agent-approved-code
   name: "Compliance test: only signed, approved code runs on endpoints"
   description: >-
-    Every morning, checks the Huxley agent's evidence for this organization: a policy signed by an
+    Every morning, checks the Huxley Agent's evidence for this organization: a policy signed by an
     offline root is in force, approvals need both a passkey and a post-quantum signature, and no
     device refused a task in the last 30 days (a refusal means something tried to run code that
     wasn't approved, or was altered). Records the result, with the evidence, as a compliance

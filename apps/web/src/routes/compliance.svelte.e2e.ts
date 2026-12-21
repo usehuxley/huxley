@@ -50,7 +50,7 @@ test.describe('compliance', () => {
 		// Import a house framework from CSV.
 		await openFromMenu(page, 'Frameworks');
 		await page.getByRole('button', { name: 'Import a Framework' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Import a framework' });
+		const dialog = page.getByRole('dialog', { name: 'Import a Framework' });
 		await dialog.locator('#import-file').setInputFiles({
 			name: 'house.csv',
 			mimeType: 'text/csv',
@@ -68,7 +68,7 @@ test.describe('compliance', () => {
 		// A control, mapped to both.
 		await openFromMenu(page, 'Controls');
 		await page.getByRole('button', { name: 'Add a Control' }).click();
-		const add = page.getByRole('dialog', { name: 'Add a control' });
+		const add = page.getByRole('dialog', { name: 'Add a Control' });
 		await add.locator('#control-ref').fill(`IAM-${stamp}`);
 		await add.locator('#control-name').fill('MFA for every user');
 		await add.getByRole('button', { name: 'Add It' }).click();
@@ -164,7 +164,7 @@ test.describe('compliance programs', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Programs');
 		await page.getByRole('button', { name: 'Start a Program' }).click();
-		const start = page.getByRole('dialog', { name: 'Start a compliance program' });
+		const start = page.getByRole('dialog', { name: 'Start a Compliance Program' });
 		await start.locator('#program-org').selectOption({ label: clinic });
 		await start.locator('#program-name').fill(`Clinic compliance ${stamp}`);
 		await start.locator('#program-version').selectOption({ label: `Clinic rules ${stamp} 1` });
@@ -371,7 +371,7 @@ test.describe('risks', () => {
 
 		await openFromMenu(page, 'Risks');
 		await page.getByRole('button', { name: 'Add a Risk' }).click();
-		const add = page.getByRole('dialog', { name: 'Add a risk' });
+		const add = page.getByRole('dialog', { name: 'Add a Risk' });
 		await add.locator('#risk-title').fill(`No offsite backups ${stamp}`);
 		await add.locator('#risk-likelihood').selectOption('4');
 		await add.locator('#risk-impact').selectOption('5');
@@ -395,7 +395,7 @@ test.describe('risks', () => {
 		await expect(page.getByRole('list', { name: 'Risks' })).toContainText(
 			`No offsite backups ${stamp}`
 		);
-		await expect(page.getByRole('table', { name: 'Heat map' })).toBeVisible();
+		await expect(page.getByRole('table', { name: 'Heat Map' })).toBeVisible();
 	});
 
 	test('the risks and controls lists search and filter, kept in the address', async ({ page }) => {
@@ -523,7 +523,7 @@ test.describe('assessments', () => {
 		await signIn(page);
 		await page.goto(`/compliance/programs/${program.id}?tab=assessments`);
 		await page.getByRole('button', { name: 'Start an Assessment' }).click();
-		const start = page.getByRole('dialog', { name: 'Start an assessment' });
+		const start = page.getByRole('dialog', { name: 'Start an Assessment' });
 		await start.locator('#as-name').fill(`Q4 check ${stamp}`);
 		await start.getByRole('button', { name: 'Start It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Q4 check ${stamp}`);
@@ -598,7 +598,7 @@ test.describe('questionnaires', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Questionnaires');
 		await page.getByRole('button', { name: 'Start a Questionnaire' }).click();
-		const add = page.getByRole('dialog', { name: 'Start a questionnaire' });
+		const add = page.getByRole('dialog', { name: 'Start a Questionnaire' });
 		await add.locator('#q-org').selectOption(root.id);
 		await add.locator('#q-program').selectOption(program.id);
 		await add.locator('#q-name').fill(`Cyber renewal ${stamp}`);
@@ -749,7 +749,7 @@ test.describe('policies', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Policies');
 		await page.getByRole('button', { name: 'Start a Policy' }).click();
-		const add = page.getByRole('dialog', { name: 'Start a policy' });
+		const add = page.getByRole('dialog', { name: 'Start a Policy' });
 		await add.locator('#pol-template').selectOption('backup');
 		await add.locator('#pol-title').fill(`Backup policy ${stamp}`);
 		await add.getByRole('button', { name: 'Start It' }).click();
@@ -800,7 +800,7 @@ test.describe('vendor risk', () => {
 		await signIn(page);
 		await openFromMenu(page, 'Vendor Risk');
 		await page.getByRole('button', { name: 'Add a Vendor' }).click();
-		const add = page.getByRole('dialog', { name: 'Add a vendor' });
+		const add = page.getByRole('dialog', { name: 'Add a Vendor' });
 		await add.locator('#vendor-name').fill(`Backups ${stamp}`);
 		await add.locator('#vendor-criticality').selectOption('critical');
 		await add.locator('#vendor-service').fill('Offsite backup');
@@ -822,7 +822,7 @@ test.describe('vendor risk', () => {
 		await expect(docs).toContainText('Expired');
 
 		await page.getByRole('link', { name: `Add a risk about Backups ${stamp}` }).click();
-		const risk = page.getByRole('dialog', { name: 'Add a risk' });
+		const risk = page.getByRole('dialog', { name: 'Add a Risk' });
 		await expect(risk.locator('#risk-vendor')).toHaveValue(/.+/);
 		await risk.locator('#risk-title').fill(`Backup vendor breach ${stamp}`);
 		await risk.getByRole('button', { name: 'Add It' }).click();

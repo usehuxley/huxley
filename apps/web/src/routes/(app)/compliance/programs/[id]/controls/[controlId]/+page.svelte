@@ -184,7 +184,7 @@
 	</Card>
 
 	<Card
-		title="Automated tests"
+		title="Automated Tests"
 		description="A test is a workflow that checks this control on its own schedule and records what it found with the “Record a control test” step, passing the test's ID."
 	>
 		{#if data.tests.length === 0}

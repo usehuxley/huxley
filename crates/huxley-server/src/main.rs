@@ -83,14 +83,14 @@ enum Command {
         #[command(subcommand)]
         command: workflow_cli::WorkflowCommand,
     },
-    /// The Huxley agent: approving with a security key
+    /// The Huxley Agent: approving with a security key
     /// (`huxley agent approve`), the update repository and release
     /// signatures (`huxley agent verify`, `huxley agent release …`).
     Agent {
         #[command(subcommand)]
         command: AgentCli,
     },
-    /// Run the Huxley agent gateway (its own process and container; needs
+    /// Run the Huxley Agent gateway (its own process and container; needs
     /// `agents.enabled` and `agents.gateway.database_url`).
     AgentGateway,
     /// Run a script runner (enrol it first).

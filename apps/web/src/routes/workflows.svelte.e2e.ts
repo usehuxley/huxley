@@ -221,13 +221,13 @@ test.describe('workflows', () => {
 		// Back on the workflow, the run is listed.
 		await page.getByRole('link', { name: `Greeter ${key}` }).click();
 		await expect(
-			page.getByRole('list', { name: 'Recent runs' }).getByText('Succeeded')
+			page.getByRole('list', { name: 'Recent Runs' }).getByText('Succeeded')
 		).toBeVisible();
 
 		// The published version and the draft are the same.
 		await page.getByRole('button', { name: 'Versions', exact: true }).click();
 		await page.getByRole('link', { name: 'Compare Versions' }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compare versions');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compare Versions');
 		await expect(page.getByText('No differences.')).toBeVisible();
 	});
 
@@ -244,7 +244,7 @@ test.describe('workflows', () => {
 
 		// From the title: a new name and a description, saved to the draft.
 		await page.getByRole('button', { name: 'Rename or describe the workflow' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Name and description' });
+		const dialog = page.getByRole('dialog', { name: 'Name and Description' });
 		await dialog.getByLabel('Name').fill(`Retitled ${key}`);
 		await dialog.getByLabel('Description').fill('Says hello.');
 		await dialog.getByRole('button', { name: 'Save' }).click();
@@ -327,7 +327,7 @@ spec:
 		await expect(bar).toContainText('1 selected');
 		await bar.getByRole('button', { name: 'Move To…' }).click();
 		await page
-			.getByRole('dialog', { name: 'Move to folder' })
+			.getByRole('dialog', { name: 'Move to Folder' })
 			.getByRole('button', { name: `Ops ${stamp}` })
 			.click();
 		await expect(page.getByText('Moved.', { exact: true })).toBeVisible();
@@ -359,7 +359,7 @@ spec:
 		await page.getByLabel(`Select ${south}`, { exact: true }).check();
 		await bar.getByRole('button', { name: 'Move To…' }).click();
 		await page
-			.getByRole('dialog', { name: 'Move to folder' })
+			.getByRole('dialog', { name: 'Move to Folder' })
 			.getByRole('button', { name: `Daily ${stamp}` })
 			.click();
 		await expect(page.getByText('Moved.', { exact: true }).last()).toBeVisible();

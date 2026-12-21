@@ -1,6 +1,6 @@
-# The Huxley agent
+# The Huxley Agent
 
-The Huxley agent is a small program you install on your clients' Windows, macOS and Linux devices. It reports each device's hardware and software to Huxley, and it can run scripts on the device once your approvers have approved them with a passkey.
+The Huxley Agent is a small program you install on your clients' Windows, macOS and Linux devices. It reports each device's hardware and software to Huxley, and it can run scripts on the device once your approvers have approved them with a passkey.
 
 **Who this is for:** the administrators who set up the agent, and the technicians who approve devices and run scripts on them. Clients' own administrators see their devices in the [client portal](portal.md#huxley-agent).
 
@@ -8,10 +8,10 @@ The Huxley agent is a small program you install on your clients' Windows, macOS 
 
 - **The agent must be turned on for your Huxley server.** It's off by default. Whoever runs your Huxley server turns it on and starts the agent gateway: see [Turn the agent on](#turn-the-agent-on) under **Technical details**. Until then, **Engine → Endpoints** and **Settings → Huxley Agent** say **The agent is off**. It isn't a module, so there's nothing to turn on under **Settings → Modules**.
 - **Permissions**, at the organization whose devices you work with:
-  - To see devices and enrolment tokens: *See Huxley agent devices and enrolment tokens* (`agent:read`). Technicians and read-only users have it.
-  - To create enrolment tokens, and approve or revoke devices: *Create enrolment tokens, and approve and revoke Huxley agent devices* (`agent:manage`).
-  - To run approved scripts on devices: *Run approved scripts on Huxley agent devices, and see their results* (`agent:run`).
-  - To approve scripts with your passkey: *Approve script versions to run on Huxley agent devices* (`agent:approve`).
+  - To see devices and enrolment tokens: *See Huxley Agent devices and enrolment tokens* (`agent:read`). Technicians and read-only users have it.
+  - To create enrolment tokens, and approve or revoke devices: *Create enrolment tokens, and approve and revoke Huxley Agent devices* (`agent:manage`).
+  - To run approved scripts on devices: *Run approved scripts on Huxley Agent devices, and see their results* (`agent:run`).
+  - To approve scripts with your passkey: *Approve script versions to run on Huxley Agent devices* (`agent:approve`).
 
   Owners and administrators have all four. Give the others through a custom role under **Settings → Roles**.
 
@@ -33,7 +33,7 @@ The full threat model is in [Agent threat model](agent-threat-model.md).
 An enrolment token lets devices join one organization, usually a client. You create one token per batch of installs, and get the config file the agent needs.
 
 1. Go to **Settings → Huxley Agent** (under **Platform**). You can also click **Enrolment and Approvers** on **Engine → Endpoints**.
-2. Under **Enrolment tokens**, fill in:
+2. Under **Enrolment Tokens**, fill in:
    - **Organization**: the client whose devices will use it.
    - **Name**: for example "Acme laptops".
    - **Expires after (days)**: 1 to 365. The default is 7.
@@ -125,7 +125,7 @@ The device gets its certificate the next time it calls in, usually within a minu
 Click a device to open its page:
 
 - **Inventory**: the system, OS, processor, memory, uptime, disks (and whether each is encrypted), network adapters, local administrators and installed software, with a search box.
-- **Recent tasks**: the scripts sent to it, with their status, exit code and output.
+- **Recent Tasks**: the scripts sent to it, with their status, exit code and output.
 - **Device**: organization, operating system, agent version, what it can run, last seen, and when it was enrolled and approved, and its certificate expires.
 - **Connection**: the signature suites it supports and the fingerprint of its key for sealed secrets.
 - **Asset**: a link to the device's asset in [Assets](assets.md), when it has one.
@@ -208,7 +208,7 @@ You need `agent:run` at each device's organization.
 4. If the script asks for secrets, choose a vault item for each one under **Secrets**. See [Give a script secrets from the vault](#give-a-script-secrets-from-the-vault).
 5. Click **Run on N Devices**.
 
-Each device checks the approvals, the policy and the parameters itself before it runs anything. Devices pick the task up the next time they call in, about once a minute. An offline device runs it when it's back, unless the task has expired first. The results appear under **Run on devices**, and on each device's page under **Recent tasks**.
+Each device checks the approvals, the policy and the parameters itself before it runs anything. Devices pick the task up the next time they call in, about once a minute. An offline device runs it when it's back, unless the task has expired first. The results appear under **Run on devices**, and on each device's page under **Recent Tasks**.
 
 A run on more than 25 devices, on several clients, or that takes you past 100 devices in 15 minutes asks for your passkey over exactly that run. No run goes to more than 1,000 devices.
 
@@ -247,12 +247,12 @@ An ad-hoc script isn't in the script library. It's approved for one run only: th
 To write a run (needs `agent:run`):
 
 1. Go to **Settings → Huxley Agent** and click **Ad-Hoc Scripts**.
-2. Under **New run**, choose the **Organization**, then fill in **Title**, **Language** (**PowerShell 7** or **Python 3**), **Script** and **Parameters (JSON object)**.
+2. Under **New Run**, choose the **Organization**, then fill in **Title**, **Language** (**PowerShell 7** or **Python 3**), **Script** and **Parameters (JSON object)**.
 3. Tick the **Devices**.
 4. Set **Timeout (seconds)** and **Approve within (minutes)** (at most 24 hours).
 5. Click **Ask for Approval**.
 
-To approve it (needs `agent:approve`), open the run from **Recent runs**. **What approvers sign** shows the script, parameters and devices. Click **Approve This Run** and touch your passkey. Once it has enough approvals, including the client's own if it asks for them, it goes to the devices, and **Results** shows what each one reported. **Cancel the Run** stops a run that's still waiting.
+To approve it (needs `agent:approve`), open the run from **Recent Runs**. **What Approvers Sign** shows the script, parameters and devices. Click **Approve This Run** and touch your passkey. Once it has enough approvals, including the client's own if it asks for them, it goes to the devices, and **Results** shows what each one reported. **Cancel the Run** stops a run that's still waiting.
 
 Each device runs an approved ad-hoc run once, and only before it expires.
 
@@ -260,8 +260,8 @@ Each device runs an approved ad-hoc run once, and only before it expires.
 
 A workflow that uses the **Run a script on devices** step (`core.agent.run_script`) has nobody present to touch a passkey. For runs past the passkey limits above, give it a **standing approval** ahead of time:
 
-1. Open the workflow in **Engine → Workflows**. The **Agent standing approvals** section appears beside the triggers once the workflow has the step, if you have `agent:run`.
-2. Under **Agent standing approvals**, set the most **Devices** and **Clients** it may reach, and for how many **Days** (up to 365; the default is 90).
+1. Open the workflow in **Engine → Workflows**. The **Agent Standing Approvals** section appears beside the triggers once the workflow has the step, if you have `agent:run`.
+2. Under **Agent Standing Approvals**, set the most **Devices** and **Clients** it may reach, and for how many **Days** (up to 365; the default is 90).
 3. Click **Approve with My Passkey**.
 
 The approval covers that workflow version only. Publishing a new version leaves it behind as **Older version**. **Revoke** ends one early.
@@ -277,7 +277,7 @@ From then on, the web app shows the command to run instead of the approve button
 
 ### Approve from the command line
 
-You need an API token (from your profile, under **API tokens**) and your approver passkey on a hardware security key.
+You need an API token (from your profile, under **API Tokens**) and your approver passkey on a hardware security key.
 
 ```sh
 export HUXLEY_SERVER=https://huxley.example.com HUXLEY_TOKEN=…
@@ -545,9 +545,9 @@ Agents update through **The Update Framework** (TUF) with hybrid post-quantum ke
 
 **Rolling out.** Point the gateway at the repository with `agents.gateway.updates_dir` (in Docker Compose, the `agent-updates/` folder; in Helm, `agents.gateway.updates`; see [Turn the agent on](#turn-the-agent-on)). Devices ask every 6 hours, over their own connection, and fetch a release in 512 KiB pieces. They verify every signature and hash themselves; the gateway only chooses **which** release. Each provider sets its rollout under **Settings → Huxley Agent → Updates**, or with `GET` and `PUT /api/v1/agents/updates` (`agent:manage` to change it):
 
-- **Canary Devices (%)** (`canaryPercent`, default 10): a stable share of devices gets a new version first.
-- **Delay for Everyone Else (Hours)** (`delayHours`, default 24): everyone else waits this long after a version first appears, and until at least one of your devices reports running it.
-- **Pin to Version** (`pinnedVersion`): stay at or below this version.
+- **Canary devices (%)** (`canaryPercent`, default 10): a stable share of devices gets a new version first.
+- **Delay for everyone else (hours)** (`delayHours`, default 24): everyone else waits this long after a version first appears, and until at least one of your devices reports running it.
+- **Pin to version** (`pinnedVersion`): stay at or below this version.
 - **Pause Updates** (`paused`): nobody moves.
 
 The same card shows which agent versions your active devices run.

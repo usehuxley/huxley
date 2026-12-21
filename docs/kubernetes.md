@@ -23,7 +23,7 @@ This page explains how to run Huxley on Kubernetes with the Helm chart in [`depl
 | **Migrations** | A Job that runs before every install and upgrade |
 | **PgBouncer** | Optional: transaction pooling between Huxley and PostgreSQL |
 | **ClamAV** | Optional: malware scanning of uploads |
-| **Agent gateway** | Optional: where [Huxley agents](agents.md) on devices connect |
+| **Agent gateway** | Optional: where [Huxley Agents](agents.md) on devices connect |
 
 Every Huxley process is the same image with a different role. Pods run as non-root with a read-only root filesystem.
 
@@ -176,9 +176,9 @@ Set `clientIp.header` (for example `CF-Connecting-IP`), or `clientIp.proxyHops: 
 
 `customCss.staff` and `customCss.portal` hold stylesheets (the CSS itself, not a path) that the staff app and the portal load after their theme. The chart puts them in a ConfigMap and points the server at them. They're unsupported and limited to 256 KB each; see [Custom CSS](theming.md#custom-css).
 
-## The Huxley agent
+## The Huxley Agent
 
-`agents.enabled: true` turns the [Huxley agent](agents.md) on. The chart then runs the agent gateway as its own Deployment with its own database login (a post-install Job creates it), behind a TCP load balancer on port 8444. Set `agents.gateway.hosts` to the names devices use, and `agents.gateway.database.existingSecret` to a Secret with the login's password. To serve agent updates, set `agents.gateway.updates.enabled` and give the release repository's volume as `agents.gateway.updates.existingClaim` (a PersistentVolumeClaim) or `agents.gateway.updates.volume` (any volume source); it's mounted read-only. See [The Huxley agent](agents.md) for the rest.
+`agents.enabled: true` turns the [Huxley Agent](agents.md) on. The chart then runs the agent gateway as its own Deployment with its own database login (a post-install Job creates it), behind a TCP load balancer on port 8444. Set `agents.gateway.hosts` to the names devices use, and `agents.gateway.database.existingSecret` to a Secret with the login's password. To serve agent updates, set `agents.gateway.updates.enabled` and give the release repository's volume as `agents.gateway.updates.existingClaim` (a PersistentVolumeClaim) or `agents.gateway.updates.volume` (any volume source); it's mounted read-only. See [The Huxley Agent](agents.md) for the rest.
 
 ## Script runners
 

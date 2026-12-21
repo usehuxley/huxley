@@ -85,7 +85,7 @@
 <SidePanel
 	icon={Flag}
 	kicker="Finish"
-	title="What the workflow returns"
+	title="What the Workflow Returns"
 	description="Workflows that run this one read them as steps.<id>.output.<name>; a webhook that waits for the run answers with them."
 	label="Outputs"
 	onclose={() => editor.select(null)}

@@ -8,7 +8,7 @@ const password = process.env.E2E_PASSWORD;
 async function openOrg(page: Page, name: string) {
 	await page.goto('/settings/organizations');
 	await page.getByRole('link', { name, exact: true }).click();
-	await expect(page.getByRole('heading', { name: 'Organization settings' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Organization Settings' })).toBeVisible();
 }
 
 test.describe('organization settings', () => {

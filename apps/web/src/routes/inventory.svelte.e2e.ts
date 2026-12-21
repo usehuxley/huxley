@@ -76,7 +76,7 @@ test.describe('inventory', () => {
 		await openFromMenu(page, 'Inventory');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inventory');
 		await page.getByRole('button', { name: 'Stock a Product' }).click();
-		const stock = page.getByRole('dialog', { name: 'Stock a product' });
+		const stock = page.getByRole('dialog', { name: 'Stock a Product' });
 		await stock.getByLabel('Product').selectOption({ label: `SSD ${stamp} · SSD-${stamp}` });
 		await stock.getByRole('button', { name: 'Stock It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`SSD ${stamp}`);
@@ -92,7 +92,7 @@ test.describe('inventory', () => {
 		await expect(where).toContainText('10');
 
 		await where.getByRole('button', { name: 'Reorder Point' }).click();
-		const reorder = page.getByRole('dialog', { name: 'Reorder point' });
+		const reorder = page.getByRole('dialog', { name: 'Reorder Point' });
 		await reorder.getByLabel('Reorder when available falls to').fill('5');
 		await reorder.getByRole('button', { name: 'Save' }).click();
 		await expect(where).toContainText('5');
@@ -100,7 +100,7 @@ test.describe('inventory', () => {
 		// Used on a ticket.
 		await page.goto(`/tickets/${ticket.id}`);
 		await page.getByRole('button', { name: 'Add Part' }).click();
-		const add = page.getByRole('dialog', { name: 'Add a part' });
+		const add = page.getByRole('dialog', { name: 'Add a Part' });
 		await add
 			.getByLabel('Item')
 			.selectOption({ label: `SSD ${stamp} · SSD-${stamp} (10 available)` });
@@ -189,7 +189,7 @@ test.describe('inventory', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Purchasing');
 		await page.getByRole('main').getByRole('link', { name: 'Vendors' }).click();
 		await page.getByRole('button', { name: 'New Vendor' }).click();
-		const vendor = page.getByRole('dialog', { name: 'New vendor' });
+		const vendor = page.getByRole('dialog', { name: 'New Vendor' });
 		await vendor.getByLabel('Name').fill(`Ingram ${stamp}`);
 		await vendor.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ingram ${stamp}`);
@@ -214,7 +214,7 @@ test.describe('inventory', () => {
 
 		await openFromMenu(page, 'Purchasing');
 		await page.getByRole('button', { name: 'New Order' }).click();
-		const start = page.getByRole('dialog', { name: 'New purchase order' });
+		const start = page.getByRole('dialog', { name: 'New Purchase Order' });
 		await start.getByLabel('Vendor').selectOption({ label: `Ingram ${stamp}` });
 		await start.getByRole('button', { name: 'Start the Order' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Ingram ${stamp}`);
@@ -232,7 +232,7 @@ test.describe('inventory', () => {
 		await page.getByRole('button', { name: 'Submit' }).click();
 		await expect(page.getByText('Approved', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Mark Ordered' }).click();
-		const order = page.getByRole('dialog', { name: 'Mark ordered' });
+		const order = page.getByRole('dialog', { name: 'Mark Ordered' });
 		await order.getByLabel('Their order reference').fill(`SO-${stamp}`);
 		await order.getByRole('button', { name: 'Mark Ordered' }).click();
 		await expect(page.getByText('Ordered', { exact: true })).toBeVisible();
@@ -256,7 +256,7 @@ test.describe('inventory', () => {
 		await orders.getByRole('link', { name: new RegExp(`Ingram ${stamp}`) }).click();
 
 		await page.getByRole('button', { name: 'Receive' }).click();
-		const receive = page.getByRole('dialog', { name: 'Receive a delivery' });
+		const receive = page.getByRole('dialog', { name: 'Receive a Delivery' });
 		await receive.getByLabel('Quantity arrived').fill('5');
 		await receive.getByRole('button', { name: 'Receive' }).click();
 		await expect(page.getByText('Received', { exact: true })).toBeVisible();

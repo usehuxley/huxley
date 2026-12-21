@@ -20,7 +20,7 @@
 				{data.asset.name}
 			</a>
 		</p>
-		<h1 class="text-2xl font-semibold text-fg">Edit asset</h1>
+		<h1 class="text-2xl font-semibold text-fg">Edit Asset</h1>
 	</header>
 	{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 	<Card>

@@ -54,11 +54,11 @@
 		};
 </script>
 
-<PageTitle title="Canned responses · Settings" />
+<PageTitle title="Canned Responses · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card
-		title="Canned responses"
+		title="Canned Responses"
 		description="Replies and notes technicians insert on a ticket, filled in for the ticket and themselves."
 	>
 		{#snippet actions()}

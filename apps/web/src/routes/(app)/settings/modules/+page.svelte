@@ -50,7 +50,7 @@
 <section class="rounded-card border border-border bg-surface">
 	<header class="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3">
 		<Blocks size={18} class="text-fg-muted" />
-		<h2 class="text-sm font-semibold text-fg">Feature modules</h2>
+		<h2 class="text-sm font-semibold text-fg">Feature Modules</h2>
 		<p class="text-sm text-fg-muted">
 			The automation engine is always on. With no modules, Huxley runs as an automation engine only.
 			Turning a module off keeps its data.

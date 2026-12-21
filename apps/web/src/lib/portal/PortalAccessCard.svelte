@@ -40,7 +40,7 @@
 </script>
 
 <Card
-	title="Portal access"
+	title="Portal Access"
 	description="Whether this contact can sign in to the client portal, and what they see there."
 >
 	{#snippet actions()}

@@ -43,7 +43,7 @@ If no registry cards appear, your server has none set up. An administrator adds 
 ### From a file
 
 1. Go to **Settings → Packs** and choose the **Organization**.
-2. Under **Install a pack**, choose the **Pack file** (a `.hxpack`) and click **Review**.
+2. Under **Install a Pack**, choose the **Pack file** (a `.hxpack`) and click **Review**.
 3. Read the review and click **Install**.
 
 ### Read the review
@@ -91,11 +91,11 @@ An upgrade updates what the pack installed, in place. Your own work is protected
 
 ## Roll back a pack
 
-Huxley keeps the five most recent versions installed in each organization. Under **Installed here**, click **Roll Back to** an earlier version. You get the usual review, marked as older than the one installed, and **Roll Back** installs it.
+Huxley keeps the five most recent versions installed in each organization. Under **Installed Here**, click **Roll Back to** an earlier version. You get the usual review, marked as older than the one installed, and **Roll Back** installs it.
 
 ## Built-in packs
 
-These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-in packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
+These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-In Packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
 
 | Pack | What it does |
 |---|---|
@@ -146,7 +146,7 @@ On a server with no internet access, download the `.hxpack` from the registry's 
 To copy your own automation to another Huxley server, or share it:
 
 1. Go to **Settings → Packs** and choose the **Organization**.
-2. Under **Export a pack**, fill in the **Pack key** (`owner/name`, lowercase, such as `contoso/onboarding`), **Pack name**, **Version** (such as `1.0.0`), **Publisher** and **Description**.
+2. Under **Export a Pack**, fill in the **Pack key** (`owner/name`, lowercase, such as `contoso/onboarding`), **Pack name**, **Version** (such as `1.0.0`), **Publisher** and **Description**.
 3. Tick the items to include.
 4. Click **Download Pack**.
 

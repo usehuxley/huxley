@@ -133,7 +133,7 @@
 			{/if}
 		</Card>
 
-		<Card title="Service tiers" description="Tiers decide which standards apply to a client.">
+		<Card title="Service Tiers" description="Tiers decide which standards apply to a client.">
 			{#if data.tiers.length > 0}
 				<ul class="mb-3 divide-y divide-border text-sm" aria-label="Tiers">
 					{#each data.tiers as t (t.id)}
@@ -180,7 +180,7 @@
 {#if data.tiers.length > 0 && data.templates.length > 0}
 	<div class="mt-5">
 		<Card
-			title="Business review cadence"
+			title="Business Review Cadence"
 			description="How often each tier gets each kind of review, in months. The Business review cadence pack prepares them ahead of time."
 		>
 			<div class="overflow-x-auto">
@@ -246,7 +246,7 @@
 
 <div class="mt-5">
 	<Card
-		title="Hardware lifecycle"
+		title="Hardware Lifecycle"
 		description="When each kind of asset is due for replacement, and what a replacement costs. These feed clients' budgets and replacement recommendations."
 	>
 		<ul class="divide-y divide-border" aria-label="Lifecycle rules">
@@ -295,7 +295,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open={adding} title="Add a standard">
+<Dialog bind:open={adding} title="Add a Standard">
 	<form
 		id="standard-form"
 		method="POST"
