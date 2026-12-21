@@ -79,7 +79,9 @@ When items fall to their [reorder points](inventory.md#reorder-points), click **
 
 - It orders the reorder quantity, or enough to get back above the point.
 - It skips quantities already on open orders.
-- The vendor is the directory vendor whose name matches the product's **Vendor** in the [catalog](catalog.md). Items with no matching vendor are left out.
+- The vendor is the product's **Vendor** in the [catalog](catalog.md).
+
+Items that can't be ordered are listed in the message, with why: the item isn't from the catalog, its product has no vendor picked (or only an [unmatched vendor](catalog.md#unmatched-vendors)), or its vendor is turned off. Pick or turn on the vendor and reorder again, or order them yourself.
 
 Check the drafts, then submit them as usual.
 
@@ -107,7 +109,7 @@ To have every order approved by someone other than its submitter, set the thresh
 
 - `GET` and `POST /`; `GET`, `PUT` and `DELETE /{id}` (a draft only).
 - `POST /{id}/step` moves an order on (submit, approve, reject, order, close, cancel); `POST /{id}/receive` records a delivery; `GET /{id}/receipts` lists deliveries; `GET /{id}/pdf` downloads it.
-- `GET /suggestions` lists what's due for reordering, including items with no matching vendor; `POST /reorder` drafts the orders.
+- `GET /suggestions` lists what's due for reordering; an item that can't be ordered has no `vendorId` and says why in `noVendor`. `POST /reorder` drafts the orders: `{ "orders": [...], "noVendor": ["Toner at Main: no vendor picked"] }`.
 - `GET` and `PUT /settings` read and set the threshold and `submitterMayApprove`.
 
 **Events** for [workflows](workflows.md), for example to ask an approver in Teams, email the PDF to the vendor, or tell a technician their parts have arrived:

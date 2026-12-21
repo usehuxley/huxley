@@ -32,7 +32,7 @@ Type part of the name, or the start of the SKU, into **Search the catalog**. Nar
    - **Name** and **SKU**. The SKU must be unique within its organization (ignoring case) and may use letters, digits, dots, dashes, slashes and underscores.
    - **Kind**: **Product** (something physical you might stock), **Service** (work or a subscription) or **Bundle**.
    - **Organization**, if you keep catalogs for more than one.
-   - **Category**, **Vendor** and **Manufacturer part number** (all optional). The vendor is typed as text. When it matches the name of a vendor in the [vendors directory](vendors.md), low stock of the product is reordered from that vendor.
+   - **Category**, **Vendor** and **Manufacturer part number** (all optional). Pick the **Vendor** from your [vendors directory](vendors.md): **Reorder Low Stock** and **Order what's short** buy the product from that vendor. Picking one needs **see vendors** (`vendor:read`) too. If the vendor isn't listed, add it under **Business → Vendors** first.
    - **Unit**: what one of it is, such as `each`, `hour`, `month`, `user` or `device`.
    - **Cost** and **Price**, and the **Currency** (three letters, `USD` by default).
    - **Billing**: **One time**, **Monthly**, **Quarterly** or **Annual**.
@@ -40,6 +40,15 @@ Type part of the name, or the start of the SKU, into **Search the catalog**. Nar
 3. Click **Save**.
 
 A service priced per hour, such as *Engineer*, can be used as a **role** in a sales estimate. See [Sales and quoting](sales.md#scoping).
+
+### Unmatched vendors {#unmatched-vendors}
+
+Before vendors were picked from the directory, the vendor was typed as text. When Huxley moved to the directory, it linked each product to the vendor of the same name (ignoring capitals and spaces at either end) in its provider's directory. Text that matched no vendor was kept:
+
+- The list shows **Unmatched vendor:** and the old text under the product's name.
+- Opening the product shows **Unmatched vendor: … — pick one under Vendor**. Pick the vendor and click **Save**, or click **Dismiss** and **Save** to drop the old text without picking one.
+
+Until it has a vendor, a product isn't reordered or bought automatically. **Reorder Low Stock** and **Order what's short** list it instead, so it isn't missed.
 
 ## Make a bundle
 
@@ -65,7 +74,7 @@ Click an item in the list to edit it, then click **Save**.
 
 - Turn the catalog on under **Settings → Modules**, **Contracts**.
 - Give people who keep prices `catalog:manage`, and those who should see margins `cost:read` (the built-in **Sales** role has it).
-- Every change is in the audit log: `catalog_product.created`, `catalog_product.updated` (including cost, price and offered changes) and `catalog_product.deleted`.
+- Every change is in the audit log: `catalog_product.created`, `catalog_product.updated` (including cost, price, vendor and offered changes) and `catalog_product.deleted`.
 
 | Permission | What it allows |
 | --- | --- |
@@ -79,6 +88,7 @@ Click an item in the list to edit it, then click **Save**.
 
 **API** (`/api/v1/catalog/products`; see the [API reference](https://docs.usehuxley.io/api/reference/)):
 
-- `GET` lists items, filtered by `q` (words in the name, or the start of the SKU), `kind`, `category`, `active` and `orgId`.
+- `GET` lists items, filtered by `q` (words in the name, or the start of the SKU), `kind`, `category`, `active`, `orgId` and `vendorId`.
 - `POST` adds one: `{ "orgId", "product": { … } }`.
 - `GET`, `PUT` (with the `version` you read) and `DELETE` work on `/{id}`.
+- A product's vendor is `vendorId`, a vendor of the product's provider; responses add its `vendorName`. `unmatchedVendor` is read-only text from before vendors were linked. Setting `vendorId` clears it, and so does `"dismissUnmatchedVendor": true`. `PUT` replaces the vendor too, so send the `vendorId` you read to keep it.
