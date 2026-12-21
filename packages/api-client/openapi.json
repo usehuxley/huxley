@@ -62827,7 +62827,7 @@
 					},
 					"visibility": {
 						"type": ["string", "null"],
-						"description": "`internal` (the default), `clients` or `public`."
+						"description": "`internal` (the default) or `clients`."
 					}
 				},
 				"additionalProperties": false
@@ -63182,7 +63182,7 @@
 					},
 					"visibility": {
 						"type": "string",
-						"description": "`internal`, `clients` or `public`."
+						"description": "`internal` or `clients`."
 					}
 				}
 			},
@@ -68173,7 +68173,7 @@
 					},
 					{
 						"type": "object",
-						"required": ["permissions", "modules"],
+						"required": ["permissions", "modules", "quotes"],
 						"properties": {
 							"branding": {
 								"oneOf": [
@@ -68199,6 +68199,10 @@
 									"type": "string"
 								},
 								"description": "Portal permissions, e.g. `portal.ticket:read:company`."
+							},
+							"quotes": {
+								"type": "boolean",
+								"description": "Whether they have quotes to see: any sent to them, or for approvers\nand admins any sent to their company. Shows the portal's Quotes\npage to people who were sent a quote without `portal.quote:read`."
 							}
 						}
 					}

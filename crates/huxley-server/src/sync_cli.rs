@@ -1149,9 +1149,14 @@ async fn push_template(
     existing: Option<&Json>,
 ) -> anyhow::Result<Json> {
     let v = load(&item.main()?.file)?;
+    // `public` was merged into `clients`; older files may still say it.
+    let visibility = match v["visibility"].as_str() {
+        Some("public") => json!("clients"),
+        _ => v["visibility"].clone(),
+    };
     let fields = json!({
         "name": v["name"], "description": v["description"], "title": v["title"],
-        "body": v["body"], "visibility": v["visibility"], "tags": v["tags"],
+        "body": v["body"], "visibility": visibility, "tags": v["tags"],
     });
     if let Some(template) = existing {
         let id = template["id"].as_str().unwrap_or_default();

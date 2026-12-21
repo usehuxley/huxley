@@ -11,8 +11,7 @@
 
 	const VISIBILITY: Record<string, string> = {
 		internal: 'Internal',
-		clients: 'Clients',
-		public: 'Public'
+		clients: 'Clients'
 	};
 
 	const done: SubmitFunction =

@@ -45,8 +45,7 @@
 
 	const visibilities: Option[] = [
 		{ value: 'internal', label: 'Internal: technicians only' },
-		{ value: 'clients', label: "Clients: also the organization's portal contacts" },
-		{ value: 'public', label: 'Public: anyone on the portal' }
+		{ value: 'clients', label: "Clients: also the organization's portal contacts" }
 	];
 </script>
 

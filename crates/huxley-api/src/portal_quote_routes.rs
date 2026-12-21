@@ -20,7 +20,7 @@ pub fn routes() -> Router<AppState> {
         .route("/quotes/{id}/answer", post(answer))
 }
 
-fn viewer(authed: &PortalAuthed) -> Viewer {
+pub(crate) fn viewer(authed: &PortalAuthed) -> Viewer {
     Viewer {
         org_id: authed.principal.org_id,
         contact_id: authed.principal.contact_id,

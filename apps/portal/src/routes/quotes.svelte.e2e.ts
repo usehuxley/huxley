@@ -1,7 +1,7 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 
-// Full-stack (ADR-065): a client approver opens a quote in the portal,
+// Full-stack (ADR-065): a client user who was sent a quote opens it in the portal,
 // takes an option, signs and accepts it; staff see the signature and the
 // opportunity is won. Needs the service-desk preset, MAILPIT_URL and the
 // API's portal URL set to this preview server.
@@ -76,7 +76,7 @@ test.describe('quotes in the portal', () => {
 		);
 		await json(
 			owner.post(`/api/v1/contacts/${contact.id}/portal-access`, {
-				data: { role: 'client_approver' }
+				data: { role: 'client_user' }
 			})
 		);
 		const opp = await json<{ id: string }>(

@@ -23,9 +23,8 @@ Each article has a **Title**, its text, a **Category**, **Tags**, and **Who can 
 |---|---|
 | **Internal: technicians only** | Your staff only (the default) |
 | **Clients: also the organization's portal contacts** | Also shown in the portal's **Help Articles** |
-| **Public: anyone on the portal** | Also shown in the portal's **Help Articles** |
 
-In the portal, a contact sees published Clients and Public articles of their own company and of the organizations above it.
+In the portal, a contact sees published Clients articles of their own company and of the organizations above it. An article at your MSP marked Clients is shown to every client below it.
 
 ## Find an article
 

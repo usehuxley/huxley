@@ -63,8 +63,7 @@
 									? data.me.permissions.includes('portal.project:read') &&
 										data.me.modules.includes('projects')
 									: item.module === 'quotes'
-										? data.me.permissions.includes('portal.quote:read') &&
-											data.me.modules.includes('sales')
+										? data.me.quotes
 										: item.module === 'invoices'
 											? data.me.permissions.includes('portal.invoice:read') &&
 												data.me.modules.includes('billing')
