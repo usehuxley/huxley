@@ -63,7 +63,7 @@
     },
     "unsubscribe": {
       "action": "deleteSystemCallbacksById",
-      "with": { "id": "{{ subscription.id }}" }
+      "with": { "id": "{{ subscription.id | int }}" }
     }
   }
 }

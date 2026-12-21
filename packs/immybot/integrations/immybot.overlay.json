@@ -1,0 +1,14 @@
+{
+  "actions": {
+    "listComputers": {
+      "pagination": {
+        "style": "offset",
+        "param": "skip",
+        "limit_param": "take",
+        "page_size": 500,
+        "total": "count",
+        "items": "results"
+      }
+    }
+  }
+}

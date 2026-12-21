@@ -1145,6 +1145,29 @@ async fn integrations_are_packs_from_outside_the_binary() {
         added["overlay"]["actions"]["listUsers"]["pagination"].is_object(),
         "{added}"
     );
+
+    // The ConnectWise Manage pack: its events and paging come with it.
+    let (status, review) = s.upload(&s.owner, published("cwmanage")).await;
+    assert_eq!(status, StatusCode::CREATED, "{review}");
+    let version = review["version"].as_str().unwrap().to_owned();
+    let (status, installed) = s.install(&s.owner, &review, &version).await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let id = installed["items"]["integrations"]["cwmanage"]
+        .as_str()
+        .unwrap();
+    let (_, added) = s.get(&format!("/api/v1/integrations/{id}")).await;
+    assert_eq!(
+        added["overlay"]["events"]["subscription"]["subscribe"]["action"], "postSystemCallbacks",
+        "{added}"
+    );
+    assert!(
+        added["overlay"]["actions"]["getServiceTickets"]["pagination"].is_object(),
+        "{added}"
+    );
+    assert!(
+        installed["items"]["workflows"]["cwmanage-sync-configurations"].is_string(),
+        "{installed}"
+    );
 }
 
 /// One of the packs Huxley publishes (`packs/<name>` at the repository

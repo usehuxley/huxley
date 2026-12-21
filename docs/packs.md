@@ -149,6 +149,7 @@ Integrations don't ship inside Huxley. Huxley publishes them as packs in the com
 - `huxley/msgraph`: Microsoft Graph, for Microsoft 365, Entra ID and Intune. Mailbox polling, calendar sync and the Microsoft 365 compliance tests use it.
 - `huxley/slack`: Slack.
 - `huxley/cwautomate`: ConnectWise Automate (see [ConnectWise Automate](cwautomate.md)).
+- `huxley/cwmanage`: ConnectWise Manage, also called ConnectWise PSA (see [ConnectWise Manage](cwmanage.md)).
 - `huxley/immybot`: ImmyBot (see [ImmyBot](immybot.md)).
 - `huxley/quickbooks` and `huxley/xero`: accounting sync (see [QuickBooks Online](quickbooks.md) and [Xero](xero.md)).
 

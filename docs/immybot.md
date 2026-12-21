@@ -15,7 +15,7 @@ The ImmyBot pack connects Huxley to your ImmyBot instance. It keeps ImmyBot's co
 The **ImmyBot** pack (`huxley/immybot`) is published by Huxley in the community [pack registry](packs.md#integration-packs). It brings:
 
 - **The `immybot` integration**, for tenants, computers and maintenance sessions.
-- **The *Sync ImmyBot computers* workflow** and the **ImmyBot computers** dataset. Every hour, the workflow reads every computer from ImmyBot into the dataset and runs your asset mappings on it.
+- **The *Sync ImmyBot computers* workflow** and the **ImmyBot computers** dataset. Every hour, the workflow reads every computer from ImmyBot into the dataset, 500 at a time, and runs your asset mappings on it.
 - **The *Run ImmyBot maintenance on a computer* workflow.** It starts a maintenance session on a computer, waits up to 30 minutes, and, given a ticket, adds the outcome and the session's last log lines to it as an internal note.
 
 ## Set it up
@@ -74,7 +74,9 @@ If the computer already has a session running, the workflow follows that one ins
 
 ## Technical details
 
-**Actions:** `listTenants`; `listComputers` (pages with `skip` and `take`; `filter`, `tenantId`); `getComputer`, `isComputerOnline`, `reinventoryComputer`; `runMaintenance` (start sessions on computers or whole tenants); `getSession`, `getSessionLogs`, `cancelSession`; `latestActionsForComputer`.
+**Actions:** `listTenants`; `listComputers` (`filter`, `tenantId`; pages by `skip` and `take`, 500 a page, until ImmyBot's `count`, so `all_pages` and **Each page** follow them, see [Paging](workflows.md#paging)); `getComputer`, `isComputerOnline`, `reinventoryComputer`; `runMaintenance` (start sessions on computers or whole tenants); `getSession`, `getSessionLogs`, `cancelSession`; `latestActionsForComputer`.
+
+**The sync** pages through `listComputers` with an **Each page** block (pack version 1.2.0 and later), so only one page is held at a time however many computers there are.
 
 **Dataset columns:** `id`, `name`, `tenant_id`, `tenant_name`, `online`, `onboarding`, `os`, `manufacturer`, `model`, `serial`, `domain`, `ip`, `last_user`, `primary_user_email`, `pending_reboot` and `os_end_of_life`.
 
