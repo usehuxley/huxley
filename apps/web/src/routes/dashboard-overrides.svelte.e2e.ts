@@ -70,7 +70,9 @@ test.describe('built-in dashboard overrides', () => {
 
 		// The client sees its version by key; everyone else sees the built-in.
 		await page.goto(`/dashboards/clients?org=${clientId}`);
-		await expect(page.getByText(`Own ${stamp}'s own version of a built-in dashboard`)).toBeVisible();
+		await expect(
+			page.getByText(`Own ${stamp}'s own version of a built-in dashboard`)
+		).toBeVisible();
 		await expect(page.getByRole('region', { name: 'Open tickets by client' })).toBeVisible();
 		await expect(page.getByRole('region', { name: 'Hours by client' })).toHaveCount(0);
 		await page.goto('/dashboards/clients');
