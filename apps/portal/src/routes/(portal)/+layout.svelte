@@ -14,6 +14,7 @@
 		Receipt,
 		ScrollText,
 		ShieldCheck,
+		FilePenLine,
 		FolderKanban,
 		House,
 		Presentation,
@@ -43,6 +44,7 @@
 			{ href: '/dashboards', label: 'Reports', icon: ChartColumn, module: 'dashboards' },
 			{ href: '/projects', label: 'Projects', icon: FolderKanban, module: 'projects' },
 			{ href: '/quotes', label: 'Quotes', icon: FileText, module: 'quotes' },
+			{ href: '/documents', label: 'Documents to Sign', icon: FilePenLine, module: 'signing' },
 			{ href: '/invoices', label: 'Invoices', icon: Receipt, module: 'invoices' },
 			{ href: '/compliance', label: 'Compliance', icon: ShieldCheck, module: 'compliance' },
 			{ href: '/plan', label: 'Technology Plan', icon: MapIcon, module: 'plan' },
@@ -63,8 +65,7 @@
 									? data.me.permissions.includes('portal.project:read') &&
 										data.me.modules.includes('projects')
 									: item.module === 'quotes'
-										? data.me.permissions.includes('portal.quote:read') &&
-											data.me.modules.includes('sales')
+										? data.me.quotes
 										: item.module === 'invoices'
 											? data.me.permissions.includes('portal.invoice:read') &&
 												data.me.modules.includes('billing')

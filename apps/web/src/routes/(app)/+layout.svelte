@@ -250,6 +250,7 @@
 					'/purchasing',
 					'/billing',
 					'/expenses',
+					'/signing',
 					'/people',
 					'/timesheets'
 				],
@@ -263,6 +264,14 @@
 								'/expenses',
 								'Expenses'
 							)
+						]
+					},
+					{
+						label: 'Documents',
+						items: [
+							...item(on('signing') && can('sign:read'), '/signing', 'Signing'),
+							...item(on('signing') && can('sign:read'), '/signing/templates', 'Signing Templates'),
+							...item(on('signing'), '/signing/mine', 'My Signatures')
 						]
 					},
 					{

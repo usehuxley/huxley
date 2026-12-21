@@ -68,7 +68,8 @@ export const load: PageServerLoad = async (event) => {
 			value: v.id,
 			label: `Version ${v.number}`
 		})),
-		canWrite: user.grantedPermissions.includes('sales:write')
+		canWrite: user.grantedPermissions.includes('sales:write'),
+		canSign: user.activeModules.includes('signing') && user.grantedPermissions.includes('sign:send')
 	};
 };
 
@@ -200,6 +201,22 @@ export const actions: Actions = {
 			});
 		}
 		return { decided: data.status };
+	},
+	signature: async (event) => {
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/sign/from-quote/{id}', {
+			params: { path: { id: event.params.id } }
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not start an envelope.'),
+				errors: {}
+			});
+		}
+		redirect(303, `/signing/${data.id}`);
 	},
 	delete: async (event) => {
 		const { response, error: problem } = await api(event).DELETE('/api/v1/quotes/{id}', {

@@ -402,6 +402,31 @@ fn require_public_url(config: &Config, roles: &BTreeSet<Role>) -> anyhow::Result
 
 /// The instance's email, as saved in Settings (ADR-121): loaded now, then
 /// kept up to date when it's changed in this or another process.
+/// Document signing: expiry, reminders and sealing retries. Safe with
+/// several workers: each step claims its rows.
+fn spawn_sign_sweeper(
+    tasks: &mut Tasks,
+    config: &Config,
+    db: &huxley_db::sqlx::PgPool,
+    crypto: &huxley_crypto::Crypto,
+    storage: &huxley_storage::Storage,
+    mailer: &huxley_email::Mailer,
+    shutdown: &CancellationToken,
+) {
+    let sweeper = huxley_sign::sweep::Sweeper {
+        db: db.clone(),
+        storage: storage.clone(),
+        crypto: crypto.clone(),
+        mailer: mailer.clone(),
+        portal_url: config.http.api.portal_public_url.clone(),
+    };
+    let stop = shutdown.clone();
+    tasks.spawn(async move {
+        huxley_sign::sweep::run(sweeper, stop).await;
+        Ok(())
+    });
+}
+
 async fn start_mailer(
     config: &Config,
     db: &huxley_db::sqlx::PgPool,
@@ -491,6 +516,9 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
                     .await;
                     Ok(())
                 });
+                spawn_sign_sweeper(
+                    &mut tasks, &config, &db, &crypto, &storage, &mailer, &shutdown,
+                );
                 // Workflow runs: any number of worker processes share the queue.
                 let engine =
                     huxley_engine::Engine::with_config(db.clone(), crypto.clone(), &config.engine)

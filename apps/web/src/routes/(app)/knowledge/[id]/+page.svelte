@@ -45,8 +45,7 @@
 	};
 	const VISIBILITY: Record<string, string> = {
 		internal: 'Internal',
-		clients: "Clients' portal contacts",
-		public: 'Public on the portal'
+		clients: "Clients' portal contacts"
 	};
 </script>
 

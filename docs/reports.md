@@ -120,7 +120,7 @@ A report is a YAML (or JSON) document. Its spec has:
 - **page**: `size` (`a4`, `letter` or `legal`), `orientation` (`portrait` or `landscape`) and `margin` in points (default 40, about 14 mm).
 - **parameters**: values given when it's rendered, such as the period.
 - **data**: analytics queries by name (see [query specs](analytics.md#ask-a-question-with-the-api)).
-- **record**: for a record's PDF, the kind of record (`invoice`, `quote`, `purchase_order`, `business_review` or `ticket`).
+- **record**: for a record's PDF, the kind of record (`invoice`, `quote`, `purchase_order`, `business_review`, `ticket` or `agreement`).
 - **blocks** (what the designer edits), or a hand-written **template** (code mode).
 
 ```yaml

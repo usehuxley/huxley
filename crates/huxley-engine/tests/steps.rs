@@ -495,6 +495,130 @@ async fn notify_reaches_users_teams_and_roles() {
     assert_eq!(error.unwrap()["kind"], "definition");
 }
 
+/// A user with an email of their own, for notification tests.
+async fn test_user(h: &Harness, name: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Test')")
+        .bind(id)
+        .bind(format!("{name}-{}@example.com", id.simple()))
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    id
+}
+
+/// An organization under `parent`.
+async fn child_org(h: &Harness, parent: Uuid, kind: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO organizations (id, parent_id, kind, name, path) VALUES ($1, $2, $3::org_kind, $4, '')",
+    )
+    .bind(id)
+    .bind(parent)
+    .bind(kind)
+    .bind(unique(kind))
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn notify_reaches_the_account_team_or_falls_back() {
+    let Some(h) = harness(1 << 20).await else {
+        return;
+    };
+    let client = child_org(&h, h.org, "client").await;
+    let department = child_org(&h, client, "client").await;
+    let (ann, msp_am, admin) = (
+        test_user(&h, "ann").await,
+        test_user(&h, "msp-am").await,
+        test_user(&h, "admin").await,
+    );
+    // A role of this test's own (roles are one list for the instance). Ann
+    // is the client's account manager; someone else holds it at the MSP.
+    let role = unique("Account Manager");
+    let role_id = Uuid::now_v7();
+    sqlx::query("INSERT INTO crm_team_roles (id, name) VALUES ($1, $2)")
+        .bind(role_id)
+        .bind(&role)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    for (org, user) in [(client, ann), (h.org, msp_am)] {
+        sqlx::query(
+            "INSERT INTO crm_account_team (id, org_id, user_id, role_id) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(org)
+        .bind(user)
+        .bind(role_id)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    }
+    // Each run's notification has a title of its own.
+    let tell = |to: &str, title: &str| {
+        format!(
+            "  steps:\n    - id: tell\n      type: core.notify\n      with: {{ to: \"account_team:{to}\", fallback: \"user:{admin}\", title: {title} }}\n"
+        )
+    };
+    let told = async |run: Uuid, title: &str| -> (Json, Vec<Uuid>) {
+        let output: Json = sqlx::query_scalar(
+            "SELECT output FROM step_runs WHERE run_id = $1 AND step_key = 'tell'",
+        )
+        .bind(run)
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+        let users: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM notifications WHERE user_id = ANY($1) AND title = $2",
+        )
+        .bind(vec![ann, msp_am, admin])
+        .bind(title)
+        .fetch_all(&h.pools.owner)
+        .await
+        .unwrap();
+        (output, users)
+    };
+
+    // A run at a department under the client reaches the client's account
+    // manager (the nearest team with the role, matched whatever the case),
+    // not the MSP's.
+    let (run, status, _, error) = h
+        .run_in(department, &tell(&role.to_uppercase(), "First"), json!({}))
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let (output, users) = told(run, "First").await;
+    assert_eq!(output["fallback"], false);
+    assert_eq!(users, [ann]);
+
+    // A client without anyone in the role: the fallback is told instead.
+    let other = child_org(&h, h.org, "client").await;
+    let nobody = format!("{role} Deputy");
+    sqlx::query("INSERT INTO crm_team_roles (id, name) VALUES ($1, $2)")
+        .bind(Uuid::now_v7())
+        .bind(&nobody)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    let (run, status, _, error) = h.run_in(other, &tell(&nobody, "Second"), json!({})).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let (output, users) = told(run, "Second").await;
+    assert_eq!(
+        (output["fallback"].clone(), output["sent"].clone()),
+        (json!(true), json!(1))
+    );
+    assert_eq!(users, [admin]);
+
+    // `account_team:` needs a role name.
+    let (_, status, _, error) = h
+        .run("  steps:\n    - { id: tell, type: core.notify, with: { to: \"account_team:\", title: x } }\n")
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(error.unwrap()["kind"], "definition");
+}
+
 #[tokio::test]
 async fn variables_and_secrets_reach_steps_but_not_the_record() {
     let Some(h) = harness(1 << 20).await else {

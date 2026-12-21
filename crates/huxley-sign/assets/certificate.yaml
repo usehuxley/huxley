@@ -1,0 +1,57 @@
+# The certificate of completion appended to signed documents (ADR-136).
+page: { size: a4, orientation: portrait }
+blocks:
+  - type: footer
+    blocks:
+      - type: columns
+        columns:
+          - blocks:
+              - { type: text, text: "Certificate of completion · envelope {{ e.id }}", style: { size: 7, color: "#666666" } }
+          - blocks:
+              - { type: page_number, style: { align: right, size: 8, color: "#666666" } }
+  - type: heading
+    text: Certificate of Completion
+    style: { size: 18 }
+  - type: text
+    text: "{{ e.title }}"
+    style: { size: 12, bold: true }
+  - type: table
+    header: false
+    source: e.facts
+    columns:
+      - { label: "", value: "{{ row[0] }}", width: 1 }
+      - { label: "", value: "{{ row[1] }}", width: 3 }
+  - type: heading
+    level: 2
+    text: Signers and Recipients
+  - type: section
+    repeat: recipients
+    as: r
+    blocks:
+      - type: columns
+        columns:
+          - blocks:
+              - { type: text, text: "{{ r.name }}", style: { bold: true } }
+              - { type: text, text: "{{ r.email }} · {{ r.kindLabel }} · {{ r.roleLabel }}", style: { size: 8, color: "#444444" } }
+              - { type: image, src: "{{ r.signature }}", height: 36, optional: true }
+          - blocks:
+              - type: table
+                header: false
+                source: r.facts
+                columns:
+                  - { label: "", value: "{{ row[0] }}", width: 1 }
+                  - { label: "", value: "{{ row[1] }}", width: 2 }
+  - type: heading
+    level: 2
+    text: Audit Trail
+  - type: text
+    text: "Each event is hashed with the one before it (SHA-256). The last hash, {{ e.trailHead }}, is also recorded in the sender's audit log."
+    style: { size: 8, color: "#444444" }
+  - type: table
+    source: events
+    columns:
+      - { label: "#", value: "{{ row.seq }}" }
+      - { label: Time (UTC), value: "{{ row.at }}", width: 2 }
+      - { label: Event, value: "{{ row.kind }}", width: 2 }
+      - { label: By, value: "{{ row.who }}", width: 2 }
+      - { label: From, value: "{{ row.ip }}", width: 2 }

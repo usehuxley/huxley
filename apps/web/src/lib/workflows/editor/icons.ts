@@ -1,5 +1,6 @@
 import {
 	ListChecks,
+	FilePenLine,
 	Boxes,
 	Bell,
 	Braces,
@@ -101,6 +102,9 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.advisory.record_check': ListChecks,
 	'core.advisory.reviews_due': CalendarClock,
 	'core.sales.log_email': ListChecks,
+	'core.sign.send': FilePenLine,
+	'core.sign.void': FilePenLine,
+	'core.sign.get': FilePenLine,
 	'core.scope.context': ListChecks,
 	'core.scope.write': ListChecks,
 	'core.project.status': ListChecks,

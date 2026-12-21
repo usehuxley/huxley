@@ -53,7 +53,18 @@ export const load: PageServerLoad = async (event) => {
 			? api(event).GET('/api/v1/dashboard-audiences')
 			: Promise.resolve({ data: undefined })
 	]);
+	const allOrgs = orgs.data ?? [];
+	// A built-in dashboard can be customized for an organization below the
+	// root (sc-170): the root changes the built-in itself.
+	const canCustomize =
+		!!dashboard.builtinKey && user.grantedPermissions.includes('dashboard:manage');
 	return {
+		canCustomize,
+		customizeOrgs: canCustomize
+			? allOrgs
+					.filter((o) => o.parentId && !dashboard.overrides.some((v) => v.orgId === o.id))
+					.map((o) => ({ value: o.id, label: o.name }))
+			: [],
 		submissions: submissions.data ?? [],
 		audiences: audiences.data ?? { teams: [], roles: [] },
 		canSubmit: dashboard.ownerUserId === user.id,
@@ -64,12 +75,33 @@ export const load: PageServerLoad = async (event) => {
 		orgId,
 		cells,
 		version: version && version !== dashboard.currentVersion ? version : null,
-		orgs: (orgs.data ?? []).map((o) => ({ value: o.id, label: o.name })),
+		orgs: allOrgs.map((o) => ({ value: o.id, label: o.name })),
 		canEdit
 	};
 };
 
 export const actions: Actions = {
+	// Customize for an Organization: its own version of a built-in
+	// dashboard, opened in the designer.
+	customize: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		if (!orgId) return fail(400, { customize: 'Pick an organization.' });
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/dashboards/{id}/overrides', {
+			params: { path: { id: event.params.id } },
+			body: { orgId }
+		});
+		if (!data) {
+			return fail(response.status, {
+				customize: problemMessage(problem, 'Could not customize it.')
+			});
+		}
+		redirect(303, `/dashboards/${data.id}/edit`);
+	},
 	copy: async (event) => {
 		const { data: dashboard } = await api(event).GET('/api/v1/dashboards/{id}', {
 			params: { path: { id: event.params.id } }
@@ -140,7 +172,9 @@ export const actions: Actions = {
 								id: 'send',
 								type: 'core.report.send',
 								with: {
-									dashboard_id: dashboard.id,
+									// A built-in by its key: each run sends the version
+									// its organization sees (sc-170).
+									dashboard_id: dashboard.builtinKey ?? dashboard.id,
 									format: formString(form, 'format') || 'pdf',
 									to: formString(form, 'to')
 								}

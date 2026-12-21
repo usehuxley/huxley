@@ -73,6 +73,8 @@ pub mod kinds {
     pub const DEV_MENTIONED: &str = "dev.mentioned";
     pub const UPDATE_AVAILABLE: &str = "system.update_available";
     pub const ANNOUNCEMENT: &str = "announcement.message";
+    pub const ENVELOPE_FINISHED: &str = "envelope.finished";
+    pub const ENVELOPE_TO_SIGN: &str = "envelope.to_sign";
 
     pub const ALL: &[Kind] = &[
         Kind {
@@ -210,6 +212,22 @@ pub mod kinds {
             email: true,
             mandatory: false,
             module: Some("sales"),
+        },
+        Kind {
+            key: ENVELOPE_FINISHED,
+            description: "A document you sent for signature was signed by everyone, declined or expired",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: Some("signing"),
+        },
+        Kind {
+            key: ENVELOPE_TO_SIGN,
+            description: "A document is waiting for your signature",
+            in_app: true,
+            email: false,
+            mandatory: false,
+            module: Some("signing"),
         },
         Kind {
             key: INVOICE_MENTIONED,

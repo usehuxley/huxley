@@ -648,6 +648,15 @@ pub enum Step {
     /// Log an email on the contacts and leads it's to or from (the `sales` module).
     #[serde(rename = "core.sales.log_email")]
     SalesLogEmail(SalesLogEmailStep),
+    /// Send a document for signature from a template (the `signing` module).
+    #[serde(rename = "core.sign.send")]
+    SignSend(SignSendStep),
+    /// Void an envelope that's out for signature (the `signing` module).
+    #[serde(rename = "core.sign.void")]
+    SignVoid(SignVoidStep),
+    /// An envelope's status and recipients (the `signing` module).
+    #[serde(rename = "core.sign.get")]
+    SignGet(SignGetStep),
     /// Gather a scope's discovery for drafting (the `sales` module).
     #[serde(rename = "core.scope.context")]
     ScopeContext(ScopeContextStep),
@@ -1221,6 +1230,21 @@ step!(AdvisoryReviewsDueStep {
     pub reviews: AdvisoryReviewsDue,
 });
 
+step!(SignSendStep {
+    #[serde(rename = "with")]
+    pub send: SignSend,
+});
+
+step!(SignVoidStep {
+    #[serde(rename = "with")]
+    pub void: SignVoid,
+});
+
+step!(SignGetStep {
+    #[serde(rename = "with")]
+    pub get: SignGet,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1411,6 +1435,9 @@ impl Step {
             AdvisoryRecordCheck,
             AdvisoryReviewsDue,
             SalesLogEmail,
+            SignSend,
+            SignVoid,
+            SignGet,
             ScopeContext,
             ScopeWrite,
             ScopeEstimateContext,
@@ -1509,6 +1536,9 @@ impl Step {
             Self::AdvisoryRecordCheck(_) => "core.advisory.record_check",
             Self::AdvisoryReviewsDue(_) => "core.advisory.reviews_due",
             Self::SalesLogEmail(_) => "core.sales.log_email",
+            Self::SignSend(_) => "core.sign.send",
+            Self::SignVoid(_) => "core.sign.void",
+            Self::SignGet(_) => "core.sign.get",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
             Self::ScopeEstimateContext(_) => "core.scope.estimate_context",
@@ -2228,7 +2258,7 @@ pub struct ReportSend {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dashboard_id: Option<Value>,
     /// A report's key, or a record kind (`invoice`, `quote`,
-    /// `purchase_order`, `business_review`, `ticket`) for its PDF.
+    /// `purchase_order`, `business_review`, `ticket`, `agreement`) for its PDF.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<Value>,
     /// For a record report: the record (at the run's organization or below).
@@ -2509,6 +2539,54 @@ pub struct AdvisoryRecordCheck {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdvisoryReviewsDue {}
+
+/// Sends a document for signature (`core.sign.send`) from a template:
+/// `template_id`, the `org_id` it's for (default the run's organization;
+/// it must be the run's organization or below), and `roles`, a map of the
+/// template's role keys to who takes each: `{ user_id }` (staff),
+/// `{ contact_id }`, or `{ name, email }`. Optionally a `title`, a
+/// `message`, `require_code` (true or false), `expires_in_days`, and
+/// `send` (default true; false leaves a draft). Output: the envelope
+/// (`id`, `status`, `recipients`...). Then `envelope.completed` and the
+/// other `envelope.*` events follow it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignSend {
+    pub template_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    pub roles: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_code: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send: Option<Value>,
+}
+
+/// Voids an envelope out for signature (`core.sign.void`): `envelope_id`
+/// and a `reason` (signers still due to sign are told it). Output: the
+/// envelope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignVoid {
+    pub envelope_id: Value,
+    pub reason: Value,
+}
+
+/// An envelope (`core.sign.get`) in the run's organization or below:
+/// `envelope_id`. Output: the envelope, with its `status` (`draft`,
+/// `sent`, `completed`, `declined`, `voided`, `expired`), recipients and
+/// their statuses, and `final_sha256` once sealed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignGet {
+    pub envelope_id: Value,
+}
 
 /// Vendor reminders (`core.grc.vendor_reviews`), in the run's organization
 /// and below: active vendors whose review is due within `days` (default
@@ -2950,8 +3028,13 @@ pub struct Announcement {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Notification {
-    /// Who: `user:<id>`, `team:<id>`, `role:<key>`, or a list of those.
+    /// Who: `user:<id>`, `team:<id>`, `role:<key>`, `account_team:<role
+    /// name>` (the client's account team in that role), or a list of those.
     pub to: Value,
+    /// Who to notify instead when `to` finds no one, e.g. `role:admin` for
+    /// a client without an account manager. The same forms as `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Value>,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,

@@ -15,7 +15,7 @@ Huxley gives each client company a health score from 0 to 100 every day, with th
 1. Go to **Settings → Packs** and install the built-in **Client health** pack.
 2. Switch on the triggers of its two workflows:
    - **Score client health** scores every client each morning at 06:00. You can also run it by hand.
-   - **Tell account managers about a declining client** notifies your administrators when a client's score drops 10 points or more in a week.
+   - **Tell account managers about a declining client** notifies the client's account managers when its score drops 10 points or more in a week: the people in the **Account Manager** role on its [account team](crm.md#account-teams). If the client has none, it notifies your administrators instead.
 
 Scores appear from the next run onward.
 
@@ -66,14 +66,14 @@ Sentiment is the tone of what a client writes to you: annoyed, neutral or please
 
 - **What's judged:** every client message: tickets raised by clients, and their public replies by email or in the portal. Each gets a score from −2 (very negative) to 2 (very positive) and a one-line reason.
 - **Where you see it:** the ticket page's **Sentiment** card lists each judged message. The client's health score uses the average over 30 days.
-- **Falling sentiment:** when a client's last 30 days average 0.75 or more below the 60 days before (with at least 3 messages in each), the pack's *Tell account managers when a client's tone turns negative* workflow notifies your administrators, with the most negative recent messages. A client is flagged at most once a week.
+- **Falling sentiment:** when a client's last 30 days average 0.75 or more below the 60 days before (with at least 3 messages in each), the pack's *Tell account managers when a client's tone turns negative* workflow notifies the client's account managers (or, without one, your administrators), with the most negative recent messages. A client is flagged at most once a week.
 - **Changing how it judges:** the *Judge the tone of client messages* workflow holds the prompt and rubric, so you can change them. Each AI call is in the AI log.
 
 <Screenshot alt="A ticket page's Sentiment card listing three client messages, each with a score from -2 to 2 and a one-line reason" />
 
 ## Act on a declining client
 
-When a client's score drops, or their sentiment falls, Huxley raises an event. The built-in packs notify your administrators, but you can change those workflows to do more: open a task for the account manager, schedule a call, or post to a Teams channel. See [Workflows](workflows.md).
+When a client's score drops, or their sentiment falls, Huxley raises an event. The built-in packs notify the client's account managers (or your administrators when it has none), but you can change those workflows to do more: open a task for the account manager, schedule a call, or post to a Teams channel. See [Workflows](workflows.md).
 
 ## Technical details
 

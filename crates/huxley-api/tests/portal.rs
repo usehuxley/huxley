@@ -807,7 +807,7 @@ async fn contacts_read_published_articles_meant_for_clients() {
     let shared = article(s.root, "Reset your password", "clients", true).await;
     article(s.root, "Internal runbook password", "internal", true).await;
     article(s.root, "Draft password guide", "clients", false).await;
-    let globex = article(s.globex, "Globex VPN password", "public", true).await;
+    let globex = article(s.globex, "Globex VPN password", "clients", true).await;
 
     let (ada, _) = s.portal_user(s.acme, "Ada", "client_user").await;
     let (_, me, _) = s.call(&ada, "GET", "/api/portal/v1/me", Value::Null).await;
@@ -1839,6 +1839,18 @@ async fn sentiment_shows(s: &Setup, ticket: Uuid) {
 const DOT_PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 impl Setup {
+    /// Whether each portal user has the Quotes page (`me.quotes`).
+    async fn has_quotes(&self, who: &[&str]) -> Vec<bool> {
+        let mut out = Vec::new();
+        for cookie in who {
+            let (_, me, _) = self
+                .call(cookie, "GET", "/api/portal/v1/me", Value::Null)
+                .await;
+            out.push(me["quotes"].as_bool().unwrap());
+        }
+        out
+    }
+
     /// A quote for `org`, sent: its id.
     async fn sent_quote(&self, org: Uuid, title: &str, contact: Option<&str>) -> String {
         let (status, q, _) = self
@@ -1883,11 +1895,16 @@ async fn clients_sign_quotes_in_the_portal() {
     tx.commit().await.unwrap();
     let (ada, ada_contact) = s.portal_user(s.acme, "Ada", "client_user").await;
     let (bob, _) = s.portal_user(s.acme, "Bob", "client_approver").await;
+    let (cy, _) = s.portal_user(s.acme, "Cy", "client_user").await;
+    // Approvers always have the Quotes page; others once they're sent one.
+    assert_eq!(s.has_quotes(&[&bob, &ada]).await, [true, false]);
     let hers = s
         .sent_quote(s.acme, "Laptops for Ada", Some(&ada_contact))
         .await;
     let company = s.sent_quote(s.acme, "Printers", None).await;
     let other = s.sent_quote(s.globex, "Not yours", None).await;
+    // Cy has none: the company's quotes aren't addressed to Cy.
+    assert_eq!(s.has_quotes(&[&ada, &cy]).await, [true, false]);
 
     // Ada sees what's addressed to her, without costs; Bob sees the company's.
     let (_, mine, _) = s

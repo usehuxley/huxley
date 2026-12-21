@@ -77,10 +77,11 @@ export const load: PageServerLoad = async (event) => {
 			reports: here(reports.data),
 			reportBlocks: here(reportBlocks.data),
 			widgets: here(widgets.data),
-			// Shared dashboards only: personal ones stay out of packs.
+			// Shared dashboards only: personal ones and built-in ones (and
+			// organizations' own versions of those) stay out of packs.
 			dashboards: here(
 				(dashboards.data ?? [])
-					.filter((d) => !d.builtin && !d.ownerUserId && d.orgId && d.key)
+					.filter((d) => !d.builtinKey && !d.ownerUserId && d.orgId && d.key)
 					.map((d) => ({ id: d.id, key: d.key!, name: d.name, orgId: d.orgId! }))
 			),
 			kbTemplates: here(kbTemplates.data),

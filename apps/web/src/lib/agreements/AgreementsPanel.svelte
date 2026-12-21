@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { Plus, Trash2 } from '@lucide/svelte';
+	import { FilePenLine, Plus, Trash2 } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -32,6 +32,8 @@
 		products: Product[];
 		slaPolicies: { id: string; name: string }[];
 		canManage: boolean;
+		/** Can send documents for signature here. */
+		canSign?: boolean;
 		errors: Record<string, string>;
 		/** On a provider's page: its own agreements, which reach its clients too. */
 		provider?: boolean;
@@ -44,6 +46,7 @@
 		products,
 		slaPolicies,
 		canManage,
+		canSign = false,
 		errors,
 		provider = false
 	}: Props = $props();
@@ -253,9 +256,19 @@
 								{STATUS.find((s) => s.value === a.status)?.label}
 							</Badge>
 						</div>
-						<span class="text-xs text-fg-muted">
-							{a.startsOn} – {a.endsOn ?? 'ongoing'}{a.autoRenew ? ' · renews' : ''}
-						</span>
+						<div class="flex items-center gap-2">
+							<span class="text-xs text-fg-muted">
+								{a.startsOn} – {a.endsOn ?? 'ongoing'}{a.autoRenew ? ' · renews' : ''}
+							</span>
+							{#if canSign && a.status !== 'cancelled'}
+								<form method="POST" action="?tab=agreements&/agreementSign" use:enhance>
+									<input type="hidden" name="agreementId" value={a.id} />
+									<Button size="sm" variant="ghost" type="submit">
+										<FilePenLine size={14} /> Send for Signature
+									</Button>
+								</form>
+							{/if}
+						</div>
 					</div>
 					<p class="text-sm text-fg-muted">{coverage(a)}</p>
 					{#if a.slaPolicyName}
