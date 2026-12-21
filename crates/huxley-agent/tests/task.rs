@@ -54,8 +54,15 @@ async fn setup(ceiling: &str) -> Setup {
     setup_with(ceiling, false).await
 }
 
-#[allow(clippy::too_many_lines)] // builds the whole world a task lives in
 async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
+    setup_full(ceiling, adhoc, &[], None).await
+}
+
+/// A script declaring `slots`, its task carrying `secrets` (JSON) sealed
+/// to the device.
+#[allow(clippy::too_many_lines)] // builds the whole world a task lives in
+async fn setup_full(ceiling: &str, adhoc: bool, slots: &[&str], secrets: Option<&str>) -> Setup {
+    let dir = tempfile::tempdir().unwrap();
     let provider = Uuid::now_v7();
     let device_id = Uuid::now_v7();
     let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
@@ -113,6 +120,7 @@ async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
         run_as: "system".into(),
         source_sha384: b64(&sha384(&[SOURCE.as_bytes()])),
         parameters_sha384: b64(&sha384(&[SCHEMA.as_bytes()])),
+        secrets: slots.iter().map(|s| (*s).to_owned()).collect(),
     })
     .unwrap();
     let statement = if adhoc {
@@ -134,9 +142,21 @@ async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
     } else {
         script
     };
+    let task_id = Uuid::now_v7();
+    let config = config(dir.path(), ceiling, &root);
+    let store = Store::open(&config.state_dir).unwrap();
+    let sealed = secrets.map(|plain| {
+        store
+            .kem_key()
+            .unwrap()
+            .public()
+            .unwrap()
+            .seal(plain.as_bytes(), task_id.as_bytes())
+            .unwrap()
+    });
     let envelope = Envelope {
         v: 1,
-        task_id: Uuid::now_v7(),
+        task_id,
         nonce: "nonce-0123456789abcdef".into(),
         org_id: provider,
         device_id,
@@ -149,7 +169,9 @@ async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
             timeout_secs: 60,
             output_bytes: 65_536,
         },
-        secrets_sha384: None,
+        secrets_sha384: sealed
+            .as_ref()
+            .map(huxley_agent_proto::task::secrets_digest),
     };
     let task = Task {
         envelope: envelope.sign(&dispatch).unwrap(),
@@ -161,7 +183,7 @@ async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
         }],
         source: SOURCE.into(),
         parameters_schema: if adhoc { String::new() } else { SCHEMA.into() },
-        secrets: None,
+        secrets: sealed,
     };
     let again = Task {
         envelope: Envelope {
@@ -173,10 +195,7 @@ async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
         .unwrap(),
         ..task.clone()
     };
-    let dir = tempfile::tempdir().unwrap();
-    let config = config(dir.path(), ceiling, &root);
     // An enrolled device of the provider (enrolment is tested elsewhere).
-    let store = Store::open(&config.state_dir).unwrap();
     store
         .save(&State {
             device_id: Some(device_id),
@@ -278,4 +297,100 @@ async fn a_device_installed_for_scripts_only_refuses_adhoc_runs() {
         panic!("a scripts-only device ran an ad-hoc script");
     };
     assert!(reason.contains("ad-hoc"), "{reason}");
+}
+
+/// The next run the core hands the exec process.
+async fn next_run(core: &Core) -> huxley_agent::ipc::ExecResponse {
+    core.handle_exec(huxley_agent::ipc::ExecRequest::NextRun)
+        .await
+}
+
+#[tokio::test]
+async fn declared_secrets_reach_the_run() {
+    let s = setup_full(
+        "scripts",
+        false,
+        &["api_key"],
+        Some(r#"{"api_key":"hunter2"}"#),
+    )
+    .await;
+    assert!(matches!(
+        send(&s.core, &s.task).await,
+        Response::TaskAccepted { .. }
+    ));
+    let huxley_agent::ipc::ExecResponse::Run { job } = next_run(&s.core).await else {
+        panic!("no run");
+    };
+    assert_eq!(job.secrets.as_deref(), Some(r#"{"api_key":"hunter2"}"#));
+}
+
+#[tokio::test]
+async fn a_secret_the_approval_doesnt_declare_is_refused() {
+    // The server (or anyone with the dispatch key) slips in a second one.
+    let s = setup_full(
+        "scripts",
+        false,
+        &["api_key"],
+        Some(r#"{"api_key":"hunter2","domain_admin":"letmein"}"#),
+    )
+    .await;
+    // The names are sealed, so the core can only check them once opened.
+    let Response::TaskAccepted { task_id } = send(&s.core, &s.task).await else {
+        panic!("refused before it was opened");
+    };
+    assert!(matches!(
+        next_run(&s.core).await,
+        huxley_agent::ipc::ExecResponse::Idle
+    ));
+    let state = Store::open(&s.dir.path().join("state"))
+        .unwrap()
+        .load()
+        .unwrap();
+    let report = state
+        .reports
+        .iter()
+        .rev()
+        .find(|r| r.task_id == task_id)
+        .unwrap();
+    assert_eq!(report.status, "rejected");
+    assert!(report.reason.contains("domain_admin"), "{}", report.reason);
+    let log = std::fs::read_to_string(s.dir.path().join("state/audit.log")).unwrap();
+    assert!(
+        log.contains("domain_admin") && !log.contains("letmein"),
+        "{log}"
+    );
+}
+
+#[tokio::test]
+async fn secrets_for_a_script_without_slots_are_refused() {
+    let s = setup_full("scripts", false, &[], Some(r#"{"api_key":"hunter2"}"#)).await;
+    let Response::TaskRejected { reason, .. } = send(&s.core, &s.task).await else {
+        panic!("accepted secrets no slot declares");
+    };
+    assert!(reason.contains("declares none"), "{reason}");
+}
+
+#[tokio::test]
+async fn secrets_that_dont_match_the_envelopes_digest_are_refused() {
+    let s = setup_full(
+        "scripts",
+        false,
+        &["api_key"],
+        Some(r#"{"api_key":"hunter2"}"#),
+    )
+    .await;
+    let mut swapped = s.task.clone();
+    let other = Store::open(&s.dir.path().join("state"))
+        .unwrap()
+        .kem_key()
+        .unwrap()
+        .public()
+        .unwrap()
+        .seal(br#"{"api_key":"other"}"#, b"x")
+        .unwrap();
+    swapped.secrets = Some(other);
+    let Response::TaskRejected { reason, .. } = send(&s.core, &swapped).await else {
+        panic!("accepted secrets the envelope doesn't name");
+    };
+    assert!(reason.contains("secrets don't match"), "{reason}");
 }

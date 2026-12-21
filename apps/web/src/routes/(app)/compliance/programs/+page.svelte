@@ -41,13 +41,13 @@
 	}
 </script>
 
-<PageTitle title="Compliance programs" />
+<PageTitle title="Compliance Programs" />
 
 <div class="flex flex-col gap-5">
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">
-				Compliance programs
+				Compliance Programs
 			</h1>
 			<p class="mt-1 text-sm text-fg-subtle">
 				Each client's (and your own) compliance against the frameworks they follow.
@@ -157,7 +157,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={starting} title="Start a compliance program">
+<Dialog bind:open={starting} title="Start a Compliance Program">
 	<form
 		id="program-form"
 		method="POST"

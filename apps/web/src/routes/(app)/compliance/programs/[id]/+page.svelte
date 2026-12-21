@@ -85,7 +85,7 @@
 	];
 	const FINDING_STATUSES = [
 		{ value: 'open', label: 'Open' },
-		{ value: 'in_progress', label: 'In progress' },
+		{ value: 'in_progress', label: 'In Progress' },
 		{ value: 'resolved', label: 'Resolved' },
 		{ value: 'risk_accepted', label: 'Covered by an accepted risk' }
 	];
@@ -176,7 +176,7 @@
 					{/each}
 				</div>
 				{#if data.canAssess && data.addable.length > 0}
-					<Card title="Add a framework">
+					<Card title="Add a Framework">
 						<form
 							method="POST"
 							action="?/setFramework"
@@ -404,7 +404,7 @@
 					you accept it.
 				</p>
 				{#if data.canAssess && data.controls.length > 0}
-					<Card title="Ask for evidence">
+					<Card title="Ask for Evidence">
 						<form
 							method="POST"
 							action="?/requestEvidence"
@@ -572,7 +572,7 @@
 									<Badge tone={a.status === 'completed' ? 'success' : 'info'}>
 										{a.status === 'completed'
 											? `Completed · ${a.score}%`
-											: `In progress · ${a.counts.unanswered} to answer`}
+											: `In Progress · ${a.counts.unanswered} to answer`}
 									</Badge>
 								</li>
 							{/each}
@@ -651,7 +651,7 @@
 				</Card>
 			{:else if value === 'details'}
 				<Card
-					title="Auditor access"
+					title="Auditor Access"
 					description="A read-only link for an auditor: the frameworks, Statement of Applicability, controls and current evidence. It ends on its date, and every view is recorded."
 				>
 					{#if form && 'auditUrl' in form && form.auditUrl}
@@ -906,7 +906,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={starting} title="Start an assessment">
+<Dialog bind:open={starting} title="Start an Assessment">
 	<form
 		id="assessment-form"
 		method="POST"

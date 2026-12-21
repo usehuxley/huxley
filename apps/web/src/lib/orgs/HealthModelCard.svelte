@@ -18,7 +18,7 @@
 </script>
 
 <Card
-	title="Client health model"
+	title="Client Health Model"
 	description="How much each factor counts toward the health score of clients here and below: 0 leaves it out, 10 counts most."
 >
 	<form method="POST" action="?/healthModel" class="flex flex-col gap-4" use:enhance>

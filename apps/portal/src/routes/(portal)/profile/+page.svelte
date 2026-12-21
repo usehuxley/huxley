@@ -12,12 +12,12 @@
 </svelte:head>
 
 <div class="mx-auto flex max-w-2xl flex-col gap-6">
-	<h1 class="text-2xl font-semibold text-fg">Your profile</h1>
+	<h1 class="text-2xl font-semibold text-fg">Your Profile</h1>
 	<Card title={data.me.name}>
 		<p class="text-sm text-fg-muted">{data.me.email} · {data.me.orgName}</p>
 	</Card>
 	<Card
-		title="Two-factor sign-in"
+		title="Two-Factor Sign-In"
 		description="A code from an authenticator app when you sign in with a link or password."
 	>
 		<a href={resolve('/(portal)/profile/security')} class="text-sm text-accent hover:underline">

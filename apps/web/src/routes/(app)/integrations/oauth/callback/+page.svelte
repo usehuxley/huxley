@@ -10,7 +10,7 @@
 <PageTitle title="Sign-in · Integrations" />
 
 <div class="mx-auto flex max-w-xl flex-col gap-6">
-	<h1 class="text-2xl font-semibold text-fg">Connection sign-in</h1>
+	<h1 class="text-2xl font-semibold text-fg">Connection Sign-In</h1>
 	<Card title="It didn't work">
 		<p class="text-sm text-fg" role="alert">{data.message}</p>
 		<p class="mt-3 text-sm">

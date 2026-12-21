@@ -43,6 +43,7 @@ async fn harness() -> Option<Harness> {
                 "type": "object", "required": ["name"],
                 "properties": { "name": { "type": "string" } }
             })),
+            secrets: Vec::new(),
         },
     )
     .await

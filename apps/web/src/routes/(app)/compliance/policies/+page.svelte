@@ -131,7 +131,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open={adding} title="Start a policy">
+<Dialog bind:open={adding} title="Start a Policy">
 	<form id="policy-form" method="POST" action="?/create" class="grid gap-3" use:enhance={toasted()}>
 		<Field label="For" for="pol-org">
 			<Select id="pol-org" name="orgId" options={data.orgs} />

@@ -569,7 +569,7 @@
 {#snippet whenItHappened(g: Group)}
 	<section class="rounded-card border border-border bg-surface px-5 py-4">
 		<header class="flex items-center justify-between gap-3">
-			<h3 class="text-xs font-semibold tracking-wide text-fg-subtle uppercase">When it happened</h3>
+			<h3 class="text-xs font-semibold tracking-wide text-fg-subtle uppercase">When It Happened</h3>
 			<p class="text-xs text-fg-subtle">
 				{rangeLabel}, {data.failures.slotSeconds >= 86_400
 					? 'daily'

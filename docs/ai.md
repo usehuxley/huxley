@@ -10,7 +10,7 @@ Nothing in Huxley uses AI until an administrator sets up a provider. After that:
 
 - **The [assistant](assistant.md)** answers questions and builds workflows in a chat.
 - **AI steps in workflows** (**Ask AI**, **Classify with AI** and **Extract with AI**) let your own workflows summarise, sort and read text.
-- **Built-in packs** use those steps for triage, ticket summaries, sentiment, documentation, receipts, scoping and status reports. See [Built-in AI features](#built-in-ai-features).
+- **Built-In Packs** use those steps for triage, ticket summaries, sentiment, documentation, receipts, scoping and status reports. See [Built-in AI features](#built-in-ai-features).
 - **Search by meaning** for tickets and knowledge articles needs a separate **embeddings provider** (below).
 
 Anything AI writes for people to read, such as a ticket summary, a receipt reading or a drafted status report, carries an **AI** label in the app. It's a reminder to check it.
@@ -30,14 +30,14 @@ A provider set on your MSP's organization serves it and every client below it th
 
 There are two providers to set, each on its own card:
 
-- **AI provider**: answers prompts. Used by the assistant, AI steps and the built-in AI packs.
-- **Embeddings provider**: turns text into numbers for search by meaning. See [Embeddings provider](#embeddings-provider).
+- **AI Provider**: answers prompts. Used by the assistant, AI steps and the built-in AI packs.
+- **Embeddings Provider**: turns text into numbers for search by meaning. See [Embeddings provider](#embeddings-provider).
 
 ### Set the AI provider
 
 1. Click the **Settings** gear at the bottom of the rail and choose **AI** (in the **Platform** group).
 2. If you look after more than one organization, pick it in **Organization** at the top right. Leave it on your MSP to set the provider for everyone.
-3. On the **AI provider** card, under **Set an AI provider for this organization**, fill in:
+3. On the **AI Provider** card, under **Set an AI provider for this organization**, fill in:
    - **Provider**: **Anthropic**, **OpenAI**, **Azure OpenAI** or **OpenAI-compatible**.
    - **Model**: leave it empty to use the default (for Anthropic, `claude-opus-5-5`), or type the model to use. For OpenAI and OpenAI-compatible servers, a model is required.
    - **Base URL**: only for Azure OpenAI (`https://your-resource.openai.azure.com`) and OpenAI-compatible servers.
@@ -59,7 +59,7 @@ Once a provider is set, the top of the card shows its vendor, model, where it co
 
 Search by meaning finds tickets and knowledge articles about the same thing even when they use different words. It works by turning text into *embeddings*: lists of numbers that are close together for texts with similar meaning. Anthropic doesn't offer embeddings, so this has its own provider, often a different vendor from the one that answers prompts.
 
-1. In **Settings → AI**, go to the **Embeddings provider** card.
+1. In **Settings → AI**, go to the **Embeddings Provider** card.
 2. Pick a **Provider**: **OpenAI** (default model `text-embedding-3-small`), **Voyage AI** (default `voyage-3.5`), **Azure OpenAI** or **OpenAI-compatible** (type the model).
 3. Fill in the **API key** and, for Azure or a compatible server, the **Base URL**. Add a **Monthly token budget** if you want one.
 4. Click **Save**, then **Test**. The test embeds one word and shows how many dimensions the model returns.
@@ -74,7 +74,7 @@ Search by meaning also needs the **Service desk search by meaning** and **Knowle
 
 ### Budgets and usage
 
-- **Recent AI calls**, at the bottom of **Settings → AI**, lists the latest calls: whether each worked (**ok**, **refused** or an error), the feature that made it (such as `assistant` or a workflow step), the model, the tokens and when.
+- **Recent AI Calls**, at the bottom of **Settings → AI**, lists the latest calls: whether each worked (**ok**, **refused** or an error), the feature that made it (such as `assistant` or a workflow step), the model, the tokens and when. A call made by a workflow run has a **View Run** link to that run.
 - When a provider's **Monthly token budget** runs out, further calls fail straight away, without reaching the vendor, until the month ends or you raise the budget. Workflow AI steps fail, and the assistant can't answer.
 
 ### Good to know
@@ -115,7 +115,7 @@ For example, to sort incoming email:
 How the steps behave:
 
 - **Which provider:** the run's organization's own provider, or the nearest one above. **Model** picks another model of that provider for one step (for example a faster, cheaper one).
-- **Logged:** every call is in **Recent AI calls**, and the log records which run made it.
+- **Logged:** every call is in **Recent AI Calls**, and the log records which run made it.
 - **Failures:** a refusal, a used-up budget or a vendor error fails the step with the error kind `ai`. Vendor errors also say whether they're worth retrying (`retryable`) and the HTTP `status`, so a step's **Retry** setting can handle them.
 - **Extract** makes the schema strict: every field is present in the answer, with `null` for anything the text doesn't say.
 
@@ -153,11 +153,11 @@ Workflows published before this check keep running; it applies the next time the
 
 ## Built-in AI features
 
-These come as built-in [packs](packs.md), which use the AI steps above. An administrator installs them from the **Built-in packs** list under **Settings → Packs** (the setup wizard can install them too).
+These come as built-in [packs](packs.md), which use the AI steps above. An administrator installs them from the **Built-In Packs** list under **Settings → Packs** (the setup wizard can install them too).
 
 | Pack | What it does | Read more |
 |---|---|---|
-| **AI triage** | Suggests a queue, priority and needed skills for each ticket a client raises, and applies them until someone works the ticket (or only suggests them, per organization). | [Service desk](servicedesk.md) |
+| **AI Triage** | Suggests a queue, priority and needed skills for each ticket a client raises, and applies them until someone works the ticket (or only suggests them, per organization). | [Service desk](servicedesk.md) |
 | **AI ticket insights** | Keeps a short summary on each ticket, with the people, devices, applications and errors it mentions and a suggested next step. | [Service desk](servicedesk.md) |
 | **AI auto-documentation** | When a ticket is resolved, drafts a resolution note, a knowledge article for review, and a suggested time entry. | [Service desk](servicedesk.md) |
 | **AI sentiment** | Judges the tone of client messages (-2 to 2) for client health, and warns when a client turns negative. | [Client health](health.md) |

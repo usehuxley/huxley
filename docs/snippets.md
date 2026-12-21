@@ -33,7 +33,7 @@ A snippet is a piece of reusable text that workflows read, such as an email's HT
 
 A new snippet can't be read by workflows until it's published. The header shows **Not published** or **Draft not published** until then. **Versions** opens earlier versions to read.
 
-The side panel shows how to **Use it** in a workflow, and the snippet's **Format**: change it and click **Save Format**. Renaming or describing the snippet (the pencil by its name) and changing its format apply at once, without a new version.
+The side panel shows how to **Use It** in a workflow, and the snippet's **Format**: change it and click **Save Format**. Renaming or describing the snippet (the pencil by its name) and changing its format apply at once, without a new version.
 
 <Screenshot alt="The snippet editor: an HTML welcome email with {{ inputs.first_name }} in the code area, the header with Tags, Versions, Save Draft and Publish v2, and the side panel showing Use it with the snippet() line and the Format choice" />
 
@@ -118,7 +118,7 @@ spec:
     <p>Welcome to {{ vars.company_name }}.</p>
 ```
 
-Installed snippets arrive published, in the **System** folder (built-in packs) or under **Packs** (other packs); see [Folders](folders.md). Upgrading a pack publishes a new version of its own snippets (noted "From pack …"), and updates their name, description and format. **Settings → Packs → Export a pack** includes the snippets you pick. Built-in AI packs keep their prompts as snippets; see [AI](ai.md).
+Installed snippets arrive published, in the **System** folder (built-in packs) or under **Packs** (other packs); see [Folders](folders.md). Upgrading a pack publishes a new version of its own snippets (noted "From pack …"), and updates their name, description and format. **Settings → Packs → Export a Pack** includes the snippets you pick. Built-in AI packs keep their prompts as snippets; see [AI](ai.md).
 
 ### API
 

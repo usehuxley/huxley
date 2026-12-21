@@ -144,7 +144,7 @@
 
 	<div class="grid gap-5 lg:grid-cols-[auto_1fr]">
 		{#if heat}
-			<Card title="Heat map" description="Current scores (residual where scored).">
+			<Card title="Heat Map" description="Current scores (residual where scored).">
 				<table class="text-center text-xs" aria-label="Heat map">
 					<tbody>
 						{#each [...heat.likelihood].reverse() as l (l.value)}
@@ -213,7 +213,7 @@
 	</div>
 </div>
 
-<Dialog bind:open={adding} title="Add a risk">
+<Dialog bind:open={adding} title="Add a Risk">
 	<form
 		id="risk-form"
 		method="POST"

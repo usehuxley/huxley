@@ -129,7 +129,7 @@
 
 <Dialog
 	bind:open={creating}
-	title="New script"
+	title="New Script"
 	description="It starts with a small example in its language."
 >
 	<form method="POST" action="?/create" use:enhance class="flex flex-col gap-4">

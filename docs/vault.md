@@ -49,6 +49,8 @@ The secret shows for 30 seconds, with **Copy**, and then hides again. Your name 
 
 ::: tip
 For a stricter setup, give technicians a custom role without `vault:reveal`, so they can see what exists but must ask someone else to reveal it.
+
+Scripts run on Huxley Agent devices can use vault items too, without anyone seeing them: see [Give a script secrets from the vault](agents.md#give-a-script-secrets-from-the-vault). Each such run is recorded as a reveal, with the script (and, for a workflow, the workflow run) as the reason, and who ran it when a person did.
 :::
 
 ## Technical details

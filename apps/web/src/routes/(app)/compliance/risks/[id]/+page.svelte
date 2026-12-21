@@ -68,7 +68,7 @@
 	</div>
 
 	<Card
-		title="The risk"
+		title="The Risk"
 		description="Next review {r.nextReviewOn}, every {r.reviewIntervalDays} days."
 	>
 		<form method="POST" action="?/save" class="grid gap-3 sm:grid-cols-2" use:enhance={toasted()}>
@@ -269,7 +269,7 @@
 	</Card>
 
 	<Card
-		title="Client acceptance"
+		title="Client Acceptance"
 		description="When the client chooses not to fix it, ask a named contact to accept the risk in their portal. It lapses on a date, and the risk comes back for review."
 	>
 		{#if data.acceptances.length > 0}

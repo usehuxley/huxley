@@ -44,7 +44,7 @@ A client's page has a header with its name, status and relationship, and its web
 
 | Tab | What's on it |
 |---|---|
-| **Overview** | Client widgets, [health](health.md), suggested Actions, **Company details**, the **Account Team** and sub-organizations |
+| **Overview** | Client widgets, [health](health.md), suggested Actions, **Company Details**, the **Account Team** and sub-organizations |
 | **Contacts** | The people at the client |
 | **Sites** | Its locations and opening hours |
 | **Assets** | Its [assets](assets.md) |
@@ -61,7 +61,7 @@ The numbers next to tab names count what's on each tab.
 ## Edit company details
 
 1. Open the client and stay on **Overview**.
-2. In **Company details**, change what you need:
+2. In **Company Details**, change what you need:
    - **Relationship:** **Client**, **Prospect**, **Vendor** or **Partner**.
    - **Status:** **Active**, **Onboarding**, **Offboarding** or **Inactive**.
    - **Website**, **Phone** and **Notes**.

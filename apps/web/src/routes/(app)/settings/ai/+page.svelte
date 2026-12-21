@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import { resolve } from '$app/paths';
 	import { Badge, Card, Field } from '@usehuxley/ui';
 	import ProviderCard from '#lib/ai/ProviderCard.svelte';
 	import type { PageProps } from './$types';
@@ -47,7 +48,7 @@
 
 	<ProviderCard
 		use="chat"
-		title="AI provider"
+		title="AI Provider"
 		empty="Set one below to use AI steps in workflows."
 		provider={data.provider}
 		orgId={data.orgId}
@@ -57,7 +58,7 @@
 
 	<ProviderCard
 		use="embeddings"
-		title="Embeddings provider"
+		title="Embeddings Provider"
 		empty="Set one below to search tickets by meaning. Anthropic has no embeddings, so this is often another vendor."
 		provider={data.embeddings}
 		orgId={data.orgId}
@@ -65,7 +66,7 @@
 		test={testFor('embeddings')}
 	/>
 
-	<Card title="Recent AI calls">
+	<Card title="Recent AI Calls">
 		{#if data.calls.length === 0}
 			<p class="text-sm text-fg-muted">None yet.</p>
 		{:else}
@@ -76,6 +77,14 @@
 							<Badge tone={tone(call.outcome)}>{call.outcome}</Badge>
 							<span class="ml-1">{call.feature}</span>
 							<span class="font-mono text-xs text-fg-muted">{call.model}</span>
+							{#if call.runId}
+								<a
+									href={resolve('/(app)/runs/[id]', { id: call.runId })}
+									class="ml-1 text-xs text-accent hover:underline"
+								>
+									View Run
+								</a>
+							{/if}
 						</span>
 						<span class="text-xs text-fg-muted">
 							{call.inputTokens + call.outputTokens} tokens · {when(call.createdAt)}

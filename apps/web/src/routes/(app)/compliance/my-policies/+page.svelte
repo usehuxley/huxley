@@ -8,10 +8,10 @@
 	let { data }: PageProps = $props();
 </script>
 
-<PageTitle title="Policies to read" />
+<PageTitle title="Policies to Read" />
 
 <div class="flex flex-col gap-5">
-	<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Policies to read</h1>
+	<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Policies to Read</h1>
 	{#if data.policies.length === 0}
 		<EmptyState title="Nothing to read" description="Policies you're asked to read show here." />
 	{/if}

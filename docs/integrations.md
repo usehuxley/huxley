@@ -62,7 +62,7 @@ For a system with no pack, import its OpenAPI spec yourself. Most vendors publis
 4. Choose the **Spec file**, or paste it into **Or paste the spec**.
 5. Click **Import**.
 
-Huxley opens the new integration's page. If the spec had small mistakes that Huxley worked around, they're listed under **Import notes**; the actions still work. See [What gets imported](#what-gets-imported) for the details.
+Huxley opens the new integration's page. If the spec had small mistakes that Huxley worked around, they're listed under **Import Notes**; the actions still work. See [What gets imported](#what-gets-imported) for the details.
 
 ## Connect an integration
 
@@ -96,9 +96,16 @@ For OAuth sign-in, register `<your Huxley address>/integrations/oauth/callback` 
 
 ### Change or remove a connection
 
-Click **Delete** beside a connection to remove it. Workflows that used it then fail with a connection error until there's another one they can use.
+To change a connection, such as replacing an expired client secret or API key:
 
-The page doesn't edit a connection's credentials. To change them, delete the connection and create it again with the same name, or use the API (`PUT /api/v1/connections/{id}`).
+1. On the integration's page, click **Edit** beside the connection (or click its name).
+2. Under **Settings and Credentials**, change what you need: **Connection name**, **Authentication**, the scheme's fields, the server variables, **Base URL** and **Share with the organizations below**.
+3. Secret fields (such as **Client secret**, **API key** or **Password**) are never shown. Each says whether it's **Set**. Type a new value to replace it, or leave it empty to keep the stored one.
+4. Click **Save Changes**.
+
+The connection keeps its key and ID, so workflows that use it carry on with the new credentials. Changing **Authentication** clears the stored secrets, so enter the new scheme's secrets in the same save. If the integration verifies its events with a secret field, **Event secret** works the same way. The audit log records the change and which secrets were replaced, never their values. You need permission to manage connections (`connection:manage`); without it, the card only shows the settings.
+
+Click **Delete** beside a connection to remove it. Workflows that used it then fail with a connection error until there's another one they can use.
 
 ## Tidy up the actions
 
@@ -122,7 +129,7 @@ Huxley's integration packs already have their paging set. See [Paging styles](#p
 
 ### Limit how fast workflows call it
 
-Under **Rate limit**, set **Calls** and **Per seconds** (for example, 60 calls per 60 seconds) and click **Save**. Huxley then holds calls back to stay under the vendor's limit, across all of its workers, instead of letting them fail. Leave both empty for no limit.
+Under **Rate Limit**, set **Calls** and **Per seconds** (for example, 60 calls per 60 seconds) and click **Save**. Huxley then holds calls back to stay under the vendor's limit, across all of its workers, instead of letting them fail. Leave both empty for no limit.
 
 ## Update an integration
 
@@ -156,11 +163,11 @@ Some systems can tell Huxley when something happens, such as a device going offl
 
 Some integrations subscribe for you: the card then says "Huxley registers this URL with the vendor while a published workflow uses these events", and **Subscriptions** shows what's registered, with any error from the vendor. There's nothing to paste.
 
-**Event types** lists the events the integration sends.
+**Event Types** lists the events the integration sends.
 
 ### See what arrived
 
-Choose **Events** on the connection's page. **Received events** lists them, newest first. Filter by **Type** and **Status** and click **Apply Filters**:
+Choose **Events** on the connection's page. **Received Events** lists them, newest first. Filter by **Type** and **Status** and click **Apply Filters**:
 
 - **Pending:** received and about to be handed to workflows (normally for a second at most).
 - **Dispatched:** handed to the workflows that wanted it; it shows the runs it started.
@@ -181,7 +188,7 @@ In the [workflow editor](workflows.md), add an **Integration action** step and p
 
 Huxley's integration packs, in the community registry:
 
-- **Microsoft Graph** (`msgraph`), for Microsoft 365, Entra ID and Intune: users (list, get, create, update, delete, revoke sign-in sessions, group memberships), licences, groups and members, mail (send, and read, update and delete messages), calendar events and free/busy time, Intune managed devices, and security posture (MFA registration, conditional access, security defaults) for compliance tests.
+- **Microsoft Graph** (`msgraph`), for Microsoft 365, Entra ID and Intune: users (list, get, create, update, delete, revoke sign-in sessions, group memberships), licences, groups and members, mail (send, and read, update and delete messages), calendar events and free/busy time, Intune managed devices, and security posture (MFA registration, conditional access, security defaults) for compliance tests. From version 1.6.0 it also declares events (users created, changed or deleted, and groups changed), and subscribes to them for you (see [Receive events from another system](#receive-events-from-another-system)).
 - **Slack** (`slack`): post a message and list channels.
 - **ConnectWise Automate** (`cwautomate`): see [ConnectWise Automate](cwautomate.md).
 - **ImmyBot** (`immybot`): see [ImmyBot](immybot.md).
@@ -192,6 +199,8 @@ Huxley's integration packs, in the community registry:
 1. In the tenant's Entra admin center, register an app and add a client secret.
 2. Grant it **application** permissions for what your workflows do, such as `User.ReadWrite.All`, `Group.ReadWrite.All`, `Organization.Read.All` and `Mail.Send`, and grant admin consent.
 3. In Huxley, create a connection on the **Microsoft Graph** integration with the **app** authentication scheme: the app's **Client ID** and **Client secret**, and the **tenant** (the tenant ID, or a domain such as `contoso.onmicrosoft.com`). Leave **Scopes** empty.
+
+To react to changes in the tenant, publish a workflow with an `integration_event` trigger on the connection, for example `users.updated`. Huxley subscribes with Graph and renews the subscription before it expires. The app needs read permission on what it watches (`User.Read.All` for users, `Group.Read.All` for groups).
 
 **For many client tenants (GDAP):** create **one shared connection at your MSP** using your partner multi-tenant app, with its tenant set to `{{ vars.m365_tenant }}`. Then give each client organization a [variable](workflows.md) called `m365_tenant` holding its tenant. A run in a client's organization then gets a token for that client's tenant. This works only for client-credentials connections like this one.
 
@@ -296,7 +305,7 @@ Any style can also have `has_more` (go on while this path is true), `stop_when` 
 
 A step then follows pages with `all_pages: true` (every page, up to `max_pages`, default 20, at most 100; returns `{ items, pages, truncated }`) or `each_page` (steps run once per page, up to `max_pages`, default 1000, at most 10,000). A next-page URL must be on the connection's own server, so credentials never go anywhere else.
 
-**Rate limit** (`rateLimit: { requests, perSeconds }`): a step over the limit waits for the next window without failing or using a retry. With `all_pages`, each page counts and the step pauses up to a minute for room. A poll trigger over the limit tries again at its next interval. A vendor's own `429` answers are still handled by a step's `retry` (`on: ["429"]`).
+**Rate Limit** (`rateLimit: { requests, perSeconds }`): a step over the limit waits for the next window without failing or using a retry. With `all_pages`, each page counts and the step pauses up to a minute for room. A poll trigger over the limit tries again at its next interval. A vendor's own `429` answers are still handled by a step's `retry` (`on: ["429"]`).
 
 ### How events are handled
 

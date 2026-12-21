@@ -140,6 +140,47 @@ test.describe('integrations', () => {
 		await expect(actions).toContainText('post_devices_id_reboot');
 	});
 
+	test('a connection is edited and its secret replaced in place', async ({ browser }) => {
+		const page = await signIn(browser);
+		await page.goto('/integrations');
+		const title = `Edit devices ${Date.now().toString(36)}`;
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'Add Integration' }).click();
+		await page.getByRole('button', { name: 'Import', exact: true }).click();
+		const importing = page.getByRole('dialog', { name: 'Import an API' });
+		await importing.getByLabel('Or paste the spec').fill(spec(title));
+		await importing.getByRole('button', { name: 'Import', exact: true }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+
+		const connections = page.getByRole('form', { name: 'New connection' });
+		await connections.getByLabel('Connection name').fill('Edit lab');
+		await connections.getByLabel('Token').fill('first-t0ken-hidden');
+		await connections.getByRole('button', { name: 'Create Connection' }).click();
+		await expect(page.getByText('Connection Edit lab created.')).toBeVisible();
+		await page.getByRole('link', { name: 'Edit Edit lab' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit lab');
+
+		// The secret is set, never shown: an empty field keeps it.
+		const edit = page.getByRole('form', { name: 'Edit connection' });
+		await expect(edit).toContainText('Set. Leave empty to keep it.');
+		await expect(edit.getByLabel('Token')).toHaveValue('');
+		await edit.getByLabel('Connection name').fill('Edit lab renamed');
+		await edit.getByRole('button', { name: 'Save Changes' }).click();
+		await expect(page.getByText('Saved Edit lab renamed.')).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit lab renamed');
+		await expect(edit).toContainText('Set. Leave empty to keep it.');
+
+		// Replacing it: the new value isn't on the page afterwards either.
+		await edit.getByLabel('Token').fill('second-t0ken-hidden');
+		await edit.getByRole('button', { name: 'Save Changes' }).click();
+		await expect(page.getByText('Saved Edit lab renamed.')).toBeVisible();
+		await expect(edit.getByLabel('Token')).toHaveValue('');
+		await page.reload();
+		await expect(page.locator('body')).not.toContainText('first-t0ken-hidden');
+		await expect(page.locator('body')).not.toContainText('second-t0ken-hidden');
+		await expect(page.getByRole('form', { name: 'Edit connection' })).toContainText('Secrets set:');
+	});
+
 	test('an integration pack is installed from a registry', async ({ browser }) => {
 		// CI serves packs/msgraph in its e2e registry (and sets E2E_PACK_REGISTRY).
 		test.skip(!process.env.E2E_PACK_REGISTRY, 'set E2E_PACK_REGISTRY with a registry serving it');
@@ -147,7 +188,7 @@ test.describe('integrations', () => {
 		await page.goto('/integrations');
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'Add Integration' }).click();
-		await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Add Integration' })).toBeVisible();
 		await page.getByRole('button', { name: 'Review Microsoft Graph' }).click();
 		// The review is the Packs page's.
 		await expect(page).toHaveURL(/\/settings\/packs/);
@@ -192,7 +233,7 @@ test.describe('integrations', () => {
 		);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'Add Integration' }).click();
-		await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Add Integration' })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Review Microsoft Graph' })).toHaveCount(0);
 	});
 });

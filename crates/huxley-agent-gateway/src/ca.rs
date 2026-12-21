@@ -45,7 +45,7 @@ pub fn create() -> Result<NewCa, CaError> {
     let now = OffsetDateTime::now_utc();
     name.push(
         DnType::CommonName,
-        format!("Huxley agent CA {}", now.date()),
+        format!("Huxley Agent CA {}", now.date()),
     );
     params.distinguished_name = name;
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
@@ -195,7 +195,7 @@ impl Ca {
         let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384)?;
         let mut params = CertificateParams::new(hosts.to_vec())?;
         let mut name = DistinguishedName::new();
-        name.push(DnType::CommonName, "Huxley agent gateway");
+        name.push(DnType::CommonName, "Huxley Agent gateway");
         params.distinguished_name = name;
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
         params.serial_number = Some(random_serial());

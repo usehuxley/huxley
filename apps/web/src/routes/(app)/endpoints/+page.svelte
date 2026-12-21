@@ -96,7 +96,7 @@
 		<div class="min-w-0">
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Endpoints</h1>
 			<p class="mt-1 max-w-2xl text-[13.5px] text-fg-subtle">
-				Devices running the Huxley agent. Each one reports its inventory and runs only the scripts
+				Devices running the Huxley Agent. Each one reports its inventory and runs only the scripts
 				its organization's signed policy and approvers allow.
 			</p>
 		</div>
@@ -178,7 +178,7 @@
 				<p class="text-[13.5px]">
 					Create an enrolment token under
 					<a class="text-accent hover:underline" href={resolve('/(app)/settings/agents')}>
-						Settings → Huxley agent
+						Settings → Huxley Agent
 					</a>
 					and install the agent with it.
 				</p>

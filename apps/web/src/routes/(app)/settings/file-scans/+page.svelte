@@ -43,11 +43,11 @@
 		};
 </script>
 
-<PageTitle title="Malware scanning · Settings" />
+<PageTitle title="Malware Scanning · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card
-		title="Malware scanning"
+		title="Malware Scanning"
 		description="Uploaded files and email attachments are checked before anyone can download them. The scanner is set in the server's configuration (uploads.scan)."
 	>
 		{#if data.status.provider === 'off'}

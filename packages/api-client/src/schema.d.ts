@@ -11,7 +11,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Your company's devices with the Huxley agent (client admins). */
+		/** Your company's devices with the Huxley Agent (client admins). */
 		get: operations['portal_agents'];
 		put?: never;
 		post?: never;
@@ -2660,7 +2660,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * An organization's Huxley agent posture and what ran on its devices,
+		 * An organization's Huxley Agent posture and what ran on its devices,
 		 *     for audits and GRC evidence: the signing root, the signed policy's
 		 *     rules, the organization's controls, approvers, devices, and runs by
 		 *     script with who approved them. Metadata only (no sources or output).
@@ -5469,8 +5469,10 @@ export interface paths {
 		};
 		get: operations['get_dataset'];
 		/**
-		 * Changes a dataset's definition and migrates its table (a type change
-		 *     whose values don't convert is refused, and nothing changes).
+		 * Changes a dataset's definition and migrates its table: new columns are
+		 *     added empty, columns left out are dropped with their values, `renames`
+		 *     keep theirs, and a type change whose values don't convert is refused
+		 *     (nothing changes).
 		 */
 		put: operations['update_dataset'];
 		post?: never;
@@ -13112,7 +13114,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** One version's source and parameters. */
+		/** One version's source, parameters and secret slots. */
 		get: operations['get_script_version'];
 		put?: never;
 		post?: never;
@@ -24702,6 +24704,11 @@ export interface components {
 			orgId: string;
 			/** @description The values the script gets (approved as they are; no schema). */
 			parameters?: Record<string, never>;
+			/**
+			 * @description Refused if given: ad-hoc runs never carry secrets. Save the script
+			 *     in the library with secret slots and have it approved instead.
+			 */
+			secrets?: Record<string, never> | null;
 			source: string;
 			/** Format: int32 */
 			timeoutSecs?: number | null;
@@ -24724,6 +24731,16 @@ export interface components {
 			parameters?: unknown;
 			/** Format: uuid */
 			scriptId: string;
+			/**
+			 * @description The vault item that fills each of the version's secret slots, by
+			 *     slot name. Every slot needs one. The caller needs `vault:reveal`
+			 *     where each item is, and an item must belong to each device's own
+			 *     organization or its provider. Each device gets the values sealed to
+			 *     its own key; they're never stored or logged in clear.
+			 */
+			secrets?: {
+				[key: string]: string;
+			};
 			/** Format: int32 */
 			timeoutSecs?: number | null;
 			/**
@@ -24901,6 +24918,8 @@ export interface components {
 			parameters?: {
 				[key: string]: unknown;
 			} | null;
+			/** @description Secret slots a Huxley Agent run fills from the vault; default: none. */
+			secrets?: components['schemas']['ScriptSecretSlot'][];
 			source: string;
 		};
 		/** @description A new snippet. */
@@ -25713,6 +25732,8 @@ export interface components {
 			allPortalContacts?: boolean;
 			/** @description Client contacts of the policy's organization. */
 			contactIds?: string[];
+			/** @description Staff teams: their active members. */
+			teamIds?: string[];
 			/** @description Staff users. */
 			userIds?: string[];
 		};
@@ -27223,6 +27244,11 @@ export interface components {
 		PurchaseOrderLine: {
 			/** Format: uuid */
 			forRefId?: string | null;
+			/**
+			 * @description What it's bought for, by name: the ticket's reference and title, or
+			 *     the project's or sales order's name.
+			 */
+			forRefName?: string | null;
 			forRefType?: components['schemas']['InventoryRefType'] | null;
 			/** Format: uuid */
 			id: string;
@@ -29586,6 +29612,8 @@ export interface components {
 			parameters?: {
 				[key: string]: unknown;
 			} | null;
+			/** @description The published version's secret slots. */
+			secrets: components['schemas']['ScriptSecretSlot'][];
 			/** @description The published version's source (none: never published). */
 			source?: string | null;
 		};
@@ -29635,6 +29663,11 @@ export interface components {
 			 *     since, nothing is saved (409).
 			 */
 			revision: number;
+			/**
+			 * @description Secret slots a Huxley Agent run fills from the vault (left out: the
+			 *     draft's stay as they are).
+			 */
+			secrets?: components['schemas']['ScriptSecretSlot'][] | null;
 			source: string;
 		};
 		/** @description What a script's draft holds. */
@@ -29642,7 +29675,26 @@ export interface components {
 			parameters: {
 				[key: string]: unknown;
 			};
+			/**
+			 * @description The secret slots it declares (Huxley Agent runs fill them from the
+			 *     vault).
+			 */
+			secrets: components['schemas']['ScriptSecretSlot'][];
 			source: string;
+		};
+		/**
+		 * @description A secret a script asks for by name: a Huxley Agent run fills
+		 *     it from a vault item, sealed to each device. Approving a version
+		 *     approves its slots' names.
+		 */
+		ScriptSecretSlot: {
+			/** @description What to fill it with, for the person running it. */
+			description?: string | null;
+			/**
+			 * @description A lowercase letter, then lowercase letters, digits or underscores:
+			 *     the key in the run's `HUXLEY_SECRETS` file.
+			 */
+			name: string;
 		};
 		/**
 		 * @description What approving a script version means (§6.10.3.9): exactly this source,
@@ -29672,6 +29724,12 @@ export interface components {
 			runAs: string;
 			/** Format: uuid */
 			scriptId: string;
+			/**
+			 * @description The secret slots the script declares: the only names a run's
+			 *     sealed secrets may carry. Left out when there are none, so a
+			 *     statement without slots has the same bytes as before slots existed.
+			 */
+			secrets?: string[];
 			/** @description base64url SHA-384 of the source's UTF-8 bytes. */
 			sourceSha384: string;
 			/** Format: int32 */
@@ -29711,6 +29769,8 @@ export interface components {
 			 * @description The draft's revision, for saving it (it changes with each save).
 			 */
 			revision: number;
+			/** @description The names of the published version's secret slots. */
+			secretSlots: string[];
 			/** @description Installed from a built-in pack: it stays in its System folder. */
 			system: boolean;
 			/** Format: date-time */
@@ -31623,8 +31683,6 @@ export interface components {
 		TimesheetSettings: {
 			/** @description `YYYY-MM-DD`: a day periods start on. */
 			anchor: string;
-			/** @description Billing previews use only time on approved timesheets. */
-			billApprovedOnly: boolean;
 			/**
 			 * Format: int32
 			 * @description 7 (weekly) or 14 (every two weeks).
@@ -31920,6 +31978,13 @@ export interface components {
 		};
 		UpdateDatasetRequest: {
 			dataset: components['schemas']['DatasetInput'];
+			/**
+			 * @description Columns to rename, old name → new name, keeping their values. The
+			 *     new name must be in `dataset.columns` and the old one not.
+			 */
+			renames?: {
+				[key: string]: string;
+			};
 		};
 		UpdateItemRequest: {
 			tracking: components['schemas']['Tracking'];
@@ -32267,6 +32332,8 @@ export interface components {
 			parameters: {
 				[key: string]: unknown;
 			};
+			/** @description The secret slots it declares (part of what approving it approves). */
+			secrets: components['schemas']['ScriptSecretSlot'][];
 			source: string;
 			/** Format: int32 */
 			version: number;
@@ -37793,8 +37860,8 @@ export interface operations {
 				/** @description `YYYY-MM-DD` (default: the end of this month). */
 				to?: string;
 				/**
-				 * @description Only time on approved timesheets (default: the timesheet setting
-				 *     "bill only approved time").
+				 * @description Only time on approved timesheets (default: the billing setting
+				 *     "bill only time on approved timesheets" that applies to the client).
 				 */
 				approvedOnly?: boolean;
 			};

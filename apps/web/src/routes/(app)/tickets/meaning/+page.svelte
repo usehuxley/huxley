@@ -10,14 +10,14 @@
 	const percent = (score: number) => `${Math.round(Math.max(0, score) * 100)}%`;
 </script>
 
-<PageTitle title="Tickets by meaning" />
+<PageTitle title="Tickets by Meaning" />
 
 <div class="flex flex-col gap-6">
 	<header>
 		<p class="text-sm">
 			<a class="text-fg-muted hover:text-fg" href={resolve('/(app)/tickets')}>Tickets</a>
 		</p>
-		<h1 class="text-2xl font-semibold text-fg">Tickets by meaning</h1>
+		<h1 class="text-2xl font-semibold text-fg">Tickets by Meaning</h1>
 		<p class="mt-1 text-fg-muted">
 			Describe the problem in your own words: tickets about the same thing are found even when they
 			use other words.

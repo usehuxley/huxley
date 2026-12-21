@@ -46,7 +46,7 @@ Who may download a record doesn't depend on reports: it's the record's own permi
 
 The report opens in the **report designer**. It has three views at the top:
 
-- **Design**: the report as a list of blocks. Click **+** (**Add a block here**) to add a block, such as a **Heading**, **Text**, **Table**, **Chart**, **Image**, **Columns**, **Section**, **Report Block**, **Page Number**, **Divider**, **Space**, **Page Break**, **Page Header** or **Page Footer**. Click a block to change it in the side panel; drag it, or use **Move up** and **Move down**, to reorder.
+- **Design**: the report as a list of blocks. Click **+** (**Add a block here**) to add a block, such as a **Heading**, **Text**, **Table**, **Chart**, **Image**, **Columns**, **Section**, **Report Block**, **Page Number**, **Divider**, **Space**, **Page Break**, **Page Header** or **Page Footer**. Click a block to change it in the side panel; drag it, or use **Move Up** and **Move Down**, to reorder.
 - **Code**: the template the blocks make, for people who prefer to write it by hand (see [Code mode and markup](#code-mode-and-markup)).
 - **Preview**: the PDF as it will look.
 

@@ -75,7 +75,7 @@
 
 {#if data.waiting.length > 0}
 	<div class="mb-4">
-		<Card title="Waiting for your approval">
+		<Card title="Waiting for Your Approval">
 			<ul class="flex flex-col gap-2" aria-label="Waiting for your approval">
 				{#each data.waiting as s (s.id)}
 					<li class="flex flex-wrap items-center justify-between gap-2">
@@ -167,7 +167,7 @@
 	{#snippet emptyIcon()}<ChartColumn size={20} />{/snippet}
 </ItemList>
 
-<Dialog bind:open={creating} title="New shared dashboard">
+<Dialog bind:open={creating} title="New Shared Dashboard">
 	<form method="POST" action="?/createShared" use:enhance class="flex flex-col gap-4">
 		<Field label="Name" for="dashboard-name">
 			<Input id="dashboard-name" name="name" required />

@@ -176,7 +176,7 @@
 	</datalist>
 
 	<Card
-		title="Invoice review"
+		title="Invoice Review"
 		description="Which invoices need an internal review before they can be approved, and who reviews them. The Invoice review pack (in Packs) runs the review; an approved review approves the invoice."
 	>
 		{#snippet actions()}

@@ -1,5 +1,5 @@
 //! `/api/v1/agents/approvers` and `/api/v1/agents/approvals`: hybrid
-//! approvals for the Huxley agent (design §6.10.3.3, ADR-123).
+//! approvals for the Huxley Agent (design §6.10.3.3, ADR-123).
 //!
 //! An approver enrols once per provider with one of their passkeys (it must
 //! support the PRF extension); approving a script version then takes a

@@ -79,7 +79,7 @@ test.describe('engine variables', () => {
 
 		// Add it.
 		await page.getByRole('button', { name: 'Add Variable' }).click();
-		const add = page.getByRole('dialog', { name: 'Add a variable' });
+		const add = page.getByRole('dialog', { name: 'Add a Variable' });
 		await add.getByLabel('Name').fill(key);
 		await expect(add).toContainText(`{{ vars.${key} }}`);
 		await add.locator('#var-value').fill('eu-west');

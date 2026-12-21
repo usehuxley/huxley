@@ -821,7 +821,7 @@
 
 <Drawer
 	bind:open={adding}
-	title="Add a variable"
+	title="Add a Variable"
 	description={hasBelow(data.org.id)
 		? `For ${data.org.name} and every organization below it`
 		: `Just for ${data.org.name}`}

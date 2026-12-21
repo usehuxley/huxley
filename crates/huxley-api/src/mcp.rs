@@ -156,16 +156,17 @@ const TOOLS: &[(&str, &str, &str, &[&str])] = &[
     (
         "create_script_draft",
         "Creates a library script as a draft (a person publishes it). `parameters` is a JSON Schema object of its inputs, \
-         e.g. { \"type\": \"object\", \"properties\": { \"upn\": { \"type\": \"string\" } }, \"required\": [\"upn\"] }.",
+         e.g. { \"type\": \"object\", \"properties\": { \"upn\": { \"type\": \"string\" } }, \"required\": [\"upn\"] }. \
+         `secrets` names secrets a Huxley Agent run fills from the vault (the script reads them from the JSON file in HUXLEY_SECRETS).",
         r#"{ "org_id": UUID, "key": KEY, "name": { "type": "string" }, "description": { "type": "string" },
           "language": { "type": "string", "enum": ["pwsh", "python", "javascript"] },
-          "source": { "type": "string" }, "parameters": { "type": "object" }, "project_id": PROJECT }"#,
+          "source": { "type": "string" }, "parameters": { "type": "object" }, "secrets": SECRET_SLOTS, "project_id": PROJECT }"#,
         &["org_id", "key", "name", "language", "source"],
     ),
     (
         "update_script_draft",
-        "Replaces a script's draft source, and its parameters schema if given (left out: they stay). A person publishes it.",
-        r#"{ "id": UUID, "source": { "type": "string" }, "parameters": { "type": "object" } }"#,
+        "Replaces a script's draft source, and its parameters schema and secret slots if given (left out: they stay). A person publishes it.",
+        r#"{ "id": UUID, "source": { "type": "string" }, "parameters": { "type": "object" }, "secrets": SECRET_SLOTS }"#,
         &["id", "source"],
     ),
     (
@@ -310,6 +311,9 @@ const DOCUMENT: &str =
 const KEY: &str = r#"{ "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$", "description": "Lowercase letters, digits and dashes, unique in the organization, e.g. new-starters." }"#;
 
 /// The engine project to make an item in.
+/// A script's secret slots.
+const SECRET_SLOTS: &str = r#"{ "type": "array", "maxItems": 8, "items": { "type": "object", "required": ["name"], "additionalProperties": false,
+    "properties": { "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" }, "description": { "type": "string" } } } }"#;
 const PROJECT: &str = r#"{ "type": "string", "format": "uuid", "description": "An engine project (of the same organization) to make it in." }"#;
 
 /// A kind of engine item.
@@ -433,6 +437,7 @@ fn tools_for(modules: &std::collections::BTreeSet<&str>) -> Vec<&'static Tool> {
 /// A tool's input schema.
 fn schema(properties: &str, required: &[&str]) -> Value {
     let text = properties
+        .replace("SECRET_SLOTS", SECRET_SLOTS)
         .replace("ITEM_IDS", ITEM_IDS)
         .replace("UUID", UUID)
         .replace("DOCUMENT", DOCUMENT)
@@ -762,7 +767,8 @@ fn plan_engine(name: &str, args: &Value) -> Result<Option<Call>, String> {
                 "orgId": arg(args, "org_id")?,
                 "script": {
                     "key": arg(args, "key")?, "name": arg(args, "name")?, "description": args["description"],
-                    "language": arg(args, "language")?, "source": arg(args, "source")?, "parameters": args["parameters"]
+                    "language": arg(args, "language")?, "source": arg(args, "source")?, "parameters": args["parameters"],
+                    "secrets": args.get("secrets").filter(|v| !v.is_null()).cloned().unwrap_or_else(|| json!([]))
                 },
                 "projectId": args["project_id"]
             }),
@@ -1093,6 +1099,7 @@ impl<'a> Caller<'a> {
                 "revision": current["revision"],
                 "source": arg(args, "source")?,
                 "parameters": given("parameters").unwrap_or_else(|| current["draft"]["parameters"].clone()),
+                "secrets": given("secrets").unwrap_or_else(|| current["draft"]["secrets"].clone()),
             }),
             "update_snippet_draft" => json!({
                 "revision": current["revision"],

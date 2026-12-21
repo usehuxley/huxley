@@ -55,7 +55,7 @@
 	];
 </script>
 
-<PageTitle title="Sales pipeline · Settings" />
+<PageTitle title="Sales Pipeline · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card
@@ -133,7 +133,7 @@
 	</Card>
 
 	<Card
-		title="Quote review"
+		title="Quote Review"
 		description="When a quote needs an internal review before it's sent, and who reviews it. The Quote review pack (in Packs) runs the review; without a matching rule, quotes go straight out."
 	>
 		{#snippet actions()}

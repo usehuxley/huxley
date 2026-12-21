@@ -8,11 +8,11 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageTitle title="Service accounts · Settings" />
+<PageTitle title="Service Accounts · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card
-		title="Service accounts"
+		title="Service Accounts"
 		description="Identities for integrations and scripts. They hold roles like people but sign in only with API tokens."
 	>
 		{#if data.accounts.length === 0}
@@ -41,7 +41,7 @@
 		{/if}
 	</Card>
 
-	<Card title="New service account">
+	<Card title="New Service Account">
 		<form method="POST" action="?/create" class="flex flex-wrap items-end gap-2" use:enhance>
 			{#if form?.message}<p role="alert" class="w-full text-sm text-danger">{form.message}</p>{/if}
 			<Field label="Name" for="saName">

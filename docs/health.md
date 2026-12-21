@@ -52,7 +52,7 @@ A factor without enough data (only a few survey answers, or a handful of tickets
 You might care more about SLA performance than ticket volume, or not use NPS at all. You need `crm:manage`.
 
 1. Go to **Settings → Organizations** and open your MSP (or a client, to weight it differently).
-2. Under **Organization settings**, find **Client health model**.
+2. Under **Organization Settings**, find **Client Health Model**.
 3. Give each factor a weight from 0 to 10: 0 leaves it out, 10 counts most.
 4. Click **Save Weights**.
 

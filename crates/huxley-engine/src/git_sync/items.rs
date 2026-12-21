@@ -627,11 +627,12 @@ async fn render_script(conn: &mut PgConnection, item: &Item) -> EngineResult<Fil
         String,
         String,
         Value,
+        Value,
         Option<String>,
         Option<String>,
     );
-    let (name, description, language, source, parameters, notes, by): Row = sqlx::query_as(
-        "SELECT s.name, s.description, s.language::text, v.source, v.parameters, v.notes, u.display_name \
+    let (name, description, language, source, parameters, secrets, notes, by): Row = sqlx::query_as(
+        "SELECT s.name, s.description, s.language::text, v.source, v.parameters, v.secrets, v.notes, u.display_name \
            FROM scripts s JOIN script_versions v ON v.script_id = s.id AND v.version = $2 \
            LEFT JOIN users u ON u.id = v.created_by WHERE s.id = $1",
     )
@@ -641,7 +642,7 @@ async fn render_script(conn: &mut PgConnection, item: &Item) -> EngineResult<Fil
     .await?;
     let meta = json!({ "name": name, "description": description, "tags": tags_field(item),
                        "project": project_field(item), "language": language,
-                       "parameters": parameters });
+                       "parameters": parameters, "secrets": secrets });
     Ok(File {
         contents: vec![document(item, ItemKind::Script, &meta)?, source],
         notes,

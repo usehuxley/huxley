@@ -42,11 +42,11 @@
 		};
 </script>
 
-<PageTitle title="Audit streaming · Settings" />
+<PageTitle title="Audit Streaming · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card
-		title="Audit streaming"
+		title="Audit Streaming"
 		description="Send the audit log to your SIEM as it's written: in order, with each record's hash so the chain can be checked there too. For syslog, Elastic or Sentinel, point a webhook at a forwarder such as Vector or Fluent Bit."
 	>
 		{#snippet actions()}

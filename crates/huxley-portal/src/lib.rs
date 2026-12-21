@@ -100,10 +100,10 @@ pub enum Perm {
     Compliance,
     /// See the company's technology roadmap and decide recommendations.
     Plans,
-    /// See which of the company's devices have the Huxley agent, their
+    /// See which of the company's devices have the Huxley Agent, their
     /// capability ceilings and check-ins (design §6.10.8).
     Agents,
-    /// Lower what the Huxley agent may do on the company's devices, and
+    /// Lower what the Huxley Agent may do on the company's devices, and
     /// turn off ad-hoc scripts.
     AgentsManage,
     /// Approve scripts to run on the company's devices, with a passkey

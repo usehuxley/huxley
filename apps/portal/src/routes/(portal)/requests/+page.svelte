@@ -20,19 +20,19 @@
 
 	const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
 		received: { label: 'Received', tone: 'info' },
-		in_progress: { label: 'In progress', tone: 'info' },
+		in_progress: { label: 'In Progress', tone: 'info' },
 		done: { label: 'Done', tone: 'success' },
 		failed: { label: 'Being looked at', tone: 'warning' }
 	};
 </script>
 
 <svelte:head>
-	<title>Request something · {data.me.branding?.name ?? 'Support portal'}</title>
+	<title>Request Something · {data.me.branding?.name ?? 'Support portal'}</title>
 </svelte:head>
 
 <div class="mx-auto flex max-w-4xl flex-col gap-6">
 	<div>
-		<h1 class="text-2xl font-semibold text-fg">Request something</h1>
+		<h1 class="text-2xl font-semibold text-fg">Request Something</h1>
 		<p class="mt-1 text-fg-muted">Ask for what you need, and we’ll take it from there.</p>
 	</div>
 	{#if data.sent}
@@ -70,7 +70,7 @@
 	{/if}
 
 	{#if data.requests.length > 0}
-		<Card title="Your requests">
+		<Card title="Your Requests">
 			<ul class="flex flex-col divide-y divide-border" aria-label="Your requests">
 				{#each data.requests as r (r.id)}
 					<li class="flex items-center justify-between gap-3 py-3 first:pt-0">

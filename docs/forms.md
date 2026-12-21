@@ -44,7 +44,7 @@ The designer shows the form on a canvas as people will see it, with a side panel
 
 - **Add a field.** Click **Add a Field** at the bottom of the canvas, or the **+** between two fields. Pick a type from **What goes here?**.
 - **Change a field.** Click it. The side panel shows its **Label**, **Type**, whether it's required, **Help** (shown under it), **Placeholder** (shown inside it until it's filled in), and its choices or limits.
-- **Move a field.** Drag it by its handle, or use **Move up** and **Move down** in its tools. Its tools also **Duplicate** and **Remove** it.
+- **Move a field.** Drag it by its handle, or use **Move Up** and **Move Down** in its tools. Its tools also **Duplicate** and **Remove** it.
 - **Form settings.** Click the form's title on the canvas (or press `Esc`) to see the form's **Details** and any fields that need fixing.
 
 Each field has a **Name in workflows**. It's made from the label until you change it, and uses lowercase letters, digits and underscores. A workflow reads the answer as `inputs.<name>`, for example `inputs.start_date`.
@@ -64,7 +64,7 @@ The field types are:
 ### Show a question only for some answers
 
 1. Select the field.
-2. Under **When it's shown**, set **Show only when** to another field, and **…is** to the answer (or answers) that show it.
+2. Under **When It's Shown**, set **Show only when** to another field, and **…is** to the answer (or answers) that show it.
 
 A hidden question isn't required, and its answer is dropped, so the workflow never gets answers to questions the person didn't see.
 

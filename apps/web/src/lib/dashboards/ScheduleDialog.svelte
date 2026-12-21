@@ -37,7 +37,7 @@
 	}));
 </script>
 
-<Dialog bind:open title="Email this regularly">
+<Dialog bind:open title="Email This Regularly">
 	{#if scheduled}
 		<p class="text-sm text-fg">
 			Scheduled. It runs as a workflow:

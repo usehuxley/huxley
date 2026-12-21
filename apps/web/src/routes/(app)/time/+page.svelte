@@ -67,12 +67,12 @@
 		};
 </script>
 
-<PageTitle title="My time" />
+<PageTitle title="My Time" />
 
 <div class="flex flex-col gap-6">
 	<div class="flex flex-wrap items-end justify-between gap-4">
 		<div>
-			<h1 class="text-2xl font-semibold text-fg">My time</h1>
+			<h1 class="text-2xl font-semibold text-fg">My Time</h1>
 			<p class="mt-1 text-fg-muted">
 				{formatDuration(total) || 'Nothing'} this week{billable > 0
 					? `, ${formatDuration(billable)} billable`
@@ -108,7 +108,7 @@
 
 	{#if data.suggestions.length > 0}
 		<Card
-			title="Suggested from your tickets"
+			title="Suggested From Your Tickets"
 			description="Drafted when you resolved tickets without logging time. Check the minutes, then log or dismiss."
 		>
 			<ul class="flex flex-col divide-y divide-border" aria-label="Suggested time">
@@ -168,7 +168,7 @@
 	{/if}
 
 	<Card
-		title="Log time"
+		title="Log Time"
 		description="Time that isn't on a ticket: admin, meetings, training, travel."
 	>
 		<form

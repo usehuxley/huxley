@@ -88,7 +88,7 @@
 
 	{#if data.thresholds.length > 0}
 		<Card
-			title="Purchase order approval"
+			title="Purchase Order Approval"
 			description="Orders over this total wait for someone with purchase approval before they can be sent. Leave it empty to approve every order on submit. Turn off self-approval to have someone other than the submitter approve."
 		>
 			<div class="flex flex-col gap-3">

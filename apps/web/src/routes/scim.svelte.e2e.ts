@@ -42,7 +42,7 @@ test.describe('SCIM provisioning', () => {
 
 		await signIn(page);
 		await page.goto(`/settings/sso/${provider.id}`);
-		await page.getByRole('button', { name: 'Turn on Provisioning' }).click();
+		await page.getByRole('button', { name: 'Turn On Provisioning' }).click();
 		const token = (await page.getByTestId('scim-token').textContent())!.trim();
 		expect(token).toMatch(/^hxscim_/);
 		await expect(page.getByTestId('scim-status')).toContainText('0 people and 0 teams provisioned');

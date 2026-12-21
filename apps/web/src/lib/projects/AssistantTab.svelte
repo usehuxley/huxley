@@ -6,10 +6,9 @@
 -->
 <script lang="ts">
 	import { invalidate, invalidateAll } from '$app/navigation';
-	import { resolve } from '$app/paths';
-	import { Button, Card } from '@usehuxley/ui';
 	import { MessageSquarePlus } from '@lucide/svelte';
 	import Chat from '#lib/assistant/Chat.svelte';
+	import NoProvider from '#lib/assistant/NoProvider.svelte';
 	import { changesProject, type ProjectAssistant } from '#lib/assistant/live.ts';
 
 	interface Props {
@@ -61,17 +60,7 @@
 		You can't use the assistant in this project's organization. Ask an administrator for access.
 	</p>
 {:else if assistant.status === 'no-provider'}
-	<Card title="The assistant needs an AI provider">
-		<p class="text-sm text-fg">
-			It uses your organization's own AI provider and key, and none is set up yet.
-			{#if !canSetUp}Ask an administrator to set one up.{/if}
-		</p>
-		{#if canSetUp}
-			<div class="mt-3">
-				<Button href={resolve('/(app)/settings/ai')} size="sm">Set Up an AI Provider</Button>
-			</div>
-		{/if}
-	</Card>
+	<NoProvider {canSetUp} />
 {:else}
 	<div class="flex flex-col gap-6 lg:flex-row">
 		<aside class="flex shrink-0 flex-col gap-2 lg:w-64">

@@ -109,7 +109,7 @@ async function setUp(api: APIRequestContext, stamp: string, port: number) {
 	return { clientId: client.id, hardware, network };
 }
 
-test.describe('AI triage', () => {
+test.describe('AI Triage', () => {
 	test.skip(
 		!ownerEmail || !ownerPassword || !apiUrl,
 		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'

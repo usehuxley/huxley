@@ -607,6 +607,45 @@ pub struct AttestationRequest {
     /// Staff users.
     #[serde(default)]
     pub user_ids: Vec<Uuid>,
+    /// Staff teams: their active members.
+    #[serde(default)]
+    pub team_ids: Vec<Uuid>,
+}
+
+/// The staff users asked: those named, and the active members of the teams
+/// named (each once). Fails on an unknown user or team.
+async fn staff_to_ask(conn: &mut PgConnection, input: &AttestationRequest) -> GrcResult<Vec<Uuid>> {
+    let mut users = input.user_ids.clone();
+    if !input.team_ids.is_empty() {
+        let mut teams = input.team_ids.clone();
+        teams.sort_unstable();
+        teams.dedup();
+        let found: i64 = sqlx::query_scalar("SELECT count(*) FROM teams WHERE id = ANY($1)")
+            .bind(&teams)
+            .fetch_one(&mut *conn)
+            .await?;
+        if found != i64::try_from(teams.len()).unwrap_or(i64::MAX) {
+            return Err(GrcError::invalid("teamIds", "no such team"));
+        }
+        let members: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT m.user_id FROM team_members m JOIN users u ON u.id = m.user_id \
+              WHERE m.team_id = ANY($1) AND u.status = 'active'",
+        )
+        .bind(&teams)
+        .fetch_all(&mut *conn)
+        .await?;
+        users.extend(members);
+    }
+    users.sort_unstable();
+    users.dedup();
+    let known: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE id = ANY($1)")
+        .bind(&users)
+        .fetch_one(&mut *conn)
+        .await?;
+    if known != i64::try_from(users.len()).unwrap_or(i64::MAX) {
+        return Err(GrcError::invalid("userIds", "no such user"));
+    }
+    Ok(users)
 }
 
 /// Asks people to read the published version (those already asked are
@@ -647,16 +686,7 @@ pub async fn request_attestations(
             "contacts of the policy's organization",
         ));
     }
-    let mut users = input.user_ids.clone();
-    users.sort_unstable();
-    users.dedup();
-    let known: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE id = ANY($1)")
-        .bind(&users)
-        .fetch_one(&mut *conn)
-        .await?;
-    if known != i64::try_from(users.len()).unwrap_or(i64::MAX) {
-        return Err(GrcError::invalid("userIds", "no such user"));
-    }
+    let users = staff_to_ask(&mut *conn, input).await?;
     let a = sqlx::query(
         "INSERT INTO grc_policy_attestations (id, policy_id, org_id, version, contact_id, requested_by) \
          SELECT gen_random_uuid(), $1, $2, $3, unnest($4::uuid[]), $5 ON CONFLICT DO NOTHING",

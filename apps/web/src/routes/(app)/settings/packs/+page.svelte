@@ -174,7 +174,7 @@
 				{/if}
 
 				<div>
-					<h3 class="font-medium text-fg">What it adds</h3>
+					<h3 class="font-medium text-fg">What It Adds</h3>
 					<ul class="mt-1 flex flex-col divide-y divide-border" aria-label="Pack contents">
 						{#each review.items as item, i (i)}
 							<li class="flex items-center justify-between gap-4 py-2">
@@ -270,7 +270,7 @@
 				{#if review.project}
 					{@const project = review.project}
 					<div aria-label="Engine project" role="group">
-						<h3 class="font-medium text-fg">Engine project</h3>
+						<h3 class="font-medium text-fg">Engine Project</h3>
 						{#if project.action === 'add'}
 							<p class="mt-1 text-fg-muted">
 								Makes the project <span class="font-medium text-fg">{project.name}</span>
@@ -343,7 +343,7 @@
 
 				{#if review.removed.length > 0}
 					<div>
-						<h3 class="font-medium text-fg">No longer in the pack</h3>
+						<h3 class="font-medium text-fg">No Longer in the Pack</h3>
 						<p class="text-xs text-fg-muted">
 							The installed version added these and this one doesn't. They stay as they are unless
 							you archive them.
@@ -378,7 +378,7 @@
 				{/if}
 
 				<div>
-					<h3 class="font-medium text-fg">Where it connects</h3>
+					<h3 class="font-medium text-fg">Where It Connects</h3>
 					{#if review.egress.length}
 						<ul class="mt-1 flex flex-wrap gap-1" aria-label="Egress domains">
 							{#each review.egress as host (host)}
@@ -396,7 +396,7 @@
 
 				{#if review.scripts.length}
 					<div>
-						<h3 class="font-medium text-fg">Scripts it adds</h3>
+						<h3 class="font-medium text-fg">Scripts It Adds</h3>
 						<p class="mt-1 text-fg-muted">
 							{review.scripts.map((s) => `${s.key} (${s.language})`).join(', ')}. They run in
 							sandboxes on your runners.
@@ -436,7 +436,7 @@
 		</Card>
 	{/if}
 
-	<Card title="Installed here">
+	<Card title="Installed Here">
 		{#if data.installed.length === 0}
 			<EmptyState title="No packs installed" description="Upload one below.">
 				{#snippet icon()}<Package size={20} />{/snippet}
@@ -482,7 +482,7 @@
 	</Card>
 
 	{#if data.builtin.length}
-		<Card title="Built-in packs" description="Shipped with Huxley.">
+		<Card title="Built-In Packs" description="Shipped with Huxley.">
 			<ul class="flex flex-col divide-y divide-border" aria-label="Built-in packs">
 				{#each data.builtin as pack (pack.key)}
 					<li class="flex items-center justify-between gap-4 py-3 text-sm first:pt-0 last:pb-0">
@@ -591,7 +591,7 @@
 	{/each}
 
 	<Card
-		title="Install a pack"
+		title="Install a Pack"
 		description="Upload a .hxpack file. You'll see what it adds before anything changes."
 	>
 		<form
@@ -610,7 +610,7 @@
 	</Card>
 
 	<Card
-		title="Export a pack"
+		title="Export a Pack"
 		description="Bundle this organization's items to install elsewhere. Connections and secrets are never included. Sign it with huxley pack sign."
 	>
 		{#if !hasExportable}
