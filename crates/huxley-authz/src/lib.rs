@@ -323,6 +323,49 @@ pub async fn holders(
     .await?)
 }
 
+/// Like [`holders`], but only those whose role is granted at `within` or an
+/// organization below it: say, a ticket's provider, leaving out people
+/// who hold it everywhere from a grant further up. Run in system scope.
+pub async fn holders_within(
+    conn: &mut PgConnection,
+    permission: &str,
+    org_id: Uuid,
+    within: Uuid,
+) -> AuthzResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT u.id FROM role_assignments a \
+           JOIN roles r ON r.id = a.role_id \
+           JOIN organizations o ON o.id = a.org_id AND o.status = 'active' \
+           JOIN organizations t ON t.id = $2 \
+           JOIN organizations w ON w.id = $3 \
+           LEFT JOIN team_members m ON m.team_id = a.team_id \
+           JOIN users u ON u.id = coalesce(a.user_id, m.user_id) \
+          WHERE u.status = 'active' AND u.kind = 'human' \
+            AND r.permissions && ARRAY['*', $1]::text[] \
+            AND (a.org_id = t.id OR (a.inherit AND t.path <@ o.path)) \
+            AND o.path <@ w.path \
+          ORDER BY u.id",
+    )
+    .bind(permission)
+    .bind(org_id)
+    .bind(within)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The nearest provider organization at or above `org_id`: the provider
+/// that owns a client, or a provider itself. Run in system scope.
+pub async fn provider_of(conn: &mut PgConnection, org_id: Uuid) -> AuthzResult<Uuid> {
+    let found: Option<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM organizations o JOIN organizations p ON p.path @> o.path \
+          WHERE o.id = $1 AND p.kind = 'provider' ORDER BY nlevel(p.path) DESC LIMIT 1",
+    )
+    .bind(org_id)
+    .fetch_optional(conn)
+    .await?;
+    found.ok_or(AuthzError::OrgNotFound)
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Role {

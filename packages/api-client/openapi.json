@@ -39009,7 +39009,7 @@
 		"/api/v1/tickets/{id}/escalation-request": {
 			"post": {
 				"tags": ["servicedesk"],
-				"summary": "Asks for a ticket to be escalated: those who may (`ticket:escalate`)\nare told, and approve or decline it. One request waits per ticket.\nNeeds `ticket:write`.",
+				"summary": "Asks for a ticket to be escalated: those who may (`ticket:escalate`)\nare told (those in the next tier's team or queue, or else those at the\nticket's provider), and approve or decline it. One request waits per\nticket.\nNeeds `ticket:write`.",
 				"operationId": "request_escalation",
 				"parameters": [
 					{

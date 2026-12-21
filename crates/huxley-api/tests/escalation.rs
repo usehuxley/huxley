@@ -856,3 +856,117 @@ async fn other_providers_cannot_see_or_escalate_tickets() {
     let untouched = s.ok(&s.owner, "GET", &url(&t), None).await;
     assert_eq!(untouched["tierName"], "Tier 1");
 }
+
+/// Whether `cookie`'s owner was told about an escalation request
+/// mentioning `reason`.
+async fn told_of(s: &Setup, cookie: &str, reason: &str) -> bool {
+    s.notifications(cookie).await.iter().any(|n| {
+        n["kind"] == "ticket.escalation_requested"
+            && n["body"].as_str().is_some_and(|b| b.contains(reason))
+    })
+}
+
+#[tokio::test]
+async fn with_nobody_at_the_next_tier_requests_go_to_approvers_at_the_provider() {
+    let Some(s) = setup().await else { return };
+    let (tech_id, tech) = technician(&s, s.provider).await;
+    // An administrator at the provider, in no tier's team or queue.
+    let (_, admin_email) = user(&s.pools, Some(("admin", s.provider))).await;
+    let admin = login(&s.app, &admin_email).await;
+    let q1 = s.queue(s.provider, "Helpdesk").await;
+    let q2 = s.queue(s.provider, "Engineers").await;
+    s.tier(s.provider, "Tier 1", Some(&q1), None).await;
+    s.tier(s.provider, "Tier 2", Some(&q2), None).await;
+
+    // A client's ticket, and one of the provider's own.
+    for (org, reason) in [
+        (s.acme, unique("Client firewall")),
+        (s.provider, unique("Internal VPN")),
+    ] {
+        let t = s
+            .ticket(json!({ "orgId": org, "title": "Down", "queueId": q1,
+                            "assigneeUserId": tech_id }))
+            .await;
+        s.ok(
+            &tech,
+            "POST",
+            &format!("{}/escalation-request", url(&t)),
+            Some(json!({ "reason": reason })),
+        )
+        .await;
+        // The provider's approver hears of it; the root owner, who holds
+        // `ticket:escalate` everywhere from above the provider, doesn't.
+        assert!(told_of(&s, &admin, &reason).await, "{reason}");
+        assert!(!told_of(&s, &s.owner, &reason).await, "{reason}");
+        assert!(!told_of(&s, &tech, &reason).await, "{reason}");
+    }
+}
+
+#[tokio::test]
+async fn escalating_needs_ticket_escalate_not_ticket_write() {
+    let Some(s) = setup().await else { return };
+    let q1 = s.queue(s.provider, "Helpdesk").await;
+    let q2 = s.queue(s.provider, "Engineers").await;
+    s.tier(s.provider, "Tier 1", Some(&q1), None).await;
+    s.tier(s.provider, "Tier 2", Some(&q2), None).await;
+    let t = s
+        .ticket(json!({ "orgId": s.acme, "title": "Server down", "queueId": q1 }))
+        .await;
+
+    // Someone who reads tickets and escalates them, but doesn't edit them.
+    let key = unique("escalator").replace([' ', '-'], "_").to_lowercase();
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query(
+        "INSERT INTO roles (id, key, name, permissions) \
+         VALUES ($1, $2, 'Escalator', ARRAY['ticket:read', 'ticket:escalate'])",
+    )
+    .bind(Uuid::now_v7())
+    .bind(&key)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let email = format!("{}@example.com", unique("escalator").replace(' ', "."));
+    let ctx = RequestContext::system(Via::System);
+    let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Escalator", PASSWORD)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+         SELECT $1, $2, id, $3 FROM roles WHERE key = $4",
+    )
+    .bind(Uuid::now_v7())
+    .bind(u.id)
+    .bind(s.provider)
+    .bind(&key)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let escalator = login(&s.app, &email).await;
+
+    let state = s
+        .ok(&escalator, "GET", &format!("{}/escalation", url(&t)), None)
+        .await;
+    assert_eq!(state["canEscalate"], true);
+    assert_eq!(state["canRequest"], false);
+    let escalated = s
+        .ok(
+            &escalator,
+            "POST",
+            &format!("{}/escalate", url(&t)),
+            Some(json!({ "reason": "Needs an engineer" })),
+        )
+        .await;
+    assert_eq!(escalated["tierName"], "Tier 2");
+    // Asking (rather than escalating) is for those who work the ticket.
+    let (status, _) = s
+        .call(
+            &escalator,
+            "POST",
+            &format!("{}/escalation-request", url(&t)),
+            Some(json!({ "reason": "Please" })),
+        )
+        .await;
+    // (Not found: tickets you can't write are out of its scope.)
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

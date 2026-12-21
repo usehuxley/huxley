@@ -14257,7 +14257,9 @@ export interface paths {
 		put?: never;
 		/**
 		 * Asks for a ticket to be escalated: those who may (`ticket:escalate`)
-		 *     are told, and approve or decline it. One request waits per ticket.
+		 *     are told (those in the next tier's team or queue, or else those at the
+		 *     ticket's provider), and approve or decline it. One request waits per
+		 *     ticket.
 		 *     Needs `ticket:write`.
 		 */
 		post: operations['request_escalation'];
