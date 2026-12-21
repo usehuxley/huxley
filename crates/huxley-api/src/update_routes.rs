@@ -1,6 +1,6 @@
 //! `/api/v1/platform/updates`: whether a newer Huxley release is out
-//! (ADR-126), and a check now. Needs `platform:email:manage`
-//! (instance-wide), like the other instance settings owners look after.
+//! (ADR-126), and a check now. Needs `platform:updates:manage`
+//! (instance-wide).
 
 use axum::extract::State;
 use axum::routing::{get, post};
@@ -25,7 +25,7 @@ pub async fn get_updates(
     State(state): State<AppState>,
     authed: Authed,
 ) -> ApiResult<Json<UpdateStatus>> {
-    authed.require_instance(permissions::EMAIL_MANAGE)?;
+    authed.require_instance(permissions::UPDATES_MANAGE)?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(|e| ApiError::internal(&e))?;
@@ -46,7 +46,7 @@ pub async fn check_updates(
     State(state): State<AppState>,
     authed: Authed,
 ) -> ApiResult<Json<UpdateStatus>> {
-    authed.require_instance(permissions::EMAIL_MANAGE)?;
+    authed.require_instance(permissions::UPDATES_MANAGE)?;
     if !state.updates.enabled() {
         return Err(ApiError::conflict(
             "Update checks are off (`updates.check = false`).",

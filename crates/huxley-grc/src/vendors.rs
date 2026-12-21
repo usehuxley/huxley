@@ -243,15 +243,28 @@ pub async fn create(
         }
         Some((name, false)) => name,
     };
-    sqlx::query(
+    // The client now uses the vendor (audited like marking it by hand).
+    let provider: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO vendor_clients (vendor_id, org_id, created_by) \
-         SELECT v.id, $2, $3 FROM vendors v WHERE v.id = $1 AND v.org_id <> $2 ON CONFLICT DO NOTHING",
+         SELECT v.id, $2, $3 FROM vendors v WHERE v.id = $1 AND v.org_id <> $2 ON CONFLICT DO NOTHING \
+         RETURNING (SELECT v.org_id FROM vendors v WHERE v.id = $1)",
     )
     .bind(vendor)
     .bind(input.org_id)
     .bind(ctx.actor.id())
-    .execute(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await?;
+    if let Some(provider) = provider {
+        audit::record(
+            &mut *conn,
+            ctx,
+            AuditRecord::new("vendor.client_added")
+                .org(provider)
+                .target("vendor", vendor)
+                .details(json!({ "name": name, "clientId": input.org_id, "automatic": true })),
+        )
+        .await?;
+    }
     let id = huxley_core::new_id();
     sqlx::query(
         "INSERT INTO grc_vendors (id, org_id, vendor_id, service, criticality, data_handled, owner_id, \

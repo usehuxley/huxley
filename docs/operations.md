@@ -100,7 +100,7 @@ Huxley checks for a new release a minute after the scheduler starts, then daily.
 
 ### See whether an update is available
 
-1. Go to **Settings → Updates**. You need the email settings permission (`platform:email:manage`), which also covers this page.
+1. Go to **Settings → Updates**. You need **See which Huxley version is running and check for new releases** (`platform:updates:manage`). Owners and administrators have it.
 2. The page shows the **Running** version, the **Latest release** with a link to its **Release notes**, when it was **Last checked**, and the **Last error**, if any.
 3. Click **Check Now** to check straight away.
 
@@ -282,7 +282,7 @@ Every setting for each option is in [Configuration](configuration.md).
    - a periodic token: `HUXLEY_CRYPTO__VAULT__TOKEN`;
    - AppRole: `HUXLEY_CRYPTO__VAULT__APPROLE__ROLE_ID` and `HUXLEY_CRYPTO__VAULT__APPROLE__SECRET_ID`;
    - Kubernetes: `HUXLEY_CRYPTO__VAULT__KUBERNETES__ROLE`.
-4. Optionally, set `HUXLEY_CRYPTO__VAULT__MOUNT` (default `transit`), `__KEY` (default `huxley`) and `__NAMESPACE`. For a privately issued server certificate, set `ca_cert_file` under `[crypto.vault]` in `huxley.toml`.
+4. Optionally, set `HUXLEY_CRYPTO__VAULT__MOUNT` (default `transit`), `__KEY` (default `huxley`) and `__NAMESPACE`. For a privately issued server certificate, set `HUXLEY_CRYPTO__VAULT__CA_CERT_FILE` to the path of its CA's PEM file.
 
 After rotating the key inside Vault, `huxley admin rewrap-keys --all` moves data keys to its newest version, so older versions can be retired with `min_decryption_version`.
 

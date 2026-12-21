@@ -75,7 +75,7 @@ resource "random_bytes" "kek" {
 locals {
   image_block = { registry_type = var.image.registry_type, registry = var.image.registry, tag = var.image.tag }
 
-  plain_env = {
+  plain_env = merge({
     HUXLEY_MIGRATE_ON_START               = "true"
     HUXLEY_STORAGE__URL                   = local.app ? "s3://${digitalocean_spaces_bucket.objects[0].name}" : ""
     HUXLEY_STORAGE__OPTIONS__AWS_ENDPOINT = "https://${var.region}.digitaloceanspaces.com"
@@ -86,7 +86,10 @@ locals {
     HUXLEY_AUTH__PUBLIC_URL        = "https://${var.host}"
     HUXLEY_HTTP__PORTAL_PUBLIC_URL = "https://${var.portal_host}"
     HUXLEY_TELEMETRY__LOG_FORMAT   = "json"
-  }
+    HUXLEY_TELEMETRY__ENVIRONMENT  = var.name
+    }, var.otlp_endpoint == "" ? {} : {
+    HUXLEY_TELEMETRY__OTLP_ENDPOINT = var.otlp_endpoint
+  })
   secret_env = {
     HUXLEY_CRYPTO__KEK                             = random_bytes.kek.base64
     HUXLEY_STORAGE__OPTIONS__AWS_ACCESS_KEY_ID     = local.app ? digitalocean_spaces_key.objects[0].access_key : ""

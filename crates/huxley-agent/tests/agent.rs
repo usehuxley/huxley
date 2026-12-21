@@ -213,10 +213,16 @@ async fn enrol_approve_check_in_renew_revoke() {
     let state_dir = config.state_dir.clone();
 
     let serial = format!("SN-{}", &Uuid::now_v7().simple().to_string()[20..]);
+    // A TPM endorsement key of its own, which reaches the gateway.
+    let ek = Uuid::now_v7().as_bytes().repeat(4);
     let core = Arc::new(
         Core::open(config)
             .unwrap()
             .with_facts(test_device())
+            .with_endorsement_key({
+                let ek = ek.clone();
+                Box::new(move || Some(ek.clone()))
+            })
             .with_inventory(test_inventory(serial.clone())),
     );
     let listener = core::bind(&socket, core.net_uid(), core.net_gid()).unwrap();
@@ -232,6 +238,16 @@ async fn enrol_approve_check_in_renew_revoke() {
     let (device, status, _) =
         wait_for("enrolment", || async { device_of(&pools, token_id).await }).await;
     assert_eq!(status, "pending");
+    let ek_hash: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT tpm_ek_hash FROM agent_devices WHERE id = $1")
+            .bind(device)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(
+        ek_hash.as_deref(),
+        Some(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &ek).as_ref())
+    );
 
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     registry::approve_device(&mut tx, &RequestContext::system(Via::System), device)

@@ -11,15 +11,28 @@ type ProductInput = components['schemas']['CatalogProductInput'];
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [products, orgs, currency] = await Promise.all([
+	const { user } = await event.parent();
+	const canPickVendor =
+		user.grantedPermissions.includes('catalog:manage') &&
+		user.grantedPermissions.includes('vendor:read');
+	const [products, orgs, currency, vendors] = await Promise.all([
 		client.GET('/api/v1/catalog/products'),
 		client.GET('/api/v1/orgs'),
-		defaultCurrency(event)
+		defaultCurrency(event),
+		canPickVendor ? client.GET('/api/v1/vendors') : null
 	]);
 	if (products.response.status === 404) error(404, 'The catalog is turned off.');
 	if (!products.data)
 		error(products.response.status === 403 ? 403 : 503, 'Could not load the catalog.');
-	return { products: products.data, orgs: orgs.data ?? [], defaultCurrency: currency };
+	return {
+		products: products.data,
+		orgs: orgs.data ?? [],
+		defaultCurrency: currency,
+		// The vendors a product can be bought from (active ones, any provider
+		// you can see; the form offers those of the product's provider).
+		vendors: (vendors?.data ?? []).map((v) => ({ id: v.id, name: v.name, orgId: v.orgId })),
+		canPickVendor
+	};
 };
 
 const failed = (status: number, problem: unknown, fallback: string) =>

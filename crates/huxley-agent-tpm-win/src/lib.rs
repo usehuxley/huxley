@@ -36,7 +36,32 @@ impl std::error::Error for Error {}
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::PlatformKey;
+pub use windows::{PlatformKey, endorsement_key};
+
+/// The modulus in a `BCRYPT_RSAKEY_BLOB` public key blob: the header
+/// (`header` bytes: magic, bit length, then the exponent's and modulus's
+/// lengths, little-endian), then the exponent and the modulus, big-endian.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn rsa_modulus(blob: &[u8], magic: u32, header: usize) -> Option<Vec<u8>> {
+    let word = |at: usize| -> Option<usize> {
+        let bytes: [u8; 4] = blob.get(at..at + 4)?.try_into().ok()?;
+        usize::try_from(u32::from_le_bytes(bytes)).ok()
+    };
+    if word(0)? != magic.try_into().ok()? {
+        return None;
+    }
+    let exponent = word(8)?;
+    let modulus = word(12)?;
+    let start = header.checked_add(exponent)?;
+    let end = start.checked_add(modulus)?;
+    (modulus > 0 && end == blob.len()).then(|| blob[start..end].to_vec())
+}
+
+/// No TPM through CNG here.
+#[cfg(not(windows))]
+pub fn endorsement_key() -> Result<Option<Vec<u8>>, Error> {
+    Ok(None)
+}
 
 /// The stub elsewhere: there's never a key.
 #[cfg(not(windows))]
@@ -64,6 +89,28 @@ impl PlatformKey {
     }
 }
 
+#[cfg(test)]
+mod blob_tests {
+    #[test]
+    fn the_modulus_comes_out_of_an_rsa_public_blob() {
+        const RSA1: u32 = 0x3141_5352;
+        let mut blob = Vec::new();
+        for word in [RSA1, 2048, 3, 4, 0, 0] {
+            blob.extend_from_slice(&word.to_le_bytes());
+        }
+        blob.extend_from_slice(&[1, 0, 1]);
+        blob.extend_from_slice(&[0xa, 0xb, 0xc, 0xd]);
+        assert_eq!(
+            super::rsa_modulus(&blob, RSA1, 24),
+            Some(vec![0xa, 0xb, 0xc, 0xd])
+        );
+        // Wrong magic, or lengths that don't add up: nothing.
+        assert_eq!(super::rsa_modulus(&blob, 0x1234, 24), None);
+        assert_eq!(super::rsa_modulus(&blob[..blob.len() - 1], RSA1, 24), None);
+        assert_eq!(super::rsa_modulus(&[], RSA1, 24), None);
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -85,5 +132,8 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(again.public_key(), key.public_key());
+        // The endorsement key reads the same each time.
+        let ek = endorsement_key().unwrap();
+        assert_eq!(endorsement_key().unwrap(), ek);
     }
 }

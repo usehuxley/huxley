@@ -198,7 +198,9 @@ services:
   # mutual TLS 1.3 and post-quantum key exchange only. Published directly
   # (not through Caddy), since TLS ends here. It gets only its own database
   # login and the KEK, never the server's login, and sits on its own network
-  # with PostgreSQL.
+  # with PostgreSQL. Agent updates are served from ./agent-updates, the
+  # release repository (TUF) you keep in step with the releases: empty, no
+  # updates are offered (docs/agents.md, "Updates").
   agent-gateway:
     image: ghcr.io/usehuxley/huxley:${HUXLEY_VERSION:-latest}
     profiles: [agents]
@@ -208,10 +210,13 @@ services:
       HUXLEY_AGENTS__ENABLED: "true"
       HUXLEY_AGENTS__GATEWAY__DATABASE_URL_FILE: /run/secrets/agent_gateway_db_url
       HUXLEY_AGENTS__GATEWAY__HOSTS: "[${HUXLEY_AGENT_DOMAIN:-agents.localhost}]"
+      HUXLEY_AGENTS__GATEWAY__UPDATES_DIR: /var/lib/huxley/agent-updates
       HUXLEY_CRYPTO__KEK_FILE: /run/secrets/kek
       HUXLEY_TELEMETRY__LOG_FORMAT: json
       HUXLEY_TELEMETRY__ENVIRONMENT: ${HUXLEY_ENVIRONMENT:-production}
     secrets: [kek, agent_gateway_db_url]
+    volumes:
+      - ./agent-updates:/var/lib/huxley/agent-updates:ro
     ports:
       - "8444:8444"
     networks: [agents]

@@ -255,7 +255,7 @@ Use `--retire-previous` if a CA key may have leaked. Every runner Huxley enrolle
 
 ### Use your own CA
 
-Set `runners.client_ca_file` to your CA's PEM bundle. Then, under **Settings → Script Runners → Use your own CA**, type each runner's **Certificate common name** and click **Register**. Your CA issues and renews those certificates; Huxley only checks that the name is registered and not revoked. These runners trust the gateway through a copy of Huxley's CA bundle, so refresh it from `huxley admin runner-ca --pem` after a rotation.
+Set `HUXLEY_RUNNERS__CLIENT_CA_FILE` (or `runners.client_ca_file` in `huxley.toml`) to the path of your CA's PEM bundle. Then, under **Settings → Script Runners → Use your own CA**, type each runner's **Certificate common name** and click **Register**. Your CA issues and renews those certificates; Huxley only checks that the name is registered and not revoked. These runners trust the gateway through a copy of Huxley's CA bundle, so refresh it from `huxley admin runner-ca --pem` after a rotation.
 
 ### Script API
 
