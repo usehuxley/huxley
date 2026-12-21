@@ -86132,7 +86132,7 @@
 			"VendorClient": {
 				"type": "object",
 				"description": "A client marked as using a vendor.",
-				"required": ["orgId", "orgName", "orders", "createdAt"],
+				"required": ["orgId", "orgName", "orders", "products", "createdAt"],
 				"properties": {
 					"assessmentId": {
 						"type": ["string", "null"],
@@ -86154,6 +86154,11 @@
 					},
 					"orgName": {
 						"type": "string"
+					},
+					"products": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The client's catalog products bought from it."
 					}
 				}
 			},

@@ -563,6 +563,21 @@ async fn check_vendor(
     }
 }
 
+/// A client's product bought from one of its provider's vendors marks
+/// the client as using the vendor (audited as an automatic
+/// `vendor.client_added`), so the client's people see the vendor's name.
+async fn mark_vendor_client(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+    vendor: Option<Uuid>,
+) -> ContractsResult<()> {
+    if let Some(vendor) = vendor {
+        huxley_inventory::vendors::ensure_client(conn, ctx, vendor, org_id).await?;
+    }
+    Ok(())
+}
+
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -600,6 +615,7 @@ pub async fn create(
     .await
     .map_err(taken(&c.sku))?;
     set_components(&mut *conn, id, org_id, &input.components).await?;
+    mark_vendor_client(&mut *conn, ctx, org_id, input.vendor_id).await?;
     audit::record(
         &mut *conn,
         ctx,
@@ -673,6 +689,7 @@ pub async fn update(
         return Err(ContractsError::VersionConflict);
     }
     set_components(&mut *conn, id, current.org_id, &input.components).await?;
+    mark_vendor_client(&mut *conn, ctx, current.org_id, input.vendor_id).await?;
     let mut fields = Vec::new();
     for (name, was, now) in [
         (

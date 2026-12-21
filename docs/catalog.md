@@ -32,7 +32,7 @@ Type part of the name, or the start of the SKU, into **Search the catalog**. Nar
    - **Name** and **SKU**. The SKU must be unique within its organization (ignoring case) and may use letters, digits, dots, dashes, slashes and underscores.
    - **Kind**: **Product** (something physical you might stock), **Service** (work or a subscription) or **Bundle**.
    - **Organization**, if you keep catalogs for more than one.
-   - **Category**, **Vendor** and **Manufacturer part number** (all optional). Pick the **Vendor** from your [vendors directory](vendors.md): **Reorder Low Stock** and **Order What's Short** buy the product from that vendor. Picking one needs **see vendors** (`vendor:read`) too. If the vendor isn't listed, add it under **Business → Vendors** first.
+   - **Category**, **Vendor** and **Manufacturer part number** (all optional). Pick the **Vendor** from your [vendors directory](vendors.md): **Reorder Low Stock** and **Order What's Short** buy the product from that vendor. Picking one needs **see vendors** (`vendor:read`) too. If the vendor isn't listed, add it under **Business → Vendors** first. Saving a client's product with a vendor marks the client as using that vendor, so the client's staff see the vendor's name on it; the vendor's **Products** tab lists it.
    - **Unit**: what one of it is, such as `each`, `hour`, `month`, `user` or `device`.
    - **Cost** and **Price**, and the **Currency** (three letters, `USD` by default).
    - **Billing**: **One time**, **Monthly**, **Quarterly** or **Annual**.

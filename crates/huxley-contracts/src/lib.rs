@@ -47,3 +47,16 @@ impl ContractsError {
 }
 
 pub type ContractsResult<T> = Result<T, ContractsError>;
+
+impl From<huxley_inventory::InventoryError> for ContractsError {
+    fn from(e: huxley_inventory::InventoryError) -> Self {
+        use huxley_inventory::InventoryError as E;
+        match e {
+            E::NotFound => Self::NotFound,
+            E::Invalid { field, message } => Self::Invalid { field, message },
+            E::Conflict(message) => Self::Conflict(message),
+            E::Db(e) => Self::Db(e),
+            E::Sqlx(e) => Self::Sqlx(e),
+        }
+    }
+}

@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 huxley-core.workspace = true
 huxley-db.workspace = true
+huxley-inventory.workspace = true
 huxley-modules.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
