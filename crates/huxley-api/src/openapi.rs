@@ -1759,6 +1759,7 @@ use crate::workforce_routes;
         huxley_scripts::ScriptDraft,
         huxley_scripts::ScriptDetails,
         huxley_scripts::ScriptDraftContent,
+        huxley_scripts::SecretSlot,
         huxley_scripts::Language,
         crate::report_routes::CreateReportItemRequest,
         crate::report_routes::ReportVersionSpec,

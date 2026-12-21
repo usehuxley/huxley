@@ -35536,7 +35536,7 @@
 		"/api/v1/scripts/{id}/versions/{version}": {
 			"get": {
 				"tags": ["scripts"],
-				"summary": "One version's source and parameters.",
+				"summary": "One version's source, parameters and secret slots.",
 				"operationId": "get_script_version",
 				"parameters": [
 					{
@@ -64723,6 +64723,10 @@
 						"type": "object",
 						"description": "The values the script gets (approved as they are; no schema)."
 					},
+					"secrets": {
+						"type": ["object", "null"],
+						"description": "Refused if given: ad-hoc runs never carry secrets. Save the script\nin the library with secret slots and have it approved instead."
+					},
 					"source": {
 						"type": "string"
 					},
@@ -64765,6 +64769,17 @@
 					"scriptId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"secrets": {
+						"type": "object",
+						"description": "The vault item that fills each of the version's secret slots, by\nslot name. Every slot needs one. The caller needs `vault:reveal`\nwhere each item is, and an item must belong to each device's own\norganization or its provider. Each device gets the values sealed to\nits own key; they're never stored or logged in clear.",
+						"additionalProperties": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
 					},
 					"timeoutSecs": {
 						"type": ["integer", "null"],
@@ -65157,6 +65172,13 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"secrets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ScriptSecretSlot"
+						},
+						"description": "Secret slots a Huxley Agent run fills from the vault; default: none."
 					},
 					"source": {
 						"type": "string"
@@ -76656,7 +76678,7 @@
 					},
 					{
 						"type": "object",
-						"required": ["draft"],
+						"required": ["secrets", "draft"],
 						"properties": {
 							"draft": {
 								"$ref": "#/components/schemas/ScriptDraftContent"
@@ -76668,6 +76690,13 @@
 								"propertyNames": {
 									"type": "string"
 								}
+							},
+							"secrets": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/ScriptSecretSlot"
+								},
+								"description": "The published version's secret slots."
 							},
 							"source": {
 								"type": ["string", "null"],
@@ -76779,6 +76808,13 @@
 						"format": "int32",
 						"description": "The revision the edit started from: if the draft has been saved\nsince, nothing is saved (409)."
 					},
+					"secrets": {
+						"type": ["array", "null"],
+						"items": {
+							"$ref": "#/components/schemas/ScriptSecretSlot"
+						},
+						"description": "Secret slots a Huxley Agent run fills from the vault (left out: the\ndraft's stay as they are)."
+					},
 					"source": {
 						"type": "string"
 					}
@@ -76788,7 +76824,7 @@
 			"ScriptDraftContent": {
 				"type": "object",
 				"description": "What a script's draft holds.",
-				"required": ["source", "parameters"],
+				"required": ["source", "parameters", "secrets"],
 				"properties": {
 					"parameters": {
 						"type": "object",
@@ -76797,10 +76833,33 @@
 							"type": "string"
 						}
 					},
+					"secrets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ScriptSecretSlot"
+						},
+						"description": "The secret slots it declares (Huxley Agent runs fill them from the\nvault)."
+					},
 					"source": {
 						"type": "string"
 					}
 				}
+			},
+			"ScriptSecretSlot": {
+				"type": "object",
+				"description": "A secret a script asks for by name: a Huxley Agent run fills\nit from a vault item, sealed to each device. Approving a version\napproves its slots' names.",
+				"required": ["name"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"],
+						"description": "What to fill it with, for the person running it."
+					},
+					"name": {
+						"type": "string",
+						"description": "A lowercase letter, then lowercase letters, digits or underscores:\nthe key in the run's `HUXLEY_SECRETS` file."
+					}
+				},
+				"additionalProperties": false
 			},
 			"ScriptStatement": {
 				"type": "object",
@@ -76856,6 +76915,13 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"secrets": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The secret slots the script declares: the only names a run's\nsealed secrets may carry. Left out when there are none, so a\nstatement without slots has the same bytes as before slots existed."
+					},
 					"sourceSha384": {
 						"type": "string",
 						"description": "base64url SHA-384 of the source's UTF-8 bytes."
@@ -76880,6 +76946,7 @@
 					"key",
 					"name",
 					"language",
+					"secretSlots",
 					"revision",
 					"draftChanged",
 					"archived",
@@ -76933,6 +77000,13 @@
 						"type": "integer",
 						"format": "int32",
 						"description": "The draft's revision, for saving it (it changes with each save)."
+					},
+					"secretSlots": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The names of the published version's secret slots."
 					},
 					"system": {
 						"type": "boolean",
@@ -82706,7 +82780,7 @@
 			},
 			"VersionSource": {
 				"type": "object",
-				"required": ["version", "source", "parameters"],
+				"required": ["version", "source", "parameters", "secrets"],
 				"properties": {
 					"parameters": {
 						"type": "object",
@@ -82714,6 +82788,13 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"secrets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ScriptSecretSlot"
+						},
+						"description": "The secret slots it declares (part of what approving it approves)."
 					},
 					"source": {
 						"type": "string"

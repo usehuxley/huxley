@@ -36,3 +36,15 @@ The review also found a design weakness not tied to quantum computing: a browser
 - Approvers need passkeys with PRF (current Chrome, Edge, Safari and Firefox, Windows Hello, and FIDO2 security keys with `hmac-secret`). The UI checks this when a passkey is enrolled for approvals.
 - Envelopes are larger (about 4.6 KB for an ML-DSA-87 signature, 1.6 KB for an ML-KEM-1024 ciphertext). Negligible next to scripts and their output.
 - A server compromise can still wait for an approver to approve something in the browser. Quorum, client co-approval, CLI-only rules and after-the-fact visibility are the mitigations; the design says so rather than claiming more.
+
+## Amendment (2026-12-21): which secrets a script gets
+
+The design said secrets are "a separate field, encrypted to the device's hybrid KEM key", but not how a script asks for one or who may fill it. Decided (sc-207):
+
+- **A script version declares named secret slots** (up to 8; `[a-z][a-z0-9_]*`). The slots' names are part of the signed script statement (`secrets`), so approvers see and sign them, and a version that adds or renames one needs approving again. A statement with no slots leaves the field out and keeps its exact bytes, so existing approvals still verify.
+- **Each slot is filled from a vault item at run time**, never from a value typed into the run or the workflow. The person, or the identity a workflow run acts as (who started it, or its run-as service account), needs `vault:reveal` where the item is, with the vault module on there. `core.agent.run_script` takes item IDs per slot; values never enter the workflow's context.
+- **An item must belong to each target device's own client or its provider**, checked per device, so a run across clients can't carry one client's credential to another.
+- **The server reveals each item once per run** (a vault reveal, recorded with the script as the reason), builds `{ slot: value }` in memory only, and **seals it to each device's `x25519+ml-kem-1024` key** with the task ID as context. The envelope names the sealed JSON's SHA-384. The values are never stored unsealed or logged; the run's audit record names the vault item per slot.
+- **The device checks twice:** before accepting, that sealed secrets match the envelope's digest and that the approved statement declares slots at all (ad-hoc statements never do); after opening, just before the run, that every name is a declared slot. A failure there is reported as `rejected`, like any refused task.
+- **Ad-hoc runs never carry secrets.** The server refuses them; the device would too.
+

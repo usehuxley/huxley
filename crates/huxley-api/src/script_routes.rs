@@ -243,9 +243,11 @@ pub struct VersionSource {
     pub source: String,
     #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     pub parameters: serde_json::Value,
+    /// The secret slots it declares (part of what approving it approves).
+    pub secrets: Vec<huxley_scripts::SecretSlot>,
 }
 
-/// One version's source and parameters.
+/// One version's source, parameters and secret slots.
 #[utoipa::path(get, path = "/api/v1/scripts/{id}/versions/{version}", operation_id = "get_script_version", tag = "scripts",
     params(("id" = Uuid, Path), ("version" = i32, Path)), responses((status = 200, body = VersionSource)))]
 pub async fn version(
@@ -260,11 +262,15 @@ pub async fn version(
     let (source, parameters) = huxley_scripts::version_source(&mut tx, id, version)
         .await
         .map_err(map_err)?;
+    let secrets = huxley_scripts::version_secrets(&mut tx, id, version)
+        .await
+        .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(VersionSource {
         version,
         source,
         parameters,
+        secrets,
     }))
 }
 

@@ -507,11 +507,18 @@ The agent runs it only if all of these hold:
 - now is between `not_before` and `expires_at`, and the nonce hasn't been used;
 - `script_hash` has a valid approval whose scopes include this device;
 - `parameters` validate against the approved schema;
+- any secrets match the envelope's digest, and their names are slots the approved statement declares;
 - the script is allowed under the device's **capability ceiling** (§6.10.3.6).
 
 **Parameters are data.** They go to the script as a JSON file (or stdin) and a generated typed binding, never by string substitution into the script. Built-in helpers for PowerShell, Python, bash and zsh read them.
 
-**Secrets** for the run (§6.10.4.5) are a separate field, encrypted to the device's hybrid KEM key (§6.10.3.8), so neither the queue nor the gateway sees them in clear.
+**Secrets** for the run (§6.10.4.5) are a separate field, encrypted to the device's hybrid KEM key (§6.10.3.8), so neither the queue nor the gateway sees them in clear. Decided 2026-12-21 (ADR-123 amendment):
+
+- A script version declares **named secret slots**. Their names are part of the approved statement (`secrets`, left out when there are none so older approvals keep verifying), so approvers sign which secrets a script may receive.
+- Each slot is filled at run time from a **vault item** (§8.5). Whoever fills it (the person running it, or the identity a workflow run acts as) needs `vault:reveal` at the item's organization, and the item must belong to each target device's own client or its provider, checked per device. Workflows pass only item IDs (`core.agent.run_script` `secrets: { slot: item id }`); values never enter the workflow's context.
+- The server reveals each item once per run (a recorded vault reveal) and seals `{ slot: value }` to each device's key, bound to the task ID. The envelope carries the sealed JSON's SHA-384. Values are never stored unsealed or logged; the run's audit record names the vault items.
+- The device accepts secrets only when they match the envelope's digest and the statement declares slots; once opened, every name must be a declared slot, or the task is rejected before anything runs.
+- Ad-hoc runs never carry secrets.
 
 **Ad-hoc scripts** are allowed with a **passkey tap per run**. The approver's hybrid approval covers the envelope itself (script content + parameters + target devices), so it works for that run only. They're off by default per org, and they can be turned off per client (§6.10.8).
 
