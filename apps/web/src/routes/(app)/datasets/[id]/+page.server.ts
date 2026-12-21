@@ -1,4 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
+import { editedFromForm, planColumns } from '#lib/datasets/columns.ts';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
@@ -63,6 +64,41 @@ function parseJson(text: string): { value: unknown } | { error: string } {
 
 export const actions: Actions = {
 	tag: itemTagAction('dataset'),
+	/** Adds, renames, retypes and removes columns (renamed ones keep their values). */
+	columns: async (event) => {
+		const form = await event.request.formData();
+		const client = api(event);
+		const params = { path: { id: event.params.id } };
+		const current = await client.GET('/api/v1/datasets/{id}', { params });
+		if (!current.data) return fail(404, { columnsMessage: 'No such dataset.' });
+		const plan = planColumns(current.data.columns, editedFromForm(form));
+		if (plan.columns.length === 0) {
+			return fail(400, { columnsMessage: 'A dataset needs at least one column.' });
+		}
+		const {
+			data,
+			error: problem,
+			response
+		} = await client.PUT('/api/v1/datasets/{id}', {
+			params,
+			body: {
+				dataset: {
+					key: current.data.key,
+					name: current.data.name,
+					description: current.data.description,
+					columns: plan.columns,
+					primaryKey: plan.primaryKey
+				},
+				renames: plan.renames
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				columnsMessage: problemMessage(problem, 'Could not change the columns.')
+			});
+		}
+		return { message: 'Columns saved.' };
+	},
 	addRows: async (event) => {
 		const form = await event.request.formData();
 		const parsed = parseJson(formString(form, 'rows'));

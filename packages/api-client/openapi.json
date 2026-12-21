@@ -13864,7 +13864,7 @@
 			},
 			"put": {
 				"tags": ["datasets"],
-				"summary": "Changes a dataset's definition and migrates its table (a type change\nwhose values don't convert is refused, and nothing changes).",
+				"summary": "Changes a dataset's definition and migrates its table: new columns are\nadded empty, columns left out are dropped with their values, `renames`\nkeep theirs, and a type change whose values don't convert is refused\n(nothing changes).",
 				"operationId": "update_dataset",
 				"parameters": [
 					{
@@ -81923,6 +81923,16 @@
 				"properties": {
 					"dataset": {
 						"$ref": "#/components/schemas/DatasetInput"
+					},
+					"renames": {
+						"type": "object",
+						"description": "Columns to rename, old name → new name, keeping their values. The\nnew name must be in `dataset.columns` and the old one not.",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
 					}
 				},
 				"additionalProperties": false

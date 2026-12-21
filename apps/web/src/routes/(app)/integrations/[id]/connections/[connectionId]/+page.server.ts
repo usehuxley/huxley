@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
+import { connectionFromForm } from '#lib/integrations/connections.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -57,6 +58,41 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	/**
+	 * Changes the connection's settings and credentials. Secrets left empty
+	 * keep their stored value (the API's rule); the page never sees them.
+	 */
+	edit: async (event) => {
+		const form = await event.request.formData();
+		const client = api(event);
+		const integration = await client.GET('/api/v1/integrations/{id}', {
+			params: { path: { id: event.params.id } }
+		});
+		if (!integration.data) return fail(404, { editMessage: 'Integration not found.' });
+		const scheme = integration.data.definition.authSchemes.find(
+			(s) => s.key === formString(form, 'authScheme')
+		);
+		const connection = connectionFromForm(form, scheme);
+		if (!connection.name) return fail(400, { editMessage: 'Give the connection a name.' });
+		// The events' secret field goes with any auth scheme.
+		const eventField = formString(form, 'eventSecretField');
+		const eventSecret = eventField ? formString(form, `field.${eventField}`).trim() : '';
+		if (eventSecret) connection.secrets[eventField] = eventSecret;
+		const {
+			data,
+			error: problem,
+			response
+		} = await client.PUT('/api/v1/connections/{id}', {
+			params: { path: { id: event.params.connectionId } },
+			body: connection
+		});
+		if (!data) {
+			return fail(response.status, {
+				editMessage: problemMessage(problem, 'Could not save the connection.')
+			});
+		}
+		return { message: `Saved ${data.name}.` };
+	},
 	/** Dispatches a received event again. */
 	replay: async (event) => {
 		const eventId = formString(await event.request.formData(), 'eventId');

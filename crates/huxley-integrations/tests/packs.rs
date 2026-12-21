@@ -11,6 +11,7 @@ fn packs() -> PathBuf {
 #[test]
 fn every_published_integration_imports_with_its_overlay() {
     let mut seen = 0;
+    let mut with_events = Vec::new();
     for pack in std::fs::read_dir(packs()).unwrap() {
         let dir = pack.unwrap().path().join("integrations");
         if !dir.is_dir() {
@@ -45,6 +46,13 @@ fn every_published_integration_imports_with_its_overlay() {
                         "{key}: {action}"
                     );
                 }
+                // Events (ADR-129) whose subscription calls the spec's actions.
+                if let Some(events) = &overlay.events {
+                    events
+                        .check(&definition)
+                        .unwrap_or_else(|e| panic!("{key} events: {e:?}"));
+                    with_events.push(key.to_owned());
+                }
             }
         }
     }
@@ -52,4 +60,5 @@ fn every_published_integration_imports_with_its_overlay() {
         seen, 6,
         "msgraph, slack, cwautomate, immybot, quickbooks, xero"
     );
+    assert_eq!(with_events, ["msgraph"]);
 }

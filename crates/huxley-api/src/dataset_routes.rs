@@ -154,10 +154,16 @@ pub async fn detail(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateDatasetRequest {
     pub dataset: DatasetInput,
+    /// Columns to rename, old name → new name, keeping their values. The
+    /// new name must be in `dataset.columns` and the old one not.
+    #[serde(default)]
+    pub renames: std::collections::BTreeMap<String, String>,
 }
 
-/// Changes a dataset's definition and migrates its table (a type change
-/// whose values don't convert is refused, and nothing changes).
+/// Changes a dataset's definition and migrates its table: new columns are
+/// added empty, columns left out are dropped with their values, `renames`
+/// keep theirs, and a type change whose values don't convert is refused
+/// (nothing changes).
 #[utoipa::path(put, path = "/api/v1/datasets/{id}", operation_id = "update_dataset", tag = "datasets",
     params(("id" = Uuid, Path)), request_body = UpdateDatasetRequest,
     responses((status = 200, body = Dataset), (status = 422, body = ApiError, content_type = "application/problem+json")))]
@@ -171,9 +177,15 @@ pub async fn update(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
-    let dataset = huxley_datasets::update(&mut tx, &authed.user.ctx, id, &body.dataset)
-        .await
-        .map_err(map_err)?;
+    let dataset = huxley_datasets::update_renaming(
+        &mut tx,
+        &authed.user.ctx,
+        id,
+        &body.dataset,
+        &body.renames,
+    )
+    .await
+    .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(dataset))
 }
