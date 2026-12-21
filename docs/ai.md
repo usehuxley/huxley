@@ -74,7 +74,7 @@ Search by meaning also needs the **Service desk search by meaning** and **Knowle
 
 ### Budgets and usage
 
-- **Recent AI calls**, at the bottom of **Settings → AI**, lists the latest calls: whether each worked (**ok**, **refused** or an error), the feature that made it (such as `assistant` or a workflow step), the model, the tokens and when.
+- **Recent AI calls**, at the bottom of **Settings → AI**, lists the latest calls: whether each worked (**ok**, **refused** or an error), the feature that made it (such as `assistant` or a workflow step), the model, the tokens and when. A call made by a workflow run has a **View Run** link to that run.
 - When a provider's **Monthly token budget** runs out, further calls fail straight away, without reaching the vendor, until the month ends or you raise the budget. Workflow AI steps fail, and the assistant can't answer.
 
 ### Good to know

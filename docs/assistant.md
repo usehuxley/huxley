@@ -11,6 +11,8 @@ The assistant is an AI you chat with inside Huxley. Ask it about a ticket or a c
 
 If you don't see **Assistant** under **Home**, or **Ask the Assistant** on tickets, you don't have the permission. Ask an administrator.
 
+If no AI provider is set up, the **Assistant** page says **The assistant needs an AI provider** instead of showing the chat. If you can manage AI settings (`ai:manage`), click **Set Up an AI Provider** to go to **Settings → AI**; otherwise, ask an administrator to set one up. Your earlier conversations stay in the list.
+
 ## What it can do
 
 The assistant can use the same tools as Huxley's [MCP server](mcp.md). Depending on which parts of Huxley your organization uses, you can ask it to:
@@ -36,7 +38,7 @@ Everything it does is in the audit log, marked as done through the assistant on 
 2. Type your question in the box, for example *Which of my open tickets are about printers?* or *Build a workflow that emails the team when a form is submitted*.
 3. Click **Ask**.
 
-The answer appears as it's written. While it looks things up, you see each lookup as it runs (for example "find tickets: running…"). If you leave the page, it carries on and saves the answer for when you come back.
+The answer appears as it's written. While it looks things up, you see each lookup as it runs (for example "Find tickets: running…"). If you leave the page, it carries on and saves the answer for when you come back.
 
 To follow up, type in **Ask a follow-up…** and click **Send**. The assistant remembers the whole conversation.
 
