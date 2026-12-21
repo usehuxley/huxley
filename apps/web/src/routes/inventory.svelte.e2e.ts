@@ -269,3 +269,96 @@ test.describe('inventory', () => {
 		await expect(page.getByLabel('Totals')).toContainText('5');
 	});
 });
+
+test.describe('screens for what was API-only (sc-202)', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'tickets are off in this run');
+
+	test('tracking changes, parts are ordered for a ticket, and a draft is deleted', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		const json = async <T>(res: Promise<APIResponse>) => {
+			const r = await res;
+			expect(r.ok(), await r.text()).toBeTruthy();
+			return (await r.json()) as T;
+		};
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const module of ['contracts', 'inventory']) {
+			await json(api.put(`/api/v1/modules/${module}`, { data: { enabled: true } }));
+		}
+		const orgs = await json<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const product = await json<{ id: string }>(
+			api.post('/api/v1/catalog/products', {
+				data: {
+					orgId: root,
+					product: { sku: `CAM-${stamp}`, name: `Camera ${stamp}`, kind: 'product', cost: '150' }
+				}
+			})
+		);
+		const item = await json<{ id: string }>(
+			api.post('/api/v1/inventory/items', {
+				data: { orgId: root, item: { productId: product.id } }
+			})
+		);
+		await json(
+			api.post('/api/v1/vendors', { data: { orgId: root, vendor: { name: `Axis ${stamp}` } } })
+		);
+		const client = await json<{ id: string }>(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Lobby ${stamp}` }
+			})
+		);
+		const ticket = await json<{ id: string; reference: string }>(
+			api.post('/api/v1/tickets', { data: { orgId: client.id, title: `New camera ${stamp}` } })
+		);
+		await api.dispose();
+
+		await signIn(page);
+		// None on hand, so how it's tracked can change.
+		await page.goto(`/inventory/items/${item.id}`);
+		await page.getByRole('button', { name: 'Change Tracking' }).click();
+		const tracking = page.getByRole('dialog', { name: "Change How It's Tracked" });
+		await tracking.getByLabel('Track it').selectOption('serial');
+		await tracking.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Tracking changed.')).toBeVisible();
+		await expect(page.getByText(`CAM-${stamp} · By serial number`)).toBeVisible();
+
+		// Ordered for a ticket: a draft order with the line marked for it.
+		await page.goto(`/tickets/${ticket.id}`);
+		await page.getByRole('button', { name: 'Order Parts' }).click();
+		const buy = page.getByRole('dialog', { name: 'Order Parts for This Ticket' });
+		await buy.getByLabel('Item').selectOption({ label: `Camera ${stamp} · CAM-${stamp}` });
+		await buy.getByLabel('Vendor').selectOption({ label: `Axis ${stamp}` });
+		await buy.getByLabel('Quantity').fill('2');
+		await buy.getByRole('button', { name: 'Start Order' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Axis ${stamp}`);
+		const lines = page.getByRole('region', { name: 'Lines' });
+		await expect(lines).toContainText(`Camera ${stamp}`);
+		await expect(
+			lines.getByRole('link', { name: `${ticket.reference} New camera ${stamp}` })
+		).toBeVisible();
+		// Saving keeps what it's for.
+		await page.getByLabel('Quantity').first().fill('3');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Unsaved changes')).toBeHidden();
+		await expect(
+			lines.getByRole('link', { name: `${ticket.reference} New camera ${stamp}` })
+		).toBeVisible();
+
+		// The draft isn't wanted after all.
+		await page.getByRole('button', { name: 'Delete Draft' }).click();
+		const confirm = page.getByRole('dialog', { name: 'Delete This Draft?' });
+		await confirm.getByRole('button', { name: 'Delete Draft' }).click();
+		await expect(page).toHaveURL(/\/purchasing$/);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Purchasing');
+	});
+});

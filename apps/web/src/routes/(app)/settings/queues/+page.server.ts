@@ -3,6 +3,11 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { assignees } from '#lib/tickets/server.ts';
+import {
+	requirementOptions,
+	requirementsOf,
+	saveRequirements
+} from '#lib/workforce/requirements.server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -19,22 +24,20 @@ export const load: PageServerLoad = async (event) => {
 	const workforce =
 		user.activeModules.includes('workforce') &&
 		user.grantedPermissions.includes('workforce:manage');
-	const [skills, certifications, ...required] = workforce
+	const [options, requirements] = workforce
 		? await Promise.all([
-				client.GET('/api/v1/workforce/skills'),
-				client.GET('/api/v1/workforce/certifications'),
-				...queues.data.map((q) =>
-					client.GET('/api/v1/workforce/requirements/{target_type}/{target_id}', {
-						params: { path: { target_type: 'queue', target_id: q.id } }
-					})
+				requirementOptions(event),
+				requirementsOf(
+					event,
+					'queue',
+					queues.data.map((q) => q.id)
 				)
 			])
-		: [];
+		: [{ skills: [], certifications: [] }, {}];
 	return {
 		workforce,
-		skills: skills?.data ?? [],
-		certifications: certifications?.data ?? [],
-		requirements: Object.fromEntries(queues.data.map((q, i) => [q.id, required[i]?.data ?? []])),
+		...options,
+		requirements,
 		queues: queues.data,
 		// Queues usually belong to your MSP: provider organizations.
 		providers: (orgs.data ?? [])
@@ -56,30 +59,7 @@ function queueBody(form: FormData) {
 }
 
 export const actions: Actions = {
-	requirements: async (event) => {
-		const form = await event.request.formData();
-		const skills = form.getAll('skillId').map(String);
-		const levels = form.getAll('minLevel').map(String);
-		const body = [
-			...skills
-				.map((skillId, i) => ({ skillId, minLevel: Number(levels[i]) }))
-				.filter((r) => r.skillId),
-			...form
-				.getAll('certificationId')
-				.map(String)
-				.map((certificationId) => ({ certificationId }))
-		];
-		const { error: problem, response } = await api(event).PUT(
-			'/api/v1/workforce/requirements/{target_type}/{target_id}',
-			{ params: { path: { target_type: 'queue', target_id: formString(form, 'id') } }, body }
-		);
-		if (response.status !== 200) {
-			return fail(response.status, {
-				message: problemMessage(problem, 'Could not save the requirements.')
-			});
-		}
-		return { requirements: true };
-	},
+	requirements: (event) => saveRequirements(event, 'queue'),
 	create: async (event) => {
 		const form = await event.request.formData();
 		const { error: problem, response } = await api(event).POST('/api/v1/queues', {

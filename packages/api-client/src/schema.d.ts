@@ -27227,6 +27227,11 @@ export interface components {
 		PurchaseOrderLine: {
 			/** Format: uuid */
 			forRefId?: string | null;
+			/**
+			 * @description What it's bought for, by name: the ticket's reference and title, or
+			 *     the project's or sales order's name.
+			 */
+			forRefName?: string | null;
 			forRefType?: components['schemas']['InventoryRefType'] | null;
 			/** Format: uuid */
 			id: string;

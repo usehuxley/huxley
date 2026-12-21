@@ -312,7 +312,7 @@ The score adds up:
 | Tickets they've resolved in this queue in the last 90 days | 15 |
 | Tickets they've worked for this client in the last 180 days | 10 |
 
-- The skills needed are the ticket's own, its queue's and its type's (see [What work requires](workforce.md#what-work-requires)).
+- The skills needed are the ticket's own, its queue's and its type's (see [What work requires](workforce.md#what-work-requires)). With the Workforce module, the section shows what the ticket itself requires, and **Requirements** changes it.
 - Someone missing a required certification scores at most 30 and comes after everyone qualified.
 - The people considered are the queue's members or, for a ticket with no queue members, everyone who can work tickets there.
 - Without the [Workforce](workforce.md) module, skills and availability aren't weighed.

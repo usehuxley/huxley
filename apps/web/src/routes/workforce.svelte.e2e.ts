@@ -169,4 +169,68 @@ test.describe('workforce', () => {
 		await expect(covered).toContainText(`Microsoft ${cert}`);
 		await expect(covered).toContainText(skill);
 	});
+	test('ticket types and single tickets get requirements', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const skill = await api.post('/api/v1/workforce/skills', {
+			data: { name: `Cabling ${stamp}`, category: 'Networks' }
+		});
+		expect(skill.status(), await skill.text()).toBe(201);
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const client = await api.post('/api/v1/orgs', {
+			data: {
+				parentId: orgs.find((o) => o.parentId === null)!.id,
+				kind: 'client',
+				name: `Warehouse ${stamp}`
+			}
+		});
+		expect(client.status(), await client.text()).toBe(201);
+		const ticket = await api.post('/api/v1/tickets', {
+			data: { orgId: ((await client.json()) as { id: string }).id, title: `Patch panel ${stamp}` }
+		});
+		expect(ticket.status(), await ticket.text()).toBe(201);
+		const ticketId = ((await ticket.json()) as { id: string }).id;
+		await api.dispose();
+		await signIn(page);
+
+		// A ticket type: a skill only (weighed, not required), cleared again
+		// after, since other tests share the types.
+		await openFromMenu(page, 'Skills');
+		const types = page.getByRole('list', { name: 'Ticket types' });
+		const type = types.getByRole('listitem').first();
+		const typeName = (await type.locator('p').first().textContent())!.trim();
+		await type.getByRole('button', { name: `Requirements for ${typeName}` }).click();
+		let dialog = page.getByRole('dialog', { name: `What ${typeName} Tickets Require` });
+		await dialog.getByLabel('Skill 1', { exact: true }).selectOption({ label: `Cabling ${stamp}` });
+		await dialog.getByLabel('Skill 1 level').selectOption('2');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(type.getByText(`Requires Cabling ${stamp} (level 2)`)).toBeVisible();
+		await type.getByRole('button', { name: `Requirements for ${typeName}` }).click();
+		dialog = page.getByRole('dialog', { name: `What ${typeName} Tickets Require` });
+		await dialog.getByLabel('Skill 1', { exact: true }).selectOption('');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(type.getByText('No requirements')).toBeVisible();
+
+		// A single ticket, from its side panel.
+		await page.goto(`/tickets/${ticketId}`);
+		await expect(page.getByText('Needs only what its queue and type require.')).toBeVisible();
+		await page.getByRole('button', { name: 'Requirements', exact: true }).click();
+		dialog = page.getByRole('dialog', { name: 'What This Ticket Requires' });
+		await dialog.getByLabel('Skill 1', { exact: true }).selectOption({ label: `Cabling ${stamp}` });
+		await dialog.getByLabel('Skill 1 level').selectOption('3');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Requirements saved.')).toBeVisible();
+		await expect(
+			page.getByText(
+				`This ticket requires Cabling ${stamp} (level 3), on top of its queue and type.`
+			)
+		).toBeVisible();
+	});
 });

@@ -40,6 +40,8 @@ Go to **Business → Purchasing**. The list shows each order's number (PO-*n*), 
 
 If the total is over the approval threshold, the order waits for approval. Otherwise it's approved straight away.
 
+**To throw away a draft,** click **Delete Draft** on it and confirm. Only drafts can be deleted; cancel an order that's gone further.
+
 <Screenshot alt="A draft purchase order: Vendor, Deliver to, Expected and Their reference fields, three lines with Quantity and Unit cost, the Total, and the Save and Submit buttons at the top" />
 
 ## Approve or send back an order
@@ -71,7 +73,12 @@ Stocked lines go into inventory with the order's cost and reference. The order s
 
 ### Buying for a ticket, project or sales order
 
-Parts can be bought for a specific job. When they arrive, they're received and then set aside for that job, so they appear on its **Parts** card ready to use. **Order what's short** on a [sales order](sales.md#deliver-an-order) creates orders like this for you. Through the API, set `forRefType` and `forRefId` on a stocked line.
+Parts can be bought for a specific job. When they arrive, they're received and then set aside for that job, so they appear on its **Parts** card ready to use.
+
+- **For a ticket or project:** on its **Parts** card, click **Order Parts**, choose the stocked **Item**, the **Vendor** and the **Quantity**, and click **Start Order**. Huxley starts a draft order with that line and opens it, so you can add to it, check the cost and submit it as usual. (You need `procurement:write`.)
+- **For a sales order:** **Order what's short** on a [sales order](sales.md#deliver-an-order) creates orders like this for you.
+
+On the order, such a line says what it's **For**, linking to the ticket, project or sales order. On a draft, click **×** beside it to buy the line for stock instead. Through the API, set `forRefType` and `forRefId` on a stocked line.
 
 ## Reorder low stock {#reordering}
 
