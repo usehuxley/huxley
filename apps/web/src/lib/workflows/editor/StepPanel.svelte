@@ -254,12 +254,16 @@
 		{/if}
 
 		{#if common.length > 0}
-			<details class="group border-t border-border pt-3">
+			<details
+				class="group border-t border-border pt-3"
+				open={(isStep(step) && step.trust_ai === true) ||
+					problems.some((p) => p.includes('trust_ai'))}
+			>
 				<summary
 					class="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-fg-muted hover:text-fg"
 				>
 					<span class="transition-transform group-open:rotate-90">›</span>
-					Name, condition, timeout and retries
+					Name, condition, retries and more
 				</summary>
 				<div class="mt-3 flex flex-col gap-4">
 					{#each common as field (field.path)}{@render fieldRow(field)}{/each}
@@ -314,6 +318,7 @@
 					/>
 					{field.label}
 				</label>
+				{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
 			{:else}
 				<label for={fieldId(field)} class="text-sm font-medium text-fg">{field.label}</label>
 				{#if field.kind === 'select'}

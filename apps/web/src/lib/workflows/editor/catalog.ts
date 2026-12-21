@@ -987,6 +987,82 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.scope.estimate_context',
+		label: 'Read a scope to estimate',
+		description:
+			"Gather a scope's Scope of Work, the client's environment, project templates, past hours, and numbered roles and products, as text for AI.",
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { scope_id: '{{ trigger.subject_id }}' } },
+		fields: [{ path: 'with.scope_id', label: 'Scope', kind: 'expression' }]
+	},
+	{
+		type: 'core.scope.write_estimate',
+		label: 'Keep a drafted estimate',
+		description:
+			'Store the tasks (WBS), products (BOM) and risk AI drafted (rows people edited are kept).',
+		group: 'Actions',
+		module: 'sales',
+		template: {
+			with: {
+				scope_id: '{{ trigger.subject_id }}',
+				tasks: '{{ steps.draft.output.tasks }}',
+				items: '{{ steps.draft.output.items }}',
+				risk: '{{ steps.draft.output.risk }}'
+			}
+		},
+		fields: [
+			{ path: 'with.scope_id', label: 'Scope', kind: 'expression' },
+			{
+				path: 'with.tasks',
+				label: 'Tasks',
+				kind: 'expression',
+				hint: 'A list of { phase, name, role, low, likely, high, milestone, deliverable }'
+			},
+			{
+				path: 'with.items',
+				label: 'Products',
+				kind: 'expression',
+				hint: 'A list of { product, name, quantity, basis, alternate }'
+			},
+			{ path: 'with.risk', label: 'Risk', kind: 'expression', hint: 'low, medium or high' },
+			{ path: 'with.error', label: 'Error (estimating failed)', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.timesheet.check',
+		label: 'Check timesheets',
+		description:
+			'Find whom to remind about timesheets: not submitted, under-logged days, or entries without notes.',
+		group: 'Data',
+		module: 'workforce',
+		template: { with: { check: 'unsubmitted' } },
+		fields: [
+			{
+				path: 'with.check',
+				label: 'Look for',
+				kind: 'select',
+				options: [
+					{ value: 'unsubmitted', label: 'Timesheets not submitted' },
+					{ value: 'under_logged', label: 'Days logged under the schedule' },
+					{ value: 'missing_notes', label: 'Entries without notes' }
+				]
+			},
+			{
+				path: 'with.days_late',
+				label: 'Days late',
+				kind: 'expression',
+				hint: 'Not submitted: periods that ended at least this many days ago (default 1)'
+			},
+			{
+				path: 'with.date',
+				label: 'Day',
+				kind: 'expression',
+				hint: 'Under-logged: YYYY-MM-DD (default yesterday)'
+			}
+		]
+	},
+	{
 		type: 'core.calendar.sync',
 		label: 'Sync calendars',
 		description: "Read people's busy time from Microsoft 365 or their calendar feeds.",
@@ -1344,13 +1420,30 @@ export const STEPS: StepSpec[] = [
 		group: 'Actions',
 		template: { with: { prompt: '' } },
 		fields: [
-			{ path: 'with.prompt', label: 'Prompt', kind: 'expression' },
+			{
+				path: 'with.prompt',
+				label: 'Prompt',
+				kind: 'expression',
+				hint: 'Your instructions only: put outside text in Outside text'
+			},
+			{
+				path: 'with.context',
+				label: 'Outside text (optional)',
+				kind: 'expression',
+				hint: 'An email, ticket or page to work on: fenced off, and treated only as data'
+			},
 			{ path: 'with.system', label: 'Instructions (optional)', kind: 'expression' },
 			{
 				path: 'with.model',
 				label: 'Model (optional)',
 				kind: 'text',
 				hint: 'Default: the provider’s'
+			},
+			{
+				path: 'with.max_tokens',
+				label: 'Longest answer in tokens (optional)',
+				kind: 'number',
+				hint: '1 to 64000'
 			}
 		]
 	},
@@ -1684,7 +1777,13 @@ export const COMMON_FIELDS: FieldSpec[] = [
 	{ path: 'if', label: 'Only if', kind: 'expression', hint: 'Skip the step unless this is true' },
 	{ path: 'timeout', label: 'Timeout', kind: 'text', hint: 'e.g. 30s' },
 	{ path: 'retry', label: 'Retry', kind: 'json', hint: '{ "max_attempts": 3, "on": ["5xx"] }' },
-	{ path: 'continue_on_error', label: 'Continue if it fails', kind: 'boolean' }
+	{ path: 'continue_on_error', label: 'Continue if it fails', kind: 'boolean' },
+	{
+		path: 'trust_ai',
+		label: 'Act on AI output without approval',
+		kind: 'boolean',
+		hint: 'Text the AI read can steer what it wrote. Without this, a step that acts on Ask AI or Extract with AI output must wait for an Approval.'
+	}
 ];
 
 /**
@@ -1831,6 +1930,8 @@ export function summary(step: Step): string {
 			return text(isStep(step.with) ? (step.with.reason ?? 'to the next tier') : '');
 		case 'core.ticket.from_email':
 			return text(isStep(step.with) ? step.with.email_id : '');
+		case 'core.timesheet.check':
+			return text(isStep(step.with) ? step.with.check : '');
 		case 'wait_for_callback':
 			return `expires after ${text(step.expires ?? '24h')}`;
 		case 'transform':
