@@ -40,12 +40,10 @@ test.describe('AI settings and the assistant', () => {
 		const page = await signIn(browser);
 		await page.getByRole('link', { name: 'Assistant' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Assistant');
-		await page.getByLabel('Message').fill('List my workflows');
-		await page.getByRole('button', { name: 'Ask' }).click();
-		await expect(page.getByRole('alert')).toContainText('Set up an AI provider first');
-		await expect(page.getByRole('list', { name: 'Conversations' })).not.toContainText(
-			'List my workflows'
-		);
+		await expect(page.getByText('The assistant needs an AI provider')).toBeVisible();
+		await expect(page.getByLabel('Message')).toHaveCount(0);
+		await page.getByRole('link', { name: 'Set Up an AI Provider' }).click();
+		await expect(page).toHaveURL(/\/settings\/ai$/);
 	});
 
 	test('a provider is set, tested, logged and removed', async ({ browser }) => {

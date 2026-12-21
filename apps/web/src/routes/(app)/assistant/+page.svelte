@@ -3,10 +3,12 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Chat from '#lib/assistant/Chat.svelte';
+	import NoProvider from '#lib/assistant/NoProvider.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 	let conversation = $derived(data.conversation);
+	let canSetUp = $derived(data.user.grantedPermissions.includes('ai:manage'));
 	// Opened, but it drew on access the person no longer has: it can only go.
 	let lockedOpen = $derived(
 		data.conversations.find((c) => c.locked && c.id === page.url.searchParams.get('c')) ?? null
@@ -48,14 +50,19 @@
 				only drafts, and asks before changing anything.
 			</p>
 		</header>
-		<Chat
-			{conversation}
-			locked={lockedOpen}
-			orgId={data.orgId}
-			context={data.context}
-			showContext
-			error={form && 'message' in form ? (form.message ?? null) : null}
-			opened={(id) => `${resolve('/(app)/assistant')}?c=${id}`}
-		/>
+		{#if !data.provider}
+			<NoProvider {canSetUp} />
+		{/if}
+		{#if data.provider || conversation || lockedOpen}
+			<Chat
+				{conversation}
+				locked={lockedOpen}
+				orgId={data.orgId}
+				context={data.context}
+				showContext
+				error={form && 'message' in form ? (form.message ?? null) : null}
+				opened={(id) => `${resolve('/(app)/assistant')}?c=${id}`}
+			/>
+		{/if}
 	</div>
 </div>
