@@ -190,7 +190,15 @@
 					<p class="text-xs text-fg-muted">
 						action, map (column → path in each item), mode (replace | upsert), orgs (own | clients |
 						all), schedule (&#123; cron | interval, timezone &#125;), and optionally connection,
-						with, maxPages. See docs/datasets.md.
+						with, maxPages. See
+						<a
+							class="underline"
+							href="https://docs.usehuxley.io/datasets#sync-settings"
+							target="_blank"
+							rel="noreferrer"
+						>
+							Sync settings
+						</a> in the docs.
 					</p>
 					<div class="flex gap-2">
 						<Button type="submit" variant="secondary">Save Sync</Button>

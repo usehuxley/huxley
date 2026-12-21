@@ -949,7 +949,7 @@ export const STEPS: StepSpec[] = [
 		type: 'core.sales.log_email',
 		label: 'Log a sales email',
 		description:
-			'File an email on the contacts and leads it is to or from, as activities on their deals.',
+			"File an email on the contacts and leads it is to or from, and on their client's open opportunity.",
 		group: 'Actions',
 		module: 'sales',
 		template: { with: { email_id: '{{ inputs.email_id }}' } },

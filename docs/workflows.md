@@ -384,7 +384,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Find vendor reviews due** | `core.grc.vendor_reviews` | Vendors whose review is due and vendor documents (SOC 2 reports, insurance certificates) about to expire, once each, with each owner to tell. | Compliance |
 | **Record a standards check** | `core.advisory.record_check` | Keep what an automatic check found as a client's alignment with a standard; a drift to misaligned raises standard.misaligned. | Advisory |
 | **Find business reviews due** | `core.advisory.reviews_due` | Create the next QBR, EBR or security review for clients whose tier's cadence says one is due, and find overdue action items. | Advisory |
-| **Log a sales email** | `core.sales.log_email` | File an email on the contacts and leads it is to or from, as activities on their deals. | Sales |
+| **Log a sales email** | `core.sales.log_email` | File an email on the contacts and leads it is to or from, and on their client's open opportunity. | Sales |
 | **Read a scope to draft** | `core.scope.context` | Gather an opportunity scope's discovery, the client's environment and past scopes, as text for AI. | Sales |
 | **Keep a drafted scope** | `core.scope.write` | Store the sections and open questions AI drafted (sections people edited are left alone). | Sales |
 | **Read a scope to estimate** | `core.scope.estimate_context` | Gather a scope's Scope of Work, the client's environment, project templates, past hours, and numbered roles and products, as text for AI. | Sales |
