@@ -7,8 +7,7 @@ metadata:
     Every hour, reads every computer from ConnectWise Automate into the
     Automate computers dataset, replacing what was there (so computers
     removed from Automate drop out). Then runs the asset mappings on that
-    dataset, so assets stay up to date (skipped if Assets are off). Uses the
-    connection named automate; run it at your MSP.
+    dataset, so assets stay up to date (skipped if Assets are off). Uses the ConnectWise Automate connection chosen for the pack (Settings → Packs); run it at your MSP.
 spec:
   triggers:
     - type: schedule

@@ -8,8 +8,7 @@ metadata:
     from QuickBooks and records it: paid invoices raise invoice.paid, and
     each client's balance and overdue amount (and credit hold) are worked
     out again. The first time, it also fetches each invoice's view-and-pay
-    link for the client portal (QuickBooks Payments must be on). Uses the
-    connection named quickbooks; run it at your MSP.
+    link for the client portal (QuickBooks Payments must be on). Uses the QuickBooks connection chosen for the pack (Settings → Packs); run it at your MSP.
 spec:
   triggers:
     - type: schedule

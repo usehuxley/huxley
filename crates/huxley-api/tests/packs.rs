@@ -242,6 +242,7 @@ impl Setup {
                 dashboards: Vec::new(),
             },
             project: None,
+            connections: Vec::new(),
             files: BTreeMap::new(),
         };
         let workflow = json!({
@@ -2090,4 +2091,176 @@ async fn engine_projects_and_their_knowledge_travel_in_packs() {
         .json("POST", &uri, &json!({ "orgId": third, "version": "1.0.0" }))
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+}
+
+/// sc-196: a pack declares the connections its workflows need; installing
+/// binds each to one of the organization's connections (the only one, or
+/// the one chosen), the binding can be changed afterwards, and exporting
+/// the workflows declares the connections they name again.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // install, rebind, reinstall and export, in order
+async fn packs_bind_the_connections_they_need_per_install() {
+    let Some(s) = setup().await else { return };
+    let org = s.new_org().await;
+    let ctx = RequestContext::system(Via::System);
+    // The integration is here already, with a connection whose key isn't
+    // the pack's alias.
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let integration = huxley_integrations::store::create(&mut tx, &ctx, org, Some("widgets"), SPEC)
+        .await
+        .unwrap();
+    let make = async |tx: &mut sqlx::PgConnection, name: &str| {
+        huxley_integrations::connections::create(
+            tx,
+            &crypto(&s.pools),
+            &ctx,
+            org,
+            integration.summary.id,
+            &huxley_integrations::connections::ConnectionInput {
+                name: name.into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .id
+    };
+    let first = make(&mut tx, "Widget Service Online").await;
+    tx.commit().await.unwrap();
+
+    let workflow = "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: count-widgets, name: Count widgets }\nspec:\n  steps:\n    - { id: list, type: integration.action, action: widgets/listWidgets, connection: widgets }\n";
+    let manifest = Manifest {
+        api_version: "usehuxley.io/v1".into(),
+        kind: "Pack".into(),
+        key: "contoso/widget-counts".into(),
+        name: "Widget counts".into(),
+        version: "1.0.0".into(),
+        description: String::new(),
+        publisher: "Contoso".into(),
+        contents: Contents {
+            workflows: vec!["count-widgets".into()],
+            ..Contents::default()
+        },
+        project: None,
+        connections: vec![huxley_packs::ConnectionRequirement {
+            alias: "widgets".into(),
+            integration: "widgets".into(),
+            description: "Where widgets are counted".into(),
+        }],
+        files: BTreeMap::new(),
+    };
+    let files: BTreeMap<String, Vec<u8>> = [(
+        "workflows/count-widgets.yaml".to_owned(),
+        workflow.as_bytes().to_vec(),
+    )]
+    .into();
+    let bytes = huxley_packs::build(manifest, &files, None).unwrap();
+
+    // The review offers the one connection there is.
+    let (status, review) = s.upload_to(&s.owner, org, bytes.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{review}");
+    let need = &review["connections"][0];
+    assert_eq!(need["alias"], "widgets");
+    assert_eq!(need["integrationId"], json!(integration.summary.id));
+    assert_eq!(need["options"].as_array().unwrap().len(), 1);
+    assert_eq!(need["selected"], json!(first));
+
+    // Choosing something that isn't a connection to it is refused.
+    let uri = format!(
+        "/api/v1/packs/uploads/{}/install",
+        review["uploadId"].as_str().unwrap()
+    );
+    let body = |connections: Value| {
+        json!({ "orgId": org, "version": "1.0.0", "connections": connections })
+            .to_string()
+            .into_bytes()
+    };
+    let (status, _) = s
+        .send(
+            &s.owner,
+            "POST",
+            &uri,
+            "application/json",
+            body(json!({ "widgets": Uuid::now_v7() })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, installed) = s
+        .send(&s.owner, "POST", &uri, "application/json", body(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let (_, listed) = s
+        .get(&format!("/api/v1/packs/connections?orgId={org}"))
+        .await;
+    assert_eq!(listed[0]["packKey"], "contoso/widget-counts");
+    assert_eq!(listed[0]["connections"][0]["selected"], json!(first));
+
+    // Another connection; switching to it is audited.
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let second = make(&mut tx, "Second").await;
+    tx.commit().await.unwrap();
+    let set = |connection: Value| {
+        json!({ "orgId": org, "packKey": "contoso/widget-counts", "alias": "widgets",
+                "connectionId": connection })
+        .to_string()
+        .into_bytes()
+    };
+    let (status, _) = s
+        .send(
+            &s.owner,
+            "PUT",
+            "/api/v1/packs/connections",
+            "application/json",
+            set(json!(second)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, listed) = s
+        .get(&format!("/api/v1/packs/connections?orgId={org}"))
+        .await;
+    assert_eq!(listed[0]["connections"][0]["selected"], json!(second));
+    assert_eq!(
+        listed[0]["connections"][0]["options"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'pack.connection_bound' AND org_id = $1",
+    )
+    .bind(org)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+    let (status, _) = s
+        .send(
+            &s.owner,
+            "PUT",
+            "/api/v1/packs/connections",
+            "application/json",
+            set(json!(Uuid::now_v7())),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Reinstalling keeps the binding (it's still usable).
+    let (_, review) = s.upload_to(&s.owner, org, bytes).await;
+    assert_eq!(review["connections"][0]["selected"], json!(second));
+
+    // Exporting the workflow declares the connection it names, never the
+    // binding.
+    let workflow_id = installed["items"]["workflows"]["count-widgets"].clone();
+    let (status, exported) = s
+        .export(
+            &json!({ "orgId": org, "key": "contoso/again", "name": "Again",
+                         "version": "1.0.0", "workflows": [workflow_id] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let pack = huxley_packs::Pack::read(&exported).unwrap();
+    assert_eq!(pack.manifest.connections.len(), 1);
+    assert_eq!(pack.manifest.connections[0].alias, "widgets");
+    assert_eq!(pack.manifest.connections[0].integration, "widgets");
 }

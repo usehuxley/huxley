@@ -53,6 +53,7 @@ The review shows, before anything changes:
 - **Who made it:** its key, publisher and trust badge, with a warning if it's unsigned or signed by an unknown key.
 - **What it adds:** every item, marked as added, updated (something this pack installed before) or a **conflict** with something else of the same key. **View** opens an item as the pack has it: a workflow on a read-only canvas and as YAML, a form as it will look, and other items as their files.
 - **Engine project:** if the pack brings one, whether it makes a new project or puts the items in the one you already have with that key, and each knowledge page it adds or updates.
+- **Connections It Needs:** the connections its workflows use, one per integration, with a choice of your connections to each (see [Connections a pack needs](#connections-a-pack-needs)).
 - **Where it connects:** the internet hosts its integrations and HTTP steps call.
 - **Scripts it adds:** these run in sandboxes on your [script runners](runners.md).
 
@@ -64,9 +65,18 @@ The review shows, before anything changes:
 
 - **Workflows arrive published, with their automatic triggers switched off.** Nothing runs on its own until you choose. Only manual triggers are on. To put a workflow to work, open it, select **Start** on the canvas, switch on its trigger, and publish. A workflow with problems, or one that calls an integration action the organization doesn't have, stays a draft for you to fix.
 - **Where things go:** a built-in pack's items go in a folder named after the pack inside the organization's **System** folder; any other pack's go in a folder named after it inside a top-level **Packs** folder. See [Folders](folders.md).
-- **Connections:** integrations arrive **Not connected**. [Create a connection](integrations.md#connect-an-integration), using the connection name the pack's instructions give, if any.
+- **Connections:** integrations arrive **Not connected**. [Create a connection](integrations.md#connect-an-integration) with any name you like: the pack uses it when it's the only one, or the one you choose (below).
 
 <Video title="Installing a pack from the registry" summary="45–60s: open Settings → Packs, pick ConnectWise Automate on the registry card, click Review, look through What it adds and Where it connects, Install, then open the installed workflow and switch on its schedule trigger" />
+
+### Connections a pack needs
+
+A pack's workflows call their integrations through connections. Rather than expecting a connection with a particular name, a pack says which integrations it needs a connection to, and each install chooses which of your connections it uses.
+
+- **When you install or upgrade**, the review lists them under **Connections It Needs**. Pick a connection for each. If there's exactly one, it's picked for you. If there's none yet, the review says so, with **Add One** when the integration is already installed: you can add the connection after installing too.
+- **Afterwards**, change it under **Settings → Packs → Installed here**: pick a connection next to the pack and click **Save**. Changes are audited.
+- **When nothing is chosen** and you have exactly one connection the organization can use, workflows use it. With several and none chosen, the workflow fails saying to choose one here.
+- The choice belongs to this install only. Exporting a pack, or syncing workflows to git, never takes it along.
 
 ## Upgrade a pack
 
@@ -86,6 +96,7 @@ An upgrade updates what the pack installed, in place. Your own work is protected
 - **Knowledge pages** the pack wrote are updated, unless they were changed here since; then yours stays.
 - **Items no longer in the pack** are listed and left as they are. Tick **Archive it** for a workflow, form, script or snippet you no longer want.
 - **Datasets** gain new columns and keep their rows.
+- **Connections** you chose stay chosen, as long as the organization can still use them.
 
 **Warnings.** The review warns when the version is **older** than the one installed, when it **reinstalls** the same version, and when it's signed by a **different key** from the installed version (or not signed when the installed one was). Check with the publisher before going ahead.
 
@@ -280,6 +291,7 @@ docs/…                     anything you'd like to include for readers
 ```
 
 - The manifest's `key` is `<owner>/<name>` (lowercase), and its `version` is semver.
+- The optional `connections` lists the connections its workflows need: `[{ "alias", "integration", "description" }]`. A workflow step's `connection:` names one by its `alias`, and each install binds the alias to one of the organization's connections to the `integration` (a key). See [Writing packs](pack-authoring.md#connections).
 - The optional `project` is the engine project the items go in: `{ "key", "name", "description" }`. Its knowledge pages start with YAML frontmatter giving the page's `title` (and `slug`, if the file name doesn't give it), then the page's markdown; `NN` keeps their order.
 - Forms, scripts and snippets are documents with the same envelope as a workflow (ADR-130): `apiVersion: usehuxley.io/v1`, `kind`, `metadata` (`key`, which must match the file name, `name`, `description`, `tags`) and `spec`.
 - `metadata.tags` are [tag](folders.md#tags) names. Installing adds them, making any tag the server doesn't have yet, and leaves tags people added alone; an upgrade takes off tags the new version no longer gives.
@@ -310,10 +322,12 @@ spec:
 |---|---|
 | `GET /api/v1/packs?orgId=` | Installed packs |
 | `POST /api/v1/packs/uploads?orgId=` | Upload a `.hxpack` (the raw file); returns the review |
-| `POST /api/v1/packs/uploads/{id}/install` | Install a reviewed upload; takes `replaceOverlays`, `replaceDrafts`, `replaceSettings` and `archiveRemoved` for the upgrade choices |
+| `POST /api/v1/packs/uploads/{id}/install` | Install a reviewed upload; takes `replaceOverlays`, `replaceDrafts`, `replaceSettings` and `archiveRemoved` for the upgrade choices, and `connections` (alias: connection id) |
+| `GET /api/v1/packs/connections?orgId=` | The connections installed packs need, the ones each could use, and the one chosen |
+| `PUT /api/v1/packs/connections` | Choose an installed pack's connection (`{ orgId, packKey, alias, connectionId }`; `connectionId: null` to clear it) |
 | `GET /api/v1/packs/registry?orgId=` | The configured registries and their packs |
 | `POST /api/v1/packs/registry/review?orgId=` | Review a registry pack (`{ registry, key, version }`) |
 | `GET /api/v1/packs/history?orgId=`, `POST /api/v1/packs/history/{id}/review?orgId=` | Earlier versions, for rolling back |
 | `POST /api/v1/packs/export` | Export a pack |
 
-The review lists each item's `files`, and for upgrades its `changes`, `workflowImpact` and `integrationImpact`. Installs are audited as `pack.installed`. Uploads are kept for a day, for reviewing.
+The review lists each item's `files`, and for upgrades its `changes`, `workflowImpact` and `integrationImpact`. Installs are audited as `pack.installed`, and changed connections as `pack.connection_bound`. Uploads are kept for a day, for reviewing.

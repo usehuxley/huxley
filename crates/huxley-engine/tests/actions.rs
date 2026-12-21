@@ -881,3 +881,136 @@ async fn dataset_syncs_fetch_every_page_into_the_organizations_rows() {
     assert!(run.error.unwrap().to_string().contains("page limit"));
     assert_eq!(count(h.client).await, 3);
 }
+
+impl Harness {
+    /// Publishes a workflow with these steps in `org` and returns its id.
+    async fn publish(&self, org: Uuid, steps: &str) -> Uuid {
+        let yaml = format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: pack-tickets, name: T }}\nspec:\n  steps:\n{steps}"
+        );
+        let document = serde_json::to_value(huxley_hwf::parse_yaml(&yaml).unwrap()).unwrap();
+        let ctx = RequestContext::system(Via::System);
+        let expr = huxley_expr::Engine::new();
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let id = huxley_workflows::create(&mut tx, &ctx, &expr, org, document)
+            .await
+            .unwrap()
+            .summary
+            .id;
+        huxley_workflows::publish(&mut tx, &ctx, &expr, id, None)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    async fn start_published(&self, org: Uuid, workflow: Uuid) -> Uuid {
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let id = self
+            .engine
+            .start_run(
+                &mut tx,
+                StartRun {
+                    org_id: org,
+                    workflow_id: Some(workflow),
+                    version: Some(1),
+                    document: None,
+                    trigger_type: "manual".into(),
+                    trigger: json!({}),
+                    inputs: json!({}),
+                    actor_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+}
+
+/// sc-196: a pack's workflows name their connection by an alias the pack
+/// declares; the install binds it to whichever connection the person
+/// chose, whatever its key.
+#[tokio::test]
+async fn a_packs_connection_alias_resolves_through_its_binding() {
+    let Some(h) = harness().await else { return };
+    let steps = "    - { id: open, type: integration.action, action: tickets/listTickets, connection: tickets }\n";
+    h.connect(h.msp, "tickets-online", "key", "bound", false)
+        .await;
+    let workflow = h.publish(h.msp, steps).await;
+    let install = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO pack_installs (id, org_id, pack_key, name, version, trust, items) \
+         VALUES ($1, $2, 'contoso/tickets', 'Tickets', '1.0.0', 'unsigned', $3)",
+    )
+    .bind(install)
+    .bind(h.msp)
+    .bind(json!({ "workflows": { "t": workflow } }))
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO pack_connection_bindings (install_id, org_id, alias, integration_key) \
+         VALUES ($1, $2, 'tickets', 'tickets')",
+    )
+    .bind(install)
+    .bind(h.msp)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+
+    // Nothing chosen, and only one connection: it's used.
+    let run = h.start_published(h.msp, workflow).await;
+    assert_eq!(h.finish(run).await.status, RunStatus::Succeeded);
+    assert_eq!(h.seen()[0]["auth"], "bound");
+
+    // Two, nothing chosen: the run says to choose.
+    h.connect(h.msp, "other", "key", "other", false).await;
+    let run = h.start_published(h.msp, workflow).await;
+    assert_eq!(h.finish(run).await.status, RunStatus::Failed);
+    let error = h.step_error(run, "open").await;
+    assert_eq!(error["kind"], "connection");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("Settings → Packs"),
+        "{error}"
+    );
+
+    // Bound: that one, though its key isn't the alias.
+    sqlx::query(
+        "UPDATE pack_connection_bindings SET connection_id = \
+           (SELECT id FROM connections WHERE org_id = $2 AND key = 'tickets-online') \
+          WHERE install_id = $1",
+    )
+    .bind(install)
+    .bind(h.msp)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let run = h.start_published(h.msp, workflow).await;
+    assert_eq!(h.finish(run).await.status, RunStatus::Succeeded);
+    assert_eq!(h.seen()[0]["auth"], "bound");
+
+    // A workflow the pack didn't install still names a connection by key.
+    let run = h.start(h.msp, steps).await;
+    assert_eq!(h.finish(run).await.status, RunStatus::Failed);
+    assert_eq!(h.step_error(run, "open").await["kind"], "connection");
+
+    // A client can't use the MSP's unshared bound connection: said so.
+    let run = h.start_published(h.client, workflow).await;
+    assert_eq!(h.finish(run).await.status, RunStatus::Failed);
+    let error = h.step_error(run, "open").await;
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("isn't one this organization can use"),
+        "{error}"
+    );
+}

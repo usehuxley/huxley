@@ -67,6 +67,30 @@ pub struct Definition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     pub events: Option<events::Events>,
+    /// How to choose the tenant a connection works in, for APIs where one
+    /// sign-in reaches several (the spec's `x-huxley-tenant`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<TenantChoice>,
+}
+
+/// How a connection's tenant is chosen (`x-huxley-tenant`): a read-only
+/// action lists the tenants the sign-in reaches, and calls through the
+/// connection send the chosen one's `value` in `parameter` when the step
+/// doesn't give it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TenantChoice {
+    /// The GET action that lists them (an array, or an object with one).
+    pub action: String,
+    /// Each tenant's field with its id.
+    pub value: String,
+    /// Each tenant's field with its name.
+    pub label: String,
+    /// The parameter (header, query or path) that carries the id.
+    pub parameter: String,
+    /// What a tenant is called, e.g. `Xero organisation`.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// A base URL, possibly with `{variables}` that connections fill in.

@@ -4991,6 +4991,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/connections/oauth-redirect': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The redirect URI to register with a provider for connections that sign
+		 *     in with OAuth: `<public_url>/integrations/oauth/callback`.
+		 */
+		get: operations['connection_oauth_redirect'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/connections/sign-in/complete': {
 		parameters: {
 			query?: never;
@@ -5139,6 +5159,43 @@ export interface paths {
 		 *     choice.
 		 */
 		post: operations['begin_connection_sign_in'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/connections/{id}/tenant': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Sets the tenant a connection works in. Audited. */
+		put: operations['set_connection_tenant'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/connections/{id}/tenants': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The tenants the connection's sign-in reaches, from the vendor, for an
+		 *     integration that declares how to list them (`x-huxley-tenant`).
+		 */
+		get: operations['list_connection_tenants'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -10533,6 +10590,30 @@ export interface paths {
 		 *     review for `orgId`.
 		 */
 		post: operations['review_builtin_pack'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/packs/connections': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The connections the packs installed in `orgId` need, and which
+		 *     connection each uses.
+		 */
+		get: operations['list_pack_connections'];
+		/**
+		 * Chooses which connection an installed pack uses for one of the
+		 *     connections it needs.
+		 */
+		put: operations['set_pack_connection'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -20544,6 +20625,29 @@ export interface components {
 			};
 			shared?: boolean;
 		};
+		/** @description A connection that could be bound. */
+		ConnectionOption: {
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** @description The organization it belongs to. */
+			orgName: string;
+			/** @description `ready`, `needs_auth` or `error`. */
+			status: string;
+		};
+		/**
+		 * @description A connection a pack's workflows need: they name it by `alias`, and
+		 *     each install binds the alias to a connection to `integration`.
+		 */
+		ConnectionRequirement: {
+			/** @description What the pack's workflows call it, e.g. `quickbooks`. */
+			alias: string;
+			/** @description What it's for, shown when installing. */
+			description?: string;
+			/** @description The integration's key, e.g. `quickbooks`. */
+			integration: string;
+		};
 		/** @enum {string} */
 		ConnectionStatus: 'ready' | 'needs_auth' | 'error';
 		/** @description A connection as shown: settings, and which secrets are set. */
@@ -20577,6 +20681,12 @@ export interface components {
 			shared: boolean;
 			status: components['schemas']['ConnectionStatus'];
 			statusMessage?: string | null;
+			/**
+			 * @description The tenant it works in, for integrations whose sign-in reaches
+			 *     several (`x-huxley-tenant`): its id and name.
+			 */
+			tenantId?: string | null;
+			tenantName?: string | null;
 			/**
 			 * Format: date-time
 			 * @description When the OAuth access token expires (signed-in connections).
@@ -21616,6 +21726,7 @@ export interface components {
 			servers: components['schemas']['Server'][];
 			/** @description Which format it came from: `3.1.0`, `3.0.3`, `2.0`, … */
 			sourceFormat: string;
+			tenant?: components['schemas']['TenantChoice'] | null;
 			title: string;
 			/** @description The API's own version (`info.version`). */
 			version: string;
@@ -23953,12 +24064,28 @@ export interface components {
 		};
 		/** @enum {string} */
 		InitiativeStatus: 'proposed' | 'approved' | 'in_progress' | 'done' | 'deferred' | 'declined';
+		/**
+		 * @description The connections each pack installed in `org_id` needs, and what they're
+		 *     bound to.
+		 */
+		InstallConnections: {
+			connections: components['schemas']['PackConnection'][];
+			packKey: string;
+			packName: string;
+		};
 		InstallRequest: {
 			/**
 			 * @description Items (`kind/key`) this version no longer has, to archive; the rest
 			 *     stay as they are.
 			 */
 			archiveRemoved?: string[];
+			/**
+			 * @description The connection to bind each of the pack's connections to, by alias.
+			 *     The rest get the one the review suggested.
+			 */
+			connections?: {
+				[key: string]: string;
+			};
 			/** Format: uuid */
 			orgId: string;
 			/**
@@ -25965,6 +26092,13 @@ export interface components {
 		 * @enum {string}
 		 */
 		NumberStyle: 'number' | 'money' | 'percent';
+		OAuthRedirect: {
+			/**
+			 * @description The URI to register with the provider (the app's OAuth callback),
+			 *     or null while `auth.public_url` isn't set.
+			 */
+			redirectUri?: string | null;
+		};
 		/** @enum {string} */
 		Op:
 			| 'eq'
@@ -26169,6 +26303,34 @@ export interface components {
 		OverlayChoice: {
 			/** @description The installed overlay, as JSON (`{}` when it has no edits). */
 			installed: string;
+		};
+		/**
+		 * @description A connection a pack needs, and which of the organization's connections
+		 *     it uses (or would).
+		 */
+		PackConnection: {
+			/** @description What the pack's workflows call it. */
+			alias: string;
+			description: string;
+			/** @description The integration's key. */
+			integration: string;
+			/**
+			 * Format: uuid
+			 * @description The integration here (this organization's, or the nearest above),
+			 *     when it's installed: where to add a connection.
+			 */
+			integrationId?: string | null;
+			integrationName?: string | null;
+			/** @description The connections to it this organization can use. */
+			options: components['schemas']['ConnectionOption'][];
+			/**
+			 * Format: uuid
+			 * @description The connection it uses: the one chosen; or, when installing, the
+			 *     one bound now, else the one whose key is the alias, else the only
+			 *     one. None when nothing is chosen (runs then use the only usable
+			 *     connection, if there's exactly one).
+			 */
+			selected?: string | null;
 		};
 		/** @description A version of a pack installed here before, kept to roll back to. */
 		PackHistoryEntry: {
@@ -29265,6 +29427,11 @@ export interface components {
 		};
 		/** @description What a pack would add, for an admin to approve. */
 		Review: {
+			/**
+			 * @description The connections its workflows need, and which of the
+			 *     organization's connections each would use.
+			 */
+			connections: components['schemas']['PackConnection'][];
 			description: string;
 			/** @description Hosts its integrations and HTTP steps call. */
 			egress: string[];
@@ -30870,6 +31037,19 @@ export interface components {
 			/** @description `false` turns it off here and below; `true` removes that. */
 			enabled: boolean;
 		};
+		SetPackConnection: {
+			/** @description The connection's alias in the pack. */
+			alias: string;
+			/**
+			 * Format: uuid
+			 * @description The connection to use; null to choose none (runs then use the only
+			 *     usable connection, if there's exactly one).
+			 */
+			connectionId?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			packKey: string;
+		};
 		SetPortalEmailLink: {
 			email: boolean;
 		};
@@ -30912,6 +31092,11 @@ export interface components {
 		};
 		SetSyncRequest: {
 			sync?: components['schemas']['SyncConfig'] | null;
+		};
+		SetTenant: {
+			/** @description The tenant's id; null to clear it. */
+			tenantId?: string | null;
+			tenantName?: string | null;
 		};
 		SetUiPreference: {
 			/** @description Any JSON, up to 32 KiB. */
@@ -32398,6 +32583,29 @@ export interface components {
 			id: string;
 			name: string;
 			status: string;
+		};
+		/** @description A tenant a connection's sign-in reaches. */
+		Tenant: {
+			id: string;
+			name: string;
+		};
+		/**
+		 * @description How a connection's tenant is chosen (`x-huxley-tenant`): a read-only
+		 *     action lists the tenants the sign-in reaches, and calls through the
+		 *     connection send the chosen one's `value` in `parameter` when the step
+		 *     doesn't give it.
+		 */
+		TenantChoice: {
+			/** @description The GET action that lists them (an array, or an object with one). */
+			action: string;
+			/** @description Each tenant's field with its name. */
+			label: string;
+			/** @description What a tenant is called, e.g. `Xero organisation`. */
+			name?: string | null;
+			/** @description The parameter (header, query or path) that carries the id. */
+			parameter: string;
+			/** @description Each tenant's field with its id. */
+			value: string;
 		};
 		TestCaseRequest: {
 			/** @description The HWF document to test (not saved). */
@@ -43100,6 +43308,25 @@ export interface operations {
 			};
 		};
 	};
+	connection_oauth_redirect: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OAuthRedirect'];
+				};
+			};
+		};
+	};
 	complete_connection_sign_in: {
 		parameters: {
 			query?: never;
@@ -43415,6 +43642,92 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_connection_tenant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetTenant'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ConnectionView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_connection_tenants: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Tenant'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			502: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -54619,6 +54932,64 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_pack_connections: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InstallConnections'][];
+				};
+			};
+		};
+	};
+	set_pack_connection: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetPackConnection'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -143,7 +143,13 @@ impl Engine {
         let (_, parameters) = huxley_scripts::version_source(&mut tx, script.id, version)
             .await
             .map_err(|e| crate::EngineError::Document(e.to_string()))?;
-        let payload = match payload(&mut tx, org_id, input).await? {
+        let workflow_id: Option<Uuid> =
+            sqlx::query_scalar::<_, Option<Uuid>>("SELECT workflow_id FROM runs WHERE id = $1")
+                .bind(run_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .flatten();
+        let payload = match payload(&mut tx, org_id, workflow_id, input).await? {
             Ok(payload) => payload,
             Err(failure) => return Ok(Executed::Failed(failure)),
         };
@@ -216,6 +222,7 @@ impl Engine {
 async fn payload(
     conn: &mut PgConnection,
     org_id: Uuid,
+    workflow_id: Option<Uuid>,
     input: &Json,
 ) -> EngineResult<Result<Payload, Json>> {
     let inputs = match &input["with"] {
@@ -239,7 +246,7 @@ async fn payload(
     if let Some(wanted) = input["connections"].as_object() {
         for (name, target) in wanted {
             let target = target.as_str().unwrap_or_default();
-            match crate::action::connection_for(&mut *conn, org_id, target).await? {
+            match crate::action::connection_for(&mut *conn, org_id, workflow_id, target).await? {
                 Ok(id) => connections.insert(name.clone(), id),
                 Err(failure) => return Ok(Err(failure)),
             };

@@ -151,10 +151,33 @@ pub struct Manifest {
     /// project if the organization has none with its key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<ManifestProject>,
+    /// The connections its workflows need (sc-196). A workflow names one by
+    /// its alias (`connection: <alias>` on an action step); installing
+    /// binds each alias to one of the organization's connections to the
+    /// integration, per install, so connection keys don't have to match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<ConnectionRequirement>,
     /// Every other file, with its SHA-256 (hex).
     #[serde(default)]
     pub files: BTreeMap<String, String>,
 }
+
+/// A connection a pack's workflows need: they name it by `alias`, and
+/// each install binds the alias to a connection to `integration`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConnectionRequirement {
+    /// What the pack's workflows call it, e.g. `quickbooks`.
+    pub alias: String,
+    /// The integration's key, e.g. `quickbooks`.
+    pub integration: String,
+    /// What it's for, shown when installing.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+/// The most connections a pack can need.
+pub const MAX_CONNECTIONS: usize = 20;
 
 /// The engine project a pack's items go in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -301,6 +324,31 @@ impl Manifest {
             {
                 return Err(PackError::Format(
                     "project.description is up to 2000 characters".into(),
+                ));
+            }
+        }
+        if self.connections.len() > MAX_CONNECTIONS {
+            return Err(PackError::Format(format!(
+                "a pack needs at most {MAX_CONNECTIONS} connections"
+            )));
+        }
+        let mut aliases = std::collections::BTreeSet::new();
+        for need in &self.connections {
+            if !knowledge::valid_slug(&need.alias) || !knowledge::valid_slug(&need.integration) {
+                return Err(PackError::Format(
+                    "connections: alias and integration are a lowercase letter, then lowercase letters, digits or dashes"
+                        .into(),
+                ));
+            }
+            if !aliases.insert(need.alias.as_str()) {
+                return Err(PackError::Format(format!(
+                    "connections: {:?} is listed twice",
+                    need.alias
+                )));
+            }
+            if need.description.chars().count() > 500 {
+                return Err(PackError::Format(
+                    "connections: a description is up to 500 characters".into(),
                 ));
             }
         }
@@ -696,6 +744,7 @@ mod tests {
                 ..Contents::default()
             },
             project: None,
+            connections: Vec::new(),
             files: BTreeMap::new(),
         }
     }

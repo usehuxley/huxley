@@ -98,6 +98,11 @@
 		['kbTemplates', 'Knowledge templates'],
 		['datasets', 'Datasets (their columns, not their rows)']
 	] as const;
+	/** The connections an installed pack needs, if any. */
+	const connectionsOf = (key: string) =>
+		data.packConnections.find((p) => p.packKey === key)?.connections ?? [];
+	const optionLabel = (o: { name: string; key: string; orgName: string; status: string }) =>
+		`${o.name} (${o.orgName})${o.status === 'needs_auth' ? ': needs sign-in' : ''}`;
 	let hasExportable = $derived(exportKinds.some(([k]) => data.exportable[k].length > 0));
 </script>
 
@@ -377,6 +382,65 @@
 					</div>
 				{/if}
 
+				{#if review.connections.length}
+					<div role="group" aria-label="Connections It Needs">
+						<h3 class="font-medium text-fg">Connections It Needs</h3>
+						<p class="text-xs text-fg-muted">
+							Its workflows use the connection you choose here, whatever its name. You can change it
+							later under Installed here.
+						</p>
+						<ul class="mt-1 flex flex-col divide-y divide-border">
+							{#each review.connections as need (need.alias)}
+								<li class="flex flex-wrap items-center justify-between gap-3 py-2">
+									<span>
+										<span class="text-fg">{need.integrationName ?? need.integration}</span>
+										<code class="font-mono text-xs">{need.alias}</code>
+										{#if need.description}
+											<span class="block text-xs text-fg-muted">{need.description}</span>
+										{/if}
+									</span>
+									{#if need.options.length}
+										<label class="flex items-center gap-2 text-xs text-fg">
+											<span>Connection</span>
+											<select
+												name="connection.{need.alias}"
+												form="install-form"
+												aria-label="Connection for {need.alias}"
+												class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+											>
+												{#if !need.selected}
+													<option value="">Choose later</option>
+												{/if}
+												{#each need.options as option (option.id)}
+													<option value={option.id} selected={option.id === need.selected}>
+														{optionLabel(option)}
+													</option>
+												{/each}
+											</select>
+										</label>
+									{:else if need.integrationId}
+										<span class="text-xs text-warning">
+											No connection to {need.integrationName ?? need.integration} yet:
+											<a
+												class="text-accent hover:underline"
+												href={resolve('/(app)/integrations/[id]', { id: need.integrationId })}
+											>
+												Add One
+											</a>. The pack uses it when it's the only one.
+										</span>
+									{:else}
+										<span class="text-xs text-warning">
+											No connection yet. After installing, add one to
+											{need.integrationName ?? need.integration} under Integrations: the pack uses it
+											when it's the only one.
+										</span>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+
 				<div>
 					<h3 class="font-medium text-fg">Where It Connects</h3>
 					{#if review.egress.length}
@@ -452,6 +516,55 @@
 								{#if pack.publisher}· {pack.publisher}{/if}
 								· installed {new Date(pack.installedAt).toLocaleString()}
 							</p>
+							{#each connectionsOf(pack.key) as need (need.alias)}
+								<form
+									method="POST"
+									action="?org={data.orgId}&/bindConnection"
+									use:enhance
+									class="mt-1 flex flex-wrap items-center gap-2 text-xs"
+									aria-label="{pack.name} connection {need.alias}"
+								>
+									<input type="hidden" name="orgId" value={data.orgId} />
+									<input type="hidden" name="packKey" value={pack.key} />
+									<input type="hidden" name="alias" value={need.alias} />
+									<span class="text-fg-muted">
+										{need.integrationName ?? need.integration} connection
+										<code class="font-mono">{need.alias}</code>:
+									</span>
+									{#if need.options.length}
+										<select
+											name="connectionId"
+											aria-label="Connection for {need.alias}"
+											class="rounded-control border border-border bg-surface px-2 py-1 text-xs text-fg"
+										>
+											<option value="" selected={!need.selected}>
+												{need.options.length === 1 ? 'The only one (automatic)' : 'Not chosen'}
+											</option>
+											{#each need.options as option (option.id)}
+												<option value={option.id} selected={option.id === need.selected}>
+													{optionLabel(option)}
+												</option>
+											{/each}
+										</select>
+										<Button type="submit" size="sm" variant="ghost">Save</Button>
+									{:else}
+										<span class="text-warning">None yet.</span>
+										{#if need.integrationId}
+											<a
+												class="text-accent hover:underline"
+												href={resolve('/(app)/integrations/[id]', { id: need.integrationId })}
+											>
+												Add a Connection
+											</a>
+										{/if}
+									{/if}
+									{#if need.options.length > 1 && !need.selected}
+										<span class="text-warning">
+											Choose one: its workflows can't run until you do.
+										</span>
+									{/if}
+								</form>
+							{/each}
 						</div>
 						<span class="flex flex-wrap items-center justify-end gap-2">
 							{#each data.history.filter((h) => h.key === pack.key && h.version !== pack.version) as earlier (earlier.id)}

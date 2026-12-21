@@ -27,7 +27,7 @@ The **ImmyBot** pack (`huxley/immybot`) is published by Huxley in the community 
    3. Create a user from that person and give it admin rights.
 3. **Install the pack.** Go to **Engine → Integrations → Add Integration**, click **Review** on **ImmyBot**, then **Install**. (Or upload the `.hxpack` under **Settings → Packs**; see [Install a pack](packs.md#install-a-pack).)
 4. **Create the connection.** Open the **ImmyBot** integration and, under **Connections**, fill in:
-   - **Connection name:** `immybot`. The pack's workflows look for a connection with exactly this name.
+   - **Connection name:** anything you like, such as `ImmyBot`. If you have more than one ImmyBot connection, choose which one the pack uses in **Settings → Packs** (see [Connections a pack needs](packs.md#connections-a-pack-needs)).
    - **Organization:** your MSP.
    - **Client ID** and **Client secret:** the Entra app's.
    - **Scopes:** leave empty. Huxley asks for `https://<instance>.immy.bot/.default`.
@@ -38,7 +38,7 @@ The **ImmyBot** pack (`huxley/immybot`) is published by Huxley in the community 
 
 Huxley gets a token from Entra when it needs one and reuses it until it nearly expires. ImmyBot accepts the token because the app is an ImmyBot user. ImmyBot allows 120 requests a minute per credential.
 
-<Screenshot alt="The ImmyBot integration's Connections card with the new connection form filled in: Connection name 'immybot', Organization set to the MSP, Client ID, Client secret, an empty Scopes field, instance 'acme' and tenant 'contoso.onmicrosoft.com', and the Create Connection button" />
+<Screenshot alt="The ImmyBot integration's Connections card with the new connection form filled in: Connection name 'ImmyBot', Organization set to the MSP, Client ID, Client secret, an empty Scopes field, instance 'acme' and tenant 'contoso.onmicrosoft.com', and the Create Connection button" />
 
 ## Turn computers into assets
 

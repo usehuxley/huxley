@@ -119,6 +119,9 @@ pub struct InstallChoices {
     pub replace_drafts: BTreeSet<String>,
     pub replace_settings: BTreeSet<String>,
     pub archive_removed: BTreeSet<String>,
+    /// The connection chosen for each of the pack's connections, by alias.
+    /// The rest get the suggested one (see [`crate::pack_connections`]).
+    pub connections: BTreeMap<String, Uuid>,
 }
 
 /// The overlay installed for an integration a pack upgrades, to compare
@@ -216,6 +219,9 @@ pub struct Review {
     pub scripts: Vec<ReviewScript>,
     /// The engine project its items go in, and its knowledge pages.
     pub project: Option<ReviewProject>,
+    /// The connections its workflows need, and which of the
+    /// organization's connections each would use.
+    pub connections: Vec<crate::pack_connections::PackConnection>,
 }
 
 /// What installing does with a pack's engine project (ADR-127).
@@ -640,6 +646,7 @@ pub async fn review(
         egress: egress(pack),
         scripts,
         project: review_project(&mut *conn, pack, org_id).await?,
+        connections: crate::pack_connections::review(&mut *conn, pack, org_id).await?,
     })
 }
 
@@ -1528,14 +1535,15 @@ pub async fn install(
 
     let m = &pack.manifest;
     let (trust_label, signer) = trust_record(trust);
-    sqlx::query(
+    let install_id: Uuid = sqlx::query_scalar(
         "INSERT INTO pack_installs (id, org_id, pack_key, name, version, publisher, trust, items, installed_by, \
                 signer, item_tags) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
          ON CONFLICT (org_id, pack_key) DO UPDATE SET name = EXCLUDED.name, version = EXCLUDED.version, \
              publisher = EXCLUDED.publisher, trust = EXCLUDED.trust, items = EXCLUDED.items, \
              installed_by = EXCLUDED.installed_by, installed_at = now(), signer = EXCLUDED.signer, \
-             item_tags = EXCLUDED.item_tags",
+             item_tags = EXCLUDED.item_tags \
+         RETURNING id",
     )
     .bind(huxley_core::new_id())
     .bind(org_id)
@@ -1548,7 +1556,16 @@ pub async fn install(
     .bind(ctx.actor.id())
     .bind(signer)
     .bind(serde_json::to_value(&item_tags).unwrap_or_default())
-    .execute(&mut *conn)
+    .fetch_one(&mut *conn)
+    .await?;
+    crate::pack_connections::bind_install(
+        &mut *conn,
+        ctx,
+        install_id,
+        org_id,
+        pack,
+        &choices.connections,
+    )
     .await?;
     huxley_db::audit::record(
         &mut *conn,
@@ -1906,6 +1923,7 @@ pub async fn export(
         files.insert(format!("datasets/{}.json", dataset.key), json_bytes(&file));
         contents.datasets.push(dataset.key);
     }
+    let mut exported_workflows = Vec::new();
     for id in &request.workflows {
         let workflow = huxley_workflows::get(&mut *conn, expr, *id)
             .await
@@ -1924,8 +1942,12 @@ pub async fn export(
             }
         }
         files.insert(format!("workflows/{key}.yaml"), json_bytes(&draft));
+        exported_workflows.push(draft);
         contents.workflows.push(key);
     }
+    // The connections the workflows name become the pack's requirements:
+    // whoever installs it binds them to their own connections.
+    let connections = crate::pack_connections::requirements_of(&exported_workflows);
     let mut project = None;
     if let Some(id) = request.project_id {
         let p = engine_projects::get(&mut *conn, id)
@@ -1964,6 +1986,7 @@ pub async fn export(
         publisher: request.publisher.clone(),
         contents,
         project,
+        connections,
         files: BTreeMap::new(),
     };
     huxley_packs::build(manifest, &files, None).map_err(|e| InstallError::Content(e.to_string()))

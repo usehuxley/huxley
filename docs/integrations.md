@@ -70,7 +70,7 @@ An integration does nothing until it has a connection.
 
 1. Open the integration's page (**Engine → Integrations**, click the row, then **Manage**).
 2. Under **Connections**, fill in:
-   - **Connection name:** workflows can pick a connection by name, so packs often expect a particular one. For example, the ConnectWise Automate workflows use the connection named `automate`.
+   - **Connection name:** anything that tells your connections apart. Huxley makes the connection's key from it; the key doesn't change, and the connection's page shows it. Packs don't need it to match: you choose the connection a pack uses in **Settings → Packs** (see [Connections a pack needs](packs.md#connections-a-pack-needs)).
    - **Organization:** who the connection belongs to.
    - **Authentication:** how it signs in, when the API offers more than one way. Huxley then asks for exactly the fields that way needs, such as an API key, or a client ID and secret.
    - Any **server variables** the API has, such as a tenant, region or host name.
@@ -91,8 +91,17 @@ Some APIs use OAuth sign-in, where a person signs in at the vendor and approves 
 If the vendor later revokes the access, the connection goes back to **Needs sign-in** with the reason, and someone signs it in again.
 
 ::: tip
-For OAuth sign-in, register `<your Huxley address>/integrations/oauth/callback` as the redirect URL in the vendor's app settings. Your server administrator must have set `auth.public_url` for this to work.
+For OAuth sign-in, register the **Redirect URI** shown at the top of **Connections** in the vendor's app settings: click **Copy Redirect URI**. It's `<your Huxley address>/integrations/oauth/callback`. Your server administrator must have set `auth.public_url` for this to work.
 :::
+
+### Choose a tenant
+
+Some sign-ins reach several tenants, such as the organisations of a Xero login. For those, the connection shows which one it works in:
+
+1. Sign the connection in.
+2. Click **Choose** (for example **Choose Xero Organisation**) under the connection, pick one from the list the vendor sends, and click **Save**.
+
+Calls through the connection then work in that tenant. Click **Change** to switch.
 
 ### Change or remove a connection
 
@@ -275,14 +284,14 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 - id: create
   type: integration.action
   action: tickets/createTicket
-  connection: contoso                 # optional: a connection's name
+  connection: contoso                 # optional: a connection's key (or a pack's alias)
   with:
     body: { subject: "{{ inputs.subject }}" }
 ```
 
 - **Integration:** found by key in the run's organization, or the nearest organization above it that has one.
 - **Version:** a run uses the version that was current when it started, so an update mid-run can't change what it calls.
-- **Connection:** the one named, or else the run's organization's own first, then **shared** ones from organizations above. If none fits, the step fails with `kind: connection`.
+- **Connection:** the one named, or else the run's organization's own first, then **shared** ones from organizations above. In a workflow a pack installed, a name the pack declares is resolved through the connection chosen for the install (see [Connections a pack needs](packs.md#connections-a-pack-needs)). If none fits, the step fails with `kind: connection`.
 - **Inputs** are checked against the action's schema before anything is sent; a mismatch fails with `kind: inputs`.
 - The request is sent like an `http.request` step: the same outbound rules, response size limit, error kinds and retries apply. The output is the response body. JSON, form-encoded and text bodies are supported; multipart isn't yet.
 

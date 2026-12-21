@@ -52,6 +52,43 @@ An integration is its OpenAPI spec, `integrations/<key>.yaml`, which you take fr
 
 A new install gets your overlay. Installers can then edit theirs, so on an upgrade it's their choice: when your overlay differs from the one installed, the review shows both and asks whether to replace theirs with yours or keep it (the default). Say in your release notes what changed in the overlay, so they can decide. Exporting a pack writes each integration's overlay out the same way.
 
+## Connections
+
+Don't make installers name their connection a particular way. Declare the connections your workflows need in `pack.yaml`, and name them by that alias in your steps:
+
+```yaml
+connections:
+  - alias: quickbooks           # what your steps say: connection: quickbooks
+    integration: quickbooks     # the integration's key
+    description: The QuickBooks Online company invoices go to.
+```
+
+```yaml
+- id: create
+  type: integration.action
+  action: quickbooks/createInvoice
+  connection: quickbooks
+```
+
+Each install binds the alias to one of the organization's connections to that integration: the installer picks it when installing, or it's the only one there is. Runs of your workflows resolve the alias through the binding, whatever the connection is called. Workflows the pack didn't install still treat `connection:` as a connection's key.
+
+Exporting a pack declares the connections its workflows name, by the names they use. Bindings never go in a pack.
+
+### Choosing a tenant
+
+When one sign-in reaches several tenants (Xero organisations, for example), let installers choose one on the connection instead of a variable. Add `x-huxley-tenant` at the top of the spec:
+
+```yaml
+x-huxley-tenant:
+  action: listConnections     # a GET action that lists them
+  value: tenantId             # each one's id
+  label: tenantName           # each one's name
+  parameter: xero-tenant-id   # the parameter that carries the id
+  name: Xero organisation     # what a tenant is called
+```
+
+The connection then has a **Choose** button that lists them, and calls through it send the chosen id in that parameter wherever a step doesn't give one.
+
 ## Declaring events
 
 If the vendor can call back when something happens, declare its events in the overlay, under `events` (or in the spec as a top-level `x-huxley-events`; the overlay's wins). Each connection then gets its own inbound URL, and workflows react with `integration_event` triggers (see [Receive events from another system](integrations.md#receive-events-from-another-system) and [How events are handled](integrations.md#how-events-are-handled)). The schema is [`schemas/integration-events/v1.json`](https://github.com/usehuxley/huxley/tree/main/schemas/integration-events).

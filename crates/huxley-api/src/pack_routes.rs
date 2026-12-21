@@ -10,6 +10,8 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+
+use crate::pack_connections::{BindError, InstallConnections};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
@@ -35,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/registry/review", post(review_from_registry))
         .route("/history", get(list_history))
         .route("/history/{id}/review", post(review_from_history))
+        .route("/connections", get(list_connections).put(set_connection))
         .layer(DefaultBodyLimit::max(huxley_packs::MAX_BYTES + 1024))
 }
 
@@ -228,6 +231,11 @@ pub struct InstallRequest {
     /// stay as they are.
     #[serde(default)]
     pub archive_removed: Vec<String>,
+    /// The connection to bind each of the pack's connections to, by alias.
+    /// The rest get the one the review suggested.
+    #[serde(default)]
+    #[schema(value_type = std::collections::HashMap<String, Uuid>)]
+    pub connections: std::collections::BTreeMap<String, Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -283,6 +291,7 @@ pub async fn install(
             replace_drafts: body.replace_drafts.iter().cloned().collect(),
             replace_settings: body.replace_settings.iter().cloned().collect(),
             archive_removed: body.archive_removed.iter().cloned().collect(),
+            connections: body.connections.clone(),
         },
     )
     .await
@@ -704,4 +713,79 @@ pub async fn review_from_history(
     let upload = store_upload(&state, &authed, &bytes).await?;
     let review = review_for(&state, upload, &pack, query.org_id).await?;
     Ok((StatusCode::CREATED, Json(review)))
+}
+
+/// The connections the packs installed in `orgId` need, and which
+/// connection each uses.
+#[utoipa::path(get, path = "/api/v1/packs/connections", operation_id = "list_pack_connections", tag = "packs",
+    params(OrgQuery), responses((status = 200, body = Vec<InstallConnections>)))]
+pub async fn list_connections(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<OrgQuery>,
+) -> ApiResult<Json<Vec<InstallConnections>>> {
+    authed
+        .require_at(&state, permissions::INTEGRATION_READ, query.org_id)
+        .await?;
+    authed
+        .require_at(&state, permissions::CONNECTION_READ, query.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let list = crate::pack_connections::list(&mut tx, query.org_id)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(list))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetPackConnection {
+    pub org_id: Uuid,
+    pub pack_key: String,
+    /// The connection's alias in the pack.
+    pub alias: String,
+    /// The connection to use; null to choose none (runs then use the only
+    /// usable connection, if there's exactly one).
+    pub connection_id: Option<Uuid>,
+}
+
+/// Chooses which connection an installed pack uses for one of the
+/// connections it needs.
+#[utoipa::path(put, path = "/api/v1/packs/connections", operation_id = "set_pack_connection", tag = "packs",
+    request_body = SetPackConnection,
+    responses((status = 204),
+              (status = 404, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn set_connection(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<SetPackConnection>,
+) -> ApiResult<StatusCode> {
+    authed
+        .require_at(&state, permissions::PACK_INSTALL, body.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    crate::pack_connections::set(
+        &mut tx,
+        &authed.user.ctx,
+        body.org_id,
+        &body.pack_key,
+        &body.alias,
+        body.connection_id,
+    )
+    .await
+    .map_err(|e| match e {
+        BindError::NotFound => ApiError::not_found(),
+        BindError::Unusable(_) => {
+            ApiError::validation().with_field_error("connectionId", e.to_string())
+        }
+        BindError::Db(e) => ApiError::internal(&e),
+    })?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -12438,6 +12438,24 @@
 				}
 			}
 		},
+		"/api/v1/connections/oauth-redirect": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The redirect URI to register with a provider for connections that sign\nin with OAuth: `<public_url>/integrations/oauth/callback`.",
+				"operationId": "connection_oauth_redirect",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OAuthRedirect"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/connections/sign-in/complete": {
 			"post": {
 				"tags": ["integrations"],
@@ -12879,6 +12897,122 @@
 						}
 					},
 					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/connections/{id}/tenant": {
+			"put": {
+				"tags": ["integrations"],
+				"summary": "Sets the tenant a connection works in. Audited.",
+				"operationId": "set_connection_tenant",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetTenant"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConnectionView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/connections/{id}/tenants": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The tenants the connection's sign-in reaches, from the vendor, for an\nintegration that declares how to list them (`x-huxley-tenant`).",
+				"operationId": "list_connection_tenants",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Tenant"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"502": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -28486,6 +28620,74 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/packs/connections": {
+			"get": {
+				"tags": ["packs"],
+				"summary": "The connections the packs installed in `orgId` need, and which\nconnection each uses.",
+				"operationId": "list_pack_connections",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/InstallConnections"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["packs"],
+				"summary": "Chooses which connection an installed pack uses for one of the\nconnections it needs.",
+				"operationId": "set_pack_connection",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetPackConnection"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -54867,6 +55069,51 @@
 				},
 				"additionalProperties": false
 			},
+			"ConnectionOption": {
+				"type": "object",
+				"description": "A connection that could be bound.",
+				"required": ["id", "name", "key", "orgName", "status"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgName": {
+						"type": "string",
+						"description": "The organization it belongs to."
+					},
+					"status": {
+						"type": "string",
+						"description": "`ready`, `needs_auth` or `error`."
+					}
+				}
+			},
+			"ConnectionRequirement": {
+				"type": "object",
+				"description": "A connection a pack's workflows need: they name it by `alias`, and\neach install binds the alias to a connection to `integration`.",
+				"required": ["alias", "integration"],
+				"properties": {
+					"alias": {
+						"type": "string",
+						"description": "What the pack's workflows call it, e.g. `quickbooks`."
+					},
+					"description": {
+						"type": "string",
+						"description": "What it's for, shown when installing."
+					},
+					"integration": {
+						"type": "string",
+						"description": "The integration's key, e.g. `quickbooks`."
+					}
+				},
+				"additionalProperties": false
+			},
 			"ConnectionStatus": {
 				"type": "string",
 				"enum": ["ready", "needs_auth", "error"]
@@ -54953,6 +55200,13 @@
 						"$ref": "#/components/schemas/ConnectionStatus"
 					},
 					"statusMessage": {
+						"type": ["string", "null"]
+					},
+					"tenantId": {
+						"type": ["string", "null"],
+						"description": "The tenant it works in, for integrations whose sign-in reaches\nseveral (`x-huxley-tenant`): its id and name."
+					},
+					"tenantName": {
 						"type": ["string", "null"]
 					},
 					"tokenExpiresAt": {
@@ -57166,6 +57420,17 @@
 					"sourceFormat": {
 						"type": "string",
 						"description": "Which format it came from: `3.1.0`, `3.0.3`, `2.0`, …"
+					},
+					"tenant": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/TenantChoice",
+								"description": "How to choose the tenant a connection works in, for APIs where one\nsign-in reaches several (the spec's `x-huxley-tenant`)."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"title": {
 						"type": "string"
@@ -62647,6 +62912,25 @@
 				"type": "string",
 				"enum": ["proposed", "approved", "in_progress", "done", "deferred", "declined"]
 			},
+			"InstallConnections": {
+				"type": "object",
+				"description": "The connections each pack installed in `org_id` needs, and what they're\nbound to.",
+				"required": ["packKey", "packName", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PackConnection"
+						}
+					},
+					"packKey": {
+						"type": "string"
+					},
+					"packName": {
+						"type": "string"
+					}
+				}
+			},
 			"InstallRequest": {
 				"type": "object",
 				"required": ["orgId", "version"],
@@ -62657,6 +62941,17 @@
 							"type": "string"
 						},
 						"description": "Items (`kind/key`) this version no longer has, to archive; the rest\nstay as they are."
+					},
+					"connections": {
+						"type": "object",
+						"description": "The connection to bind each of the pack's connections to, by alias.\nThe rest get the one the review suggested.",
+						"additionalProperties": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
 					},
 					"orgId": {
 						"type": "string",
@@ -67407,6 +67702,15 @@
 				"description": "How numbers are written.",
 				"enum": ["number", "money", "percent"]
 			},
+			"OAuthRedirect": {
+				"type": "object",
+				"properties": {
+					"redirectUri": {
+						"type": ["string", "null"],
+						"description": "The URI to register with the provider (the app's OAuth callback),\nor null while `auth.public_url` isn't set."
+					}
+				}
+			},
 			"Op": {
 				"type": "string",
 				"enum": [
@@ -67839,6 +68143,44 @@
 					"installed": {
 						"type": "string",
 						"description": "The installed overlay, as JSON (`{}` when it has no edits)."
+					}
+				}
+			},
+			"PackConnection": {
+				"type": "object",
+				"description": "A connection a pack needs, and which of the organization's connections\nit uses (or would).",
+				"required": ["alias", "integration", "description", "options"],
+				"properties": {
+					"alias": {
+						"type": "string",
+						"description": "What the pack's workflows call it."
+					},
+					"description": {
+						"type": "string"
+					},
+					"integration": {
+						"type": "string",
+						"description": "The integration's key."
+					},
+					"integrationId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The integration here (this organization's, or the nearest above),\nwhen it's installed: where to add a connection."
+					},
+					"integrationName": {
+						"type": ["string", "null"]
+					},
+					"options": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ConnectionOption"
+						},
+						"description": "The connections to it this organization can use."
+					},
+					"selected": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The connection it uses: the one chosen; or, when installing, the\none bound now, else the one whose key is the alias, else the only\none. None when nothing is chosen (runs then use the only usable\nconnection, if there's exactly one)."
 					}
 				}
 			},
@@ -75424,9 +75766,17 @@
 					"items",
 					"removed",
 					"egress",
-					"scripts"
+					"scripts",
+					"connections"
 				],
 				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PackConnection"
+						},
+						"description": "The connections its workflows need, and which of the\norganization's connections each would use."
+					},
 					"description": {
 						"type": "string"
 					},
@@ -79444,6 +79794,29 @@
 					}
 				}
 			},
+			"SetPackConnection": {
+				"type": "object",
+				"required": ["orgId", "packKey", "alias"],
+				"properties": {
+					"alias": {
+						"type": "string",
+						"description": "The connection's alias in the pack."
+					},
+					"connectionId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The connection to use; null to choose none (runs then use the only\nusable connection, if there's exactly one)."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"packKey": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
 			"SetPortalEmailLink": {
 				"type": "object",
 				"required": ["email"],
@@ -79543,6 +79916,19 @@
 								"type": "null"
 							}
 						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetTenant": {
+				"type": "object",
+				"properties": {
+					"tenantId": {
+						"type": ["string", "null"],
+						"description": "The tenant's id; null to clear it."
+					},
+					"tenantName": {
+						"type": ["string", "null"]
 					}
 				},
 				"additionalProperties": false
@@ -82959,6 +83345,47 @@
 						"type": "string"
 					}
 				}
+			},
+			"Tenant": {
+				"type": "object",
+				"description": "A tenant a connection's sign-in reaches.",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"TenantChoice": {
+				"type": "object",
+				"description": "How a connection's tenant is chosen (`x-huxley-tenant`): a read-only\naction lists the tenants the sign-in reaches, and calls through the\nconnection send the chosen one's `value` in `parameter` when the step\ndoesn't give it.",
+				"required": ["action", "value", "label", "parameter"],
+				"properties": {
+					"action": {
+						"type": "string",
+						"description": "The GET action that lists them (an array, or an object with one)."
+					},
+					"label": {
+						"type": "string",
+						"description": "Each tenant's field with its name."
+					},
+					"name": {
+						"type": ["string", "null"],
+						"description": "What a tenant is called, e.g. `Xero organisation`."
+					},
+					"parameter": {
+						"type": "string",
+						"description": "The parameter (header, query or path) that carries the id."
+					},
+					"value": {
+						"type": "string",
+						"description": "Each tenant's field with its id."
+					}
+				},
+				"additionalProperties": false
 			},
 			"TestCaseRequest": {
 				"type": "object",

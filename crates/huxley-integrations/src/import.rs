@@ -7,7 +7,7 @@ use serde_json::{Map, Value as Json, json};
 use crate::refs::Resolver;
 use crate::{
     Action, AuthKind, AuthScheme, Body, Definition, ImportError, Imported, MAX_ACTIONS,
-    MAX_SPEC_BYTES, ParamLocation, Parameter, Server, ServerVariable,
+    MAX_SPEC_BYTES, ParamLocation, Parameter, Server, ServerVariable, TenantChoice,
 };
 
 const METHODS: [&str; 8] = [
@@ -77,8 +77,10 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
         auth_schemes,
         actions,
         events: None,
+        tenant: None,
     };
     definition.events = events(&doc, &definition, &mut r);
+    definition.tenant = tenant(&doc, &definition, &mut r);
     Ok(Imported {
         definition,
         warnings: r.warnings,
@@ -105,6 +107,49 @@ fn events(
         return None;
     }
     Some(events)
+}
+
+/// The spec's `x-huxley-tenant`, if it's there and names a read-only
+/// action and a parameter the actions have.
+fn tenant(doc: &Json, definition: &Definition, r: &mut Resolver<'_>) -> Option<TenantChoice> {
+    let value = doc.get("x-huxley-tenant")?;
+    let at = "/x-huxley-tenant";
+    let choice: TenantChoice = match serde_json::from_value(value.clone()) {
+        Ok(choice) => choice,
+        Err(e) => {
+            r.warn(at, format!("x-huxley-tenant skipped: {e}"));
+            return None;
+        }
+    };
+    let lists = definition
+        .actions
+        .iter()
+        .any(|a| a.key == choice.action && a.method.eq_ignore_ascii_case("get"));
+    if !lists {
+        r.warn(
+            at,
+            format!(
+                "x-huxley-tenant skipped: {:?} isn't a GET action",
+                choice.action
+            ),
+        );
+        return None;
+    }
+    let carried = definition
+        .actions
+        .iter()
+        .any(|a| a.parameters.iter().any(|p| p.name == choice.parameter));
+    if !carried {
+        r.warn(
+            at,
+            format!(
+                "x-huxley-tenant skipped: no action has the parameter {:?}",
+                choice.parameter
+            ),
+        );
+        return None;
+    }
+    Some(choice)
 }
 
 fn text(value: &Json) -> Option<String> {

@@ -113,10 +113,19 @@
 		</a>
 		<h1 class="mt-2 text-2xl font-semibold text-fg">{connection.name}</h1>
 		<p class="mt-1 text-sm text-fg-muted">
-			<span class="font-mono">{connection.key}</span>
-			{#if data.orgName}· {data.orgName}{/if}
-			· {connection.authScheme ?? 'no auth'}
+			{#if data.orgName}{data.orgName} ·{/if}
+			{connection.authScheme ?? 'no auth'}
 		</p>
+		<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 text-sm" aria-label="Connection key">
+			<dt class="text-fg-muted">Key</dt>
+			<dd>
+				<code class="font-mono text-xs text-fg">{connection.key}</code>
+				<span class="block text-xs text-fg-muted">
+					Made from its name; it doesn't change. Packs don't need it to match: choose the connection
+					a pack uses under Settings → Packs.
+				</span>
+			</dd>
+		</dl>
 	</header>
 
 	{#if form?.message}

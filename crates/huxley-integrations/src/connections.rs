@@ -134,6 +134,10 @@ pub struct ConnectionView {
     pub shared: bool,
     pub status: ConnectionStatus,
     pub status_message: Option<String>,
+    /// The tenant it works in, for integrations whose sign-in reaches
+    /// several (`x-huxley-tenant`): its id and name.
+    pub tenant_id: Option<String>,
+    pub tenant_name: Option<String>,
     /// When the OAuth access token expires (signed-in connections).
     #[serde(with = "time::serde::rfc3339::option")]
     pub token_expires_at: Option<OffsetDateTime>,
@@ -148,7 +152,7 @@ pub struct ConnectionView {
 
 const VIEW: &str = "id, org_id, integration_id, key, name, auth_scheme, base_url, \
                     server_variables, settings, secret_fields, shared, status, status_message, \
-                    token_expires_at, last_used_at, created_at, updated_at";
+                    tenant_id, tenant_name, token_expires_at, last_used_at, created_at, updated_at";
 
 /// What a connection is made from (or changed to).
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
@@ -548,6 +552,45 @@ pub async fn delete(
     .await
     .map_err(db)?;
     Ok(())
+}
+
+/// Sets (or, with `None`, clears) the tenant a connection works in.
+pub async fn set_tenant(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    tenant: Option<(&str, &str)>,
+) -> ConnectionResult<ConnectionView> {
+    if let Some((tenant_id, name)) = tenant
+        && (tenant_id.is_empty() || tenant_id.len() > 200 || name.chars().count() > 200)
+    {
+        return Err(invalid(
+            "tenantId",
+            "a tenant's id is 1 to 200 characters and its name up to 200",
+        ));
+    }
+    let org_id: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE connections SET tenant_id = $2, tenant_name = $3, updated_by = $4, updated_at = now() \
+          WHERE id = $1 RETURNING org_id",
+    )
+    .bind(id)
+    .bind(tenant.map(|t| t.0))
+    .bind(tenant.map(|t| t.1).filter(|n| !n.is_empty()))
+    .bind(ctx.actor.id())
+    .fetch_optional(&mut *conn)
+    .await?;
+    let org_id = org_id.ok_or(ConnectionError::NotFound)?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("connection.tenant_set")
+            .org(org_id)
+            .target("connection", id)
+            .details(json!({ "tenantId": tenant.map(|t| t.0), "tenantName": tenant.map(|t| t.1) })),
+    )
+    .await
+    .map_err(db)?;
+    get(conn, id).await
 }
 
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> ConnectionResult<ConnectionView> {

@@ -120,6 +120,8 @@ async fn check(engine: &Engine, poll: &DuePoll) -> TriggerResult<usize> {
         "action": config.action,
         "connection": config.connection,
         "inputs": config.inputs,
+        // A pack's workflow resolves its connection aliases (sc-196).
+        "workflow_id": poll.workflow_id,
     });
     let body = match engine.poll_action(poll.org_id, &call).await? {
         Ok(body) => body,

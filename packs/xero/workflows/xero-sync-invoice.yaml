@@ -9,8 +9,7 @@ metadata:
     contact, items, tax rates and tracking option, and records Xero's ID and
     number on it (the invoice is then sent). If Xero refuses it, the reason
     goes to the sync error queue under Billing → Accounting, where it can be
-    retried. Uses the connection named xero and the organization variable
-    xero_tenant_id.
+    retried. Uses the Xero connection chosen for the pack (Settings → Packs) and its organisation.
 spec:
   triggers:
     - type: event
@@ -49,7 +48,6 @@ spec:
           action: xero/createCreditNotes
           connection: xero
           with:
-            xero-tenant-id: "{{ vars.xero_tenant_id }}"
             body:
               CreditNotes:
                 - Type: ACCRECCREDIT
@@ -75,7 +73,6 @@ spec:
           action: xero/createInvoices
           connection: xero
           with:
-            xero-tenant-id: "{{ vars.xero_tenant_id }}"
             body:
               Invoices:
                 - Type: ACCREC

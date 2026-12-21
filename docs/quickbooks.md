@@ -44,7 +44,7 @@ Check the review and click **Install**. Without access to the registry, download
 
 1. Go to **Engine → Integrations**, open **QuickBooks Online** and click **Manage**.
 2. Under **Connections**, fill in the new connection:
-   - **Connection name**: `QuickBooks`. The pack's workflows look for a connection with the key `quickbooks`, which Huxley makes from this name, so use exactly this.
+   - **Connection name**: anything you like, for example `QuickBooks Online`. If you have more than one QuickBooks connection, choose which one the pack uses in **Settings → Packs**, under **Installed here**.
    - **Organization**: your MSP.
    - **Client ID** and **Client secret** from step 1.
    - **company**: your company (realm) ID. In QuickBooks, find it under **Settings → Additional info**.
@@ -101,6 +101,6 @@ To try it against an Intuit sandbox company:
 ## Technical details
 
 - Pack: `huxley/quickbooks`, published by Huxley in the [pack registry](packs.md#integration-packs). Its source is in the Huxley repository under `packs/quickbooks`.
-- Integration key `quickbooks`; the workflows call it through the connection with key `quickbooks`.
+- Integration key `quickbooks`. The pack declares one connection, `quickbooks`, which each install binds to a connection of your choice (see [Packs](packs.md#connections-a-pack-needs)). Installs from before 1.2 were bound to the connection with the key `quickbooks`, if there was one.
 - The sync workflow is triggered by the `invoice.sync_requested` event and reports back with `core.invoice.sync_result`. The expense workflow is triggered by `expense_report.sync_requested` and reports back with `core.expense.sync_result`. The status workflow uses `core.invoice.unpaid` and `core.invoice.status`.
 - The lists are kept in the datasets `quickbooks-customers`, `quickbooks-items`, `quickbooks-tax-codes`, `quickbooks-classes`, `quickbooks-suppliers` and `quickbooks-accounts`.

@@ -35,7 +35,8 @@ export const load: PageServerLoad = async (event) => {
 		dashboards,
 		kbTemplates,
 		datasets,
-		history
+		history,
+		packConnections
 	] = await Promise.all([
 		client.GET('/api/v1/packs/builtin'),
 		client.GET('/api/v1/packs/registry', { params: { query: { orgId } } }),
@@ -50,7 +51,8 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/dashboards'),
 		client.GET('/api/v1/kb/templates'),
 		client.GET('/api/v1/datasets'),
-		client.GET('/api/v1/packs/history', { params: { query: { orgId } } })
+		client.GET('/api/v1/packs/history', { params: { query: { orgId } } }),
+		client.GET('/api/v1/packs/connections', { params: { query: { orgId } } })
 	]);
 	const here = <T extends { orgId: string; id: string; key: string; name: string }>(items?: T[]) =>
 		(items ?? [])
@@ -62,6 +64,8 @@ export const load: PageServerLoad = async (event) => {
 		registries: registries.data ?? [],
 		// Versions installed before, to roll back to.
 		history: history.data ?? [],
+		// The connections installed packs need, and which each uses.
+		packConnections: packConnections.data ?? [],
 		orgId,
 		orgs: orgs.map((o) => ({ id: o.id, name: o.name })),
 		exportable: {
@@ -175,13 +179,28 @@ export const actions: Actions = {
 		const replaceDrafts = form.getAll('replaceDrafts').map(String);
 		const replaceSettings = form.getAll('replaceSettings').map(String);
 		const archiveRemoved = form.getAll('archiveRemoved').map(String);
+		// The connection chosen for each one the pack needs, by alias.
+		const connections: Record<string, string> = {};
+		for (const [name, value] of form.entries()) {
+			if (name.startsWith('connection.') && typeof value === 'string' && value) {
+				connections[name.slice('connection.'.length)] = value;
+			}
+		}
 		const {
 			data,
 			error: problem,
 			response
 		} = await api(event).POST('/api/v1/packs/uploads/{id}/install', {
 			params: { path: { id } },
-			body: { orgId, version, replaceOverlays, replaceDrafts, replaceSettings, archiveRemoved }
+			body: {
+				orgId,
+				version,
+				replaceOverlays,
+				replaceDrafts,
+				replaceSettings,
+				archiveRemoved,
+				connections
+			}
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not install it.') });
@@ -189,5 +208,24 @@ export const actions: Actions = {
 		return {
 			message: `Installed ${data.key} ${data.version}. Its workflows are published with their triggers off: switch them on when you're ready.`
 		};
+	},
+	/** Chooses the connection an installed pack uses for one it needs. */
+	bindConnection: async (event) => {
+		const form = await event.request.formData();
+		const connectionId = formString(form, 'connectionId');
+		const { response, error: problem } = await api(event).PUT('/api/v1/packs/connections', {
+			body: {
+				orgId: formString(form, 'orgId'),
+				packKey: formString(form, 'packKey'),
+				alias: formString(form, 'alias'),
+				connectionId: connectionId || null
+			}
+		});
+		if (!response.ok) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not change the connection.')
+			});
+		}
+		return { message: 'Connection saved.' };
 	}
 };
