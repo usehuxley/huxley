@@ -24,7 +24,8 @@ CREATE INDEX pack_connection_bindings_connection ON pack_connection_bindings (co
 
 ALTER TABLE pack_connection_bindings ENABLE ROW LEVEL SECURITY;
 CREATE POLICY pack_connection_bindings_all ON pack_connection_bindings FOR ALL TO huxley_app
-    USING (huxley_org_in_scope(org_id)) WITH CHECK (huxley_org_in_scope(org_id));
+    USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
 -- Huxley's own packs that named their connection by key before they
 -- declared it: their installs keep working, bound to the connection whose
