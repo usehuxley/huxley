@@ -321,3 +321,127 @@ async fn other_clients_see_nothing_and_the_trail_outlives_the_item() {
             .any(|r| r["itemName"] == "Firewall admin" && r["itemId"].is_null())
     );
 }
+
+/// A script's secret slot may be limited only to vault items that exist,
+/// hold a secret and the person saving can see; items someone else
+/// allowed stay when they save, unless they're gone.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // each refusal in turn
+async fn script_slots_allow_only_items_you_can_see_with_a_secret() {
+    let Some(s) = setup().await else { return };
+    let root = ensure_root(&s.pools).await;
+    let client = org(
+        &s.pools,
+        s.provider,
+        huxley_orgs::OrgKind::Client,
+        "Slots Client",
+    )
+    .await;
+    let elsewhere = org(
+        &s.pools,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        "Slots Elsewhere",
+    )
+    .await;
+    let item = async |org: Uuid, name: &str, secret: Option<&str>| {
+        let mut body = json!({ "orgId": org, "name": name });
+        if let Some(secret) = secret {
+            body["secret"] = json!(secret);
+        }
+        let item = s
+            .ok(&s.owner, "POST", "/api/v1/vault/items", Some(body))
+            .await;
+        item["id"].as_str().unwrap().to_owned()
+    };
+    let ours = item(client, "Backup API key", Some("s3cret")).await;
+    let empty = item(client, "Backup notes", None).await;
+    let theirs = item(elsewhere, "Their key", Some("s3cret")).await;
+    let (_, admin_email) = user(&s.pools, Some(("admin", s.provider))).await;
+    let admin = login(&s.app, &admin_email).await;
+    let slots = |items: &[&str]| json!([{ "name": "api_key", "allowedItems": items }]);
+    let new_script = |key: &str, items: &[&str]| {
+        json!({ "orgId": s.provider, "script": {
+            "key": key, "name": "Backup check", "language": "pwsh", "source": "Get-Date",
+            "secrets": slots(items) } })
+    };
+    let refused = |body: &Value, words: &str| {
+        let message = body["errors"][0]["message"].as_str().unwrap_or_default();
+        assert!(message.contains(words), "{body}");
+    };
+
+    // Unknown, out of sight and secretless items are refused.
+    let key = unique("slots").replace(' ', "-").to_lowercase();
+    for (items, words) in [
+        (
+            vec![Uuid::now_v7().to_string()],
+            "wasn't found, or you can't see it",
+        ),
+        (vec![theirs.clone()], "wasn't found, or you can't see it"),
+        (vec![empty.clone()], "\"Backup notes\" has no secret"),
+    ] {
+        let items: Vec<&str> = items.iter().map(String::as_str).collect();
+        let (status, body) = s
+            .call(
+                &admin,
+                "POST",
+                "/api/v1/scripts",
+                Some(new_script(&key, &items)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        refused(&body, words);
+        assert_eq!(body["errors"][0]["pointer"], "/script/secrets", "{body}");
+    }
+    let script = s
+        .ok(
+            &admin,
+            "POST",
+            "/api/v1/scripts",
+            Some(new_script(&key, &[&ours])),
+        )
+        .await;
+    let id = script["id"].as_str().unwrap().to_owned();
+    let draft = async |who: &str, items: &[&str]| {
+        let (_, current) = s
+            .call(who, "GET", &format!("/api/v1/scripts/{id}"), None)
+            .await;
+        s.call(
+            who,
+            "PUT",
+            &format!("/api/v1/scripts/{id}/draft"),
+            Some(
+                json!({ "revision": current["revision"], "source": "Get-Date",
+                         "secrets": slots(items) }),
+            ),
+        )
+        .await
+    };
+
+    // Someone who sees both providers allows another item; the admin can
+    // still save the draft with it, but can't add one they can't see.
+    let (status, body) = draft(&s.owner, &[&ours, &theirs]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = draft(&admin, &[&ours, &theirs]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let unknown = Uuid::now_v7().to_string();
+    let (status, body) = draft(&admin, &[&ours, &theirs, &unknown]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    refused(&body, "wasn't found, or you can't see it");
+    assert_eq!(body["errors"][0]["pointer"], "/secrets", "{body}");
+
+    // An item deleted since is named, to take it out.
+    s.ok(
+        &s.owner,
+        "DELETE",
+        &format!("/api/v1/vault/items/{theirs}"),
+        None,
+    )
+    .await;
+    let (status, body) = draft(&admin, &[&ours, &theirs]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    refused(&body, "no longer exists");
+    let (status, body) = draft(&admin, &[&ours]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["draft"]["secrets"], slots(&[&ours]));
+}
