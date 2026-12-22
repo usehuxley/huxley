@@ -11621,6 +11621,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/purchase-orders/on-order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * What's on order for a ticket, project or sales order: lines bought for
+		 *     it that are still to arrive, on orders you can see (no costs).
+		 */
+		get: operations['purchase_order_lines_on_order'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/purchase-orders/reorder': {
 		parameters: {
 			query?: never;
@@ -28388,6 +28408,28 @@ export interface components {
 			sku?: string | null;
 			unitCost?: string | null;
 		};
+		/**
+		 * @description A purchase order line bought for a ticket or project that hasn't all
+		 *     arrived, on an order that's still open.
+		 */
+		PurchaseOrderLineOnOrder: {
+			/** Format: date */
+			expectedOn?: string | null;
+			/** Format: uuid */
+			itemId?: string | null;
+			/** Format: uuid */
+			lineId: string;
+			name: string;
+			/** Format: int64 */
+			number: number;
+			/** Format: uuid */
+			orderId: string;
+			quantity: string;
+			received: string;
+			sku?: string | null;
+			status: components['schemas']['PurchaseOrderStatus'];
+			vendorName: string;
+		};
 		PurchaseOrderReceipt: {
 			/** Format: uuid */
 			id: string;
@@ -33904,6 +33946,11 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			orgName: string;
+			/**
+			 * Format: int64
+			 * @description The client's catalog products bought from it.
+			 */
+			products: number;
 		};
 		VendorInput: {
 			accountNumber?: string | null;
@@ -56970,6 +57017,28 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	purchase_order_lines_on_order: {
+		parameters: {
+			query: {
+				refType: components['schemas']['InventoryRefType'];
+				refId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseOrderLineOnOrder'][];
 				};
 			};
 		};

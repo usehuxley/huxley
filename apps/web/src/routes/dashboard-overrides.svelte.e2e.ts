@@ -88,6 +88,8 @@ test.describe('built-in dashboard overrides', () => {
 			.getByRole('dialog', { name: 'Reset to the Built-In Dashboard?' })
 			.getByRole('button', { name: 'Reset' })
 			.click();
+		// The editor's heading is the same: wait for the reset to take it to the built-in.
+		await expect(page).not.toHaveURL(/\/edit$/);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Client overview');
 		await page.goto(`/dashboards/clients?org=${clientId}`);
 		await expect(page.getByRole('region', { name: 'Hours by client' })).toBeVisible();

@@ -16,7 +16,8 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_inventory::orders::{
-    self, Filter, Order, OrderInput, Receipt, ReceiptInput, Step, StepInput, Suggestion,
+    self, Filter, OnOrder, OnOrderFilter, Order, OrderInput, Receipt, ReceiptInput, Step,
+    StepInput, Suggestion,
 };
 use huxley_inventory::{InventoryError, MODULE};
 use rust_decimal::Decimal;
@@ -37,6 +38,7 @@ pub fn routes() -> Router<AppState> {
         Router::new()
             .route("/", get(list_orders).post(create_order))
             .route("/suggestions", get(reorder_suggestions))
+            .route("/on-order", get(lines_on_order))
             .route("/reorder", post(draft_reorders))
             .route("/settings", get(get_settings).put(put_settings))
             .route(
@@ -118,6 +120,23 @@ pub async fn list_orders(
     let scope = reading(&state, &authed).await?;
     let out = scoped(&state, &scope, async |tx| orders::list(tx, &filter).await).await?;
     costed_purchase(&state, &authed, &out).await
+}
+
+/// What's on order for a ticket, project or sales order: lines bought for
+/// it that are still to arrive, on orders you can see (no costs).
+#[utoipa::path(get, path = "/api/v1/purchase-orders/on-order", operation_id = "purchase_order_lines_on_order",
+    tag = "purchasing", params(OnOrderFilter), responses((status = 200, body = Vec<OnOrder>)))]
+pub async fn lines_on_order(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(filter): Query<OnOrderFilter>,
+) -> ApiResult<Json<Vec<OnOrder>>> {
+    let scope = reading(&state, &authed).await?;
+    let out = scoped(&state, &scope, async |tx| {
+        orders::on_order(tx, &filter).await
+    })
+    .await?;
+    Ok(Json(out))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
