@@ -31395,6 +31395,46 @@
 				}
 			}
 		},
+		"/api/v1/purchase-orders/on-order": {
+			"get": {
+				"tags": ["purchasing"],
+				"summary": "What's on order for a ticket, project or sales order: lines bought for\nit that are still to arrive, on orders you can see (no costs).",
+				"operationId": "purchase_order_lines_on_order",
+				"parameters": [
+					{
+						"name": "refType",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/InventoryRefType"
+						}
+					},
+					{
+						"name": "refId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PurchaseOrderLineOnOrder"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/purchase-orders/reorder": {
 			"post": {
 				"tags": ["purchasing"],
@@ -73217,6 +73257,60 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"PurchaseOrderLineOnOrder": {
+				"type": "object",
+				"description": "A purchase order line bought for a ticket or project that hasn't all\narrived, on an order that's still open.",
+				"required": [
+					"orderId",
+					"number",
+					"status",
+					"vendorName",
+					"lineId",
+					"name",
+					"quantity",
+					"received"
+				],
+				"properties": {
+					"expectedOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"itemId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"lineId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"orderId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"quantity": {
+						"type": "string"
+					},
+					"received": {
+						"type": "string"
+					},
+					"sku": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/PurchaseOrderStatus"
+					},
+					"vendorName": {
+						"type": "string"
+					}
+				}
 			},
 			"PurchaseOrderReceipt": {
 				"type": "object",

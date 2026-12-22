@@ -21,6 +21,15 @@ Pick the kind that matches the contract you signed:
 | **Time and materials** | All billable work is billed at the agreement's rates. |
 | **Project** | Like time and materials, for a single piece of project work. |
 
+## See all agreements
+
+Go to **Business → Agreements** to see every agreement you can see, across all your clients and providers. Each shows its organization, kind, term and status.
+
+- **Search agreements** by the agreement's or the organization's name.
+- **Status**: **Current** (drafts and active ones, the default), **Active**, **Draft**, **Cancelled** or **All**.
+
+Click an agreement to open its organization's **Agreements** tab, where you can change it.
+
 ## See a client's agreements
 
 1. Go to **Clients → Clients** and open the client.

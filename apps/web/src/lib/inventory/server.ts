@@ -21,8 +21,12 @@ export async function partsFor(event: RequestEvent, refType: RefType, refId: str
 	const client = api(event);
 	const canWrite = user.grantedPermissions.includes('inventory:write');
 	const canBuy = user.grantedPermissions.includes('procurement:write');
-	const [allocations, items, locations, vendors] = await Promise.all([
+	const seesOrders = user.grantedPermissions.includes('procurement:read');
+	const [allocations, onOrder, items, locations, vendors] = await Promise.all([
 		client.GET('/api/v1/inventory/allocations', { params: { query: { refType, refId } } }),
+		seesOrders
+			? client.GET('/api/v1/purchase-orders/on-order', { params: { query: { refType, refId } } })
+			: null,
 		canWrite || canBuy ? client.GET('/api/v1/inventory/items') : null,
 		canWrite ? client.GET('/api/v1/inventory/locations') : null,
 		canBuy ? client.GET('/api/v1/vendors') : null
@@ -31,6 +35,8 @@ export async function partsFor(event: RequestEvent, refType: RefType, refId: str
 	return {
 		refType,
 		allocations: allocations.data ?? [],
+		// Bought for it and still to arrive.
+		onOrder: onOrder?.data ?? [],
 		items: canWrite
 			? all
 					.filter((i) => Number(i.available) > 0)

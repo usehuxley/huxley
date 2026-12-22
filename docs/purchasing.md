@@ -78,7 +78,18 @@ Parts can be bought for a specific job. When they arrive, they're received and t
 - **For a ticket or project:** on its **Parts** card, click **Order Parts**, choose the stocked **Item**, the **Vendor** and the **Quantity**, and click **Start Order**. Huxley starts a draft order with that line and opens it, so you can add to it, check the cost and submit it as usual. (You need `procurement:write`.)
 - **For a sales order:** **Order What's Short** on a [sales order](sales.md#deliver-an-order) creates orders like this for you.
 
+You can also start from the order. On a draft, a stocked line without a job has **Buy for a Ticket or Project**:
+
+1. Click **Buy for a Ticket or Project** under the line's item.
+2. Under **For a**, choose **Ticket** or **Project**.
+3. Start typing. For a ticket, type its number (for example `T-1042` or just `1042`) or words from its title. For a project, type its name or its company's. Pick it from the list.
+4. Click **Save** on the order.
+
+You only find tickets and projects you can see.
+
 On the order, such a line says what it's **For**, linking to the ticket, project or sales order. On a draft, click **×** beside it to buy the line for stock instead. Through the API, set `forRefType` and `forRefId` on a stocked line.
+
+Until they arrive, the parts show under **On Order** on the ticket's or project's **Parts** card (see [Use parts on a ticket or project](inventory.md#use-parts-on-a-ticket-or-project)). Through the API, `GET /api/v1/purchase-orders/on-order?refType=ticket&refId=…` lists the lines still to arrive for a ticket, project or sales order.
 
 ## Reorder low stock {#reordering}
 
