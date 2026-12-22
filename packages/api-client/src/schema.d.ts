@@ -30832,6 +30832,13 @@ export interface components {
 		 *     approves its slots' names.
 		 */
 		ScriptSecretSlot: {
+			/**
+			 * @description The only vault items a run may fill it from (empty: any item the
+			 *     run's other checks allow). Part of what approving a version
+			 *     approves. Item IDs belong to one installation, so packs and Git
+			 *     sync leave them out.
+			 */
+			allowedItems?: string[];
 			/** @description What to fill it with, for the person running it. */
 			description?: string | null;
 			/**
@@ -30868,6 +30875,15 @@ export interface components {
 			runAs: string;
 			/** Format: uuid */
 			scriptId: string;
+			/**
+			 * @description The vault items each restricted slot may be filled from, by slot
+			 *     name (at most [`MAX_SECRET_ITEMS`] each, sorted). A slot left out
+			 *     takes any item the run's checks allow. Left out when no slot is
+			 *     restricted, so older statements keep their bytes.
+			 */
+			secretItems?: {
+				[key: string]: string[];
+			};
 			/**
 			 * @description The secret slots the script declares: the only names a run's
 			 *     sealed secrets may carry. Left out when there are none, so a
@@ -30913,6 +30929,13 @@ export interface components {
 			 * @description The draft's revision, for saving it (it changes with each save).
 			 */
 			revision: number;
+			/**
+			 * @description The vault items the published version limits slots to, by slot
+			 *     name (slots left out take any item).
+			 */
+			secretItems: {
+				[key: string]: string[];
+			};
 			/** @description The names of the published version's secret slots. */
 			secretSlots: string[];
 			/** @description Installed from a built-in pack: it stays in its System folder. */

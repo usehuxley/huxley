@@ -775,6 +775,7 @@ fn build_task(
             output_bytes: MAX_OUTPUT_BYTES,
         },
         secrets_sha384: None,
+        secret_items: std::collections::BTreeMap::new(),
     };
     let built = Task {
         envelope: envelope.sign(key).map_err(|e| invalid(e.to_string()))?,

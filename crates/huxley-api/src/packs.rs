@@ -903,7 +903,9 @@ impl Target<'_> {
                 language: meta.language,
                 source,
                 parameters: meta.parameters,
-                secrets: meta.secrets,
+                // Vault item IDs mean nothing here: a pack's slots come
+                // without allowed items.
+                secrets: huxley_scripts::portable_slots(&meta.secrets),
             };
             let created = huxley_scripts::create(&mut *self.conn, self.ctx, self.org_id, &input)
                 .await
@@ -1788,7 +1790,7 @@ pub async fn export(
         let meta = json!({ "name": summary.name, "description": summary.description,
                            "tags": tags, "language": summary.language,
                            "parameters": script.parameters.as_ref().unwrap_or(&script.draft.parameters),
-                           "secrets": if summary.current_version.is_some() { &script.secrets } else { &script.draft.secrets } });
+                           "secrets": huxley_scripts::portable_slots(if summary.current_version.is_some() { &script.secrets } else { &script.draft.secrets }) });
         files.insert(
             format!("scripts/{}.yaml", summary.key),
             item_bytes(ItemKind::Script, &summary.key, &meta)?,

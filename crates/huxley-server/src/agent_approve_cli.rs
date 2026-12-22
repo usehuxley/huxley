@@ -11,6 +11,7 @@
 //! browser used at enrolment), which unlocks the approver's ML-DSA-87 key
 //! for the post-quantum half.
 
+use std::fmt::Write as _;
 use std::io::{BufRead as _, Write as _};
 
 use anyhow::{Context as _, bail, ensure};
@@ -127,6 +128,7 @@ pub fn check_script(
     version: i32,
     source: &str,
     parameters: &Json,
+    item_names: &std::collections::BTreeMap<Uuid, String>,
 ) -> anyhow::Result<(ScriptStatement, String)> {
     let s: ScriptStatement = serde_json::from_slice(statement)
         .context("the server sent something that isn't a script statement")?;
@@ -144,7 +146,7 @@ pub fn check_script(
         sha384_b64(&serde_json::to_vec(parameters)?) == s.parameters_sha384,
         "the parameter schema the server sent isn't the one in the statement"
     );
-    let secrets = if s.secrets.is_empty() {
+    let mut secrets = if s.secrets.is_empty() {
         "Secret slots: none".to_owned()
     } else {
         format!(
@@ -152,6 +154,17 @@ pub fn check_script(
             s.secrets.join(", ")
         )
     };
+    // The approved restriction is the items' IDs; their names (from the
+    // server, when you can see them) are only a reminder of what they are.
+    for (slot, items) in &s.secret_items {
+        let _ = write!(secrets, "\n  {slot} may only be filled from:");
+        for id in items {
+            let _ = match item_names.get(id) {
+                Some(name) => write!(secrets, "\n    {name} ({id})"),
+                None => write!(secrets, "\n    vault item {id}"),
+            };
+        }
+    }
     let summary = format!(
         "Script {} ({}), version {}, {} as {}\nSource SHA-384 {}\n{}\n\n{}\n\nParameter schema:\n{}",
         s.name,
@@ -302,6 +315,29 @@ fn security_key() -> anyhow::Result<Box<dyn SecurityKey>> {
     bail!("this build has no security-key support (build huxley-server with --features fido2)")
 }
 
+/// The names of the vault items a statement restricts its slots to, as
+/// "name · organization", for those the caller can see.
+async fn vault_item_names(
+    client: &Client,
+    statement: &[u8],
+) -> std::collections::BTreeMap<Uuid, String> {
+    let mut names = std::collections::BTreeMap::new();
+    let Ok(s) = serde_json::from_slice::<ScriptStatement>(statement) else {
+        return names;
+    };
+    for id in s.secret_items.values().flatten() {
+        if names.contains_key(id) {
+            continue;
+        }
+        if let Ok(item) = client.get(&format!("/api/v1/vault/items/{id}")).await
+            && let (Some(name), Some(org)) = (item["name"].as_str(), item["orgName"].as_str())
+        {
+            names.insert(*id, format!("{name} · {org}"));
+        }
+    }
+    names
+}
+
 pub async fn run(args: ApproveArgs) -> anyhow::Result<()> {
     let client = Client {
         http: reqwest::Client::builder().build()?,
@@ -319,12 +355,14 @@ pub async fn run(args: ApproveArgs) -> anyhow::Result<()> {
                 .get(&format!("/api/v1/scripts/{script_id}/versions/{version}"))
                 .await?;
             let statement = b64_field(&state["statementBytes"], "statement")?;
+            let item_names = vault_item_names(&client, &statement).await;
             let (_, summary) = check_script(
                 &statement,
                 script_id,
                 version,
                 source["source"].as_str().unwrap_or_default(),
                 &source["parameters"],
+                &item_names,
             )?;
             (
                 state,
@@ -603,15 +641,30 @@ mod tests {
             source_sha384: sha384_b64(source.as_bytes()),
             parameters_sha384: sha384_b64(&serde_json::to_vec(&schema).unwrap()),
             secrets: vec![],
+            secret_items: std::collections::BTreeMap::new(),
         };
+        let none = std::collections::BTreeMap::new();
         let bytes = serde_json::to_vec(&statement).unwrap();
-        let (_, summary) = check_script(&bytes, script_id, 2, source, &schema).unwrap();
+        let (_, summary) = check_script(&bytes, script_id, 2, source, &schema, &none).unwrap();
         assert!(summary.contains("Get-PSDrive") && summary.contains("version 2"));
+        assert!(summary.contains("Secret slots: none"));
         // A swapped source, schema, version or script is refused.
-        assert!(check_script(&bytes, script_id, 2, "Format-Volume", &schema).is_err());
-        assert!(check_script(&bytes, script_id, 2, source, &json!({})).is_err());
-        assert!(check_script(&bytes, script_id, 3, source, &schema).is_err());
-        assert!(check_script(&bytes, Uuid::now_v7(), 2, source, &schema).is_err());
+        assert!(check_script(&bytes, script_id, 2, "Format-Volume", &schema, &none).is_err());
+        assert!(check_script(&bytes, script_id, 2, source, &json!({}), &none).is_err());
+        assert!(check_script(&bytes, script_id, 3, source, &schema, &none).is_err());
+        assert!(check_script(&bytes, Uuid::now_v7(), 2, source, &schema, &none).is_err());
+
+        // A restricted slot lists its allowed items, by name where known.
+        let (known, unknown) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut restricted = statement.clone();
+        restricted.secrets = vec!["api_key".into()];
+        restricted.secret_items = [("api_key".to_owned(), vec![known, unknown])].into();
+        let bytes = serde_json::to_vec(&restricted).unwrap();
+        let names = [(known, "Acme API · Acme".to_owned())].into();
+        let (_, summary) = check_script(&bytes, script_id, 2, source, &schema, &names).unwrap();
+        assert!(summary.contains("api_key may only be filled from:"));
+        assert!(summary.contains(&format!("Acme API · Acme ({known})")));
+        assert!(summary.contains(&format!("vault item {unknown}")));
 
         let device = Uuid::now_v7();
         let run_id = Uuid::now_v7();

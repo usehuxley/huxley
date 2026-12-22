@@ -60,8 +60,21 @@ async fn setup_with(ceiling: &str, adhoc: bool) -> Setup {
 
 /// A script declaring `slots`, its task carrying `secrets` (JSON) sealed
 /// to the device.
-#[allow(clippy::too_many_lines)] // builds the whole world a task lives in
 async fn setup_full(ceiling: &str, adhoc: bool, slots: &[&str], secrets: Option<&str>) -> Setup {
+    setup_items(ceiling, adhoc, slots, secrets, &[], &[]).await
+}
+
+/// As [`setup_full`], the first slot limited to `allowed` vault items (when
+/// there are any) and the envelope naming `named` as the items used.
+#[allow(clippy::too_many_lines)] // builds the whole world a task lives in
+async fn setup_items(
+    ceiling: &str,
+    adhoc: bool,
+    slots: &[&str],
+    secrets: Option<&str>,
+    allowed: &[Uuid],
+    named: &[(&str, Uuid)],
+) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let provider = Uuid::now_v7();
     let device_id = Uuid::now_v7();
@@ -121,6 +134,11 @@ async fn setup_full(ceiling: &str, adhoc: bool, slots: &[&str], secrets: Option<
         source_sha384: b64(&sha384(&[SOURCE.as_bytes()])),
         parameters_sha384: b64(&sha384(&[SCHEMA.as_bytes()])),
         secrets: slots.iter().map(|s| (*s).to_owned()).collect(),
+        secret_items: if allowed.is_empty() {
+            std::collections::BTreeMap::new()
+        } else {
+            [(slots[0].to_owned(), allowed.to_vec())].into()
+        },
     })
     .unwrap();
     let statement = if adhoc {
@@ -172,6 +190,7 @@ async fn setup_full(ceiling: &str, adhoc: bool, slots: &[&str], secrets: Option<
         secrets_sha384: sealed
             .as_ref()
             .map(huxley_agent_proto::task::secrets_digest),
+        secret_items: named.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect(),
     };
     let task = Task {
         envelope: envelope.sign(&dispatch).unwrap(),
@@ -393,4 +412,62 @@ async fn secrets_that_dont_match_the_envelopes_digest_are_refused() {
         panic!("accepted secrets the envelope doesn't name");
     };
     assert!(reason.contains("secrets don't match"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_secret_from_an_allowed_item_reaches_the_run() {
+    let item = Uuid::now_v7();
+    let s = setup_items(
+        "scripts",
+        false,
+        &["api_key"],
+        Some(r#"{"api_key":"hunter2"}"#),
+        &[Uuid::now_v7(), item],
+        &[("api_key", item)],
+    )
+    .await;
+    assert!(matches!(
+        send(&s.core, &s.task).await,
+        Response::TaskAccepted { .. }
+    ));
+    let huxley_agent::ipc::ExecResponse::Run { job } = next_run(&s.core).await else {
+        panic!("no run");
+    };
+    assert_eq!(job.secrets.as_deref(), Some(r#"{"api_key":"hunter2"}"#));
+}
+
+#[tokio::test]
+async fn a_secret_from_an_item_the_approval_doesnt_allow_is_rejected() {
+    // Another item, or none named: refused, and nothing is opened.
+    for named in [vec![("api_key", Uuid::now_v7())], vec![]] {
+        let s = setup_items(
+            "scripts",
+            false,
+            &["api_key"],
+            Some(r#"{"api_key":"hunter2"}"#),
+            &[Uuid::now_v7()],
+            &named,
+        )
+        .await;
+        let Response::TaskRejected { task_id, reason } = send(&s.core, &s.task).await else {
+            panic!("accepted a secret from an item the approval doesn't allow");
+        };
+        assert!(reason.contains("api_key"), "{reason}");
+        let state = Store::open(&s.dir.path().join("state"))
+            .unwrap()
+            .load()
+            .unwrap();
+        let report = state
+            .reports
+            .iter()
+            .rev()
+            .find(|r| Some(r.task_id) == task_id)
+            .unwrap();
+        assert_eq!(report.status, "rejected");
+        let log = std::fs::read_to_string(s.dir.path().join("state/audit.log")).unwrap();
+        assert!(
+            log.contains("isn't one the approved statement allows") && !log.contains("hunter2"),
+            "{log}"
+        );
+    }
 }

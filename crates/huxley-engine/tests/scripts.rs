@@ -496,3 +496,69 @@ async fn running_scripts_output_is_appended_scrubbed_then_replaced() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn allowed_vault_items_are_published_and_kept_through_pack_content() {
+    let Some(h) = harness().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+    let slot = |items: &[Uuid]| huxley_scripts::SecretSlot {
+        name: "api_key".into(),
+        description: None,
+        allowed_items: items.to_vec(),
+    };
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let script = huxley_scripts::create(
+        &mut tx,
+        &ctx,
+        h.org,
+        &NewScript {
+            key: "backup".into(),
+            name: "Backup".into(),
+            description: None,
+            language: Language::Python,
+            source: "print(1)".into(),
+            parameters: None,
+            secrets: vec![slot(&[a])],
+        },
+    )
+    .await
+    .unwrap();
+    let id = script.summary.id;
+    let published = huxley_scripts::publish(&mut tx, &ctx, id, None)
+        .await
+        .unwrap();
+    assert_eq!(published.secrets, vec![slot(&[a])]);
+    assert_eq!(
+        published.summary.secret_items,
+        [("api_key".to_owned(), vec![a])].into()
+    );
+    assert!(!published.summary.draft_changed);
+    // A pack's (or a file's) content for the same script: its items are
+    // dropped and the local restriction stays, so nothing changes.
+    let same =
+        huxley_scripts::publish_content(&mut tx, &ctx, id, "print(1)", None, &[slot(&[b])], None)
+            .await
+            .unwrap();
+    assert_eq!(same.summary.current_version, Some(1));
+    assert_eq!(same.secrets, vec![slot(&[a])]);
+    // Changing the restriction is a new version.
+    let draft = huxley_scripts::ScriptDraft {
+        revision: same.summary.revision,
+        source: "print(1)".into(),
+        parameters: None,
+        secrets: Some(vec![slot(&[a, b])]),
+    };
+    let saved = huxley_scripts::save_draft(&mut tx, &ctx, id, &draft)
+        .await
+        .unwrap();
+    assert!(saved.summary.draft_changed);
+    let v2 = huxley_scripts::publish(&mut tx, &ctx, id, None)
+        .await
+        .unwrap();
+    assert_eq!(v2.summary.current_version, Some(2));
+    let mut both = vec![a, b];
+    both.sort_unstable();
+    assert_eq!(v2.summary.secret_items["api_key"], both);
+    tx.rollback().await.unwrap();
+}

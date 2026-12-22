@@ -15,7 +15,7 @@ Git sync works one way: from Huxley to the repository. Whenever something is pub
 
 To go the other way, from the repository back to Huxley, use [`huxley sync push`](#work-with-the-files-huxley-sync), by hand or from a CI pipeline. You can use either one, or both together.
 
-Git sync writes what an organization publishes: workflows, forms, scripts, snippets, reports, report blocks, widgets, dashboards, integrations and knowledge templates, plus [engine projects](engine-projects.md) and their knowledge pages. It never writes connections, credentials, variables or secrets: files only refer to them by name.
+Git sync writes what an organization publishes: workflows, forms, scripts, snippets, reports, report blocks, widgets, dashboards, integrations and knowledge templates, plus [engine projects](engine-projects.md) and their knowledge pages. It never writes connections, credentials, variables or secrets: files only refer to them by name. A script's secrets are written without the vault items they're [limited to](agents.md#give-a-script-secrets-from-the-vault), since those IDs only mean something in this Huxley.
 
 ## Connect a repository
 

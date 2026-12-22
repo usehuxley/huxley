@@ -313,7 +313,9 @@ const KEY: &str = r#"{ "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$", "d
 /// The engine project to make an item in.
 /// A script's secret slots.
 const SECRET_SLOTS: &str = r#"{ "type": "array", "maxItems": 8, "items": { "type": "object", "required": ["name"], "additionalProperties": false,
-    "properties": { "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" }, "description": { "type": "string" } } } }"#;
+    "properties": { "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" }, "description": { "type": "string" },
+      "allowedItems": { "type": "array", "maxItems": 20, "items": { "type": "string", "format": "uuid" },
+        "description": "The only vault items a run may fill it from (left out: any the run may use)." } } } }"#;
 const PROJECT: &str = r#"{ "type": "string", "format": "uuid", "description": "An engine project (of the same organization) to make it in." }"#;
 
 /// A kind of engine item.

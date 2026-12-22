@@ -21,6 +21,7 @@ use huxley_agent_crypto::approval::{self, Approval, Check};
 use huxley_agent_crypto::webauthn::CLI_ORIGIN;
 use huxley_agent_crypto::{Label, Sealed, SignatureSuite, Signed, sha384};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use crate::policy::Policy;
@@ -68,7 +69,16 @@ pub struct ScriptStatement {
     /// statement without slots has the same bytes as before slots existed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<String>,
+    /// The vault items each restricted slot may be filled from, by slot
+    /// name (at most [`MAX_SECRET_ITEMS`] each, sorted). A slot left out
+    /// takes any item the run's checks allow. Left out when no slot is
+    /// restricted, so older statements keep their bytes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secret_items: BTreeMap<String, Vec<Uuid>>,
 }
+
+/// The most vault items one secret slot may be restricted to.
+pub const MAX_SECRET_ITEMS: usize = 20;
 
 pub const SCRIPT_KIND: &str = "script";
 pub const ADHOC_KIND: &str = "adhoc";
@@ -171,6 +181,12 @@ pub struct Envelope {
     /// base64url SHA-384 of the sealed secrets' JSON, when there are any.
     #[serde(default)]
     pub secrets_sha384: Option<String>,
+    /// The vault item that filled each slot, by slot name, when the
+    /// statement restricts which items may (`secretItems`): the device
+    /// checks each against the approved list. Left out otherwise, so
+    /// agents from before restrictions still read the envelope.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secret_items: BTreeMap<String, Uuid>,
 }
 
 /// What the gateway hands a device.
@@ -245,6 +261,8 @@ pub enum Rejected {
     UndeclaredSecret(String),
     #[error("the task carries secrets, but the approved statement declares none")]
     NoSecretSlots,
+    #[error("the vault item for the secret {0:?} isn't one the approved statement allows")]
+    SecretItem(String),
 }
 
 fn b64_sha384(bytes: &[u8]) -> String {
@@ -484,6 +502,9 @@ pub fn verify(
     if task.secrets.is_some() && secret_slots(&statement).is_empty() {
         return Err(Rejected::NoSecretSlots);
     }
+    // 9. Which vault items filled the slots, where the approvers limited
+    // them: every restricted slot names one of its approved items.
+    check_secret_items(&statement, &envelope, task.secrets.is_some())?;
     Ok(Verified {
         statement,
         source: task.source.clone(),
@@ -500,6 +521,36 @@ pub fn secret_slots(statement: &Statement) -> &[String] {
         Statement::Script(s) => &s.secrets,
         Statement::AdHoc(_) => &[],
     }
+}
+
+/// The vault items the envelope says filled the slots, against the
+/// statement's restrictions: none without secrets, only declared slots,
+/// and each restricted slot filled from one of its approved items.
+fn check_secret_items(
+    statement: &Statement,
+    envelope: &Envelope,
+    has_secrets: bool,
+) -> Result<(), Rejected> {
+    let items = &envelope.secret_items;
+    if !items.is_empty() && !has_secrets {
+        return Err(Rejected::Secrets);
+    }
+    let slots = secret_slots(statement);
+    if let Some(name) = items.keys().find(|k| !slots.contains(k)) {
+        return Err(Rejected::UndeclaredSecret(name.clone()));
+    }
+    let Statement::Script(s) = statement else {
+        return Ok(());
+    };
+    if !has_secrets {
+        return Ok(());
+    }
+    for (slot, allowed) in &s.secret_items {
+        if !items.get(slot).is_some_and(|id| allowed.contains(id)) {
+            return Err(Rejected::SecretItem(slot.clone()));
+        }
+    }
+    Ok(())
 }
 
 /// Checks opened secrets: a JSON object of strings, each named by one of
@@ -563,6 +614,13 @@ fn script_statement(
         return Err(Rejected::Statement(
             "the parameter schema isn't the approved one".into(),
         ));
+    }
+    for (slot, items) in &statement.secret_items {
+        if !statement.secrets.contains(slot) || items.is_empty() || items.len() > MAX_SECRET_ITEMS {
+            return Err(Rejected::Statement(format!(
+                "the allowed vault items for {slot:?} aren't valid"
+            )));
+        }
     }
     Ok(statement)
 }

@@ -164,7 +164,7 @@ To copy your own automation to another Huxley server, or share it:
 3. Tick the items to include.
 4. Click **Download Pack**.
 
-The pack contains your workflows' drafts, the published versions of forms, scripts, snippets, reports and report blocks, integrations with their action changes, knowledge templates (without their category) and dataset definitions (never their rows). Connections and secrets are never included. A dashboard you choose brings the widgets it places and the datasets they read, when they belong to your organization.
+The pack contains your workflows' drafts, the published versions of forms, scripts, snippets, reports and report blocks, integrations with their action changes, knowledge templates (without their category) and dataset definitions (never their rows). Connections and secrets are never included, and neither are the vault items a script's secrets are [limited to](agents.md#give-a-script-secrets-from-the-vault). A dashboard you choose brings the widgets it places and the datasets they read, when they belong to your organization.
 
 To export everything in an engine project, with everything it needs found and ticked for you, use the project's **Pack** tab instead: see [Make a pack of a project](engine-projects.md#making-a-pack-of-a-project).
 
