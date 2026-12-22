@@ -41,12 +41,15 @@ test.describe('built-in dashboard overrides', () => {
 		await signInPage(page, ownerEmail, ownerPassword);
 		await page.goto(`/dashboards/clients?org=${clientId}`);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Client overview');
+		// The buttons below open dialogs and menus: they need the page hydrated.
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'Customize for an Organization' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Customize for an Organization' });
 		await dialog.getByLabel('Organization').selectOption({ label: `Own ${stamp}` });
 		await dialog.getByRole('button', { name: 'Customize' }).click();
 		await expect(page.getByRole('region', { name: 'Dashboard designer' })).toBeVisible();
 		await expect(page.getByText(`Customized for Own ${stamp}`)).toBeVisible();
+		await expect(page).toHaveURL(/\/dashboards\/[^/]+\/edit$/);
 		const id = /\/dashboards\/([^/]+)\/edit/.exec(page.url())![1];
 
 		// Its own version: only the open tickets.
@@ -81,6 +84,8 @@ test.describe('built-in dashboard overrides', () => {
 
 		// Reset to Built-In removes it: the client sees the built-in again.
 		await page.goto(`/dashboards/${id}/edit`);
+		await expect(page.getByRole('region', { name: 'Dashboard designer' })).toBeVisible();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'More', exact: true }).click();
 		await expect(page.getByRole('button', { name: 'Delete…' })).toHaveCount(0);
 		await page.getByRole('button', { name: 'Reset to Built-In…' }).click();
@@ -88,8 +93,13 @@ test.describe('built-in dashboard overrides', () => {
 			.getByRole('dialog', { name: 'Reset to the Built-In Dashboard?' })
 			.getByRole('button', { name: 'Reset' })
 			.click();
-		// The editor's heading is the same: wait for the reset to take it to the built-in.
-		await expect(page).not.toHaveURL(/\/edit$/);
+		// The editor and the built-in share the heading "Client overview": wait for
+		// what only the reset's result shows. The URL changes once the reset is
+		// saved and the built-in's page has loaded; its view has the widgets the
+		// client's own version dropped.
+		await expect(page).toHaveURL(/\/dashboards\/[^/]+$/);
+		await expect(page).not.toHaveURL(new RegExp(`/dashboards/${id}`));
+		await expect(page.getByRole('region', { name: 'Hours by client' })).toBeVisible();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Client overview');
 		await page.goto(`/dashboards/clients?org=${clientId}`);
 		await expect(page.getByRole('region', { name: 'Hours by client' })).toBeVisible();
