@@ -19397,6 +19397,14 @@ export interface components {
 		/** @description How a connection authenticates. */
 		AuthScheme: components['schemas']['AuthKind'] & {
 			description?: string | null;
+			/**
+			 * @description Headers sent with every call, each from a plain connection setting:
+			 *     `{ header: connection field }` (`x-huxley-headers` on the scheme),
+			 *     such as `ConnectWise` PSA's `clientId` beside basic auth.
+			 */
+			extraHeaders?: {
+				[key: string]: string;
+			};
 			/** @description The spec's name for it (the `securitySchemes` key). */
 			key: string;
 		};

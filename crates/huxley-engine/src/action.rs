@@ -462,6 +462,7 @@ fn request(
     action: &Action,
     base_url: &str,
     auth: &ResolvedAuth,
+    extra_headers: &[(String, String)],
     token: Option<&str>,
     inputs: &Json,
 ) -> Result<Json, Json> {
@@ -523,6 +524,9 @@ fn request(
                 headers.insert(name.clone(), json!(value));
             }
         }
+    }
+    for (name, value) in extra_headers {
+        headers.insert(name.clone(), json!(value));
     }
     if !cookies.is_empty() {
         headers.insert("Cookie".into(), Json::String(cookies.join("; ")));
@@ -689,6 +693,7 @@ impl Engine {
             &target.action,
             &resolved.base_url,
             &resolved.auth,
+            &resolved.headers,
             token.as_deref(),
             &inputs,
         ) {

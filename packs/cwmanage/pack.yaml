@@ -1,0 +1,15 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/cwmanage
+name: ConnectWise Manage
+version: 1.0.0
+publisher: Huxley
+description: "ConnectWise PSA (Manage): tickets, companies, contacts, configurations, time entries, members and boards; events when tickets, companies, contacts or configurations change; and configurations synced into a dataset (for asset sync)."
+contents:
+  integrations: [cwmanage]
+  workflows: [cwmanage-sync-configurations]
+  datasets: [cwmanage-configurations]
+connections:
+  - alias: cwmanage
+    integration: cwmanage
+    description: The ConnectWise Manage server configurations are read from.

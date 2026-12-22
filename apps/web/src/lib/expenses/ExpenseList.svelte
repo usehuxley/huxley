@@ -3,7 +3,8 @@
 <script lang="ts">
 	import AiLabel from '#lib/ai/AiLabel.svelte';
 	import ScanBadge from '#lib/files/ScanBadge.svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
+	import { enhance } from '#lib/lists/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Paperclip, Trash2 } from '@lucide/svelte';
 	import { Badge, toast } from '@usehuxley/ui';

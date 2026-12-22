@@ -198,6 +198,18 @@ fn scheme<'a>(definition: &'a Definition, key: &str) -> ConnectionResult<&'a Aut
         })
 }
 
+/// What a connection using `scheme` must be given: its kind's fields,
+/// plus the settings its `x-huxley-headers` send.
+pub fn scheme_fields(scheme: &AuthScheme) -> Fields {
+    let mut wanted = fields(&scheme.kind);
+    for field in scheme.extra_headers.values() {
+        if !wanted.settings.contains(field) {
+            wanted.settings.push(field.clone());
+        }
+    }
+    wanted
+}
+
 /// Checks the input against the scheme: settings and secrets it knows
 /// about, every secret present (counting ones already stored).
 fn check(
@@ -234,7 +246,8 @@ fn check(
         }
         return Ok(());
     };
-    let kind = &scheme(definition, key)?.kind;
+    let chosen = scheme(definition, key)?;
+    let kind = &chosen.kind;
     // Placeholders in auth URLs need safe values now, not at the first call.
     match kind {
         AuthKind::OAuth2ClientCredentials { token_url, .. } => {
@@ -268,7 +281,7 @@ fn check(
         }
         _ => {}
     }
-    let wanted = fields(kind);
+    let wanted = scheme_fields(chosen);
     known_fields(&wanted, input, event_field)?;
     for name in &wanted.secrets {
         if wanted.optional.contains(name) {
@@ -279,23 +292,29 @@ fn check(
             return Err(invalid(&format!("secrets.{name}"), "required"));
         }
     }
-    if wanted.settings.iter().any(|s| s == "username")
-        && input
+    required_settings(chosen, &wanted, input)
+}
+
+/// Refuses an empty user name or client ID, or an empty setting the
+/// scheme sends as a header.
+fn required_settings(
+    scheme: &AuthScheme,
+    wanted: &Fields,
+    input: &ConnectionInput,
+) -> ConnectionResult<()> {
+    let required = ["username", "client_id"]
+        .into_iter()
+        .filter(|name| wanted.settings.iter().any(|s| s == name))
+        .chain(scheme.extra_headers.values().map(String::as_str));
+    for name in required {
+        if input
             .settings
-            .get("username")
+            .get(name)
             .and_then(Json::as_str)
             .is_none_or(str::is_empty)
-    {
-        return Err(invalid("settings.username", "required"));
-    }
-    if wanted.settings.iter().any(|s| s == "client_id")
-        && input
-            .settings
-            .get("client_id")
-            .and_then(Json::as_str)
-            .is_none_or(str::is_empty)
-    {
-        return Err(invalid("settings.client_id", "required"));
+        {
+            return Err(invalid(&format!("settings.{name}"), "required"));
+        }
     }
     Ok(())
 }
@@ -782,6 +801,8 @@ pub struct Resolved {
     pub connection_id: Uuid,
     pub base_url: String,
     pub auth: ResolvedAuth,
+    /// Sent with every call, from the scheme's `x-huxley-headers`.
+    pub headers: Vec<(String, String)>,
 }
 
 /// The base URL: the connection's own, or the integration's first server
@@ -995,6 +1016,17 @@ fn exchange(
     }
 }
 
+/// The headers a scheme sends with every call, from the connection's
+/// settings (empty ones left out).
+fn extra_headers(scheme: &AuthScheme, setting: &dyn Fn(&str) -> String) -> Vec<(String, String)> {
+    scheme
+        .extra_headers
+        .iter()
+        .map(|(header, field)| (header.clone(), setting(field)))
+        .filter(|(_, v)| !v.is_empty())
+        .collect()
+}
+
 /// Notes that a workflow is calling through the connection: sets
 /// `last_used_at`, at most once a minute so busy connections aren't rewritten
 /// on every call.
@@ -1038,9 +1070,15 @@ pub async fn resolve_for(
             .unwrap_or_default()
             .to_owned()
     };
-    let auth = match &view.auth_scheme {
+    let chosen = view
+        .auth_scheme
+        .as_deref()
+        .map(|key| scheme(definition, key))
+        .transpose()?;
+    let headers = chosen.map_or_else(Vec::new, |s| extra_headers(s, &setting));
+    let auth = match chosen {
         None => ResolvedAuth::None,
-        Some(key) => match &scheme(definition, key)?.kind {
+        Some(chosen) => match &chosen.kind {
             AuthKind::ApiKey { location, name } => ResolvedAuth::ApiKey {
                 location: *location,
                 name: name.clone(),
@@ -1106,6 +1144,7 @@ pub async fn resolve_for(
         connection_id: id,
         base_url,
         auth,
+        headers,
     })
 }
 

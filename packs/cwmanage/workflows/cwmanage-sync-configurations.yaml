@@ -1,0 +1,66 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: cwmanage-sync-configurations
+  name: Sync ConnectWise configurations
+  description: >-
+    Every hour, reads ConnectWise Manage's configurations into the
+    ConnectWise configurations dataset, replacing what was there (so
+    configurations removed from Manage drop out). Then runs the asset
+    mappings on that dataset, so assets stay up to date (skipped if Assets
+    are off). Uses the ConnectWise Manage connection chosen for the pack
+    (Settings → Packs); run it at your MSP.
+spec:
+  triggers:
+    - type: schedule
+      interval: 1h
+  inputs:
+    type: object
+    properties:
+      conditions:
+        type: string
+        title: Which configurations
+        description: "A ConnectWise filter, e.g. activeFlag = true and type/name = \"Managed Workstation\" (default: activeFlag = true)"
+        default: activeFlag = true
+  steps:
+    # A page at a time (1000 a page), until a short page.
+    - id: configurations
+      type: integration.action
+      action: cwmanage/getCompanyConfigurations
+      connection: cwmanage
+      with:
+        conditions: "{{ inputs.conditions or 'activeFlag = true' }}"
+        orderBy: id asc
+      each_page:
+        - id: save
+          type: dataset.upsert
+          with:
+            dataset: cwmanage-configurations
+            rows: "{{ page.items }}"
+            replace: "{{ page.number == 1 }}"
+            map:
+              id: id
+              name: name
+              type: type.name
+              status: status.name
+              company_id: company.id
+              company_identifier: company.identifier
+              company_name: company.name
+              serial: serialNumber
+              model: modelNumber
+              manufacturer: manufacturer.name
+              tag: tagNumber
+              os: osType
+              ip: ipAddress
+              mac: macAddress
+              last_user: lastLoginName
+              warranty_expires: warrantyExpirationDate
+              active: activeFlag
+    - id: assets
+      type: core.asset.sync
+      continue_on_error: true
+      with:
+        dataset: cwmanage-configurations
+  outputs:
+    configurations: "{{ steps.configurations.output.items_seen }}"
+    assets: "{{ steps.assets.output }}"
