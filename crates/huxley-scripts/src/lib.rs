@@ -89,10 +89,47 @@ pub struct SecretSlot {
     /// What to fill it with, for the person running it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// The only vault items a run may fill it from (empty: any item the
+    /// run's other checks allow). Part of what approving a version
+    /// approves. Item IDs belong to one installation, so packs and Git
+    /// sync leave them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_items: Vec<Uuid>,
 }
 
 /// The most secret slots a script declares.
 pub const MAX_SECRET_SLOTS: usize = 8;
+/// The most vault items one slot may be limited to.
+pub const MAX_ALLOWED_ITEMS: usize = 20;
+
+/// Slots without their allowed items, for packs and Git sync (vault item
+/// IDs mean nothing in another installation).
+pub fn portable_slots(slots: &[SecretSlot]) -> Vec<SecretSlot> {
+    slots
+        .iter()
+        .map(|s| SecretSlot {
+            allowed_items: Vec::new(),
+            ..s.clone()
+        })
+        .collect()
+}
+
+/// `incoming` slots with the allowed items `local` has for a slot of the
+/// same name: what installing or syncing a script keeps of the local
+/// restrictions.
+pub fn keep_allowed_items(incoming: &[SecretSlot], local: &[SecretSlot]) -> Vec<SecretSlot> {
+    incoming
+        .iter()
+        .map(|s| SecretSlot {
+            allowed_items: local
+                .iter()
+                .find(|l| l.name == s.name)
+                .map(|l| l.allowed_items.clone())
+                .unwrap_or_default(),
+            ..s.clone()
+        })
+        .collect()
+}
 
 /// The slots to store: valid, distinct names; descriptions trimmed.
 pub fn secret_slots(given: &[SecretSlot]) -> ScriptResult<Vec<SecretSlot>> {
@@ -132,9 +169,19 @@ pub fn secret_slots(given: &[SecretSlot]) -> ScriptResult<Vec<SecretSlot>> {
                 "a slot's description is at most 500 characters",
             ));
         }
+        let mut allowed_items = slot.allowed_items.clone();
+        allowed_items.sort_unstable();
+        allowed_items.dedup();
+        if allowed_items.len() > MAX_ALLOWED_ITEMS {
+            return Err(invalid(
+                "secrets",
+                format!("{name:?}: at most {MAX_ALLOWED_ITEMS} allowed vault items"),
+            ));
+        }
         out.push(SecretSlot {
             name: name.to_owned(),
             description: description.map(str::to_owned),
+            allowed_items,
         });
     }
     Ok(out)
@@ -162,6 +209,11 @@ pub struct ScriptSummary {
     pub current_version: Option<i32>,
     /// The names of the published version's secret slots.
     pub secret_slots: Vec<String>,
+    /// The vault items the published version limits slots to, by slot
+    /// name (slots left out take any item).
+    #[sqlx(json)]
+    #[schema(value_type = std::collections::HashMap<String, Vec<Uuid>>)]
+    pub secret_items: std::collections::BTreeMap<String, Vec<Uuid>>,
     /// The draft's revision, for saving it (it changes with each save).
     pub revision: i32,
     /// The draft differs from the published version (or nothing is).
@@ -307,6 +359,10 @@ fn source(text: &str) -> ScriptResult<()> {
 const SUMMARY: &str = "id, org_id, key, name, description, language, current_version, \
      ARRAY(SELECT e->>'name' FROM script_versions sv, jsonb_array_elements(sv.secrets) e \
             WHERE sv.script_id = scripts.id AND sv.version = scripts.current_version) AS secret_slots, \
+     (SELECT coalesce(jsonb_object_agg(e->>'name', e->'allowedItems'), '{}'::jsonb) \
+        FROM script_versions sv, jsonb_array_elements(sv.secrets) e \
+       WHERE sv.script_id = scripts.id AND sv.version = scripts.current_version \
+         AND jsonb_array_length(coalesce(e->'allowedItems', '[]'::jsonb)) > 0) AS secret_items, \
      revision, \
      (current_version IS NULL OR NOT EXISTS (SELECT 1 FROM script_versions v \
        WHERE v.script_id = scripts.id AND v.version = scripts.current_version \
@@ -485,7 +541,12 @@ pub async fn publish_content(
 ) -> ScriptResult<Script> {
     let script = get(&mut *conn, id).await?;
     let wanted = parameters(params)?;
-    let slots = secret_slots(secrets)?;
+    // Allowed vault items are this installation's own: the incoming slots
+    // keep the published version's, by slot name.
+    let slots = secret_slots(&keep_allowed_items(
+        &portable_slots(secrets),
+        &script.secrets,
+    ))?;
     if script.source.as_deref() == Some(source)
         && script.parameters.as_ref() == Some(&wanted)
         && script.secrets == slots
@@ -748,5 +809,40 @@ mod tests {
         assert!(check_inputs(&schema, &json!({})).is_err());
         assert!(check_inputs(&json!({}), &json!({ "any": 1 })).is_ok());
         assert!(source(&"x".repeat(MAX_SOURCE_BYTES + 1)).is_err());
+    }
+
+    fn slot(name: &str, items: &[Uuid]) -> SecretSlot {
+        SecretSlot {
+            name: name.into(),
+            description: None,
+            allowed_items: items.to_vec(),
+        }
+    }
+
+    #[test]
+    fn allowed_items_are_sorted_distinct_and_capped() {
+        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+        let stored = secret_slots(&[slot("api_key", &[b, a, b])]).unwrap();
+        assert_eq!(stored[0].allowed_items, vec![a, b]);
+        let many: Vec<Uuid> = (0..=MAX_ALLOWED_ITEMS).map(|_| Uuid::now_v7()).collect();
+        assert!(secret_slots(&[slot("api_key", &many)]).is_err());
+        // None: left out of the stored JSON, as before restrictions.
+        assert_eq!(
+            slots_json(&secret_slots(&[slot("api_key", &[])]).unwrap()),
+            json!([{ "name": "api_key" }])
+        );
+    }
+
+    #[test]
+    fn packs_carry_no_allowed_items_and_installs_keep_the_local_ones() {
+        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+        let local = [slot("api_key", &[a]), slot("gone", &[b])];
+        let exported = portable_slots(&local);
+        assert!(exported.iter().all(|s| s.allowed_items.is_empty()));
+        // Incoming items are someone else's IDs: dropped; the local
+        // restriction stays for a slot of the same name.
+        let incoming = portable_slots(&[slot("api_key", &[b]), slot("new", &[a])]);
+        let kept = keep_allowed_items(&incoming, &local);
+        assert_eq!(kept, vec![slot("api_key", &[a]), slot("new", &[])]);
     }
 }

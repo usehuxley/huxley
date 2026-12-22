@@ -163,6 +163,10 @@ pub async fn confirm_tasks(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
+    // The secrets fit the version, before anyone confirms the run.
+    dispatch::check_run_secrets(&mut tx, &body)
+        .await
+        .map_err(map_err)?;
     let challenge = match dispatch::needs_confirmation(&mut tx, &body, Some(user))
         .await
         .map_err(map_err)?

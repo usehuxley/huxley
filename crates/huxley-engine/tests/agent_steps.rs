@@ -33,6 +33,9 @@ struct World {
     secret_script_key: String,
     /// Someone with no roles (the approver).
     nobody: Uuid,
+    /// The approver's keys, to approve more versions.
+    passkey: SoftPasskey,
+    pq: ApproverPqKey,
 }
 
 fn b64(b: &[u8]) -> String {
@@ -205,6 +208,8 @@ async fn world() -> Option<World> {
         script_key,
         secret_script_key,
         nobody: user,
+        passkey,
+        pq,
     })
 }
 
@@ -683,4 +688,89 @@ async fn run_script_fills_secrets_from_the_vault_by_reference_only() {
     .await
     .unwrap();
     assert_eq!(audited["secrets"]["api_key"], json!(item));
+
+    // Version 2 allows only another item for the slot: the step's item is
+    // refused, though the run's identity may reveal it.
+    let (script, other_item): (Uuid, Uuid) = (
+        sqlx::query_scalar("SELECT id FROM scripts WHERE key = $1")
+            .bind(&w.secret_script_key)
+            .fetch_one(&w.pools.owner)
+            .await
+            .unwrap(),
+        Uuid::now_v7(),
+    );
+    let restrict = async |allowed: Json| {
+        sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters, secrets) VALUES ($1, 2, $2, 'print(2)', '{\"type\":\"object\"}', $3) \
+                     ON CONFLICT (script_id, version) DO UPDATE SET secrets = EXCLUDED.secrets")
+            .bind(script).bind(w.provider).bind(json!([{ "name": "api_key", "allowedItems": allowed }]))
+            .execute(&w.pools.owner).await.unwrap();
+        sqlx::query("UPDATE scripts SET current_version = 2 WHERE id = $1")
+            .bind(script)
+            .execute(&w.pools.owner)
+            .await
+            .unwrap();
+    };
+    restrict(json!([other_item])).await;
+    let id = w
+        .start_as(w.provider, &steps, "    x: \"1\"", Some(admin))
+        .await;
+    w.until("the refusal", 10, async || finished(id).await)
+        .await;
+    let (status, _, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Failed);
+    assert!(
+        error.as_ref().unwrap().to_string().contains("allows"),
+        "{error:?}"
+    );
+
+    // Allowing it (a new statement, approved again): queued, and the
+    // envelope names the item for the device to check.
+    restrict(json!([other_item, item])).await;
+    let check = Check {
+        rp_id: RP,
+        origins: &[ORIGIN],
+        user_verification: true,
+        require_post_quantum: true,
+    };
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    let target = approvals::script_version(&mut tx, script, 2).await.unwrap();
+    assert_eq!(target.statement.secret_items["api_key"].len(), 2);
+    approvals::approve_script(
+        &mut tx,
+        &ctx,
+        script,
+        2,
+        approvals::Who::User(w.nobody),
+        &Approval {
+            statement: b64(&target.bytes),
+            assertion: w.passkey.assert(RP, ORIGIN, &digest(&target.bytes), UP_UV),
+            ml_dsa_87: Some(w.pq.sign(&target.bytes).unwrap()),
+        },
+        &check,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let id = w
+        .start_as(w.provider, &steps, "    x: \"1\"", Some(admin))
+        .await;
+    w.until("the run", 10, async || finished(id).await).await;
+    let (status, _, error) = w.run(id).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let task: Json = sqlx::query_scalar("SELECT task FROM agent_tasks WHERE run_id = $1")
+        .bind(id)
+        .fetch_one(&w.pools.owner)
+        .await
+        .unwrap();
+    let envelope: Json = serde_json::from_slice(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(task["envelope"]["payload"].as_str().unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        envelope["secretItems"],
+        json!({ "api_key": item }),
+        "{envelope}"
+    );
 }

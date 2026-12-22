@@ -2900,4 +2900,99 @@ async fn secrets_come_sealed_from_vault_items_the_caller_may_reveal() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert!(body.to_string().contains("secrets"), "{body}");
+
+    // Legacy: version 1 limits nothing, so its envelopes name no items.
+    assert!(verified.envelope.secret_items.is_empty());
+
+    // Version 2 limits the slot to the provider's item: approving it
+    // approves that list.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters, secrets) VALUES ($1, 2, $2, 'Get-Date', '{\"type\":\"object\"}', $3)")
+        .bind(script).bind(msp)
+        .bind(json!([{ "name": "api_key", "allowedItems": [shared] }]))
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE scripts SET current_version = 2 WHERE id = $1")
+        .bind(script)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, v2) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/approvals/scripts/{script}/versions/2"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(
+        v2["statement"]["secretItems"],
+        json!({ "api_key": [shared] }),
+        "{v2}"
+    );
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(v2["statementBytes"].as_str().unwrap())
+        .unwrap();
+    let approval = Approval {
+        statement: b64(&bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(&bytes)).await,
+        ml_dsa_87: Some(pq.sign(&bytes).unwrap()),
+    };
+    let (status, body) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/approvals/scripts/{script}/versions/2"),
+        &owner,
+        Some(json!({ "approval": approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // An item the version doesn't allow is refused, on confirm and run,
+    // though the caller may reveal it and it suits the device.
+    let (status, body) = post(&owner, run(json!({ "api_key": ours }), vec![*device])).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("allows"), "{body}");
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tasks/confirm",
+        &owner,
+        Some(run(json!({ "api_key": ours }), vec![*device])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    // Version 1, still approved, still takes it.
+    let (status, body) = post(
+        &owner,
+        json!({ "scriptId": script, "version": 1, "deviceIds": [device], "secrets": { "api_key": ours } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // The allowed item runs, and the envelope names it for the device.
+    let (status, tasks) = post(&owner, run(json!({ "api_key": shared }), vec![*device])).await;
+    assert_eq!(status, StatusCode::CREATED, "{tasks}");
+    let task_id: Uuid = tasks[0]["id"].as_str().unwrap().parse().unwrap();
+    let stored: Value = sqlx::query_scalar("SELECT task FROM agent_tasks WHERE id = $1")
+        .bind(task_id)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+    let task: huxley_agent_proto::task::Task = serde_json::from_value(stored).unwrap();
+    let this_device = huxley_agent_proto::task::Device {
+        device_id: *device,
+        org_id: client,
+        scripts_allowed: true,
+        adhoc_allowed: false,
+    };
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let verified =
+        huxley_agent_proto::task::verify(&task, &draft, &this_device, now, |_| false).unwrap();
+    assert_eq!(
+        verified.envelope.secret_items,
+        [("api_key".to_owned(), shared)].into()
+    );
+    let opened = kem
+        .open(verified.secrets.as_ref().unwrap(), task_id.as_bytes())
+        .unwrap();
+    assert_eq!(&opened[..], br#"{"api_key":"s3cret-msp-value"}"#);
 }

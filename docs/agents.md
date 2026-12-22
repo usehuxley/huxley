@@ -194,7 +194,7 @@ Scripts are written and published in **Engine → Scripts**. A published version
 2. In the side panel, find **Agent approvals**. It shows who has approved this version, how many approvals the policy needs, and the SHA-384 of the source.
 3. Click **Approve Version N** and touch your passkey.
 
-Your passkey signs this exact source, its parameters, the names of its secrets, the script and the account it runs as. If the version asks for secrets, the panel lists their names. If you wrote the version and the policy doesn't let authors approve their own, someone else approves it. If the policy needs this script approved from the command line, the panel shows the `huxley agent approve` command instead: see [Approve from the command line](#approve-from-the-command-line).
+Your passkey signs this exact source, its parameters, the names of its secrets and the vault items they're limited to, the script and the account it runs as. If the version asks for secrets, the panel lists their names, and the vault items each one is limited to. If you wrote the version and the policy doesn't let authors approve their own, someone else approves it. If the policy needs this script approved from the command line, the panel shows the `huxley agent approve` command instead: see [Approve from the command line](#approve-from-the-command-line).
 
 <Screenshot alt="A published script in Engine → Scripts, its side panel showing Agent approvals with 1 of 2, one approver listed, the source hash, the Approve Version 3 button, and Run on devices below" />
 
@@ -226,6 +226,14 @@ Some scripts need a password or an API key: a domain admin login, a backup servi
 
 The names are part of what approvers sign, so a version that adds or renames a secret needs approving again. Versions without secrets keep their approvals.
 
+**Limit a secret to some vault items** (optional). By default a run can fill a secret from any vault item the person running it may reveal. To allow only certain items, under **Allowed items** for that secret, choose them from **Allow a vault item…**. The list shows the items with a secret that you can see, with their organization. A secret can allow up to 20 items. Click **×** on an item to take it off the list. With no items listed, any item the run may use is allowed.
+
+The allowed items are part of what approvers sign too: adding, changing or removing them makes a new version that needs approving again. The approvals panel lists them under the secrets, and **Run on devices** and the workflow step only offer them. Huxley refuses a run that fills the secret from another item, and each device checks it again before it runs anything.
+
+Use this when a script works on one system and should only ever get that system's credential. For a provider-wide script that should use each client's own credential, list every client's item, or leave the list empty.
+
+Vault item IDs only mean something in this Huxley. [Packs](packs.md) and [Git sync](git-sync.md) carry a script's secrets without their allowed items. Installing a pack, or syncing a script back in, keeps the allowed items this Huxley already has for secrets with the same name. A new script arrives with no limits.
+
 **Fill them when you run it.** Under **Run on devices**, **Secrets** lists each one with a choice of vault items. You need `vault:reveal` where each item is, and each item must belong to the device's own client or to your organization (the provider). On a run across several clients, only the provider's items fit every device. The run is refused before anything is sent if any of this doesn't hold.
 
 **What happens to the values:**
@@ -233,6 +241,7 @@ The names are part of what approvers sign, so a version that adds or renames a s
 - Huxley reveals each item once for the run. The vault records the reveal, with you as who revealed it and the script as the reason.
 - Each device gets the values encrypted to its own `x25519+ml-kem-1024` key. Neither the queue nor the gateway can read them, and Huxley never stores them unencrypted or logs them.
 - The audit record of the run (`agent.task_created`) names the vault item for each secret, never its value.
+- When the version limits a secret to some vault items, the task also names the item that filled each secret. The device checks it against the approved list before it accepts the task. Another item is refused, the task is marked **rejected**, and nothing runs. The device's log gives the secret's name, never its value.
 - On the device, the core opens them and checks every name against the approved version. A secret the approvers didn't see is refused, the task is marked **rejected**, and nothing runs. The script reads them from the file in `HUXLEY_SECRETS` (see [What a script sees](#what-a-script-sees)), and their values are replaced with `[secret]` in its output.
 
 Ad-hoc runs never carry secrets: put the script in the library and declare its secrets instead.
@@ -285,7 +294,7 @@ huxley agent approve script <script id> --version 3
 huxley agent approve adhoc <run id>
 ```
 
-The command fetches the statement, source and parameter schema (or, for an ad-hoc run, the parameters and devices) and checks their hashes itself. It prints everything and asks you to type `approve`. Then it asks for your security key's PIN and a touch. The API token only carries the approval: without your security key, it can't make one.
+The command fetches the statement, source and parameter schema (or, for an ad-hoc run, the parameters and devices) and checks their hashes itself. It prints everything and asks you to type `approve`. For a script whose secrets are limited to some vault items, it lists each secret's allowed items by ID, with the item's name and organization when your token can see it. Then it asks for your security key's PIN and a touch. The API token only carries the approval: without your security key, it can't make one.
 
 The `huxley` command needs to be built with security-key support (`cargo build -p huxley-server --features fido2`, which needs hidapi). The server's container image leaves it out.
 
@@ -533,7 +542,8 @@ The core refuses the task unless:
 6. Enough distinct approvers in the policy approved it: revoked approvals don't count, both halves are needed unless the policy says otherwise, approvals must come from an origin the policy lists, and CLI-only scripts need CLI approvals. A client's co-approvals are counted separately.
 7. The parameters fit the approved schema (for ad-hoc runs, they're exactly the approved ones, and this device is listed).
 8. The secrets are exactly the ones the envelope names (by their SHA-384), or there are none; and only a statement that declares secrets gets any.
-9. Once the secrets are opened, just before the run, each one's name is one the statement declares. Otherwise the task is reported as `rejected` and nothing runs.
+9. When the statement limits a secret to some vault items, the envelope names one of them as the item that filled it.
+10. Once the secrets are opened, just before the run, each one's name is one the statement declares. Otherwise the task is reported as `rejected` and nothing runs.
 
 Every verdict goes in the device's local audit log, with the reason when a task is refused, and is reported back to Huxley.
 

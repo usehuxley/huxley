@@ -445,6 +445,27 @@ pub struct ScriptVersion {
     pub created_by: Option<Uuid>,
 }
 
+/// The vault items each slot is limited to (`allowedItems`), sorted, for
+/// the slots that have any.
+fn secret_items(slots: &serde_json::Value) -> std::collections::BTreeMap<String, Vec<Uuid>> {
+    slots
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let name = s["name"].as_str()?;
+            let mut items: Vec<Uuid> = s["allowedItems"]
+                .as_array()?
+                .iter()
+                .filter_map(|i| i.as_str()?.parse().ok())
+                .collect();
+            items.sort_unstable();
+            items.dedup();
+            (!items.is_empty()).then(|| (name.to_owned(), items))
+        })
+        .collect()
+}
+
 /// Builds a script version's statement. Run in system scope.
 pub async fn script_version(
     conn: &mut PgConnection,
@@ -509,6 +530,8 @@ pub async fn script_version(
                     .collect()
             })
             .unwrap_or_default(),
+        // Where a slot is limited to some vault items, exactly those.
+        secret_items: secret_items(&secrets),
     };
     let bytes = serde_json::to_vec(&statement).map_err(|e| invalid(e.to_string()))?;
     Ok(ScriptVersion {

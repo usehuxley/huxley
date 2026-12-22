@@ -79392,6 +79392,14 @@
 				"description": "A secret a script asks for by name: a Huxley Agent run fills\nit from a vault item, sealed to each device. Approving a version\napproves its slots' names.",
 				"required": ["name"],
 				"properties": {
+					"allowedItems": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The only vault items a run may fill it from (empty: any item the\nrun's other checks allow). Part of what approving a version\napproves. Item IDs belong to one installation, so packs and Git\nsync leave them out."
+					},
 					"description": {
 						"type": ["string", "null"],
 						"description": "What to fill it with, for the person running it."
@@ -79457,6 +79465,20 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"secretItems": {
+						"type": "object",
+						"description": "The vault items each restricted slot may be filled from, by slot\nname (at most [`MAX_SECRET_ITEMS`] each, sorted). A slot left out\ntakes any item the run's checks allow. Left out when no slot is\nrestricted, so older statements keep their bytes.",
+						"additionalProperties": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"format": "uuid"
+							}
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
 					"secrets": {
 						"type": "array",
 						"items": {
@@ -79489,6 +79511,7 @@
 					"name",
 					"language",
 					"secretSlots",
+					"secretItems",
 					"revision",
 					"draftChanged",
 					"archived",
@@ -79542,6 +79565,20 @@
 						"type": "integer",
 						"format": "int32",
 						"description": "The draft's revision, for saving it (it changes with each save)."
+					},
+					"secretItems": {
+						"type": "object",
+						"description": "The vault items the published version limits slots to, by slot\nname (slots left out take any item).",
+						"additionalProperties": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"format": "uuid"
+							}
+						},
+						"propertyNames": {
+							"type": "string"
+						}
 					},
 					"secretSlots": {
 						"type": "array",

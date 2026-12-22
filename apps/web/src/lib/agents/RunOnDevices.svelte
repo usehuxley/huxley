@@ -26,7 +26,7 @@
 		version: number;
 		parameters: unknown;
 		/** The version's secret slots. */
-		secrets?: { name: string; description?: string | null }[];
+		secrets?: { name: string; description?: string | null; allowedItems?: string[] }[];
 		/** Vault items with a secret that the person can see. */
 		vaultItems?: { id: string; name: string; orgId: string; orgName: string }[];
 		providerOrgId?: string | null;
@@ -44,13 +44,18 @@
 			(i) => i.orgId === providerOrgId || orgs.size === 0 || (orgs.size === 1 && orgs.has(i.orgId))
 		);
 	});
+	// Of those, the ones a slot may be filled from (the version may limit
+	// it to some vault items; the server and each device check this too).
+	const choicesFor = (slot: { allowedItems?: string[] }) =>
+		slot.allowedItems?.length ? usable.filter((i) => slot.allowedItems?.includes(i.id)) : usable;
 	// A pick counts only while it suits the chosen devices: choosing a
 	// device of another client drops a client item picked before.
 	let picked = $derived(
 		Object.fromEntries(
 			secrets
-				.map((s) => [s.name, filled[s.name]] as const)
-				.filter(([, id]) => id && usable.some((i) => i.id === id))
+				.map((s) => [s.name, filled[s.name], s] as const)
+				.filter(([, id, s]) => id && choicesFor(s).some((i) => i.id === id))
+				.map(([name, id]) => [name, id])
 		) as Record<string, string>
 	);
 	let missing = $derived(secrets.filter((s) => !picked[s.name]).map((s) => s.name));
@@ -163,10 +168,16 @@
 								class="rounded-control border border-border-strong bg-surface px-2 py-1.5 text-fg"
 							>
 								<option value={undefined}>Choose a vault item…</option>
-								{#each usable as item (item.id)}
+								{#each choicesFor(slot) as item (item.id)}
 									<option value={item.id}>{item.name} · {item.orgName}</option>
 								{/each}
 							</select>
+							{#if slot.allowedItems?.length}
+								<span class="text-[12px] text-fg-subtle">
+									This version allows only {slot.allowedItems.length}
+									{slot.allowedItems.length === 1 ? 'item' : 'items'} here.
+								</span>
+							{/if}
 						</label>
 					{/each}
 					{#if vaultItems.length === 0}

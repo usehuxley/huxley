@@ -167,8 +167,9 @@ interface SecretsSetUp {
 }
 
 /** Turns the vault on; makes two clients, a vault item in each and one in
- * the provider, and a published script asking for `api_key`. */
-async function secretsSetUp(stamp: string): Promise<SecretsSetUp> {
+ * the provider, and a published script asking for `api_key` (limited to
+ * the provider's item with `onlyProvider`). */
+async function secretsSetUp(stamp: string, onlyProvider = false): Promise<SecretsSetUp> {
 	const api = await request.newContext({
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
@@ -212,7 +213,14 @@ async function secretsSetUp(stamp: string): Promise<SecretsSetUp> {
 				name: `Backup ${stamp}`,
 				language: 'pwsh',
 				source: 'Write-Output "backing up"\n',
-				secrets: [{ name: 'api_key', description: 'The backup service key' }]
+				secrets: [
+					{
+						name: 'api_key',
+						description: 'The backup service key',
+						// Limited to the provider's item when asked.
+						...(onlyProvider ? { allowedItems: [items.provider] } : {})
+					}
+				]
 			}
 		}
 	});
@@ -220,6 +228,38 @@ async function secretsSetUp(stamp: string): Promise<SecretsSetUp> {
 	const script = { id: ((await made.json()) as { id: string }).id, key };
 	await api.dispose();
 	return { provider, clientA, clientB, script, items };
+}
+
+/** Seeds an approval of version 1 of the script (the quorum is one
+ * without a policy) and an active device in client A; returns its
+ * hostname and a cleanup. */
+function seedRun(s: SecretsSetUp, stamp: string): { host: string; cleanup: () => void } {
+	const host = `r-${stamp}`;
+	const approver = sql(`
+		INSERT INTO agent_approvers (id, org_id, user_id, name, key, fingerprint, wrapped_seed)
+		SELECT gen_random_uuid(), ${literal(s.provider)}, u.id, 'Seeded approver ${stamp}',
+		       '{"passkey":{"credentialId":"AA","algorithm":"ES256","publicKey":"AA"},"mlDsa87":"AA"}',
+		       'seeded-${stamp}', '{"credentialId":"AA","nonce":"AA","ciphertext":"AA"}'
+		  FROM users u WHERE lower(u.email) = lower(${literal(email ?? '')})
+		RETURNING id`);
+	const cleanup = () =>
+		sql(`
+			DELETE FROM agent_devices WHERE hostname = ${literal(host)};
+			DELETE FROM agent_approvers WHERE id = ${literal(approver)}`);
+	try {
+		sql(`
+			INSERT INTO agent_script_approvals (id, org_id, script_id, version, approver_id, approval, post_quantum)
+			VALUES (gen_random_uuid(), ${literal(s.provider)}, ${literal(s.script.id)}, 1,
+			        ${literal(approver)}, '{}', true);
+			INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint,
+			                           identity_key_hash, ceiling)
+			VALUES (gen_random_uuid(), ${literal(s.clientA)}, 'active', ${literal(host)}, 'linux',
+			        '\\x00', 'seeded', '\\x00', 'scripts')`);
+	} catch (e) {
+		cleanup();
+		throw e;
+	}
+	return { host, cleanup };
 }
 
 test.describe('Huxley Agent script secrets', () => {
@@ -360,5 +400,124 @@ test.describe('Huxley Agent script secrets', () => {
 		await expect(page.getByText(/^Draft saved/)).toBeVisible();
 		await page.getByRole('radio', { name: 'Code' }).click();
 		await expect(page.getByRole('textbox', { name: 'Workflow YAML' })).not.toContainText('secrets');
+	});
+	test('a secret limited to some vault items offers only those', async ({ page }) => {
+		test.skip(!dbUrl, 'set HUXLEY_DATABASE__URL (the approval and devices are seeded)');
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = await secretsSetUp(stamp, true);
+		const { host, cleanup } = seedRun(s, stamp);
+		try {
+			await signInPage(page, email, password);
+			await page.goto(`/scripts/${s.script.id}`);
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+
+			// The approvals name the allowed item.
+			await expect(page.getByLabel('Allowed vault items')).toContainText(
+				`api_key only from Backup token ${stamp}`
+			);
+
+			// A device of client A could take A's item, but the version
+			// allows only the provider's.
+			const run = page.getByRole('region', { name: 'Run on devices' });
+			await run.getByRole('checkbox', { name: new RegExp(host) }).check();
+			const picker = run.getByLabel('Vault item for api_key');
+			await expect(picker.locator('option', { hasText: `Backup token ${stamp}` })).toHaveCount(1);
+			await expect(picker.locator('option', { hasText: `A admin ${stamp}` })).toHaveCount(0);
+			await expect(run).toContainText('This version allows only 1 item here.');
+
+			// The server refuses another item, though it suits the device.
+			const refused = await page.request.post(`/scripts/${s.script.id}/run/confirm`, {
+				data: {
+					version: 1,
+					deviceIds: [sql(`SELECT id FROM agent_devices WHERE hostname = ${literal(host)}`)],
+					parameters: {},
+					secrets: { api_key: s.items.clientA }
+				}
+			});
+			expect(refused.status()).toBe(422);
+			expect(await refused.text()).toContain('allows');
+		} finally {
+			cleanup();
+		}
+	});
+
+	test('the Secrets tab limits a secret to some vault items', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = await secretsSetUp(stamp);
+		await signInPage(page, email, password);
+		await page.goto(`/scripts/${s.script.id}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('tab', { name: 'Secrets' }).click();
+		const allowed = page.getByRole('group', { name: 'Allowed items for secret 1' });
+		await expect(allowed).toContainText('Any vault item the run may use.');
+
+		// Items show with their organization.
+		const add = page.getByLabel('Allow a vault item for secret 1');
+		await expect(
+			add.locator('option', { hasText: `A admin ${stamp} · Secrets A ${stamp}` })
+		).toHaveCount(1);
+		await add.selectOption(s.items.provider);
+		await add.selectOption(s.items.clientA);
+		await expect(allowed.getByRole('listitem')).toHaveCount(2);
+		await expect(allowed).toContainText(`A admin ${stamp} · Secrets A ${stamp}`);
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText(/^Draft saved/)).toBeVisible();
+
+		// Saved as the slot's allowed items, and shown again.
+		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('tab', { name: 'Secrets' }).click();
+		await expect(allowed.getByRole('listitem')).toHaveCount(2);
+		await expect(page.getByLabel('Secrets summary')).toContainText(`api_key only from`);
+
+		// The step form offers only the published version's items: none
+		// limited yet, so publishing the draft limits them.
+		await page
+			.getByRole('button', { name: `Remove A admin ${stamp} · Secrets A ${stamp}` })
+			.click();
+		await expect(allowed.getByRole('listitem')).toHaveCount(1);
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText(/^Draft saved/)).toBeVisible();
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, email, password);
+		const draft = (await (await api.get(`/api/v1/scripts/${s.script.id}`)).json()) as {
+			draft: { secrets: { name: string; allowedItems?: string[] }[] };
+		};
+		expect(draft.draft.secrets).toEqual([
+			{ name: 'api_key', description: 'The backup service key', allowedItems: [s.items.provider] }
+		]);
+		const published = await api.post(`/api/v1/scripts/${s.script.id}/publish`, { data: {} });
+		expect(published.status(), await published.text()).toBe(200);
+		const made = await api.post('/api/v1/workflows', {
+			data: {
+				orgId: s.provider,
+				document: {
+					apiVersion: 'usehuxley.io/v1',
+					kind: 'Workflow',
+					metadata: { key: `limited-run-${stamp}`, name: `Limited run ${stamp}` },
+					spec: {
+						steps: [
+							{
+								id: 'backup',
+								type: 'core.agent.run_script',
+								with: { script: s.script.key, devices: '{{ [] }}', parameters: {} }
+							}
+						]
+					}
+				}
+			}
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		const workflow = ((await made.json()) as { id: string }).id;
+		await api.dispose();
+		await page.goto(`/workflows/${workflow}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'Step backup, Run a script on devices' }).click();
+		const picker = page.getByLabel('Step settings').getByLabel('Vault item for api_key');
+		await expect(picker.locator('option', { hasText: `Backup token ${stamp}` })).toHaveCount(1);
+		await expect(picker.locator('option', { hasText: `A admin ${stamp}` })).toHaveCount(0);
 	});
 });

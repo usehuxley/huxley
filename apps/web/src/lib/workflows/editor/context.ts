@@ -31,7 +31,12 @@ export interface EditorContext {
 	actions: ActionChoice[];
 	/** Published library scripts and their secret slots, by key (for Run a
 	 * script on devices). */
-	agentScripts?: { key: string; secrets: string[] }[];
+	agentScripts?: {
+		key: string;
+		secrets: string[];
+		/** The vault items the published version limits a slot to. */
+		secretItems?: Record<string, string[]>;
+	}[];
 	/** Vault items (with a secret) to fill those slots with. */
 	vaultItems?: { id: string; name: string; orgName: string }[];
 	/** Evaluates an expression against the workflow's latest run, if offered. */

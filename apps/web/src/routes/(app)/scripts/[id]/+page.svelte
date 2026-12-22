@@ -37,9 +37,29 @@
 
 	// What's being edited: the draft (again after a save; kept if a save fails).
 	let savedParameters = $derived(JSON.stringify(script.draft.parameters, null, 2));
-	type Slot = { name: string; description?: string | null };
+	type Slot = { name: string; description?: string | null; allowedItems?: string[] };
 	const slotsText = (list: Slot[]) =>
-		JSON.stringify(list.map((s) => ({ name: s.name, description: s.description || null })));
+		JSON.stringify(
+			list.map((s) => ({
+				name: s.name,
+				description: s.description || null,
+				...(s.allowedItems?.length ? { allowedItems: [...s.allowedItems].sort() } : {})
+			}))
+		);
+	// Vault items a slot may be limited to (those you can see), by ID.
+	let vaultById = $derived(new Map(data.vaultItems.map((i) => [i.id, i])));
+	const itemLabel = (id: string) => {
+		const item = vaultById.get(id);
+		return item ? `${item.name} · ${item.orgName}` : `Vault item ${id.slice(0, 8)}…`;
+	};
+	const MAX_ALLOWED = 20;
+	function allow(slot: Slot, id: string) {
+		if (!id || slot.allowedItems?.includes(id)) return;
+		slot.allowedItems = [...(slot.allowedItems ?? []), id];
+	}
+	function disallow(slot: Slot, id: string) {
+		slot.allowedItems = (slot.allowedItems ?? []).filter((i) => i !== id);
+	}
 	let savedSecrets = $derived(slotsText(script.draft.secrets ?? []));
 	let source = $state('');
 	let parametersText = $state('');
@@ -52,7 +72,10 @@
 		secrets =
 			failed && typeof form.secretsText === 'string'
 				? (JSON.parse(form.secretsText) as Slot[])
-				: (script.draft.secrets ?? []).map((s) => ({ ...s }));
+				: (script.draft.secrets ?? []).map((s) => ({
+						...s,
+						allowedItems: [...(s.allowedItems ?? [])]
+					}));
 	});
 	let secretsText = $derived(slotsText(secrets));
 	let unsaved = $derived(
@@ -83,7 +106,10 @@
 	function discard() {
 		source = script.draft.source;
 		parametersText = savedParameters;
-		secrets = (script.draft.secrets ?? []).map((s) => ({ ...s }));
+		secrets = (script.draft.secrets ?? []).map((s) => ({
+			...s,
+			allowedItems: [...(s.allowedItems ?? [])]
+		}));
 		kept.discard();
 	}
 	const tryParse = (text: string): unknown => {
@@ -294,6 +320,10 @@
 							they're hidden in its output. Approving a version approves these names, so adding one
 							needs a new approval.
 						</p>
+						<p class="mt-1">
+							A secret can be limited to some vault items: runs can then only fill it from those,
+							and each device checks this too. Changing the list also needs a new approval.
+						</p>
 					</div>
 					{#if secrets.length === 0}
 						<p class="text-[13.5px] text-fg-subtle">This script asks for no secrets.</p>
@@ -333,6 +363,59 @@
 										<X size={15} />
 									</Button>
 								{/if}
+								<div
+									class="flex w-full flex-col gap-1 text-[12.5px]"
+									role="group"
+									aria-label="Allowed items for secret {i + 1}"
+								>
+									<span class="font-semibold text-fg-muted">Allowed items</span>
+									{#if slot.allowedItems?.length}
+										<ul class="flex flex-wrap gap-1.5">
+											{#each slot.allowedItems as id (id)}
+												<li
+													class="flex items-center gap-1 rounded-control border border-border bg-surface-sunken py-0.5 pr-1 pl-2 text-[12.5px] text-fg"
+												>
+													{itemLabel(id)}
+													{#if canEdit}
+														<button
+															type="button"
+															class="rounded p-0.5 text-fg-subtle hover:text-fg"
+															aria-label="Remove {itemLabel(id)}"
+															onclick={() => disallow(slot, id)}
+														>
+															<X size={13} />
+														</button>
+													{/if}
+												</li>
+											{/each}
+										</ul>
+									{:else}
+										<p class="text-fg-subtle">Any vault item the run may use.</p>
+									{/if}
+									{#if canEdit && (slot.allowedItems?.length ?? 0) < MAX_ALLOWED}
+										{@const choices = data.vaultItems.filter(
+											(v) => !slot.allowedItems?.includes(v.id)
+										)}
+										{#if choices.length}
+											<select
+												class="w-full max-w-md rounded-control border border-border-strong bg-surface px-2 py-1.5 text-[13px] text-fg"
+												aria-label="Allow a vault item for secret {i + 1}"
+												value=""
+												onchange={(e) => {
+													allow(slot, e.currentTarget.value);
+													e.currentTarget.value = '';
+												}}
+											>
+												<option value="">Allow a vault item…</option>
+												{#each choices as item (item.id)}
+													<option value={item.id}>{item.name} · {item.orgName}</option>
+												{/each}
+											</select>
+										{:else if data.vaultItems.length === 0}
+											<p class="text-fg-subtle">No vault items with a secret that you can see.</p>
+										{/if}
+									{/if}
+								</div>
 							</li>
 						{/each}
 					</ul>
@@ -455,6 +538,12 @@
 								{script.draft.secrets.map((s) => s.name).join(', ')}
 							</span> from the vault.
 						</p>
+						{#each script.draft.secrets.filter((s) => s.allowedItems?.length) as slot (slot.name)}
+							<p class="text-fg-muted">
+								<span class="font-mono text-fg">{slot.name}</span> only from
+								{(slot.allowedItems ?? []).map(itemLabel).join(', ')}.
+							</p>
+						{/each}
 					</section>
 				{/if}
 
@@ -464,6 +553,7 @@
 						scriptId={script.id}
 						userId={data.user.id}
 						canApprove={data.user.grantedPermissions.includes('agent:approve')}
+						vaultItems={data.vaultItems}
 					/>
 				{/if}
 				{#if data.agentRun && data.agentApprovals}

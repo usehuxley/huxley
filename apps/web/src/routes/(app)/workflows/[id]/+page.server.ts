@@ -53,7 +53,7 @@ export const load: PageServerLoad = async (event) => {
 		: [[], []];
 	const agentScripts = scriptList
 		.filter((s) => s.currentVersion && !s.archived)
-		.map((s) => ({ key: s.key, secrets: s.secretSlots }));
+		.map((s) => ({ key: s.key, secrets: s.secretSlots, secretItems: s.secretItems ?? {} }));
 	const vaultItems = agentScripts.some((s) => s.secrets.length)
 		? vaultList
 				.filter((i) => i.hasSecret)
