@@ -1,0 +1,256 @@
+{
+  "actions": {
+    "getServiceTickets": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getServiceTicketsByParentIdNotes": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getCompanyCompanies": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getCompanyContacts": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getCompanyConfigurations": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getTimeEntries": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getSystemMembers": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getServiceBoards": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getServiceBoardsByParentIdStatuses": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getServiceBoardsByParentIdTypes": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getServicePriorities": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    },
+    "getSystemCallbacks": {
+      "pagination": {
+        "style": "page",
+        "param": "page",
+        "page_size": 1000,
+        "size_param": "pageSize"
+      }
+    }
+  },
+  "rateLimit": {
+    "requests": 900,
+    "perSeconds": 60
+  },
+  "events": {
+    "verify": {
+      "type": "hmac",
+      "algorithm": "sha256",
+      "header": "x-content-signature",
+      "hashKey": true,
+      "secret": {
+        "keyUrl": {
+          "path": "body.Metadata.key_url",
+          "field": "signing_key",
+          "hosts": [
+            "*.myconnectwise.net"
+          ]
+        }
+      }
+    },
+    "type": "{{ body.Type | lower }}.{{ body.Action | lower }}",
+    "types": [
+      {
+        "name": "ticket.added",
+        "description": "A service ticket was created.",
+        "params": {
+          "type": "Ticket",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "ticket.updated",
+        "description": "A service ticket changed.",
+        "params": {
+          "type": "Ticket",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "ticket.deleted",
+        "description": "A service ticket was deleted.",
+        "params": {
+          "type": "Ticket",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "company.added",
+        "description": "A company was created.",
+        "params": {
+          "type": "Company",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "company.updated",
+        "description": "A company changed.",
+        "params": {
+          "type": "Company",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "company.deleted",
+        "description": "A company was deleted.",
+        "params": {
+          "type": "Company",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "contact.added",
+        "description": "A contact was created.",
+        "params": {
+          "type": "Contact",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "contact.updated",
+        "description": "A contact changed.",
+        "params": {
+          "type": "Contact",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "contact.deleted",
+        "description": "A contact was deleted.",
+        "params": {
+          "type": "Contact",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "configuration.added",
+        "description": "A configuration (device) was created.",
+        "params": {
+          "type": "Configuration",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "configuration.updated",
+        "description": "A configuration (device) changed.",
+        "params": {
+          "type": "Configuration",
+          "level": "Owner",
+          "objectId": 1
+        }
+      },
+      {
+        "name": "configuration.deleted",
+        "description": "A configuration (device) was deleted.",
+        "params": {
+          "type": "Configuration",
+          "level": "Owner",
+          "objectId": 1
+        }
+      }
+    ],
+    "subscription": {
+      "per": "type",
+      "subscribe": {
+        "action": "postSystemCallbacks",
+        "with": {
+          "body": {
+            "url": "{{ url }}",
+            "objectId": "{{ params.objectId }}",
+            "type": "{{ params.type }}",
+            "level": "{{ params.level }}",
+            "description": "Huxley: {{ params.type }} ({{ connection.key }})",
+            "inactiveFlag": false,
+            "isSelfSuppressedFlag": true
+          }
+        },
+        "id": "id"
+      },
+      "unsubscribe": {
+        "action": "deleteSystemCallbacksById",
+        "with": {
+          "id": "{{ subscription.id | int }}"
+        }
+      }
+    }
+  }
+}

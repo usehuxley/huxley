@@ -200,6 +200,7 @@ Huxley's integration packs, in the community registry:
 - **Microsoft Graph** (`msgraph`), for Microsoft 365, Entra ID and Intune: users (list, get, create, update, delete, revoke sign-in sessions, group memberships), licences, groups and members, mail (send, and read, update and delete messages), calendar events and free/busy time, Intune managed devices, and security posture (MFA registration, conditional access, security defaults) for compliance tests. From version 1.6.0 it also declares events (users created, changed or deleted, and groups changed), and subscribes to them for you (see [Receive events from another system](#receive-events-from-another-system)).
 - **Slack** (`slack`): post a message and list channels.
 - **ConnectWise Automate** (`cwautomate`): see [ConnectWise Automate](cwautomate.md).
+- **ConnectWise Manage** (`cwmanage`), for ConnectWise PSA's tickets, companies, contacts, configurations and time entries, with events when they change: see [ConnectWise Manage](cwmanage.md).
 - **ImmyBot** (`immybot`): see [ImmyBot](immybot.md).
 - **QuickBooks Online** and **Xero**: see [QuickBooks Online](quickbooks.md) and [Xero](xero.md).
 
@@ -245,6 +246,8 @@ The rest of this page is reference material for automation builders.
 | Bearer token | | `token` |
 | OAuth 2.0, OpenID Connect | `client_id`, `scopes` | `client_secret` |
 | Token exchange | what the spec's `x-huxley-token-exchange` names | the fields it marks secret |
+
+Any scheme can also send headers from plain settings with `x-huxley-headers`, such as ConnectWise Manage's `client_id` in a `clientId` header. Those settings are required (see [Headers from the connection](pack-authoring.md#headers-from-the-connection)).
 
 - An integration must belong to the connection's organization or one above it.
 - Secrets are encrypted with the organization's data key and never returned. When you update a connection through the API, secrets you leave out keep their value; switching auth scheme clears them. The audit log records which secrets changed, never their values.

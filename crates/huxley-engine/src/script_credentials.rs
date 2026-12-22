@@ -49,6 +49,22 @@ impl Engine {
         let mut out = Credentials::default();
         out.env
             .push((format!("{name}_URL"), resolved.base_url.clone()));
+        // Headers the scheme sends with every call (`x-huxley-headers`),
+        // e.g. `CW_HEADER_CLIENTID` for ConnectWise PSA's `clientId`.
+        for (header, value) in &resolved.headers {
+            let header: String = header
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() {
+                        c.to_ascii_uppercase()
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            out.env
+                .push((format!("{name}_HEADER_{header}"), value.clone()));
+        }
         let mut secret = |suffix: &str, value: String| {
             out.secrets.push(value.clone());
             out.env.push((format!("{name}{suffix}"), value));

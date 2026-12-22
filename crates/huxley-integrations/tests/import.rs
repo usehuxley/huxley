@@ -263,3 +263,42 @@ fn the_immybot_spec_imports_cleanly() {
         action(&imported, key);
     }
 }
+
+#[test]
+fn schemes_send_extra_headers_from_plain_settings() {
+    let spec = include_str!("../../../packs/cwmanage/integrations/cwmanage.yaml");
+    let imported = import(spec).unwrap();
+    assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+    let scheme = &imported.definition.auth_schemes[0];
+    assert_eq!(scheme.kind, AuthKind::Basic);
+    assert_eq!(
+        scheme.extra_headers.iter().collect::<Vec<_>>(),
+        [(&"clientId".to_owned(), &"client_id".to_owned())]
+    );
+    let fields = huxley_integrations::connections::scheme_fields(scheme);
+    assert_eq!(fields.settings, ["username", "client_id"]);
+    assert_eq!(fields.secrets, ["password"]);
+
+    // Secrets, Authorization and odd names aren't sent this way.
+    for bad in [
+        "clientId: password",
+        "Authorization: client_id",
+        "\"bad header\": client_id",
+        "clientId: Client-ID",
+    ] {
+        let spec = spec.replace("clientId: client_id", bad);
+        let imported = import(&spec).unwrap();
+        assert!(
+            imported.definition.auth_schemes[0].extra_headers.is_empty(),
+            "{bad}"
+        );
+        assert!(
+            imported
+                .warnings
+                .iter()
+                .any(|w| w.message.contains("x-huxley-headers")),
+            "{bad}: {:?}",
+            imported.warnings
+        );
+    }
+}

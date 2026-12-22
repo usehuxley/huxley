@@ -7,6 +7,7 @@ The integration packs Huxley publishes to the community registry, [packs.usehuxl
 | `msgraph/` | `huxley/msgraph`: Microsoft Graph (Microsoft 365, Entra ID, Intune) |
 | `slack/` | `huxley/slack`: Slack |
 | `cwautomate/` | `huxley/cwautomate`: ConnectWise Automate |
+| `cwmanage/` | `huxley/cwmanage`: ConnectWise Manage (ConnectWise PSA) |
 | `immybot/` | `huxley/immybot`: ImmyBot |
 | `quickbooks/` | `huxley/quickbooks`: QuickBooks Online accounting sync |
 | `xero/` | `huxley/xero`: Xero accounting sync |

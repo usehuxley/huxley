@@ -10,6 +10,17 @@ describe('connections', () => {
 		expect(fieldsFor(undefined)).toEqual([]);
 	});
 
+	it('adds the settings a scheme sends as headers', () => {
+		const scheme = { type: 'basic', extraHeaders: { clientId: 'client_id' } };
+		expect(fieldsFor(scheme)).toEqual([
+			{ name: 'username', label: 'Username', secret: false },
+			{ name: 'password', label: 'Password', secret: true },
+			{ name: 'client_id', label: 'Client ID', secret: false }
+		]);
+		// The basic fields themselves are left as they were.
+		expect(fieldsFor({ type: 'basic' })).toHaveLength(2);
+	});
+
 	it('asks a token exchange for the fields it fills, secrets and optional ones marked', () => {
 		const scheme = {
 			type: 'tokenExchange',

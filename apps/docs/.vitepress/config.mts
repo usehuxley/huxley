@@ -121,6 +121,7 @@ export default defineConfig({
 					{ text: 'Packs', link: '/packs' },
 					{ text: 'Writing packs', link: '/pack-authoring' },
 					{ text: 'ConnectWise Automate', link: '/cwautomate' },
+					{ text: 'ConnectWise Manage', link: '/cwmanage' },
 					{ text: 'ImmyBot', link: '/immybot' }
 				]
 			},
