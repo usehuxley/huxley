@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { deserialize, enhance } from '$app/forms';
+	import { deserialize } from '$app/forms';
+	import { enhance } from '#lib/lists/enhance.ts';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';

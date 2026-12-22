@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/lists/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Building2, CalendarRange, Receipt } from '@lucide/svelte';
 	import {

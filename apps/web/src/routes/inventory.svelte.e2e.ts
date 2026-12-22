@@ -362,3 +362,158 @@ test.describe('screens for what was API-only (sc-202)', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Purchasing');
 	});
 });
+
+test.describe('order lines for tickets and projects (sc-225)', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'tickets are off in this run');
+
+	test('lines are bought for a ticket and a project from the order, and show on order', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		const json = async <T>(res: Promise<APIResponse>) => {
+			const r = await res;
+			expect(r.ok(), await r.text()).toBeTruthy();
+			return (await r.json()) as T;
+		};
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const module of ['contracts', 'inventory', 'projects']) {
+			await json(api.put(`/api/v1/modules/${module}`, { data: { enabled: true } }));
+		}
+		const orgs = await json<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const stocked = async (sku: string, name: string) => {
+			const product = await json<{ id: string }>(
+				api.post('/api/v1/catalog/products', {
+					data: { orgId: root, product: { sku, name, kind: 'product', cost: '40' } }
+				})
+			);
+			return json<{ id: string }>(
+				api.post('/api/v1/inventory/items', {
+					data: { orgId: root, item: { productId: product.id } }
+				})
+			);
+		};
+		const switchItem = await stocked(`SW-${stamp}`, `Switch ${stamp}`);
+		const apItem = await stocked(`AP-${stamp}`, `Access point ${stamp}`);
+		const vendor = await json<{ id: string }>(
+			api.post('/api/v1/vendors', { data: { orgId: root, vendor: { name: `Ubiquiti ${stamp}` } } })
+		);
+		const client = await json<{ id: string }>(
+			api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Dental ${stamp}` }
+			})
+		);
+		const ticket = await json<{ id: string; reference: string; number: number }>(
+			api.post('/api/v1/tickets', { data: { orgId: client.id, title: `Closet rewire ${stamp}` } })
+		);
+		const project = await json<{ id: string }>(
+			api.post('/api/v1/projects', {
+				data: {
+					orgId: client.id,
+					name: `Wi-Fi refresh ${stamp}`,
+					startOn: new Date().toISOString().slice(0, 10)
+				}
+			})
+		);
+		const order = await json<{ id: string }>(
+			api.post('/api/v1/purchase-orders', {
+				data: {
+					orgId: root,
+					order: {
+						vendorId: vendor.id,
+						lines: [
+							{ itemId: switchItem.id, quantity: '2', unitCost: '40' },
+							{ itemId: apItem.id, quantity: '4', unitCost: '40' }
+						]
+					}
+				}
+			})
+		);
+		await json(
+			api.post('/api/v1/agreements', {
+				data: {
+					orgId: client.id,
+					agreement: {
+						name: `Managed ${stamp}`,
+						kind: 'managed',
+						status: 'active',
+						startsOn: new Date().toISOString().slice(0, 10)
+					}
+				}
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/purchasing/${order.id}`);
+		const lines = page.getByRole('region', { name: 'Lines' });
+
+		// The switch, for the ticket: found by its number.
+		await lines
+			.getByRole('button', { name: `Buy Switch ${stamp} for a ticket or project` })
+			.click();
+		const dialog = page.getByRole('dialog', { name: 'Buy for a Ticket or Project' });
+		await dialog.getByRole('combobox', { name: 'Ticket' }).fill(String(ticket.number));
+		await dialog
+			.getByRole('option', { name: new RegExp(`${ticket.reference} Closet rewire ${stamp}`) })
+			.click();
+		await expect(dialog).toBeHidden();
+		await expect(
+			lines.getByRole('link', { name: `${ticket.reference} Closet rewire ${stamp}` })
+		).toBeVisible();
+
+		// The access points, for the project: found by name, picked from the keyboard.
+		await lines
+			.getByRole('button', { name: `Buy Access point ${stamp} for a ticket or project` })
+			.click();
+		await dialog.getByLabel('For a').selectOption('project');
+		const projectField = dialog.getByRole('combobox', { name: 'Project' });
+		await projectField.fill(`Wi-Fi refresh ${stamp}`);
+		await expect(
+			dialog.getByRole('option', { name: new RegExp(`Wi-Fi refresh ${stamp}`) })
+		).toBeVisible();
+		await projectField.press('Enter');
+		await expect(dialog).toBeHidden();
+		await expect(lines.getByRole('link', { name: `Wi-Fi refresh ${stamp}` })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Unsaved changes')).toBeHidden();
+		await page.reload();
+		await expect(
+			lines.getByRole('link', { name: `${ticket.reference} Closet rewire ${stamp}` })
+		).toBeVisible();
+		await expect(lines.getByRole('link', { name: `Wi-Fi refresh ${stamp}` })).toBeVisible();
+
+		// The ticket's and project's Parts cards show what's on order.
+		await page.goto(`/tickets/${ticket.id}`);
+		const ticketParts = page.getByRole('list', { name: 'Parts on order' });
+		await expect(ticketParts).toContainText(`2 × Switch ${stamp}`);
+		await expect(ticketParts).toContainText('Draft');
+		await expect(ticketParts).toContainText(`Ubiquiti ${stamp}`);
+		await page.goto(`/projects/${project.id}`);
+		const projectParts = page.getByRole('list', { name: 'Parts on order' });
+		await expect(projectParts).toContainText(`4 × Access point ${stamp}`);
+		await projectParts.getByRole('link', { name: /^PO-\d+$/ }).click();
+		await expect(page).toHaveURL(new RegExp(`/purchasing/${order.id}$`));
+
+		// Business → Agreements lists agreements across organizations.
+		await openFromMenu(page, 'Agreements');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agreements');
+		await page.getByLabel('Search agreements').fill(stamp);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
+		const agreements = page.getByRole('list', { name: 'Agreements' }).getByRole('listitem');
+		await expect(agreements).toHaveCount(1);
+		await expect(agreements).toContainText(`Dental ${stamp}`);
+		await expect(agreements).toContainText('Active');
+		await agreements.getByRole('link', { name: `Managed ${stamp}` }).click();
+		await expect(page).toHaveURL(new RegExp(`/clients/${client.id}\\?tab=agreements`));
+	});
+});

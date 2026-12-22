@@ -488,6 +488,17 @@ async fn parts_bought_for_a_ticket_are_allocated_on_arrival() {
     // The line says what it's for, by the ticket's reference and title.
     let named = o["lines"][0]["forRefName"].as_str().unwrap_or_default();
     assert!(named.ends_with(" Replace the switch"), "{named}");
+    // It's on order for the ticket until it arrives.
+    let on_order = format!("/api/v1/purchase-orders/on-order?refType=ticket&refId={ticket}");
+    let (status, lines) = s.call(&s.owner, "GET", &on_order, None).await;
+    assert_eq!(status, StatusCode::OK, "{lines}");
+    assert_eq!(lines.as_array().map(Vec::len), Some(1), "{lines}");
+    assert_eq!(lines[0]["orderId"], o["id"]);
+    assert_eq!(lines[0]["lineId"], o["lines"][0]["id"]);
+    assert_eq!(lines[0]["status"], "draft");
+    assert_eq!(lines[0]["quantity"], "1");
+    assert_eq!(lines[0]["received"], "0");
+    assert!(lines[0].get("unitCost").is_none());
     // Under any threshold: approved straight away.
     let (_, ok) = s.step(&s.owner, &o, "submit", None).await;
     assert_eq!(ok["status"], "approved");
@@ -510,6 +521,8 @@ async fn parts_bought_for_a_ticket_are_allocated_on_arrival() {
         .await;
     assert_eq!(parts[0]["serials"], json!([serial]));
     assert_eq!(parts[0]["status"], "allocated");
+    let (_, lines) = s.call(&s.owner, "GET", &on_order, None).await;
+    assert_eq!(lines, json!([]));
 
     // A draft can be deleted; a vendor with orders can't be.
     let draft = s

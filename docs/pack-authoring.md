@@ -89,6 +89,22 @@ x-huxley-tenant:
 
 The connection then has a **Choose** button that lists them, and calls through it send the chosen id in that parameter wherever a step doesn't give one.
 
+### Headers from the connection
+
+Some APIs want a fixed value in a header on every call, beside the usual credentials, such as ConnectWise Manage's `clientId`. Add `x-huxley-headers` to the security scheme, naming the header and the connection field it comes from:
+
+```yaml
+components:
+  securitySchemes:
+    apiMember:
+      type: http
+      scheme: basic
+      x-huxley-headers:
+        clientId: client_id   # header: connection field
+```
+
+Connections using that scheme then ask for the field (here **Client ID**, which is required) and send it with every call. The field is a plain setting, not a secret, so don't use it for a password or key: those belong in the scheme itself. It can't be `Authorization` or `Cookie`.
+
 ## Declaring events
 
 If the vendor can call back when something happens, declare its events in the overlay, under `events` (or in the spec as a top-level `x-huxley-events`; the overlay's wins). Each connection then gets its own inbound URL, and workflows react with `integration_event` triggers (see [Receive events from another system](integrations.md#receive-events-from-another-system) and [How events are handled](integrations.md#how-events-are-handled)). The schema is [`schemas/integration-events/v1.json`](https://github.com/usehuxley/huxley/tree/main/schemas/integration-events).
@@ -138,7 +154,7 @@ Keep paths short and prefer a vendor's own signature to anything else.
 
 ### Examples: ConnectWise Manage and Microsoft Graph
 
-These are tested against each vendor's documented payloads (`crates/huxley-integrations/tests/fixtures/events/`). The action keys are the ones the packs' specs need to have. Huxley's Microsoft Graph pack (`huxley/msgraph` 1.6.0 and later) ships the Graph declaration below, with the `/subscriptions` actions it calls. There's no ConnectWise Manage pack yet, so its declaration is an example to start one from.
+These are tested against each vendor's documented payloads (`crates/huxley-integrations/tests/fixtures/events/`). The action keys are the ones the packs' specs need to have. Huxley's packs ship both: ConnectWise Manage (`huxley/cwmanage`, with tickets, companies, contacts and configurations) and Microsoft Graph (`huxley/msgraph` 1.6.0 and later), with the actions they call.
 
 **ConnectWise Manage** callbacks are registered with `POST /system/callbacks` (`url`, `objectId`, `type`, `level`, `description`) and removed with `DELETE /system/callbacks/{id}`. A callback is JSON with `Action` (`added`, `updated`, `deleted`), `Type`, `ID`, `Entity` (the record, as a JSON string) and `Metadata.key_url`. It's signed in `x-content-signature`: base64 of an HMAC-SHA256 of the body, keyed with the SHA-256 of the `signing_key` that `key_url` returns. Callbacks carry no delivery id, so there's no `dedupe`. One callback per record type covers every action, so the types of one record type share `params`:
 
@@ -188,13 +204,13 @@ These are tested against each vendor's documented payloads (`crates/huxley-integ
     },
     "unsubscribe": {
       "action": "deleteSystemCallbacksById",
-      "with": { "id": "{{ subscription.id }}" }
+      "with": { "id": "{{ subscription.id | int }}" }
     }
   }
 }
 ```
 
-`level` and `objectId` decide which records a callback covers: check them against ConnectWise's callback documentation before publishing a pack.
+`level` and `objectId` decide which records a callback covers. ConnectWise's developer guide says level `Owner` returns all records of the type, and objectId "should be set to 1 when using a level of Owner". Narrower levels take the record's ID, such as `Board` with a board's ID. The pack also sends `"isSelfSuppressedFlag": true`, so changes made by the connection's own API member don't call back.
 
 **Microsoft Graph** change notifications are subscribed with `POST /subscriptions` (`changeType`, `notificationUrl`, `lifecycleNotificationUrl`, `resource`, `expirationDateTime`, `clientState`), renewed with `PATCH /subscriptions/{id}` (`expirationDateTime`) and removed with `DELETE /subscriptions/{id}`. While subscribing, Graph posts `?validationToken=…` to the URL and wants it back as `text/plain` within 10 seconds. Notifications come in batches under `value`, each with an `id`, the subscription's `clientState`, `changeType` and `resource`. Lifecycle notifications have `lifecycleEvent` instead: `reauthorizationRequired`, `subscriptionRemoved` or `missed`. Subscriptions expire (users and groups after at most 29 days), so they're renewed:
 

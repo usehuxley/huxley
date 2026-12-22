@@ -412,15 +412,19 @@
 	{/if}
 
 	{#if mode === 'visual'}
+		<!-- The editor sits beside its save form, not in it: its side panel
+		     has forms of its own (standing approvals), and forms don't nest. -->
 		<form
 			bind:this={saveForm}
 			method="POST"
 			action="?/saveDocument"
-			class="flex min-h-0 flex-1 flex-col"
+			class="hidden"
 			use:enhance={notify}
 		>
 			<input type="hidden" name="revision" value={workflow.revision} />
 			<input type="hidden" name="document" value={JSON.stringify(visualDocument ?? {})} />
+		</form>
+		<div class="flex min-h-0 flex-1 flex-col">
 			{#key discards}
 				<VisualEditor
 					initial={restoredDoc}
@@ -441,7 +445,7 @@
 					corner={modes}
 				/>
 			{/key}
-		</form>
+		</div>
 	{:else}
 		<div
 			class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)]"

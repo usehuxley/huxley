@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/lists/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Plus } from '@lucide/svelte';
 	import {

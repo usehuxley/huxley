@@ -225,6 +225,50 @@ test.describe('advisory', () => {
 		);
 	});
 
+	test('a save on a filtered list keeps the search and filters', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/advisory', { data: { enabled: true } }));
+		await ok(
+			api.post('/api/v1/advisory/standards', {
+				data: {
+					key: `${stamp}.kept`,
+					category: `Kept ${stamp}`,
+					question: `Kept question ${stamp}?`,
+					priority: 'low'
+				}
+			}),
+			201
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/advisory/standards?q=${stamp}&retired=on`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const standards = page.getByRole('list', { name: 'Standards' });
+		await expect(standards.getByRole('listitem')).toHaveCount(1);
+
+		// Saving a form on the list (here: a new service tier) stays on the
+		// list as it was: the search and the filter are still applied.
+		await page.getByLabel('New tier').fill(`Kept tier ${stamp}`);
+		await page.getByLabel('New tier').press('Enter');
+		await expect(page.getByRole('button', { name: `Remove Kept tier ${stamp}` })).toBeVisible();
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}(&|$)`));
+		await expect(page).toHaveURL(/[?&]retired=on/);
+		await expect(page.getByLabel('Search standards')).toHaveValue(stamp);
+		await expect(standards.getByRole('listitem')).toHaveCount(1);
+
+		// And so does removing it again.
+		await page.getByRole('button', { name: `Remove Kept tier ${stamp}` }).click();
+		await expect(page.getByRole('button', { name: `Remove Kept tier ${stamp}` })).toHaveCount(0);
+		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}(&|$)`));
+		await expect(standards.getByRole('listitem')).toHaveCount(1);
+	});
+
 	test('a recommendation is planned, decided and made a ticket', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const api = await request.newContext({

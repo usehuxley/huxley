@@ -9,6 +9,7 @@
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 	import { qty } from '#lib/inventory/labels.ts';
+	import { PO_STATUSES, poRef, poTone } from '#lib/inventory/purchasing.ts';
 
 	type Option = { value: string; label: string; orgId: string };
 	let {
@@ -17,6 +18,7 @@
 		parts: {
 			refType: 'ticket' | 'project';
 			allocations: components['schemas']['InventoryAllocation'][];
+			onOrder: components['schemas']['PurchaseOrderLineOnOrder'][];
 			items: { id: string; orgId: string; label: string; tracking: string }[];
 			locations: Option[];
 			canWrite: boolean;
@@ -32,6 +34,7 @@
 	let item = $derived(parts.items.find((i) => i.id === itemId));
 	let locations = $derived(parts.locations.filter((l) => !item || l.orgId === item.orgId));
 	let active = $derived(parts.allocations.filter((a) => a.status !== 'released'));
+	const poLabel = (s: string) => PO_STATUSES.find((x) => x.value === s)?.label ?? s;
 
 	let buying = $state(false);
 	let buyItemId = $state('');
@@ -83,7 +86,7 @@
 			</Button>
 		{/if}
 	{/snippet}
-	{#if active.length === 0}
+	{#if active.length === 0 && parts.onOrder.length === 0}
 		<p class="flex items-center gap-2 text-sm text-fg-muted">
 			<Package size={15} aria-hidden="true" /> No parts yet.
 		</p>
@@ -116,6 +119,32 @@
 							</Button>
 						</form>
 					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	{#if parts.onOrder.length > 0}
+		<h3 class="mt-4 mb-2 text-xs font-semibold tracking-wide text-fg-subtle uppercase">On Order</h3>
+		<ul class="flex flex-col gap-2 text-sm" aria-label="Parts on order">
+			{#each parts.onOrder as l (l.lineId)}
+				<li class="flex flex-col gap-1">
+					<span class="flex flex-wrap items-center gap-2">
+						<span class="font-semibold text-fg">
+							{qty(Number(l.quantity) - Number(l.received))} × {l.name}
+						</span>
+						<Badge tone={poTone(l.status)}>{poLabel(l.status)}</Badge>
+					</span>
+					<span class="text-xs text-fg-muted">
+						<a
+							href={resolve('/(app)/purchasing/[id]', { id: l.orderId })}
+							class="text-accent hover:underline"
+						>
+							{poRef(l.number)}
+						</a>
+						from {l.vendorName}{Number(l.received) > 0
+							? ` · ${qty(l.received)} of ${qty(l.quantity)} arrived`
+							: ''}{l.expectedOn ? ` · expected ${l.expectedOn}` : ''}
+					</span>
 				</li>
 			{/each}
 		</ul>
