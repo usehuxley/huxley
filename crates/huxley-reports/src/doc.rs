@@ -128,6 +128,7 @@ impl PageSpec {
             width,
             height,
             margin: self.margin.unwrap_or(40.0).clamp(10.0, 144.0),
+            appended: 0,
         }
     }
 }

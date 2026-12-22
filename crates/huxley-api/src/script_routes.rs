@@ -69,6 +69,85 @@ async fn authorize(
     Ok(summary)
 }
 
+/// Checks the vault items secret slots are limited to (`allowedItems`):
+/// each exists and holds a secret, and each one this save adds (not in a
+/// slot of the same name in `before`, the draft and published slots) is an
+/// item the saver can see (`vault:read` where it is, with the vault module
+/// on there). `field`: where the slots are in the request.
+async fn check_allowed_items(
+    state: &AppState,
+    authed: &Authed,
+    slots: &[huxley_scripts::SecretSlot],
+    before: &[&huxley_scripts::SecretSlot],
+    field: &str,
+) -> ApiResult<()> {
+    let mut ids: Vec<Uuid> = slots
+        .iter()
+        .flat_map(|s| s.allowed_items.iter().copied())
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let rows: Vec<(Uuid, Uuid, String, bool)> = sqlx::query_as(
+        "SELECT id, org_id, name, secret_sealed IS NOT NULL FROM vault_items WHERE id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let mut items = std::collections::HashMap::new();
+    for (id, org, name, has_secret) in rows {
+        let path = huxley_authz::org_path(&mut tx, org).await.map_err(db_err)?;
+        let visible = huxley_modules::is_active_at(&mut tx, huxley_vault::MODULE, org)
+            .await
+            .map_err(db_err)?
+            && authed.principal.can_at_path(permissions::VAULT_READ, &path);
+        items.insert(id, (name, has_secret, visible));
+    }
+    tx.commit().await.map_err(db_err)?;
+    let refuse = |message: String| Err(ApiError::validation().with_field_error(field, message));
+    for slot in slots {
+        for id in &slot.allowed_items {
+            let added = !before
+                .iter()
+                .any(|b| b.name == slot.name && b.allowed_items.contains(id));
+            match items.get(id) {
+                Some((_, _, false)) | None if added => {
+                    return refuse(format!(
+                        "Secret {:?}: vault item {id} wasn't found, or you can't see it. \
+                         Pick the items from the list.",
+                        slot.name
+                    ));
+                }
+                None => {
+                    return refuse(format!(
+                        "Secret {:?}: vault item {id} no longer exists. Remove it from the allowed items.",
+                        slot.name
+                    ));
+                }
+                Some((name, false, visible)) => {
+                    let which = if *visible {
+                        format!("{name:?}")
+                    } else {
+                        id.to_string()
+                    };
+                    return refuse(format!(
+                        "Secret {:?}: vault item {which} has no secret to fill it with.",
+                        slot.name
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Scripts you can see.
 #[utoipa::path(get, path = "/api/v1/scripts", operation_id = "list_scripts", tag = "scripts",
     responses((status = 200, body = Vec<ScriptSummary>)))]
@@ -126,6 +205,14 @@ pub async fn create(
     authed
         .require_at(&state, permissions::SCRIPT_MANAGE, body.org_id)
         .await?;
+    check_allowed_items(
+        &state,
+        &authed,
+        &body.script.secrets,
+        &[],
+        "/script/secrets",
+    )
+    .await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
@@ -188,6 +275,12 @@ pub async fn save_draft(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
+    if let Some(slots) = &body.secrets {
+        let saved = huxley_scripts::get(&mut tx, id).await.map_err(map_err)?;
+        let before: Vec<&huxley_scripts::SecretSlot> =
+            saved.draft.secrets.iter().chain(&saved.secrets).collect();
+        check_allowed_items(&state, &authed, slots, &before, "/secrets").await?;
+    }
     let script = huxley_scripts::save_draft(&mut tx, &authed.user.ctx, id, &body)
         .await
         .map_err(map_err)?;

@@ -282,19 +282,21 @@
 						Step
 						<Input type="number" min="1" max="20" bind:value={r.step} />
 					</label>
-					<label class="flex w-28 flex-col gap-1 text-xs font-bold text-fg-subtle">
-						Role
+					<div class="flex w-28 flex-col gap-1 text-xs font-bold text-fg-subtle">
+						<label for="recipient-{i}-role">Role</label>
 						<Select
+							id="recipient-{i}-role"
 							bind:value={r.role}
 							options={[
 								{ value: 'signer', label: 'Signer' },
 								{ value: 'cc', label: 'CC' }
 							]}
 						/>
-					</label>
-					<label class="flex w-40 flex-col gap-1 text-xs font-bold text-fg-subtle">
-						Who
+					</div>
+					<div class="flex w-40 flex-col gap-1 text-xs font-bold text-fg-subtle">
+						<label for="recipient-{i}-who">Who</label>
 						<Select
+							id="recipient-{i}-who"
 							bind:value={r.who}
 							options={[
 								{ value: 'contact', label: 'A contact' },
@@ -302,17 +304,27 @@
 								{ value: 'email', label: 'Someone else' }
 							]}
 						/>
-					</label>
+					</div>
 					{#if r.who === 'user'}
-						<label class="flex min-w-60 flex-1 flex-col gap-1 text-xs font-bold text-fg-subtle">
-							Person
-							<Select bind:value={r.userId} options={data.users} placeholder="Choose…" />
-						</label>
+						<div class="flex min-w-60 flex-1 flex-col gap-1 text-xs font-bold text-fg-subtle">
+							<label for="recipient-{i}-user">Person</label>
+							<Select
+								id="recipient-{i}-user"
+								bind:value={r.userId}
+								options={data.users}
+								placeholder="Choose…"
+							/>
+						</div>
 					{:else if r.who === 'contact'}
-						<label class="flex min-w-60 flex-1 flex-col gap-1 text-xs font-bold text-fg-subtle">
-							Contact
-							<Select bind:value={r.contactId} options={data.contacts} placeholder="Choose…" />
-						</label>
+						<div class="flex min-w-60 flex-1 flex-col gap-1 text-xs font-bold text-fg-subtle">
+							<label for="recipient-{i}-contact">Contact</label>
+							<Select
+								id="recipient-{i}-contact"
+								bind:value={r.contactId}
+								options={data.contacts}
+								placeholder="Choose…"
+							/>
+						</div>
 					{:else}
 						<label class="flex min-w-40 flex-1 flex-col gap-1 text-xs font-bold text-fg-subtle">
 							Name

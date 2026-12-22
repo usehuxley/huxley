@@ -120,14 +120,16 @@ test.describe('assets', () => {
 		await signIn(page);
 		await page.goto(`/tickets/${t.id}`);
 		await expect(page.getByText('No assets linked.')).toBeVisible();
+		// Picking a found asset links it.
+		const results = page.getByRole('listbox', { name: 'Find an asset to link results' });
 		await expect(async () => {
-			await page.getByLabel('Find an asset to link').fill(`VM ${stamp}`);
-			await expect(page.getByRole('list', { name: 'Assets found' })).toBeVisible({ timeout: 2000 });
+			await page.getByRole('combobox', { name: 'Find an asset to link' }).fill(`VM ${stamp}`);
+			await expect(results.getByRole('option', { name: `VM ${stamp}` })).toBeVisible({
+				timeout: 2000
+			});
 		}).toPass({ timeout: 15_000 });
-		await page
-			.getByRole('list', { name: 'Assets found' })
-			.getByRole('button', { name: `Link VM ${stamp}` })
-			.click();
+		await results.getByRole('option', { name: `VM ${stamp}` }).click();
+		await expect(page.getByText('Asset linked.')).toBeVisible();
 		const linked = page.getByRole('list', { name: 'Ticket assets' });
 		await expect(linked).toContainText(`VM ${stamp}`);
 		await linked.getByRole('link', { name: `VM ${stamp}` }).click();

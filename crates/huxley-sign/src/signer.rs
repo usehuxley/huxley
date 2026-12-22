@@ -756,18 +756,17 @@ async fn complete(conn: &mut PgConnection, ctx: &RequestContext, env: &Envelope)
 
 /// Who hears how an envelope ended: whoever made it; else, for one made
 /// without a person (a client accepting a quote in the portal, or a
-/// workflow), the quote's owner, else the client's account managers (the
-/// account team's "Account Manager" role, at the envelope's organization
-/// or the nearest one above with someone in it), else its administrators.
+/// workflow sending a quote, agreement, policy or template), the quote's
+/// owner, else the sending workflow's owner (whoever created it), else the
+/// client's account managers (the account team's "Account Manager" role,
+/// at the envelope's organization or the nearest one above with someone in
+/// it), else its administrators.
 ///
 /// # Errors
 /// Database errors.
 pub async fn senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<Uuid>> {
     if let Some(sender) = env.created_by {
         return Ok(vec![sender]);
-    }
-    if !matches!(env.source_kind, Source::Quote | Source::QuoteAcceptance) {
-        return Ok(Vec::new());
     }
     // The account team and administrators can be on organizations above
     // the envelope's, which a signer's transaction (scoped to the
@@ -789,7 +788,10 @@ pub async fn senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<
 }
 
 async fn fallback_senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<Uuid>> {
-    if let Some(quote) = env.source_id {
+    if let Some(quote) = env
+        .source_id
+        .filter(|_| matches!(env.source_kind, Source::Quote | Source::QuoteAcceptance))
+    {
         let owner: Option<Uuid> = sqlx::query_scalar(
             "SELECT q.owner_id FROM sales_quotes q JOIN users u ON u.id = q.owner_id \
               WHERE q.id = $1 AND u.status = 'active'",
@@ -800,6 +802,20 @@ async fn fallback_senders(conn: &mut PgConnection, env: &Envelope) -> SignResult
         if let Some(owner) = owner {
             return Ok(vec![owner]);
         }
+    }
+    // Sent by a workflow: the person who owns it (workflows have no owner
+    // field: whoever created it), if they're still an active person.
+    let owner: Option<Uuid> = sqlx::query_scalar(
+        "SELECT w.created_by FROM sign_envelopes e \
+           JOIN workflows w ON w.id = e.workflow_id \
+           JOIN users u ON u.id = w.created_by AND u.status = 'active' AND u.kind = 'human' \
+          WHERE e.id = $1",
+    )
+    .bind(env.id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(owner) = owner {
+        return Ok(vec![owner]);
     }
     let managers: Vec<Uuid> = sqlx::query_scalar(
         "WITH held AS ( \

@@ -34,6 +34,9 @@ pub struct PageSetup {
     pub width: f64,
     pub height: f64,
     pub margin: f64,
+    /// Pages added after this document (a signature page), counted in
+    /// "Page 1 of n".
+    pub appended: usize,
 }
 
 impl PageSetup {
@@ -41,6 +44,7 @@ impl PageSetup {
         width: 595.0,
         height: 842.0,
         margin: 40.0,
+        appended: 0,
     };
 }
 
@@ -924,7 +928,7 @@ pub fn layout(root: &Element, page: PageSetup, title: &str) -> Result<Document> 
         place(&mut pages, &mut y, s);
         fresh = false;
     }
-    let count = pages.len();
+    let count = pages.len() + page.appended;
     let pages = pages
         .into_iter()
         .enumerate()
@@ -1003,6 +1007,22 @@ mod tests {
                 assert!(x + fonts::width(*font, *size, text) <= 595.0 - 40.0 + 0.01);
             }
         }
+    }
+
+    #[test]
+    fn appended_pages_count_in_the_page_count() {
+        let markup = "<p>Quote</p><footer><p>Page <page-number/> of <page-count/></p></footer>";
+        let doc = layout(
+            &parse(markup).unwrap(),
+            PageSetup {
+                appended: 2,
+                ..PageSetup::A4
+            },
+            "t",
+        )
+        .unwrap();
+        assert_eq!(doc.pages.len(), 1);
+        assert!(texts(&doc.pages[0]).contains(&"Page 1 of 3".to_owned()));
     }
 
     #[test]

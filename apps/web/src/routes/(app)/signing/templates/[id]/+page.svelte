@@ -266,10 +266,10 @@
 <Dialog bind:open={using} title="Use Template" description="Choose who it’s for and who signs.">
 	<form method="POST" action="?/use" class="flex flex-col gap-3" use:enhance={working}>
 		<input type="hidden" name="payload" value={useBody} />
-		<label class="flex flex-col gap-1 text-sm font-medium text-fg">
-			For
-			<Select bind:value={useOrg} options={data.orgs} placeholder="Choose…" required />
-		</label>
+		<div class="flex flex-col gap-1 text-sm font-medium text-fg">
+			<label for="use-org">For</label>
+			<Select id="use-org" bind:value={useOrg} options={data.orgs} placeholder="Choose…" required />
+		</div>
 		<label class="flex flex-col gap-1 text-sm font-medium text-fg">
 			Title
 			<Input bind:value={useTitle} maxlength={200} />

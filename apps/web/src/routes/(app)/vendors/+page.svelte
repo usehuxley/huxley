@@ -132,7 +132,10 @@
 							</p>
 						</div>
 						{#if !v.active}<Badge>Off</Badge>{/if}
-						{#if v.openOrders > 0}<Badge tone="info">{v.openOrders} open orders</Badge>{/if}
+						{#if v.openOrders > 0}<Badge tone="info">
+								{v.openOrders}
+								{v.openOrders === 1 ? 'open order' : 'open orders'}
+							</Badge>{/if}
 						{#if v.criticality}
 							<Badge tone={criticalityTone(v.criticality)}>
 								{label(VENDOR_CRITICALITY, v.criticality)}

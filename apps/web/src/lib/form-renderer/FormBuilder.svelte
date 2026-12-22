@@ -9,6 +9,7 @@
 	import type { FieldKind } from '@usehuxley/ui';
 
 	let { fields = $bindable([]) }: { fields?: BuilderField[] } = $props();
+	const uid = $props.id();
 
 	let problems = $derived(problemsOf(fields));
 	const inputClass =
@@ -69,9 +70,10 @@
 						placeholder="e.g. Start date"
 					/>
 				</label>
-				<label class="flex flex-col gap-1 text-xs text-fg-muted">
-					Type
+				<div class="flex flex-col gap-1 text-xs text-fg-muted">
+					<label for="{uid}-kind-{i}">Type</label>
 					<select
+						id="{uid}-kind-{i}"
 						class={inputClass}
 						value={field.kind}
 						onchange={(e) => (field.kind = e.currentTarget.value as FieldKind)}
@@ -80,7 +82,7 @@
 							<option value={kind.value}>{kind.label}</option>
 						{/each}
 					</select>
-				</label>
+				</div>
 				<label class="flex flex-col gap-1 text-xs text-fg-muted">
 					Name in workflows
 					<input class="{inputClass} font-mono" bind:value={field.name} spellcheck="false" />
@@ -167,9 +169,10 @@
 				{/if}
 			</div>
 			<div class="grid gap-2 sm:grid-cols-2">
-				<label class="flex flex-col gap-1 text-xs text-fg-muted">
-					Show only when
+				<div class="flex flex-col gap-1 text-xs text-fg-muted">
+					<label for="{uid}-show-if-{i}">Show only when</label>
 					<select
+						id="{uid}-show-if-{i}"
 						class={inputClass}
 						value={field.showIf?.field ?? ''}
 						onchange={(e) => {
@@ -183,7 +186,7 @@
 							{#if k !== i}<option value={other.name}>{other.label || other.name}</option>{/if}
 						{/each}
 					</select>
-				</label>
+				</div>
 				{#if field.showIf}
 					<label class="flex flex-col gap-1 text-xs text-fg-muted">
 						…is (comma-separated; empty: answered)

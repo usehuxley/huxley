@@ -628,9 +628,10 @@
 							{/each}
 						</fieldset>
 						{#if data.responses.length > 0}
-							<label class="flex items-center gap-2 text-sm text-fg-muted">
-								Insert a response
+							<div class="flex items-center gap-2 text-sm text-fg-muted">
+								<label for="insert-response">Insert a response</label>
 								<select
+									id="insert-response"
 									class="h-8 rounded-control border border-border-strong bg-surface px-2 text-sm text-fg"
 									value=""
 									onchange={(e) => {
@@ -645,7 +646,7 @@
 										</option>
 									{/each}
 								</select>
-							</label>
+							</div>
 						{/if}
 						<label for="note-body" class="sr-only">
 							{noteKind === 'internal' ? 'Internal note' : 'Reply'}

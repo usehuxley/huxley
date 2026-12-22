@@ -2,31 +2,23 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Link2, X } from '@lucide/svelte';
-	import { Button, Card, Input, toast } from '@usehuxley/ui';
+	import { tick } from 'svelte';
+	import { Button, Card, toast } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
+	import SearchField from '#lib/search/SearchField.svelte';
 
 	let { assets }: { assets: components['schemas']['TicketAssets'] } = $props();
 
-	type Found = { id: string; name: string; typeName: string };
-	let q = $state('');
-	let found: Found[] = $state([]);
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	// Picking an asset in the finder links it straight away.
+	let text = $state('');
+	let picked = $state('');
+	let linkForm: HTMLFormElement | undefined = $state();
+	const exclude = $derived(assets.linked.map((a) => a.id).join(','));
 
-	async function find(query: string) {
-		const res = await fetch(`/assets/find?q=${encodeURIComponent(query)}`);
-		if (res.ok && q.trim() === query) {
-			const linked = new Set(assets.linked.map((a) => a.id));
-			found = ((await res.json()) as Found[]).filter((f) => !linked.has(f.id));
-		}
-	}
-	function search() {
-		clearTimeout(timer);
-		const query = q.trim();
-		if (query.length < 2) {
-			found = [];
-			return;
-		}
-		timer = setTimeout(() => void find(query), 250);
+	async function pick(found: { id: string }) {
+		picked = found.id;
+		await tick();
+		linkForm?.requestSubmit();
 	}
 
 	const done: SubmitFunction =
@@ -39,8 +31,8 @@
 					: undefined) ?? 'Done.';
 			toast.push({ title: message, tone: result.type === 'success' ? 'success' : 'danger' });
 			if (result.type === 'success') {
-				q = '';
-				found = [];
+				text = '';
+				picked = '';
 			}
 		};
 </script>
@@ -102,32 +94,26 @@
 		{/if}
 
 		{#if assets.canLink}
-			<div class="flex flex-col gap-2">
-				<label for="asset-find" class="sr-only">Find an asset to link</label>
-				<Input
+			<div>
+				<SearchField
 					id="asset-find"
-					bind:value={q}
-					oninput={search}
+					source="/assets/find"
+					params={exclude ? { exclude } : {}}
+					bind:text
+					label="Find an asset to link"
 					placeholder="Find an asset to link"
-					autocomplete="off"
+					inline
+					onpick={pick}
 				/>
-				{#if found.length > 0}
-					<ul class="flex flex-col gap-1" aria-label="Assets found">
-						{#each found as a (a.id)}
-							<li class="flex items-center justify-between gap-2">
-								<span class="min-w-0 truncate text-fg">
-									{a.name} <span class="text-xs text-fg-subtle">{a.typeName}</span>
-								</span>
-								<form method="POST" action="?/linkAsset" use:enhance={done}>
-									<input type="hidden" name="assetId" value={a.id} />
-									<Button type="submit" size="sm" aria-label="Link {a.name}">
-										<Link2 size={14} /> Link
-									</Button>
-								</form>
-							</li>
-						{/each}
-					</ul>
-				{/if}
+				<form
+					bind:this={linkForm}
+					method="POST"
+					action="?/linkAsset"
+					class="hidden"
+					use:enhance={done}
+				>
+					<input type="hidden" name="assetId" value={picked} />
+				</form>
 			</div>
 		{/if}
 	</div>

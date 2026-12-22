@@ -33,7 +33,7 @@ An envelope is **Draft** until it's sent, then **Out for signature**, and finall
 5. Under **Fields**, choose a signer and a kind of field, then click the page where it goes. Drag a field to move it and drag its corner to resize it. Select a field to change its signer, its **Label** or whether it's **Required**, or to **Remove Field** (or press Delete). Click **Save Fields**.
 6. Click **Send for Signature**, then **Send**.
 
-When an envelope ends (signed and sealed, declined or expired), whoever sent it gets a notification. An envelope a client started from the portal, by accepting a quote, has no sender: the notification goes to the quote's owner, or if it has none, to the client's account managers (the **Account Manager** role on the account team), or if it has none, to the client's administrators.
+When an envelope ends (signed and sealed, declined or expired), whoever sent it gets a notification. Some envelopes have no sender: one a client started from the portal by accepting a quote, and one a workflow sent (a template, quote, agreement or policy). The notification then goes to the quote's owner for a quote; for one a workflow sent, to the person who created that workflow; otherwise, or if they're no longer active, to the client's account managers (the **Account Manager** role on the account team, or on the nearest organization above the client that has one), or if there are none, to the client's administrators.
 
 Once it's sent, the envelope page shows each signer's status, when they signed and how they were verified, and the **Audit Trail**. **Chain Intact** means every event in the trail still links to the one before it. From here you can:
 
