@@ -27,9 +27,10 @@
 	<h1 class="text-2xl font-semibold text-fg">Compare Versions</h1>
 
 	<form method="GET" class="flex flex-wrap items-end gap-3">
-		<label class="flex flex-col gap-1 text-sm text-fg">
-			From
+		<div class="flex flex-col gap-1 text-sm text-fg">
+			<label for="compare-from">From</label>
 			<select
+				id="compare-from"
 				name="from"
 				value={data.from}
 				class="rounded-control border border-border bg-surface px-2 py-1 text-sm"
@@ -38,10 +39,11 @@
 						{option.label}
 					</option>{/each}
 			</select>
-		</label>
-		<label class="flex flex-col gap-1 text-sm text-fg">
-			To
+		</div>
+		<div class="flex flex-col gap-1 text-sm text-fg">
+			<label for="compare-to">To</label>
 			<select
+				id="compare-to"
 				name="to"
 				value={data.to}
 				class="rounded-control border border-border bg-surface px-2 py-1 text-sm"
@@ -50,7 +52,7 @@
 						{option.label}
 					</option>{/each}
 			</select>
-		</label>
+		</div>
 		<Button type="submit" variant="secondary">Compare</Button>
 	</form>
 

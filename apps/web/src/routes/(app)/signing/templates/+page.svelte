@@ -98,10 +98,10 @@
 			<Input name="name" maxlength={200} placeholder="The file's name" />
 		</label>
 		{#if data.orgs.length > 1}
-			<label class="flex flex-col gap-1 text-sm font-medium text-fg">
-				Owner
-				<Select name="orgId" bind:value={orgId} options={data.orgs} />
-			</label>
+			<div class="flex flex-col gap-1 text-sm font-medium text-fg">
+				<label for="template-org">Owner</label>
+				<Select id="template-org" name="orgId" bind:value={orgId} options={data.orgs} />
+			</div>
 		{:else}
 			<input type="hidden" name="orgId" value={orgId} />
 		{/if}

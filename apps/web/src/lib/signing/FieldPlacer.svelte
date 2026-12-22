@@ -25,6 +25,7 @@
 		fields?: PlacedField[];
 		readonly?: boolean;
 	} = $props();
+	const uid = $props.id();
 
 	// svelte-ignore state_referenced_locally
 	let party = $state(parties[0]?.key ?? '');
@@ -187,15 +188,16 @@
 			<div class="flex flex-col gap-2 rounded-card border border-border p-3">
 				<p class="text-sm font-semibold text-fg">{kindLabel(current.kind)}</p>
 				{#if !readonly}
-					<label class="flex flex-col gap-1 text-xs font-bold text-fg-subtle">
-						Signer
+					<div class="flex flex-col gap-1 text-xs font-bold text-fg-subtle">
+						<label for="{uid}-signer">Signer</label>
 						<Select
+							id="{uid}-signer"
 							value={current.party}
 							options={parties.map((p) => ({ value: p.key, label: p.name }))}
 							onchange={(e: Event) =>
 								patch({ party: (e.currentTarget as HTMLSelectElement).value })}
 						/>
-					</label>
+					</div>
 					{#if current.kind === 'text' || current.kind === 'checkbox'}
 						<label class="flex flex-col gap-1 text-xs font-bold text-fg-subtle">
 							Label

@@ -159,10 +159,17 @@
 			};
 		}}
 	>
-		<label class="flex flex-col gap-1 text-sm font-medium text-fg">
-			For
-			<Select name="orgId" bind:value={orgId} options={data.orgs} placeholder="Choose…" required />
-		</label>
+		<div class="flex flex-col gap-1 text-sm font-medium text-fg">
+			<label for="upload-org">For</label>
+			<Select
+				id="upload-org"
+				name="orgId"
+				bind:value={orgId}
+				options={data.orgs}
+				placeholder="Choose…"
+				required
+			/>
+		</div>
 		<label class="flex flex-col gap-1 text-sm font-medium text-fg">
 			Title
 			<Input name="title" placeholder="The file's name" maxlength={200} />

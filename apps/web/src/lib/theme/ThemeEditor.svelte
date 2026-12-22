@@ -47,6 +47,7 @@
 		notify: SubmitFunction;
 		onclose: () => void;
 	} = $props();
+	const uid = $props.id();
 
 	const id = $derived(`theme-${key.replaceAll('.', '-')}`);
 	// The editor starts from the saved theme and keeps its own copy.
@@ -154,9 +155,10 @@
 	<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
 		<div class="flex flex-col gap-4">
 			<div class="flex flex-wrap gap-4">
-				<label class="flex flex-col gap-1 text-sm text-fg">
-					Font
+				<div class="flex flex-col gap-1 text-sm text-fg">
+					<label for="{uid}-font">Font</label>
 					<Select
+						id="{uid}-font"
 						value={theme.font ?? ''}
 						options={fontOptions}
 						onchange={(e: Event) => {
@@ -165,10 +167,11 @@
 						}}
 						class="w-64"
 					/>
-				</label>
-				<label class="flex flex-col gap-1 text-sm text-fg">
-					Corners
+				</div>
+				<div class="flex flex-col gap-1 text-sm text-fg">
+					<label for="{uid}-radius">Corners</label>
 					<Select
+						id="{uid}-radius"
 						value={theme.radius ?? ''}
 						options={radiusOptions}
 						onchange={(e: Event) => {
@@ -177,7 +180,7 @@
 						}}
 						class="w-48"
 					/>
-				</label>
+				</div>
 			</div>
 			{#each GROUPS as group (group.key)}
 				<fieldset>
