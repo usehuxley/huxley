@@ -25,6 +25,8 @@ const TOP: f64 = 132.0;
 /// Each signer's block, top to top.
 const BLOCK: f64 = 160.0;
 const PER_PAGE: usize = 4;
+/// The page number's baseline: where a report's one-line footer puts it.
+const FOOTER_BASELINE: f64 = HEIGHT - 45.5;
 
 const TEXT: Rgb = Rgb(0.1, 0.1, 0.1);
 const MUTED: Rgb = Rgb(0.4, 0.4, 0.4);
@@ -44,12 +46,31 @@ pub struct PageField {
     pub height: f64,
 }
 
+/// How many signature pages `signers` signature blocks take (four to a
+/// page, at least one), so a document rendered to have them added can
+/// count them in its own "Page 1 of n".
+#[must_use]
+pub fn signature_page_count(signers: usize) -> usize {
+    signers.div_ceil(PER_PAGE).max(1)
+}
+
 /// Signature pages for `signers` signers, four to a page, and where
 /// their fields go. Names aren't printed (the recipients can change on a
-/// draft): each signer's Name field shows theirs.
+/// draft): each signer's Name field shows theirs. The pages are numbered
+/// as the document's own are ("Page 3 of 4"), carrying on after the
+/// `before` pages they follow.
 #[must_use]
-pub fn signature_pages(title: &str, signers: usize) -> (Vec<u8>, Vec<PageField>) {
-    let pages = signers.div_ceil(PER_PAGE).max(1);
+pub fn signature_pages(title: &str, signers: usize, before: usize) -> (Vec<u8>, Vec<PageField>) {
+    let (doc, fields) = signature_document(title, signers, before);
+    (rpdf::write(&doc), fields)
+}
+
+fn signature_document(
+    title: &str,
+    signers: usize,
+    before: usize,
+) -> (rpdf::Document, Vec<PageField>) {
+    let pages = signature_page_count(signers);
     let mut doc = rpdf::Document {
         title: "Signatures".into(),
         width: WIDTH,
@@ -76,17 +97,18 @@ pub fn signature_pages(title: &str, signers: usize) -> (Vec<u8>, Vec<PageField>)
             color: MUTED,
             text: huxley_pdf_fonts::fit(Font::SANS, 10.0, line_width, title),
         });
-        if pages > 1 {
-            let text = format!("Signatures {} of {pages}", p + 1);
-            ops.push(Op::Text {
-                x: WIDTH - MARGIN - huxley_pdf_fonts::width(Font::SANS, 8.0, &text),
-                y: HEIGHT - 28.0,
-                font: Font::SANS,
-                size: 8.0,
-                color: MUTED,
-                text,
-            });
-        }
+        // Where Huxley's reports put "Page 1 of n": right, in the bottom
+        // margin's top line, 8 pt grey; placed as they place it (as wide
+        // as "Page 00 of 00"), so the numbers line up from page to page.
+        let text = format!("Page {} of {}", before + p + 1, before + pages);
+        ops.push(Op::Text {
+            x: WIDTH - MARGIN - huxley_pdf_fonts::width(Font::SANS, 8.0, "Page 00 of 00"),
+            y: FOOTER_BASELINE,
+            font: Font::SANS,
+            size: 8.0,
+            color: MUTED,
+            text,
+        });
         for (slot, i) in (p * PER_PAGE..signers.min((p + 1) * PER_PAGE)).enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let top = TOP + slot as f64 * BLOCK;
@@ -147,7 +169,7 @@ pub fn signature_pages(title: &str, signers: usize) -> (Vec<u8>, Vec<PageField>)
             }
         }
     }
-    (rpdf::write(&doc), fields)
+    (doc, fields)
 }
 
 /// `document` with signature pages for `signers` added at the end, and
@@ -161,7 +183,7 @@ pub fn with_signature_pages(
     signers: usize,
 ) -> Result<(Vec<u8>, Vec<PageField>), PdfError> {
     let before = pdf::inspect(document)?.pages.len();
-    let (page, mut fields) = signature_pages(title, signers);
+    let (page, mut fields) = signature_pages(title, signers, before);
     let out = pdf::compose(document, &[], &[&page])?;
     for f in &mut fields {
         f.page += before;
@@ -308,6 +330,31 @@ mod tests {
             .find(|f| f.signer == 0 && f.kind == FieldKind::Signature)
             .unwrap();
         assert_eq!(first.page, 2);
+    }
+
+    #[test]
+    fn signature_pages_carry_on_the_documents_page_numbers() {
+        let numbers = |signers, before| {
+            let (doc, _) = signature_document("Quote Q-1", signers, before);
+            doc.pages
+                .iter()
+                .map(|ops| {
+                    ops.iter()
+                        .find_map(|op| match op {
+                            Op::Text { text, .. } if text.starts_with("Page ") => {
+                                Some(text.clone())
+                            }
+                            _ => None,
+                        })
+                        .unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(1, 1), vec!["Page 2 of 2"]);
+        assert_eq!(numbers(5, 3), vec!["Page 4 of 5", "Page 5 of 5"]);
+        assert_eq!(signature_page_count(0), 1);
+        assert_eq!(signature_page_count(4), 1);
+        assert_eq!(signature_page_count(5), 2);
     }
 
     /// To look at signature pages: put `quote.pdf`, `agreement.pdf` (e.g.

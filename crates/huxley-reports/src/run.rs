@@ -206,17 +206,19 @@ pub async fn render(
         .map_err(internal)?;
     let found = resolve(&mut tx, org_id, key).await?;
     tx.commit().await.map_err(internal)?;
-    render_found(pool, cache, org_id, key, found, record_id, params).await
+    render_found(pool, cache, org_id, key, found, record_id, params, 0).await
 }
 
 /// Renders record `record_id` of `kind` (at `org_id` or below) with the
-/// report its PDFs use, as its PDF button does.
+/// report its PDFs use, as its PDF button does. `appended` pages (a
+/// signature page) will follow it: its page count includes them.
 pub async fn render_record(
     pool: &PgPool,
     cache: &huxley_analytics::Cache,
     org_id: Uuid,
     kind: RecordKind,
     record_id: Uuid,
+    appended: usize,
 ) -> Result<RenderedFile, RunError> {
     let mut tx = begin_scoped(pool, &OrgScope::System)
         .await
@@ -231,10 +233,12 @@ pub async fn render_record(
         found,
         Some(record_id),
         &Map::new(),
+        appended,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)] // what to render, and the pages after it
 async fn render_found(
     pool: &PgPool,
     cache: &huxley_analytics::Cache,
@@ -243,6 +247,7 @@ async fn render_found(
     found: Found,
     record_id: Option<Uuid>,
     params: &Map<String, Json>,
+    appended: usize,
 ) -> Result<RenderedFile, RunError> {
     let mut tx = begin_scoped(pool, &OrgScope::System)
         .await
@@ -315,7 +320,10 @@ async fn render_found(
         .await
         .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    let page = spec.page.setup();
+    let page = crate::layout::PageSetup {
+        appended,
+        ..spec.page.setup()
+    };
     let doc_title = title.clone();
     let rendered = tokio::task::spawn_blocking(move || {
         crate::render(&template, &blocks, &ctx, page, &doc_title)

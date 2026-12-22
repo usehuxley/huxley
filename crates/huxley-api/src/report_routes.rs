@@ -879,6 +879,7 @@ async fn render_spec(
         &QueryAs::Viewer(authed, body.org_id.or(spec.record.map(|_| org_id))),
         report_org,
         &title,
+        0,
     )
     .await
 }

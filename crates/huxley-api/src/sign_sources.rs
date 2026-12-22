@@ -111,13 +111,6 @@ pub async fn sign_quote(
             "Send the quote first: it's signed as sent.",
         ));
     }
-    let pdf = crate::report_render::record_pdf(
-        &state,
-        RecordKind::Quote,
-        data,
-        crate::report_render::Downloader::Staff(&authed),
-    )
-    .await?;
     let (file_name, title) = quote_names(&q);
     let signers: Vec<RecipientInput> = q
         .contact_id
@@ -133,6 +126,14 @@ pub async fn sign_quote(
         })
         .into_iter()
         .collect();
+    let pdf = crate::report_render::record_pdf(
+        &state,
+        RecordKind::Quote,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+        sources::signature_page_count(signers.len()),
+    )
+    .await?;
     let g = Generated {
         org_id: org,
         title,
@@ -181,6 +182,7 @@ pub async fn sign_agreement(
         RecordKind::Agreement,
         data,
         crate::report_render::Downloader::Staff(&authed),
+        sources::signature_page_count(2),
     )
     .await?;
     let g = Generated {
@@ -238,13 +240,6 @@ pub async fn sign_policy(
     let data = crate::grc_policy_routes::report_record(&state, &authed, id).await?;
     let file_name = data.file_name.clone();
     let title = format!("{} (version {})", audience.title, audience.version);
-    let pdf = crate::report_render::record_pdf(
-        &state,
-        RecordKind::Policy,
-        data,
-        crate::report_render::Downloader::Staff(&authed),
-    )
-    .await?;
     let person = |user_id, contact_id| RecipientInput {
         id: None,
         role: Role::Signer,
@@ -261,6 +256,14 @@ pub async fn sign_policy(
         .map(|c| person(None, Some(*c)))
         .chain(audience.users.iter().map(|u| person(Some(*u), None)))
         .collect();
+    let pdf = crate::report_render::record_pdf(
+        &state,
+        RecordKind::Policy,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+        sources::signature_page_count(signers.len()),
+    )
+    .await?;
     let g = Generated {
         org_id: org,
         title,
@@ -434,6 +437,7 @@ async fn start_acceptance(
         RecordKind::Quote,
         crate::quote_routes::quote_data(q),
         crate::report_render::Downloader::Portal(authed),
+        sources::signature_page_count(1),
     )
     .await?;
     let (file_name, title) = quote_names(q);

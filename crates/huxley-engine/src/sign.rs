@@ -409,15 +409,24 @@ impl Engine {
             .as_ref()
             .ok_or_else(|| internal("file storage isn't set up for workflows"))?;
         let cache = huxley_analytics::Cache::default();
-        let file =
-            huxley_reports::run::render_record(self.db(), &cache, found.org_id, kind, record)
-                .await
-                .map_err(|e| match e {
-                    huxley_reports::run::RunError::NotFound(_) => error("not_found", e.to_string()),
-                    huxley_reports::run::RunError::Input(..) => error("input", e.to_string()),
-                    huxley_reports::run::RunError::Render(_) => error("render", e.to_string()),
-                    huxley_reports::run::RunError::Internal(m) => internal(m),
-                })?;
+        // As many signature pages as `sources::store` adds, counted in the
+        // document's own page numbers.
+        let appended = sources::signature_page_count(signing.max(found.blocks).max(signers.len()));
+        let file = huxley_reports::run::render_record(
+            self.db(),
+            &cache,
+            found.org_id,
+            kind,
+            record,
+            appended,
+        )
+        .await
+        .map_err(|e| match e {
+            huxley_reports::run::RunError::NotFound(_) => error("not_found", e.to_string()),
+            huxley_reports::run::RunError::Input(..) => error("input", e.to_string()),
+            huxley_reports::run::RunError::Render(_) => error("render", e.to_string()),
+            huxley_reports::run::RunError::Internal(m) => internal(m),
+        })?;
         // Signers first, in the order given, so block n is signer n's.
         signers.sort_by_key(|r| r.role != Role::Signer);
         let title = input["title"]

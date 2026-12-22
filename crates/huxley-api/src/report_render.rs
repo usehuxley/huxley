@@ -258,7 +258,8 @@ pub(crate) async fn context(
 }
 
 /// Renders a spec with a context (adding its query results) as a laid-out
-/// document; `blocks_org` is where report blocks are looked up from.
+/// document; `blocks_org` is where report blocks are looked up from;
+/// `appended` pages (a signature page) follow it, counted in its page count.
 pub(crate) async fn lay_out(
     state: &AppState,
     spec: &ReportSpec,
@@ -266,6 +267,7 @@ pub(crate) async fn lay_out(
     who: &QueryAs<'_>,
     blocks_org: Uuid,
     title: &str,
+    appended: usize,
 ) -> ApiResult<(huxley_reports::pdf::Document, String)> {
     let (data, columns) = run_queries(state, spec, &ctx, who).await?;
     ctx["data"] = data;
@@ -278,7 +280,10 @@ pub(crate) async fn lay_out(
         .await
         .map_err(crate::report_routes::map_store)?;
     tx.commit().await.map_err(db_err)?;
-    let page = spec.page.setup();
+    let page = huxley_reports::layout::PageSetup {
+        appended,
+        ..spec.page.setup()
+    };
     let title = title.to_owned();
     tokio::task::spawn_blocking(move || {
         let markup = huxley_reports::template::render(&template, &blocks, &ctx)?;
@@ -349,17 +354,19 @@ pub(crate) async fn render_record(
 ) -> ApiResult<Response> {
     let name = data.file_name.clone();
     Ok(pdf_response(
-        record_pdf(state, kind, data, by).await?,
+        record_pdf(state, kind, data, by, 0).await?,
         &name,
     ))
 }
 
-/// A record's PDF, as [`render_record`] downloads it.
+/// A record's PDF, as [`render_record`] downloads it; `appended` pages (a
+/// signature page) will follow it.
 pub(crate) async fn record_pdf(
     state: &AppState,
     kind: RecordKind,
     data: RecordData,
     by: Downloader<'_>,
+    appended: usize,
 ) -> ApiResult<Vec<u8>> {
     let spec = record_spec(state, data.org_id, kind).await?;
     let params = huxley_reports::params::resolve(&spec.parameters, &Map::new())
@@ -372,6 +379,7 @@ pub(crate) async fn record_pdf(
         &QueryAs::Record(data.org_id, by),
         data.org_id,
         &data.title,
+        appended,
     )
     .await?;
     Ok(huxley_reports::pdf::write(&doc))
