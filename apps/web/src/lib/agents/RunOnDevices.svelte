@@ -44,7 +44,16 @@
 			(i) => i.orgId === providerOrgId || orgs.size === 0 || (orgs.size === 1 && orgs.has(i.orgId))
 		);
 	});
-	let missing = $derived(secrets.filter((s) => !filled[s.name]).map((s) => s.name));
+	// A pick counts only while it suits the chosen devices: choosing a
+	// device of another client drops a client item picked before.
+	let picked = $derived(
+		Object.fromEntries(
+			secrets
+				.map((s) => [s.name, filled[s.name]] as const)
+				.filter(([, id]) => id && usable.some((i) => i.id === id))
+		) as Record<string, string>
+	);
+	let missing = $derived(secrets.filter((s) => !picked[s.name]).map((s) => s.name));
 
 	let values = $state<Record<string, unknown>>({});
 	let chosen = $state<string[]>([]);
@@ -66,7 +75,7 @@
 			parameters: values,
 			timeoutSecs: timeout,
 			...(secrets.length
-				? { secrets: Object.fromEntries(secrets.map((s) => [s.name, filled[s.name]])) }
+				? { secrets: Object.fromEntries(secrets.map((s) => [s.name, picked[s.name]])) }
 				: {})
 		};
 		try {
