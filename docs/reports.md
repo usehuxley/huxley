@@ -33,7 +33,7 @@ Huxley creates a workflow that sends the report. Follow the **see or change it**
 
 ## Download a record as a PDF
 
-Invoices, credit memos, quotes, purchase orders, business reviews and tickets each have a download or PDF button on their page, and clients can download theirs in the [client portal](portal.md). Huxley makes these PDFs with a report too: either one your organization has designed, or Huxley's built-in one. The built-in reports show your brand's name and logo at the top and page numbers at the bottom.
+Invoices, credit memos, quotes, purchase orders, business reviews, tickets and policies each have a download or PDF button on their page, and clients can download theirs in the [client portal](portal.md). Huxley makes these PDFs with a report too: either one your organization has designed, or Huxley's built-in one. The built-in reports show your brand's name and logo at the top and page numbers at the bottom.
 
 Who may download a record doesn't depend on reports: it's the record's own permission, such as viewing billing for an invoice.
 
@@ -120,7 +120,7 @@ A report is a YAML (or JSON) document. Its spec has:
 - **page**: `size` (`a4`, `letter` or `legal`), `orientation` (`portrait` or `landscape`) and `margin` in points (default 40, about 14 mm).
 - **parameters**: values given when it's rendered, such as the period.
 - **data**: analytics queries by name (see [query specs](analytics.md#ask-a-question-with-the-api)).
-- **record**: for a record's PDF, the kind of record (`invoice`, `quote`, `purchase_order`, `business_review`, `ticket` or `agreement`).
+- **record**: for a record's PDF, the kind of record (`invoice`, `quote`, `purchase_order`, `business_review`, `ticket`, `agreement` or `policy`).
 - **blocks** (what the designer edits), or a hand-written **template** (code mode).
 
 ```yaml
@@ -185,7 +185,7 @@ Text is **minijinja**: `{{ … }}` for values and `{% … %}` for logic, with th
 |---|---|
 | `params` | The parameters' values. |
 | `data.<name>` | A query's rows, each a map by column key (`row.queue`, `row.count`). `columns.<name>` has its columns. |
-| `record` | For a record's PDF: the record as the API returns it (camelCase), plus what the built-in report needs: a quote's `sections` (lines by heading) and `options`, a review's `sections` as tables, a ticket's public `comments`. A quote's costs and margin are left out. |
+| `record` | For a record's PDF: the record as the API returns it (camelCase), plus what the built-in report needs: a quote's `sections` (lines by heading) and `options`, a review's `sections` as tables, a ticket's public `comments`, a policy's `facts`, `version` and `paragraphs` (its text as `heading`, `subheading`, `text`, `item`, `code` and `rule` blocks). A quote's costs and margin are left out. |
 | `org` | The organization it's for (`id`, `name`). |
 | `brand` | Its branding: `name`, `accentColor`, `logo`. |
 | `now` | When it's rendered. |

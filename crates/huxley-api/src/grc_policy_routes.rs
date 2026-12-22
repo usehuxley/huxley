@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
             "/grc/policies/{id}",
             get(get_compliance_policy).put(update_compliance_policy),
         )
+        .route("/grc/policies/{id}/pdf", get(policy_pdf))
         .route("/grc/policies/{id}/draft", put(save_policy_draft))
         .route("/grc/policies/{id}/approve", post(approve_policy))
         .route("/grc/policies/{id}/publish", post(publish_policy))
@@ -49,7 +50,51 @@ pub fn routes() -> Router<AppState> {
         .route("/grc/my-policies/{attestation_id}", post(attest_my_policy))
 }
 
-async fn at(state: &AppState, authed: &Authed, id: Uuid, permission: &str) -> ApiResult<Uuid> {
+/// The policy as a PDF: its published version (else its latest), with the
+/// report chosen for policies (or the built-in one).
+#[utoipa::path(get, path = "/api/v1/grc/policies/{id}/pdf", operation_id = "policy_pdf", tag = "compliance",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, description = "The PDF", content_type = "application/pdf", body = Vec<u8>)))]
+pub async fn policy_pdf(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<axum::response::Response> {
+    let data = report_record(&state, &authed, id).await?;
+    crate::report_render::render_record(
+        &state,
+        huxley_reports::RecordKind::Policy,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+    )
+    .await
+}
+
+/// A policy for its PDF (ADR-136): its published version, else its latest.
+/// Reading policies there (`grc:read`) is checked.
+pub(crate) async fn report_record(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<crate::report_render::RecordData> {
+    at(state, authed, id, permissions::GRC_READ).await?;
+    scoped(state, &OrgScope::System, async |tx| {
+        let p = policies::get(tx, id).await?;
+        let versions = policies::versions(tx, id).await?;
+        Ok(huxley_reports::records::policy(
+            &p,
+            huxley_reports::records::policy_version(&p, &versions),
+        ))
+    })
+    .await
+}
+
+pub(crate) async fn at(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+    permission: &str,
+) -> ApiResult<Uuid> {
     let org = scoped(state, &OrgScope::System, async |tx| {
         policies::org_of(tx, id).await
     })

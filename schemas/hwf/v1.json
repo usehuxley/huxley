@@ -1242,7 +1242,7 @@
           "description": "For a record report: the record (at the run's organization or below)."
         },
         "report": {
-          "description": "A report's key, or a record kind (`invoice`, `quote`,\n`purchase_order`, `business_review`, `ticket`, `agreement`) for its PDF."
+          "description": "A report's key, or a record kind (`invoice`, `quote`,\n`purchase_order`, `business_review`, `ticket`, `agreement`, `policy`)\nfor its PDF."
         },
         "subject": true,
         "to": true
@@ -1409,21 +1409,19 @@
     },
     "SignSend": {
       "additionalProperties": false,
-      "description": "Sends a document for signature (`core.sign.send`) from a template:\n`template_id`, the `org_id` it's for (default the run's organization;\nit must be the run's organization or below), and `roles`, a map of the\ntemplate's role keys to who takes each: `{ user_id }` (staff),\n`{ contact_id }`, or `{ name, email }`. Optionally a `title`, a\n`message`, `require_code` (true or false), `expires_in_days`, and\n`send` (default true; false leaves a draft). Output: the envelope\n(`id`, `status`, `recipients`...). Then `envelope.completed` and the\nother `envelope.*` events follow it.",
+      "description": "Sends a document for signature (`core.sign.send`), from a template or\nfrom a Huxley record.\n\n- From a template: `template_id`, the `org_id` it's for (default the\n  run's organization; it must be the run's organization or below), and\n  `roles`, a map of the template's role keys to who takes each:\n  `{ user_id }` (staff), `{ contact_id }`, or `{ name, email }`.\n- From a record: `source`, `{ quote: <id> }` (a sent quote),\n  `{ agreement: <id> }` or `{ policy: <id> }` (its published version),\n  at the run's organization or below. Its PDF is sent with a signature\n  page, one block per signer. `recipients` lists who signs, in order:\n  `{ user_id }`, `{ contact_id }` or `{ name, email }`, each with an\n  optional `step` (default 1) and `cc: true` for a copy only. A quote's\n  contact signs it when no one's listed. Signing a quote accepts it;\n  signing a policy records each contact's and staff member's attestation.\n\nOptionally a `title`, a `message`, `require_code` (true or false),\n`expires_in_days`, and `send` (default true; false leaves a draft).\nOutput: the envelope (`id`, `status`, `recipients`...). Then\n`envelope.completed` and the other `envelope.*` events follow it.",
       "properties": {
         "expires_in_days": true,
         "message": true,
         "org_id": true,
+        "recipients": true,
         "require_code": true,
         "roles": true,
         "send": true,
+        "source": true,
         "template_id": true,
         "title": true
       },
-      "required": [
-        "template_id",
-        "roles"
-      ],
       "type": "object"
     },
     "SignVoid": {

@@ -77,9 +77,9 @@ test.describe('document signing', () => {
 		await page.getByRole('button', { name: 'New Envelope' }).click();
 		const dialog = page.getByRole('dialog', { name: 'New Envelope' });
 		await dialog.getByLabel('For').selectOption({ label: clientName });
-		await dialog.getByLabel('Title').fill(`SOW ${stamp}`);
+		await dialog.getByLabel('Title', { exact: true }).fill(`SOW ${stamp}`);
 		await dialog
-			.getByLabel('PDF')
+			.getByLabel('PDF', { exact: true })
 			.setInputFiles({ name: 'sow.pdf', mimeType: 'application/pdf', buffer: samplePdf() });
 		await dialog.getByRole('button', { name: 'Upload' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`SOW ${stamp}`);
@@ -125,5 +125,57 @@ test.describe('document signing', () => {
 		await page.goto('/settings/signing');
 		await page.getByRole('button', { name: 'Make a New Self-Signed Certificate' }).click();
 		await expect(page.getByText('Made by Huxley')).toBeVisible();
+	});
+
+	test('an agreement opens as a draft envelope from Send for Signature', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const module of ['crm', 'contracts', 'signing']) {
+			await ok(api.put(`/api/v1/modules/${module}`, { data: { enabled: true } }));
+		}
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await ok<{ id: string }>(
+			api.post('/api/v1/orgs', { data: { parentId: root, kind: 'client', name: `Pact ${stamp}` } })
+		);
+		const name = `Managed services ${stamp}`;
+		await ok(
+			api.post('/api/v1/agreements', {
+				data: {
+					orgId: client.id,
+					agreement: {
+						name,
+						kind: 'managed',
+						status: 'draft',
+						startsOn: '2027-01-01',
+						endsOn: '2027-12-31',
+						autoRenew: true,
+						monthlyMinutes: 600
+					}
+				}
+			})
+		);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/clients/${client.id}?tab=agreements`);
+		const agreements = page.getByRole('list', { name: 'Agreements' });
+		await expect(agreements).toContainText(name);
+		await agreements.getByRole('button', { name: 'Send for Signature' }).click();
+
+		// A draft: the agreement's PDF and a signature page, signers to add.
+		await expect(page).toHaveURL(/\/signing\/[0-9a-f-]{36}$/);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+		await expect(page.getByText('Draft', { exact: true })).toBeVisible();
+		await expect(page.getByRole('group', { name: /^Page 2 of \d+$/ })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Add Recipient' })).toBeVisible();
+
+		// It's listed as the agreement's.
+		await page.goto('/signing');
+		await expect(page.getByRole('table', { name: 'Envelopes' })).toContainText(name);
 	});
 });

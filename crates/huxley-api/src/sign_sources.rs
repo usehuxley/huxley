@@ -6,7 +6,6 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use bytes::Bytes;
 use huxley_authz::permissions;
 use huxley_core::RequestContext;
 use huxley_db::{OrgScope, begin_scoped};
@@ -16,10 +15,10 @@ use huxley_sales::SalesError;
 use huxley_sales::quotes::{self, Quote, Status as QuoteStatus};
 use huxley_sales::signing::{self as quote_signing, SignedAcceptance, Viewer};
 use huxley_sign::envelopes::{
-    self, Document, Envelope, FieldInput, NewEnvelope, RecipientInput, RecipientStatus, Role,
-    Source, Status,
+    self, Document, Envelope, RecipientInput, RecipientStatus, Role, Source, Status,
 };
-use huxley_sign::{MODULE, SignError, pdf, sources};
+use huxley_sign::sources::Generated;
+use huxley_sign::{MODULE, SignError, sources};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -37,6 +36,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/sign/from-quote/{id}", post(sign_quote))
         .route("/sign/from-agreement/{id}", post(sign_agreement))
+        .route("/sign/from-policy/{id}", post(sign_policy))
 }
 
 /// Portal routes, under `/api/portal/v1`.
@@ -59,46 +59,13 @@ pub(crate) fn from_sales(e: SalesError) -> SignError {
     }
 }
 
-/// A PDF made by Huxley, to send with a signature page added.
-struct Generated {
-    org_id: Uuid,
-    title: String,
-    source: Source,
-    source_id: Uuid,
-    source_revision: Option<i32>,
-    source_data: Value,
-    file_name: String,
-    pdf: Vec<u8>,
-    signers: Vec<RecipientInput>,
-    /// Signature blocks on the signature page (at least one).
-    blocks: usize,
-}
-
-/// The document, with its signature page, stored (Huxley made it, so
-/// there's nothing to scan).
 async fn store_generated(
     state: &AppState,
     g: &Generated,
 ) -> Result<(Document, Vec<sources::PageField>), SignError> {
-    let (bytes, fields) = sources::with_signature_pages(&g.pdf, &g.title, g.blocks.max(1))?;
-    let inspected = pdf::inspect(&bytes)?;
-    let key = format!("signing/documents/{}.pdf", huxley_core::new_id());
-    let sha256 = huxley_sign::sha256_hex(&bytes);
-    state.storage.put(&key, Bytes::from(bytes)).await?;
-    Ok((
-        Document {
-            name: g.file_name.clone(),
-            key,
-            sha256,
-            pages: inspected.pages,
-            signed: false,
-        },
-        fields,
-    ))
+    sources::store(&state.storage, g).await
 }
 
-/// A draft from a generated document: its signers, and their fields on
-/// the signature page.
 async fn draft_from(
     tx: &mut sqlx::PgConnection,
     ctx: &RequestContext,
@@ -106,59 +73,14 @@ async fn draft_from(
     document: Document,
     fields: &[sources::PageField],
 ) -> Result<Envelope, SignError> {
-    let env = envelopes::create(
-        tx,
-        ctx,
-        NewEnvelope {
-            org_id: g.org_id,
-            title: g.title,
-            message: String::new(),
-            source: g.source,
-            source_id: Some(g.source_id),
-            source_revision: g.source_revision,
-            source_data: g.source_data,
-            template_id: None,
-            document,
-            require_code: None,
-            reminder_days: None,
-            expires_at: None,
-        },
-    )
-    .await?;
-    if g.signers.is_empty() {
-        return Ok(env);
-    }
-    let env = envelopes::set_recipients(tx, env.id, &g.signers).await?;
-    let signers: Vec<Uuid> = env
-        .recipients
-        .iter()
-        .filter(|r| r.role == Role::Signer)
-        .map(|r| r.id)
-        .collect();
-    let placed: Vec<FieldInput> = fields
-        .iter()
-        .filter_map(|f| {
-            signers.get(f.signer).map(|r| FieldInput {
-                recipient_id: *r,
-                kind: f.kind,
-                page: i32::try_from(f.page).unwrap_or(i32::MAX),
-                x: f.x,
-                y: f.y,
-                width: f.width,
-                height: f.height,
-                required: true,
-                label: String::new(),
-            })
-        })
-        .collect();
-    envelopes::set_fields(tx, env.id, &placed).await
+    sources::draft(tx, ctx, g, document, fields).await
 }
 
 /// The quote's file name and title for its envelope.
 fn quote_names(q: &Quote) -> (String, String) {
     (
-        format!("Quote-{}-r{}.pdf", q.number, q.revision),
-        format!("Quote {}: {}", q.number, q.title),
+        format!("Q-{}-r{}.pdf", q.number, q.revision),
+        format!("Quote Q-{}: {}", q.number, q.title),
     )
 }
 
@@ -272,6 +194,84 @@ pub async fn sign_agreement(
         pdf,
         signers: Vec::new(),
         blocks: 2,
+    };
+    let (document, fields) = store_generated(&state, &g).await.map_err(map)?;
+    let ctx = authed.user.ctx.clone();
+    let env = scoped(&state, &OrgScope::System, async |tx| {
+        draft_from(tx, &ctx, g, document, &fields).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(env)))
+}
+
+/// The most signers a policy can be sent to at once.
+const POLICY_SIGNERS: usize = 100;
+
+/// Starts a draft envelope for a policy's published version: its PDF with
+/// a signature page, one block for each person named (all signing at
+/// once). Signing it records their attestations. Asking to read the
+/// policy (`grc:assess`) and sending (`sign:send`) are both needed there.
+#[utoipa::path(post, path = "/api/v1/sign/from-policy/{id}", operation_id = "sign_policy", tag = "signing",
+    params(("id" = Uuid, Path)), request_body = huxley_grc::policies::AttestationRequest,
+    responses((status = 201, body = Envelope), (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn sign_policy(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(input): Json<huxley_grc::policies::AttestationRequest>,
+) -> ApiResult<(StatusCode, Json<Envelope>)> {
+    let org = crate::grc_policy_routes::at(&state, &authed, id, permissions::GRC_ASSESS).await?;
+    require_module_at(&state, MODULE, org).await?;
+    authed
+        .require_at(&state, permissions::SIGN_SEND, org)
+        .await?;
+    let audience = crate::grc_routes::scoped(&state, &OrgScope::System, async |tx| {
+        huxley_grc::policies::audience(tx, id, &input).await
+    })
+    .await?;
+    if audience.contacts.len() + audience.users.len() > POLICY_SIGNERS {
+        return Err(ApiError::validation().with_field_error(
+            "/contactIds",
+            format!("send it to at most {POLICY_SIGNERS} people at once"),
+        ));
+    }
+    let data = crate::grc_policy_routes::report_record(&state, &authed, id).await?;
+    let file_name = data.file_name.clone();
+    let title = format!("{} (version {})", audience.title, audience.version);
+    let pdf = crate::report_render::record_pdf(
+        &state,
+        RecordKind::Policy,
+        data,
+        crate::report_render::Downloader::Staff(&authed),
+    )
+    .await?;
+    let person = |user_id, contact_id| RecipientInput {
+        id: None,
+        role: Role::Signer,
+        step: 1,
+        user_id,
+        contact_id,
+        name: None,
+        email: None,
+        template_role: None,
+    };
+    let signers: Vec<RecipientInput> = audience
+        .contacts
+        .iter()
+        .map(|c| person(None, Some(*c)))
+        .chain(audience.users.iter().map(|u| person(Some(*u), None)))
+        .collect();
+    let g = Generated {
+        org_id: org,
+        title,
+        source: Source::Policy,
+        source_id: id,
+        source_revision: Some(audience.version),
+        source_data: json!({}),
+        file_name,
+        pdf,
+        blocks: signers.len().max(1),
+        signers,
     };
     let (document, fields) = store_generated(&state, &g).await.map_err(map)?;
     let ctx = authed.user.ctx.clone();
@@ -519,6 +519,9 @@ pub(crate) async fn on_completed(
     envelope: Uuid,
 ) -> Result<After, SignError> {
     let env = envelopes::get(tx, envelope).await?;
+    if env.source_kind == Source::Policy {
+        return policy_signed(tx, ctx, &env).await;
+    }
     let (Some(quote), Some(revision)) = (env.source_id, env.source_revision) else {
         return Ok(After::default());
     };
@@ -570,6 +573,42 @@ pub(crate) async fn on_completed(
         tracing::info!(envelope = %env.id, %quote, "the quote moved on before its envelope was signed; left as it is");
     }
     quote_changed(tx, ctx, quote).await
+}
+
+/// A policy's envelope, signed by everyone: each signer who's a contact or
+/// a member of staff has read that version, by signature.
+async fn policy_signed(
+    tx: &mut sqlx::PgConnection,
+    ctx: &RequestContext,
+    env: &Envelope,
+) -> Result<After, SignError> {
+    let (Some(policy), Some(version)) = (env.source_id, env.source_revision) else {
+        return Ok(After::default());
+    };
+    let signers: Vec<huxley_grc::policies::SignedBy> = env
+        .recipients
+        .iter()
+        .filter(|r| r.role == Role::Signer && r.status == RecipientStatus::Signed)
+        .filter(|r| r.contact_id.is_some() || r.user_id.is_some())
+        .map(|r| huxley_grc::policies::SignedBy {
+            contact_id: r.contact_id,
+            user_id: if r.contact_id.is_some() {
+                None
+            } else {
+                r.user_id
+            },
+            name: r.name.clone(),
+            ip: r.ip.clone(),
+        })
+        .collect();
+    huxley_grc::policies::attest_signed(tx, ctx, policy, version, env.id, &signers)
+        .await
+        .map_err(|e| match e {
+            huxley_grc::GrcError::Db(e) => SignError::Db(e),
+            huxley_grc::GrcError::Sqlx(e) => SignError::Sqlx(e),
+            other => SignError::Internal(other.to_string()),
+        })?;
+    Ok(After::default())
 }
 
 /// After a quote changes (a new revision, an answer, or deleted): its

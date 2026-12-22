@@ -23,7 +23,7 @@
     },
     "AgentGetEvidence": {
       "additionalProperties": false,
-      "description": "An organization's Huxley agent posture and what ran on its devices\n(`core.agent.get_evidence`), for GRC control tests and audits: the\nsigning root, the signed policy's rules, the organization's controls,\napprovers, devices, and runs by script with who approved them, over the\nlast `days` (default 30, at most 366). `org_id`: the run's organization\nor one below it (default: the run's). Output: the evidence.",
+      "description": "An organization's Huxley Agent posture and what ran on its devices\n(`core.agent.get_evidence`), for GRC control tests and audits: the\nsigning root, the signed policy's rules, the organization's controls,\napprovers, devices, and runs by script with who approved them, over the\nlast `days` (default 30, at most 366). `org_id`: the run's organization\nor one below it (default: the run's). Output: the evidence.",
       "properties": {
         "days": true,
         "org_id": true
@@ -32,7 +32,7 @@
     },
     "AgentGetInventory": {
       "additionalProperties": false,
-      "description": "A Huxley agent device's latest inventory (`core.agent.get_inventory`):\nhardware, OS, disks, network, software. Output: the inventory.",
+      "description": "A Huxley Agent device's latest inventory (`core.agent.get_inventory`):\nhardware, OS, disks, network, software. Output: the inventory.",
       "properties": {
         "device_id": true
       },
@@ -43,7 +43,7 @@
     },
     "AgentGetTask": {
       "additionalProperties": false,
-      "description": "A Huxley agent task (`core.agent.get_task`) in the run's organization or\nbelow: `{ id, deviceId, hostname, status, exitCode, stdout, stderr,\nreason, ... }`.",
+      "description": "A Huxley Agent task (`core.agent.get_task`) in the run's organization or\nbelow: `{ id, deviceId, hostname, status, exitCode, stdout, stderr,\nreason, ... }`.",
       "properties": {
         "task_id": true
       },
@@ -54,7 +54,7 @@
     },
     "AgentListDevices": {
       "additionalProperties": false,
-      "description": "Huxley agent devices (`core.agent.list_devices`) in the run's\norganization and below, optionally only those with a `status` (e.g.\n`active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.",
+      "description": "Huxley Agent devices (`core.agent.list_devices`) in the run's\norganization and below, optionally only those with a `status` (e.g.\n`active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.",
       "properties": {
         "os": true,
         "status": true
@@ -63,7 +63,7 @@
     },
     "AgentRunScript": {
       "additionalProperties": false,
-      "description": "Runs an approved library script on Huxley agent devices\n(`core.agent.run_script`, design §6.10.5.5): the script's published\nversion (or `version`), which needs enough approvals in the org root's\npolicy, on `devices` (a list of device IDs, at most 25 of one client),\nwith `parameters` checked against the approved schema. Each device\nchecks everything again before it runs anything. With `wait` (the\ndefault) the step waits for every device to finish, up to the step's\n`timeout` (default the task timeout plus how long an offline device may\nstill pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,\nexitCode, stdout, stderr, reason }], allSucceeded }`.",
+      "description": "Runs an approved library script on Huxley Agent devices\n(`core.agent.run_script`, design §6.10.5.5): the script's published\nversion (or `version`), which needs enough approvals in the org root's\npolicy, on `devices` (a list of device IDs, at most 25 of one client),\nwith `parameters` checked against the approved schema and `secrets`\nfilled from vault items. Each device checks everything again before it\nruns anything. With `wait` (the\ndefault) the step waits for every device to finish, up to the step's\n`timeout` (default the task timeout plus how long an offline device may\nstill pick it up). Output: `{ tasks: [{ id, deviceId, hostname, status,\nexitCode, stdout, stderr, reason }], allSucceeded }`.",
       "properties": {
         "devices": true,
         "expires_in_minutes": {
@@ -72,6 +72,9 @@
         "parameters": true,
         "script": {
           "description": "The library script's key."
+        },
+        "secrets": {
+          "description": "The vault item that fills each of the script's secret slots:\n`{ slot: vault item id }`. Only the IDs pass through the workflow:\neach device gets the values sealed to its own key. Whoever the run\nacts as needs `vault:reveal` where each item is, and an item must\nbelong to each device's own client or the provider."
         },
         "timeout_secs": {
           "description": "Seconds each device lets the script run (default 300)."
@@ -1239,7 +1242,7 @@
           "description": "For a record report: the record (at the run's organization or below)."
         },
         "report": {
-          "description": "A report's key, or a record kind (`invoice`, `quote`,\n`purchase_order`, `business_review`, `ticket`) for its PDF."
+          "description": "A report's key, or a record kind (`invoice`, `quote`,\n`purchase_order`, `business_review`, `ticket`, `agreement`, `policy`)\nfor its PDF."
         },
         "subject": true,
         "to": true
@@ -1391,6 +1394,47 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "SignGet": {
+      "additionalProperties": false,
+      "description": "An envelope (`core.sign.get`) in the run's organization or below:\n`envelope_id`. Output: the envelope, with its `status` (`draft`,\n`sent`, `completed`, `declined`, `voided`, `expired`), recipients and\ntheir statuses, and `final_sha256` once sealed.",
+      "properties": {
+        "envelope_id": true
+      },
+      "required": [
+        "envelope_id"
+      ],
+      "type": "object"
+    },
+    "SignSend": {
+      "additionalProperties": false,
+      "description": "Sends a document for signature (`core.sign.send`), from a template or\nfrom a Huxley record.\n\n- From a template: `template_id`, the `org_id` it's for (default the\n  run's organization; it must be the run's organization or below), and\n  `roles`, a map of the template's role keys to who takes each:\n  `{ user_id }` (staff), `{ contact_id }`, or `{ name, email }`.\n- From a record: `source`, `{ quote: <id> }` (a sent quote),\n  `{ agreement: <id> }` or `{ policy: <id> }` (its published version),\n  at the run's organization or below. Its PDF is sent with a signature\n  page, one block per signer. `recipients` lists who signs, in order:\n  `{ user_id }`, `{ contact_id }` or `{ name, email }`, each with an\n  optional `step` (default 1) and `cc: true` for a copy only. A quote's\n  contact signs it when no one's listed. Signing a quote accepts it;\n  signing a policy records each contact's and staff member's attestation.\n\nOptionally a `title`, a `message`, `require_code` (true or false),\n`expires_in_days`, and `send` (default true; false leaves a draft).\nOutput: the envelope (`id`, `status`, `recipients`...). Then\n`envelope.completed` and the other `envelope.*` events follow it.",
+      "properties": {
+        "expires_in_days": true,
+        "message": true,
+        "org_id": true,
+        "recipients": true,
+        "require_code": true,
+        "roles": true,
+        "send": true,
+        "source": true,
+        "template_id": true,
+        "title": true
+      },
+      "type": "object"
+    },
+    "SignVoid": {
+      "additionalProperties": false,
+      "description": "Voids an envelope out for signature (`core.sign.void`): `envelope_id`\nand a `reason` (signers still due to sign are told it). Output: the\nenvelope.",
+      "properties": {
+        "envelope_id": true,
+        "reason": true
+      },
+      "required": [
+        "envelope_id",
+        "reason"
+      ],
       "type": "object"
     },
     "Spec": {
@@ -6332,6 +6376,207 @@
         },
         {
           "additionalProperties": false,
+          "description": "Send a document for signature from a template (the `signing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sign.send",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SignSend"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Void an envelope that's out for signature (the `signing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sign.void",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SignVoid"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An envelope's status and recipients (the `signing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sign.get",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SignGet"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Gather a scope's discovery for drafting (the `sales` module).",
           "properties": {
             "continue_on_error": {
@@ -7014,7 +7259,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Run an approved script on Huxley agent devices.",
+          "description": "Run an approved script on Huxley Agent devices.",
           "properties": {
             "continue_on_error": {
               "description": "Record the error as the step's output and carry on.",
@@ -7081,7 +7326,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A Huxley agent task: its status and output.",
+          "description": "A Huxley Agent task: its status and output.",
           "properties": {
             "continue_on_error": {
               "description": "Record the error as the step's output and carry on.",
@@ -7148,7 +7393,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Huxley agent devices in the run's organization and below.",
+          "description": "Huxley Agent devices in the run's organization and below.",
           "properties": {
             "continue_on_error": {
               "description": "Record the error as the step's output and carry on.",
@@ -7215,7 +7460,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A Huxley agent device's latest inventory.",
+          "description": "A Huxley Agent device's latest inventory.",
           "properties": {
             "continue_on_error": {
               "description": "Record the error as the step's output and carry on.",
@@ -7282,7 +7527,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "An organization's Huxley agent posture and runs, as evidence.",
+          "description": "An organization's Huxley Agent posture and runs, as evidence.",
           "properties": {
             "continue_on_error": {
               "description": "Record the error as the step's output and carry on.",

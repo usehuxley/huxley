@@ -52,7 +52,7 @@ Files go in storage under `signing/{envelope_id}/…` and `signing/templates/{te
 
 A worker sweeper (every minute, `huxley_sign::run_sweeper`) sends due reminders, expires envelopes, and retries sealing that failed.
 
-**Notifications.** Two new kinds: `envelope.to_sign` (in the app, for staff whose turn it is; the email is the signing invitation itself) and `envelope.finished` (in the app and by email, for the sender: completed and sealed, declined or expired).
+**Notifications.** Two new kinds: `envelope.to_sign` (in the app, for staff whose turn it is; the email is the signing invitation itself) and `envelope.finished` (in the app and by email, for the sender: completed and sealed, declined or expired). An envelope with no sender (a client accepting a quote in the portal, or a workflow sending a quote) tells the quote's owner instead, else the client's account managers (the account team's Account Manager role at the envelope's organization or the nearest above it), else its administrators (sc-223).
 
 ### Signers
 
@@ -110,14 +110,14 @@ A template is a document with **roles** (e.g. "Client", "Account Manager"; each 
 
 - **Quotes:** **Send for Signature** on a sent quote makes an envelope from the quote's PDF (the revision sent, as the portal shows it), with a **signature page** appended by Huxley (one block per signer: signature, name, date fields at known places), signer = the quote's contact by default. And Settings → Sales gets **Require a Signature to Accept Quotes**: then the portal's **Accept** (after choosing options) creates an envelope for that revision with the contact as signer and opens the signing page; on completion the quote is accepted exactly as today (`quotes::decide`, which wins the opportunity), with the options chosen and the signer's name, and `sales_quote_signatures` points at the envelope. Declining the envelope leaves the quote **Sent** (the contact can still decline the quote itself). If the quote changes (new revision) the envelope is voided.
 - **Agreements** get a PDF (a new built-in report kind, `agreement`: terms, recurring charges, dates) and **Send for Signature** the same way; the agreement page lists its envelopes and signed copies.
-- **Policies** (GRC) get a PDF of the published version and **Send for Signature**; when a signer of a policy envelope has a pending attestation for that version, signing records the attestation (`attested_via = 'signature'`).
+- **Policies** (GRC) get a PDF of the published version (a built-in report kind, `policy`) and **Send for Signature**, to the same people **Ask Them to Read It** names (one signature block each, all in step 1, at most 100). When the envelope completes, every signer who is a contact or staff user has read that version: a pending attestation is completed, or one is added, with `attested_via = 'signature'` and `envelope_id`; ones already read are left alone (sc-223).
 
 The engine raises the events below for all of them; anything further (mark an agreement active, start onboarding) is a workflow.
 
 ### Workflows
 
 - **Events** (outbox, usable as event triggers): `envelope.sent`, `envelope.viewed`, `envelope.signed` (one signer), `envelope.completed` (sealed, with the final PDF's SHA-256), `envelope.declined`, `envelope.voided`, `envelope.expired`. Payload: envelope id, title, organization, source kind and id, template id, and for signer events the recipient (name, email, kind, step).
-- **Steps:** `core.sign.send` (from a template with roles filled, or from a quote, agreement or policy, with recipients, message, options; returns the envelope id; the run's organization bounds the envelope's organization like other steps), `core.sign.void` (envelope id, reason), and `core.sign.get` (status and recipients, for waiting loops). They check the module is on at the organization.
+- **Steps:** `core.sign.send` (from a template with roles filled, or from a `source` (`{ quote | agreement | policy: id }`, at the run's organization or below, as `POST /sign/from-*` makes them) with `recipients`, message, options; returns the envelope id; the run's organization bounds the envelope's organization like other steps), `core.sign.void` (envelope id, reason), and `core.sign.get` (status and recipients, for waiting loops). They check the module is on at the organization.
 
 ### API
 

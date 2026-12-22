@@ -344,7 +344,8 @@ export const RECORDS = [
 		value: 'agreement',
 		label: 'Agreement',
 		lists: ['record.facts', 'record.lines', 'record.rates']
-	}
+	},
+	{ value: 'policy', label: 'Policy', lists: ['record.facts', 'record.paragraphs'] }
 ] as const;
 
 export const RECORD_OPTIONS = [

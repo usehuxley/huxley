@@ -120,16 +120,13 @@ async fn expire(s: &Sweeper) -> SignResult<()> {
         ));
         let env = envelopes::get(&mut tx, id).await?;
         envelopes::emit(&mut tx, &env, "envelope.expired", None, None).await?;
-        if let Some(sender) = env.created_by {
-            crate::signer::notify_sender(
-                &mut tx,
-                &env,
-                sender,
-                &format!("Expired: {}", env.title),
-                "It expired before everyone signed it. Make a copy to send it again.",
-            )
-            .await?;
-        }
+        crate::signer::notify_senders(
+            &mut tx,
+            &env,
+            &format!("Expired: {}", env.title),
+            "It expired before everyone signed it. Make a copy to send it again.",
+        )
+        .await?;
     }
     tx.commit().await?;
     send(&s.mailer, mail);

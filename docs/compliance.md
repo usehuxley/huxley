@@ -202,6 +202,8 @@ The contact sees it under **Compliance** in the portal, in **Risks for You to De
 
 **Who's read it.** Under **Who's Read It**, tick **Everyone at** the organization **with portal access** or chosen contacts, and any **Staff teams** (everyone active in them) or **Staff** (including **Me**), and click **Ask Them to Read It**. Staff find it under **Advisory → Policies to Read**. The list shows who has read it and who hasn't (**Not yet**).
 
+**Have it signed.** With the **Document Signing** module on, **Send for Signature** next to **Ask Them to Read It** sends the same people the policy as a PDF to sign instead. When they've all signed, each shows as **Signed** with a link to the signed copy. See [Document signing](signing.md#policies). The **PDF** button at the top downloads the policy's published version.
+
 Also on the policy: its **Category**, **Owner** and **Review every (days)** (a year by default), the **Controls it supports**, **Mark Reviewed** to set its next review, and **Retire** to stop using it.
 
 ## Answer a security questionnaire
@@ -341,7 +343,7 @@ A version can have up to 5,000 requirements, nested up to 8 deep. Packs can carr
 - Evidence: `evidence.added`, `evidence.expiring`, `evidence.requested`, `evidence.submitted`, `control.failed`.
 - Assessments: `assessment.completed`, `finding.created`, `finding.resolved`.
 - Risks: `risk.created`, `risk.score_changed`, `risk.review_due`, `risk.accepted`, `risk_acceptance.requested`, `risk_acceptance.declined`, `risk_acceptance.expiring`, `risk_acceptance.expired`.
-- Policies: `policy.published`, `policy.attestation_requested` (with the contacts and staff asked), `policy.attested`, `policy.review_due`.
+- Policies: `policy.published`, `policy.attestation_requested` (with the contacts and staff asked), `policy.attested` (with `via: signature` and the `envelopeId` when it was signed as a document), `policy.review_due`.
 - Vendors: `vendor.review_due`, `vendor_document.expiring`.
 
 Every change is audited.

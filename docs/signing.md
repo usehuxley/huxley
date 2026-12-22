@@ -33,6 +33,8 @@ An envelope is **Draft** until it's sent, then **Out for signature**, and finall
 5. Under **Fields**, choose a signer and a kind of field, then click the page where it goes. Drag a field to move it and drag its corner to resize it. Select a field to change its signer, its **Label** or whether it's **Required**, or to **Remove Field** (or press Delete). Click **Save Fields**.
 6. Click **Send for Signature**, then **Send**.
 
+When an envelope ends (signed and sealed, declined or expired), whoever sent it gets a notification. An envelope a client started from the portal, by accepting a quote, has no sender: the notification goes to the quote's owner, or if it has none, to the client's account managers (the **Account Manager** role on the account team), or if it has none, to the client's administrators.
+
 Once it's sent, the envelope page shows each signer's status, when they signed and how they were verified, and the **Audit Trail**. **Chain Intact** means every event in the trail still links to the one before it. From here you can:
 
 - **Remind** signers who haven't signed yet. Anyone emailed in the last hour is skipped.
@@ -69,6 +71,14 @@ If the quote changes before it's signed (saved as a new revision, or accepted or
 On a client's **Agreements** tab, **Send for Signature** next to an agreement opens a draft envelope with the agreement's PDF (its term, renewal, what it covers, recurring charges, rates and notes) and a signature page with two blocks, one for each side. Add the signers in **Recipients**, place their fields on the blocks, and send it. You need the **Contracts** module and permission to read agreements there.
 
 The PDF uses the built-in **Agreement** report. To change its layout, duplicate it in **Reports** and make your copy the default for agreements (see [Reports](reports.md)).
+
+## Policies
+
+A published policy can be signed as a document, instead of (or as well as) being marked read. On the policy's page (**Compliance → Policies**), under **Who's Read It**, choose the people as you would to ask them to read it (contacts at the client, staff teams, staff), then click **Send for Signature**. A draft envelope opens with the policy's published version as a PDF and a signature page with a block for each of them, all signing in step 1. Check it and send it.
+
+When everyone has signed, each signer who is a contact or a member of staff counts as having read that version: **Who's Read It** shows them as **Signed**, with a link to the **Signed copy**. People who had already read it stay as they were. You need the **Compliance** module, permission to ask people to read policies (`grc:assess`) and **send for signature** there. An envelope can go to at most 100 people.
+
+The policy's **PDF** button downloads the same PDF. It uses the built-in **Policy** report, which you can duplicate and change like any other.
 
 ## Settings
 
@@ -119,8 +129,8 @@ Uploads can be up to 25 MB and 200 pages. Encrypted PDFs and XFA forms are refus
 
 Envelopes raise `envelope.sent`, `envelope.viewed`, `envelope.signed`, `envelope.completed`, `envelope.declined`, `envelope.voided` and `envelope.expired`, which workflows can start on. Their payload has the envelope's id, title, status, source, organization and, for signer events, the recipient.
 
-Workflows can also send templates for signature with **Send for signature** (`core.sign.send`), stop an envelope with **Void an envelope** (`core.sign.void`), and read one with **Get an envelope** (`core.sign.get`). See [Workflows](workflows.md). For example, a workflow started by `envelope.completed` can check `sourceKind` and `templateId` and mark an onboarding ticket done.
+Workflows can also send documents for signature with **Send for signature** (`core.sign.send`): a template with its roles filled, or a quote, agreement or policy (`source: { quote: <id> }`, `{ agreement: <id> }` or `{ policy: <id> }`) at the run's organization or below, sent as its PDF with a signature block for each of its `recipients`. They can also stop an envelope with **Void an envelope** (`core.sign.void`), and read one with **Get an envelope** (`core.sign.get`). See [Workflows](workflows.md). For example, a workflow started by `envelope.completed` can check `sourceKind` and `templateId` and mark an onboarding ticket done.
 
 ### API
 
-Staff routes are under `/api/v1/sign`: envelopes, recipients, fields, sending, templates and settings. The signing link's routes are under `/api/portal/v1/sign/{token}`, and Verify is `POST /api/portal/v1/sign/verify`. `POST /api/v1/sign/from-quote/{id}` and `POST /api/v1/sign/from-agreement/{id}` start an envelope for a quote or an agreement; in the portal, `GET /api/portal/v1/quotes/{id}/signing` says whether accepting means signing and `POST /api/portal/v1/quotes/{id}/sign` opens it for signing. See the [API reference](https://docs.usehuxley.io/api/reference/).
+Staff routes are under `/api/v1/sign`: envelopes, recipients, fields, sending, templates and settings. The signing link's routes are under `/api/portal/v1/sign/{token}`, and Verify is `POST /api/portal/v1/sign/verify`. `POST /api/v1/sign/from-quote/{id}`, `POST /api/v1/sign/from-agreement/{id}` and `POST /api/v1/sign/from-policy/{id}` (with the people to sign it) start an envelope for a quote, an agreement or a policy; `GET /api/v1/grc/policies/{id}/pdf` downloads a policy's PDF; in the portal, `GET /api/portal/v1/quotes/{id}/signing` says whether accepting means signing and `POST /api/portal/v1/quotes/{id}/sign` opens it for signing. See the [API reference](https://docs.usehuxley.io/api/reference/).

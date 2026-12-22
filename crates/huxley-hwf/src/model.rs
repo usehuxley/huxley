@@ -2258,7 +2258,8 @@ pub struct ReportSend {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dashboard_id: Option<Value>,
     /// A report's key, or a record kind (`invoice`, `quote`,
-    /// `purchase_order`, `business_review`, `ticket`, `agreement`) for its PDF.
+    /// `purchase_order`, `business_review`, `ticket`, `agreement`, `policy`)
+    /// for its PDF.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<Value>,
     /// For a record report: the record (at the run's organization or below).
@@ -2540,22 +2541,39 @@ pub struct AdvisoryRecordCheck {
 #[serde(deny_unknown_fields)]
 pub struct AdvisoryReviewsDue {}
 
-/// Sends a document for signature (`core.sign.send`) from a template:
-/// `template_id`, the `org_id` it's for (default the run's organization;
-/// it must be the run's organization or below), and `roles`, a map of the
-/// template's role keys to who takes each: `{ user_id }` (staff),
-/// `{ contact_id }`, or `{ name, email }`. Optionally a `title`, a
-/// `message`, `require_code` (true or false), `expires_in_days`, and
-/// `send` (default true; false leaves a draft). Output: the envelope
-/// (`id`, `status`, `recipients`...). Then `envelope.completed` and the
-/// other `envelope.*` events follow it.
+/// Sends a document for signature (`core.sign.send`), from a template or
+/// from a Huxley record.
+///
+/// - From a template: `template_id`, the `org_id` it's for (default the
+///   run's organization; it must be the run's organization or below), and
+///   `roles`, a map of the template's role keys to who takes each:
+///   `{ user_id }` (staff), `{ contact_id }`, or `{ name, email }`.
+/// - From a record: `source`, `{ quote: <id> }` (a sent quote),
+///   `{ agreement: <id> }` or `{ policy: <id> }` (its published version),
+///   at the run's organization or below. Its PDF is sent with a signature
+///   page, one block per signer. `recipients` lists who signs, in order:
+///   `{ user_id }`, `{ contact_id }` or `{ name, email }`, each with an
+///   optional `step` (default 1) and `cc: true` for a copy only. A quote's
+///   contact signs it when no one's listed. Signing a quote accepts it;
+///   signing a policy records each contact's and staff member's attestation.
+///
+/// Optionally a `title`, a `message`, `require_code` (true or false),
+/// `expires_in_days`, and `send` (default true; false leaves a draft).
+/// Output: the envelope (`id`, `status`, `recipients`...). Then
+/// `envelope.completed` and the other `envelope.*` events follow it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SignSend {
-    pub template_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_id: Option<Value>,
-    pub roles: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roles: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipients: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -32,11 +32,12 @@ async fn harness() -> Option<Harness> {
     let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
     let (mailer, outbox) = huxley_email::Mailer::memory();
     let engine = Engine::new(pools.app.clone(), crypto)
+        .with_storage(huxley_storage::Storage::memory())
         .with_mailer(mailer)
         .with_portal_url(Some("https://portal.example.com".into()));
     let ctx = RequestContext::system(Via::System);
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    for module in ["crm", "portal", "signing"] {
+    for module in ["crm", "portal", "signing", "contracts", "sales"] {
         huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
             .await
             .unwrap();
@@ -270,4 +271,132 @@ async fn workflows_send_read_and_void_envelopes() {
         .await;
     assert_eq!(status, RunStatus::Failed);
     assert_eq!(error.unwrap()["kind"], "input");
+}
+
+impl Harness {
+    /// A sent quote at `org`, with no contact.
+    async fn sent_quote(&self, org: Uuid) -> Uuid {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let input = serde_json::from_value(json!({
+            "title": "Laptops",
+            "lines": [{ "name": "Laptop", "quantity": 2, "unitCost": "800", "unitPrice": "1000" }]
+        }))
+        .unwrap();
+        let q = huxley_sales::quotes::create(&mut tx, &ctx, org, &input)
+            .await
+            .unwrap();
+        huxley_sales::quotes::send(&mut tx, &ctx, q.id, q.version, true)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        q.id
+    }
+
+    async fn agreement(&self, org: Uuid) -> Uuid {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let input = serde_json::from_value(json!({
+            "name": "Managed services 2027", "kind": "managed", "status": "draft",
+            "startsOn": "2027-01-01", "monthlyMinutes": 600
+        }))
+        .unwrap();
+        let a = huxley_contracts::agreements::create(&mut tx, &ctx, org, &input)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        a.id
+    }
+}
+
+/// `core.sign.send` with a `source`: a quote or agreement at the run's
+/// organization or below, sent as its PDF with a signature block for each
+/// signer; one elsewhere isn't found.
+#[tokio::test]
+async fn workflows_send_quotes_and_agreements() {
+    let Some(h) = harness().await else {
+        return;
+    };
+    let quote = h.sent_quote(h.client).await;
+    let agreement = h.agreement(h.client).await;
+    let (status, outputs, error) = h
+        .run(
+            h.provider,
+            &format!(
+                r#"  steps:
+    - id: quote
+      type: core.sign.send
+      with:
+        source: {{ quote: "{quote}" }}
+        recipients: [{{ name: Pat Client, email: pat@acme.example }}]
+        message: Please sign to go ahead.
+    - id: agreement
+      type: core.sign.send
+      with:
+        source: {{ agreement: "{agreement}" }}
+        recipients:
+          - {{ name: Pat Client, email: pat@acme.example }}
+          - {{ name: Sam Provider, email: sam@msp.example, step: 2 }}
+          - {{ name: Finance, email: finance@acme.example, cc: true }}
+        send: false
+  outputs:
+    quote: "{{{{ steps.quote.output.status }}}}"
+    quote_kind: "{{{{ steps.quote.output.sourceKind }}}}"
+    quote_fields: "{{{{ steps.quote.output.fields | length }}}}"
+    quote_message: "{{{{ steps.quote.output.message }}}}"
+    agreement: "{{{{ steps.agreement.output.status }}}}"
+    agreement_org: "{{{{ steps.agreement.output.orgId }}}}"
+    agreement_fields: "{{{{ steps.agreement.output.fields | length }}}}"
+    agreement_people: "{{{{ steps.agreement.output.recipients | length }}}}"
+"#
+            ),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let out = outputs.unwrap();
+    assert_eq!(out["quote"], "sent", "{out}");
+    assert_eq!(out["quote_kind"], "quote");
+    assert_eq!(out["quote_fields"].to_string().trim_matches('"'), "3");
+    assert_eq!(out["quote_message"], "Please sign to go ahead.");
+    assert_eq!(out["agreement"], "draft");
+    assert_eq!(out["agreement_org"], h.client.to_string());
+    // Two signers, a block each; the copy signs nothing.
+    assert_eq!(out["agreement_fields"].to_string().trim_matches('"'), "6");
+    assert_eq!(out["agreement_people"].to_string().trim_matches('"'), "3");
+
+    // A quote with no contact and no one named can't be sent; another
+    // provider's quote isn't there; a source and a template don't mix.
+    let elsewhere = h.sent_quote(h.other).await;
+    for (with, kind) in [
+        (format!(r#"{{ source: {{ quote: "{quote}" }} }}"#), "input"),
+        (
+            format!(
+                r#"{{ source: {{ quote: "{elsewhere}" }}, recipients: [{{ name: A, email: a@b.example }}] }}"#
+            ),
+            "not_found",
+        ),
+        (
+            format!(r#"{{ source: {{ quote: "{quote}" }}, template_id: "{quote}", roles: {{}} }}"#),
+            "input",
+        ),
+        (
+            format!(r#"{{ source: {{ invoice: "{quote}" }} }}"#),
+            "input",
+        ),
+    ] {
+        let (status, _, error) = h
+            .run(
+                h.client,
+                &format!(
+                    "  steps:\n    - id: send\n      type: core.sign.send\n      with: {with}\n"
+                ),
+            )
+            .await;
+        assert_eq!(status, RunStatus::Failed, "{with}");
+        assert_eq!(error.unwrap()["kind"], kind, "{with}");
+    }
 }

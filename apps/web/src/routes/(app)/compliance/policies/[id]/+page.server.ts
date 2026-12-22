@@ -1,4 +1,4 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { complianceAccess, failed } from '#lib/compliance/server.ts';
@@ -35,6 +35,10 @@ export const load: PageServerLoad = async (event) => {
 		teams: staff.teams,
 		canAssess,
 		canManage: user.grantedPermissions.includes('grc:manage'),
+		canSign:
+			canAssess &&
+			user.activeModules.includes('signing') &&
+			user.grantedPermissions.includes('sign:send'),
 		me: user.id
 	};
 };
@@ -54,6 +58,17 @@ const post = async (
 	if (!response.ok) return failed(response.status, problem, 'Could not do that.');
 	return { message: done };
 };
+
+/** Who the Ask form names. */
+const audience = (form: FormData) => ({
+	contactIds: form.getAll('contactIds').map(String),
+	allPortalContacts: form.get('allPortalContacts') === 'on',
+	userIds: [
+		...(form.get('askMe') === 'on' ? [formString(form, 'me')] : []),
+		...form.getAll('userIds').map(String)
+	],
+	teamIds: form.getAll('teamIds').map(String)
+});
 
 export const actions: Actions = {
 	draft: async (event) => {
@@ -93,17 +108,24 @@ export const actions: Actions = {
 			response
 		} = await api(event).POST('/api/v1/grc/policies/{id}/attestations', {
 			params: { path: { id: event.params.id } },
-			body: {
-				contactIds: form.getAll('contactIds').map(String),
-				allPortalContacts: form.get('allPortalContacts') === 'on',
-				userIds: [
-					...(form.get('askMe') === 'on' ? [formString(form, 'me')] : []),
-					...form.getAll('userIds').map(String)
-				],
-				teamIds: form.getAll('teamIds').map(String)
-			}
+			body: audience(form)
 		});
 		if (!data) return failed(response.status, problem, 'Could not ask them.');
 		return { message: `Asked ${data.asked} ${data.asked === 1 ? 'person' : 'people'}.` };
+	},
+	// The same people, asked to sign the policy as a document instead: a
+	// draft envelope opens to check and send.
+	sign: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/sign/from-policy/{id}', {
+			params: { path: { id: event.params.id } },
+			body: audience(form)
+		});
+		if (!data) return failed(response.status, problem, 'Could not start an envelope.');
+		redirect(303, `/signing/${data.id}`);
 	}
 };

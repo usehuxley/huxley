@@ -777,6 +777,7 @@ async fn load_record(
         }
         RecordKind::Ticket => crate::desk_routes::report_record(state, authed, id).await,
         RecordKind::Agreement => crate::agreement_routes::report_record(state, authed, id).await,
+        RecordKind::Policy => crate::grc_policy_routes::report_record(state, authed, id).await,
     }
 }
 

@@ -4213,7 +4213,8 @@ export interface ReportSend {
 	record_id?: unknown;
 	/**
 	 * A report's key, or a record kind (`invoice`, `quote`,
-	 * `purchase_order`, `business_review`, `ticket`, `agreement`) for its PDF.
+	 * `purchase_order`, `business_review`, `ticket`, `agreement`, `policy`)
+	 * for its PDF.
 	 */
 	report?: unknown;
 	subject?: unknown;
@@ -4494,15 +4495,26 @@ export interface SalesLogEmail {
 	email_id: unknown;
 }
 /**
- * Sends a document for signature (`core.sign.send`) from a template:
- * `template_id`, the `org_id` it's for (default the run's organization;
- * it must be the run's organization or below), and `roles`, a map of the
- * template's role keys to who takes each: `{ user_id }` (staff),
- * `{ contact_id }`, or `{ name, email }`. Optionally a `title`, a
- * `message`, `require_code` (true or false), `expires_in_days`, and
- * `send` (default true; false leaves a draft). Output: the envelope
- * (`id`, `status`, `recipients`...). Then `envelope.completed` and the
- * other `envelope.*` events follow it.
+ * Sends a document for signature (`core.sign.send`), from a template or
+ * from a Huxley record.
+ *
+ * - From a template: `template_id`, the `org_id` it's for (default the
+ *   run's organization; it must be the run's organization or below), and
+ *   `roles`, a map of the template's role keys to who takes each:
+ *   `{ user_id }` (staff), `{ contact_id }`, or `{ name, email }`.
+ * - From a record: `source`, `{ quote: <id> }` (a sent quote),
+ *   `{ agreement: <id> }` or `{ policy: <id> }` (its published version),
+ *   at the run's organization or below. Its PDF is sent with a signature
+ *   page, one block per signer. `recipients` lists who signs, in order:
+ *   `{ user_id }`, `{ contact_id }` or `{ name, email }`, each with an
+ *   optional `step` (default 1) and `cc: true` for a copy only. A quote's
+ *   contact signs it when no one's listed. Signing a quote accepts it;
+ *   signing a policy records each contact's and staff member's attestation.
+ *
+ * Optionally a `title`, a `message`, `require_code` (true or false),
+ * `expires_in_days`, and `send` (default true; false leaves a draft).
+ * Output: the envelope (`id`, `status`, `recipients`...). Then
+ * `envelope.completed` and the other `envelope.*` events follow it.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "SignSend".
@@ -4511,10 +4523,12 @@ export interface SignSend {
 	expires_in_days?: unknown;
 	message?: unknown;
 	org_id?: unknown;
+	recipients?: unknown;
 	require_code?: unknown;
-	roles: unknown;
+	roles?: unknown;
 	send?: unknown;
-	template_id: unknown;
+	source?: unknown;
+	template_id?: unknown;
 	title?: unknown;
 }
 /**

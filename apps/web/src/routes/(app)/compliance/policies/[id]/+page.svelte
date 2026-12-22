@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArticleBody, Badge, Button, Card, Field, Input, Select } from '@usehuxley/ui';
+	import { Download, FilePenLine } from '@lucide/svelte';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import type { PageProps } from './$types';
 
@@ -41,16 +42,24 @@
 				{#if p.status === 'retired'}<Badge>Retired</Badge>{/if}
 			</p>
 		</div>
-		{#if data.canAssess && p.status === 'published'}
-			<div class="ml-auto flex gap-2">
+		<div class="ml-auto flex gap-2">
+			{#if p.latestVersion > 0}
+				<Button
+					variant="secondary"
+					href="{resolve('/(app)/compliance/policies/[id]', { id: p.id })}/pdf"
+				>
+					<Download size={15} /> PDF
+				</Button>
+			{/if}
+			{#if data.canAssess && p.status === 'published'}
 				<form method="POST" action="?/review" use:enhance={toasted()}>
 					<Button type="submit">Mark Reviewed</Button>
 				</form>
 				<form method="POST" action="?/retire" use:enhance={toasted()}>
 					<Button type="submit" variant="ghost">Retire</Button>
 				</form>
-			</div>
-		{/if}
+			{/if}
+		</div>
 	</div>
 
 	{#if latest && latest.status !== 'published'}
@@ -120,7 +129,17 @@
 					{#each data.attestations as a (a.id)}
 						<li class="flex items-center gap-3 py-1.5 text-sm">
 							<span class="flex-1 text-fg">{a.who ?? 'Someone'}</span>
-							{#if a.attestedAt}
+							{#if a.attestedAt && a.attestedVia === 'signature'}
+								{#if a.envelopeId}
+									<a
+										href={resolve('/(app)/signing/[id]', { id: a.envelopeId })}
+										class="text-xs text-fg-muted hover:text-fg"
+									>
+										Signed copy
+									</a>
+								{/if}
+								<Badge tone="success">Signed {new Date(a.attestedAt).toLocaleDateString()}</Badge>
+							{:else if a.attestedAt}
 								<Badge tone="success">Read {new Date(a.attestedAt).toLocaleDateString()}</Badge>
 							{:else}
 								<Badge>Not yet</Badge>
@@ -181,7 +200,20 @@
 							{/each}
 						</div>
 					</fieldset>
-					<div><Button type="submit">Ask Them to Read It</Button></div>
+					<div class="flex flex-wrap gap-2">
+						<Button type="submit">Ask Them to Read It</Button>
+						{#if data.canSign}
+							<Button type="submit" variant="secondary" formaction="?/sign">
+								<FilePenLine size={15} /> Send for Signature
+							</Button>
+						{/if}
+					</div>
+					{#if data.canSign}
+						<p class="text-xs text-fg-muted">
+							Send for Signature opens a draft with the policy as a PDF and a place for each of them
+							to sign. When everyone has signed, each counts as having read it.
+						</p>
+					{/if}
 				</form>
 			{/if}
 		</Card>

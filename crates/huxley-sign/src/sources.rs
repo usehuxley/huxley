@@ -2,17 +2,26 @@
 //! agreement or policy rendered as a PDF, with a signature page added
 //! where each signer's signature, name and date go.
 
+use bytes::Bytes;
+use huxley_core::RequestContext;
 use huxley_pdf_fonts::Font;
 use huxley_reports::pdf::{self as rpdf, Op, Rgb, Stroke};
+use serde_json::Value as Json;
+use sqlx::PgConnection;
+use uuid::Uuid;
 
-use crate::envelopes::FieldKind;
+use crate::envelopes::{
+    self, Document, Envelope, FieldInput, FieldKind, NewEnvelope, RecipientInput, Role, Source,
+};
 use crate::pdf::{self, PdfError};
+use crate::{SignError, SignResult};
 
 /// A4, in points.
 const WIDTH: f64 = 595.28;
 const HEIGHT: f64 = 841.89;
-const MARGIN: f64 = 56.0;
-const TOP: f64 = 150.0;
+/// As Huxley's reports (40 pt), so the page lines up with the document's.
+const MARGIN: f64 = 40.0;
+const TOP: f64 = 132.0;
 /// Each signer's block, top to top.
 const BLOCK: f64 = 160.0;
 const PER_PAGE: usize = 4;
@@ -67,13 +76,37 @@ pub fn signature_pages(title: &str, signers: usize) -> (Vec<u8>, Vec<PageField>)
             color: MUTED,
             text: huxley_pdf_fonts::fit(Font::SANS, 10.0, line_width, title),
         });
+        if pages > 1 {
+            let text = format!("Signatures {} of {pages}", p + 1);
+            ops.push(Op::Text {
+                x: WIDTH - MARGIN - huxley_pdf_fonts::width(Font::SANS, 8.0, &text),
+                y: HEIGHT - 28.0,
+                font: Font::SANS,
+                size: 8.0,
+                color: MUTED,
+                text,
+            });
+        }
         for (slot, i) in (p * PER_PAGE..signers.min((p + 1) * PER_PAGE)).enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let top = TOP + slot as f64 * BLOCK;
-            // Signature (wide) and date, each over a rule with a caption.
-            let sig = (MARGIN, top + 14.0, 300.0, 56.0);
-            let date = (MARGIN + 330.0, top + 46.0, line_width - 330.0, 24.0);
-            let printed = (MARGIN, top + 96.0, 300.0, 24.0);
+            // With more than one signer, each block is numbered: the
+            // sender gives block n to signer n.
+            if signers > 1 {
+                ops.push(Op::Text {
+                    x: MARGIN,
+                    y: top + 4.0,
+                    font: Font::SANS.bold(true),
+                    size: 9.0,
+                    color: TEXT,
+                    text: format!("Signer {}", i + 1),
+                });
+            }
+            // Signature (wide) and date, each over a rule with a caption,
+            // and the printed name below.
+            let sig = (MARGIN, top + 16.0, 320.0, 56.0);
+            let date = (MARGIN + 350.0, top + 48.0, line_width - 350.0, 24.0);
+            let printed = (MARGIN, top + 100.0, 320.0, 24.0);
             for (x, y, w, h, caption) in [
                 (sig.0, sig.1, sig.2, sig.3, "Signature"),
                 (date.0, date.1, date.2, date.3, "Date"),
@@ -136,6 +169,119 @@ pub fn with_signature_pages(
     Ok((out, fields))
 }
 
+/// A PDF made by Huxley (a quote, agreement or policy), to send with a
+/// signature page added.
+#[derive(Debug, Clone)]
+pub struct Generated {
+    pub org_id: Uuid,
+    pub title: String,
+    pub source: Source,
+    pub source_id: Uuid,
+    pub source_revision: Option<i32>,
+    pub source_data: Json,
+    pub file_name: String,
+    pub pdf: Vec<u8>,
+    /// Its signers, in order; their fields go on the signature page.
+    pub signers: Vec<RecipientInput>,
+    /// Signature blocks on the signature page (at least one; more than
+    /// the signers leaves blocks for signers added later).
+    pub blocks: usize,
+}
+
+/// The document, with its signature pages, stored (Huxley made it, so
+/// there's nothing to scan), and where each block's fields are.
+///
+/// # Errors
+/// The PDF couldn't be read or rewritten, or storage failed.
+pub async fn store(
+    storage: &huxley_storage::Storage,
+    g: &Generated,
+) -> SignResult<(Document, Vec<PageField>)> {
+    let blocks = g.blocks.max(g.signers.len()).max(1);
+    let pdf = g.pdf.clone();
+    let title = g.title.clone();
+    let ((bytes, placed), inspected) = tokio::task::spawn_blocking(move || {
+        let out = with_signature_pages(&pdf, &title, blocks)?;
+        let inspected = pdf::inspect(&out.0)?;
+        Ok::<_, PdfError>((out, inspected))
+    })
+    .await
+    .map_err(|e| SignError::Internal(e.to_string()))??;
+    let key = format!("signing/documents/{}.pdf", huxley_core::new_id());
+    let sha256 = crate::sha256_hex(&bytes);
+    storage.put(&key, Bytes::from(bytes)).await?;
+    Ok((
+        Document {
+            name: g.file_name.clone(),
+            key,
+            sha256,
+            pages: inspected.pages,
+            signed: false,
+        },
+        placed,
+    ))
+}
+
+/// A draft from a generated document: its signers, and their fields on
+/// the signature page (signer `n` gets block `n`).
+///
+/// # Errors
+/// Invalid signers, or database errors.
+pub async fn draft(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    g: Generated,
+    document: Document,
+    fields: &[PageField],
+) -> SignResult<Envelope> {
+    let env = envelopes::create(
+        conn,
+        ctx,
+        NewEnvelope {
+            org_id: g.org_id,
+            title: g.title,
+            message: String::new(),
+            source: g.source,
+            source_id: Some(g.source_id),
+            source_revision: g.source_revision,
+            source_data: g.source_data,
+            template_id: None,
+            document,
+            require_code: None,
+            reminder_days: None,
+            expires_at: None,
+        },
+    )
+    .await?;
+    if g.signers.is_empty() {
+        return Ok(env);
+    }
+    let env = envelopes::set_recipients(conn, env.id, &g.signers).await?;
+    let signers: Vec<Uuid> = env
+        .recipients
+        .iter()
+        .filter(|r| r.role == Role::Signer)
+        .map(|r| r.id)
+        .collect();
+    let placed: Vec<FieldInput> = fields
+        .iter()
+        .filter_map(|f| {
+            signers.get(f.signer).map(|r| FieldInput {
+                recipient_id: *r,
+                kind: f.kind,
+                page: i32::try_from(f.page).unwrap_or(i32::MAX),
+                x: f.x,
+                y: f.y,
+                width: f.width,
+                height: f.height,
+                required: true,
+                label: String::new(),
+            })
+        })
+        .collect();
+    envelopes::set_fields(conn, env.id, &placed).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,5 +308,90 @@ mod tests {
             .find(|f| f.signer == 0 && f.kind == FieldKind::Signature)
             .unwrap();
         assert_eq!(first.page, 2);
+    }
+
+    /// To look at signature pages: put `quote.pdf`, `agreement.pdf` (e.g.
+    /// from `HUXLEY_REPORT_SAMPLES`) and a `signature.png` in a folder and
+    /// run `HUXLEY_SIGN_SAMPLES=<dir> cargo test -p huxley-sign samples`.
+    /// Each gets its signature page, blank and as signed.
+    #[test]
+    fn samples() {
+        use crate::envelopes::Field;
+        let Ok(dir) = std::env::var("HUXLEY_SIGN_SAMPLES") else {
+            return;
+        };
+        let png = std::fs::read(format!("{dir}/signature.png")).unwrap();
+        for (name, title, people) in [
+            (
+                "quote",
+                "Quote 1042: Laptops for the new office",
+                vec!["Ada Lovelace"],
+            ),
+            (
+                "agreement",
+                "Managed services 2027",
+                vec!["Ada Lovelace", "Grace Hopper"],
+            ),
+            (
+                "policy",
+                "Acceptable use (version 3)",
+                vec![
+                    "Ada Lovelace",
+                    "Grace Hopper",
+                    "Alan Turing",
+                    "Edsger Dijkstra",
+                    "Barbara Liskov",
+                ],
+            ),
+        ] {
+            let signers = people.len();
+            let Ok(original) = std::fs::read(format!("{dir}/{name}.pdf")) else {
+                continue;
+            };
+            let (out, fields) = with_signature_pages(&original, title, signers).unwrap();
+            std::fs::write(format!("{dir}/{name}-to-sign.pdf"), &out).unwrap();
+            let pages = crate::pdf::inspect(&out).unwrap().pages;
+            let ids: Vec<uuid::Uuid> = (0..signers).map(|_| uuid::Uuid::now_v7()).collect();
+            let images: crate::finalize::Adopted = ids
+                .iter()
+                .map(|id| (*id, (Some(png.clone()), None)))
+                .collect();
+            let filled: Vec<Field> = fields
+                .iter()
+                .map(|f| Field {
+                    id: uuid::Uuid::now_v7(),
+                    recipient_id: ids[f.signer],
+                    kind: f.kind,
+                    page: i32::try_from(f.page).unwrap(),
+                    x: f.x,
+                    y: f.y,
+                    width: f.width,
+                    height: f.height,
+                    required: true,
+                    label: String::new(),
+                    value: Some(match f.kind {
+                        FieldKind::Date => "December 21, 2026".into(),
+                        FieldKind::Name => people[f.signer].into(),
+                        _ => "signed".into(),
+                    }),
+                    filled_at: None,
+                })
+                .collect();
+            let mut overlays = Vec::new();
+            for (i, size) in pages.iter().enumerate() {
+                let on: Vec<&Field> = filled
+                    .iter()
+                    .filter(|f| usize::try_from(f.page).unwrap() == i + 1)
+                    .collect();
+                if !on.is_empty() {
+                    overlays.push(crate::pdf::Overlay {
+                        page: i + 1,
+                        pdf: crate::finalize::overlay(*size, &on, &images),
+                    });
+                }
+            }
+            let signed = crate::pdf::compose(&out, &overlays, &[]).unwrap();
+            std::fs::write(format!("{dir}/{name}-signed.pdf"), signed).unwrap();
+        }
     }
 }
