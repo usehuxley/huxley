@@ -1,6 +1,6 @@
 //! The `ImmyBot` pack against a mock `ImmyBot` and a mock Entra token endpoint
 //! on localhost: client-credentials sign-in with the instance's own scope,
-//! syncing computers page by page into assets of the matching client, and
+//! syncing computers page by page (`each_page`) into assets of the matching client, and
 //! running maintenance whose outcome is added to a ticket.
 
 use std::collections::HashMap;
@@ -23,6 +23,7 @@ const SPEC: &str = include_str!("../../../packs/immybot/integrations/immybot.yam
 const SYNC: &str = include_str!("../../../packs/immybot/workflows/immybot-sync-computers.yaml");
 const RUN: &str = include_str!("../../../packs/immybot/workflows/immybot-run-maintenance.yaml");
 const DATASET: &str = include_str!("../../../packs/immybot/datasets/immybot-computers.json");
+const OVERLAY: &str = include_str!("../../../packs/immybot/integrations/immybot.overlay.json");
 
 #[derive(Default)]
 struct Mock {
@@ -151,6 +152,17 @@ async fn harness() -> Option<(huxley_db::testing::IsolatedDb, Harness)> {
     let integration = store::create(&mut tx, &ctx, root, Some("immybot"), &spec)
         .await
         .unwrap();
+    // The pack's paging, two computers a page so the sync takes two.
+    let mut overlay: Json = serde_json::from_str(OVERLAY).unwrap();
+    overlay["actions"]["listComputers"]["pagination"]["page_size"] = json!(2);
+    store::set_overlay(
+        &mut tx,
+        &ctx,
+        integration.summary.id,
+        serde_json::from_value(overlay).unwrap(),
+    )
+    .await
+    .unwrap();
     // Committed first: sealing the secret audits on its own connection.
     tx.commit().await.unwrap();
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
@@ -304,7 +316,7 @@ async fn computers_sync_into_assets_of_their_clients() {
         .unwrap();
     tx.commit().await.unwrap();
 
-    let (status, outputs, error) = h.run(SYNC, json!({ "pagesize": 2 })).await;
+    let (status, outputs, error) = h.run(SYNC, json!({})).await;
     assert_eq!(status, RunStatus::Succeeded, "{error:?}");
     let outputs = outputs.unwrap();
     assert_eq!(outputs["computers"], 3);

@@ -9,7 +9,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 type Criticality = components['schemas']['GrcVendorCriticality'];
 const CRITICALITY: Criticality[] = ['low', 'medium', 'high', 'critical'];
-const TABS = ['overview', 'orders', 'clients', 'risk'];
+const TABS = ['overview', 'orders', 'products', 'clients', 'risk'];
 
 export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
@@ -19,9 +19,12 @@ export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
 	const vendor = await client.GET('/api/v1/vendors/{id}', { params: { path: { id } } });
 	if (!vendor.data) error(vendor.response.status === 404 ? 404 : 503, 'No such vendor.');
-	const [orders, clients, assessments, orgs, currency] = await Promise.all([
+	const [orders, products, clients, assessments, orgs, currency] = await Promise.all([
 		access.seeOrders
 			? client.GET('/api/v1/purchase-orders', { params: { query: { vendorId: id } } })
+			: null,
+		access.seeProducts
+			? client.GET('/api/v1/catalog/products', { params: { query: { vendorId: id } } })
 			: null,
 		client.GET('/api/v1/vendors/{id}/clients', { params: { path: { id } } }),
 		access.seeRisk
@@ -47,9 +50,23 @@ export const load: PageServerLoad = async (event) => {
 	const using = new Set((clients.data ?? []).map((c) => c.orgId));
 	const all = orgs.data ?? [];
 	const tab = params.get('tab') ?? 'overview';
+	const orgName = new Map(all.map((o) => [o.id, o.name]));
 	return {
 		vendor: vendor.data,
 		orders: orders?.data ?? [],
+		// Catalog products bought from it, that you can see: whose they are
+		// unless they're the vendor's provider's own.
+		products: (products?.data ?? []).map((p) => ({
+			id: p.id,
+			sku: p.sku,
+			name: p.name,
+			kind: p.kind,
+			active: p.active,
+			currency: p.currency,
+			cost: p.cost ?? null,
+			price: p.price ?? null,
+			org: p.orgId === vendor.data.orgId ? null : (orgName.get(p.orgId) ?? null)
+		})),
 		clients: clients.data ?? [],
 		assessments: assessed,
 		assessment,

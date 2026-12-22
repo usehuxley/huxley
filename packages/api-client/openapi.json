@@ -31430,6 +31430,46 @@
 				}
 			}
 		},
+		"/api/v1/purchase-orders/on-order": {
+			"get": {
+				"tags": ["purchasing"],
+				"summary": "What's on order for a ticket, project or sales order: lines bought for\nit that are still to arrive, on orders you can see (no costs).",
+				"operationId": "purchase_order_lines_on_order",
+				"parameters": [
+					{
+						"name": "refType",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/InventoryRefType"
+						}
+					},
+					{
+						"name": "refId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PurchaseOrderLineOnOrder"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/purchase-orders/reorder": {
 			"post": {
 				"tags": ["purchasing"],
@@ -52029,6 +52069,16 @@
 						"properties": {
 							"description": {
 								"type": ["string", "null"]
+							},
+							"extraHeaders": {
+								"type": "object",
+								"description": "Headers sent with every call, each from a plain connection setting:\n`{ header: connection field }` (`x-huxley-headers` on the scheme),\nsuch as `ConnectWise` PSA's `clientId` beside basic auth.",
+								"additionalProperties": {
+									"type": "string"
+								},
+								"propertyNames": {
+									"type": "string"
+								}
 							},
 							"key": {
 								"type": "string",
@@ -73300,6 +73350,60 @@
 				},
 				"additionalProperties": false
 			},
+			"PurchaseOrderLineOnOrder": {
+				"type": "object",
+				"description": "A purchase order line bought for a ticket or project that hasn't all\narrived, on an order that's still open.",
+				"required": [
+					"orderId",
+					"number",
+					"status",
+					"vendorName",
+					"lineId",
+					"name",
+					"quantity",
+					"received"
+				],
+				"properties": {
+					"expectedOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"itemId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"lineId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"orderId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"quantity": {
+						"type": "string"
+					},
+					"received": {
+						"type": "string"
+					},
+					"sku": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"$ref": "#/components/schemas/PurchaseOrderStatus"
+					},
+					"vendorName": {
+						"type": "string"
+					}
+				}
+			},
 			"PurchaseOrderReceipt": {
 				"type": "object",
 				"required": ["id", "lineId", "name", "quantity", "lot", "serials", "receivedAt"],
@@ -79388,6 +79492,14 @@
 				"description": "A secret a script asks for by name: a Huxley Agent run fills\nit from a vault item, sealed to each device. Approving a version\napproves its slots' names.",
 				"required": ["name"],
 				"properties": {
+					"allowedItems": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The only vault items a run may fill it from (empty: any item the\nrun's other checks allow). Part of what approving a version\napproves. Item IDs belong to one installation, so packs and Git\nsync leave them out."
+					},
 					"description": {
 						"type": ["string", "null"],
 						"description": "What to fill it with, for the person running it."
@@ -79453,6 +79565,20 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"secretItems": {
+						"type": "object",
+						"description": "The vault items each restricted slot may be filled from, by slot\nname (at most [`MAX_SECRET_ITEMS`] each, sorted). A slot left out\ntakes any item the run's checks allow. Left out when no slot is\nrestricted, so older statements keep their bytes.",
+						"additionalProperties": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"format": "uuid"
+							}
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
 					"secrets": {
 						"type": "array",
 						"items": {
@@ -79485,6 +79611,7 @@
 					"name",
 					"language",
 					"secretSlots",
+					"secretItems",
 					"revision",
 					"draftChanged",
 					"archived",
@@ -79538,6 +79665,20 @@
 						"type": "integer",
 						"format": "int32",
 						"description": "The draft's revision, for saving it (it changes with each save)."
+					},
+					"secretItems": {
+						"type": "object",
+						"description": "The vault items the published version limits slots to, by slot\nname (slots left out take any item).",
+						"additionalProperties": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"format": "uuid"
+							}
+						},
+						"propertyNames": {
+							"type": "string"
+						}
 					},
 					"secretSlots": {
 						"type": "array",
@@ -86232,7 +86373,7 @@
 			"VendorClient": {
 				"type": "object",
 				"description": "A client marked as using a vendor.",
-				"required": ["orgId", "orgName", "orders", "createdAt"],
+				"required": ["orgId", "orgName", "orders", "products", "createdAt"],
 				"properties": {
 					"assessmentId": {
 						"type": ["string", "null"],
@@ -86254,6 +86395,11 @@
 					},
 					"orgName": {
 						"type": "string"
+					},
+					"products": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The client's catalog products bought from it."
 					}
 				}
 			},

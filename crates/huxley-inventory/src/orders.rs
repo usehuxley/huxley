@@ -203,6 +203,62 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> InventoryResult<Order> {
     Ok(o)
 }
 
+/// A purchase order line bought for a ticket or project that hasn't all
+/// arrived, on an order that's still open.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PurchaseOrderLineOnOrder)]
+pub struct OnOrder {
+    pub order_id: Uuid,
+    pub number: i64,
+    pub status: Status,
+    pub vendor_name: String,
+    #[serde(with = "crate::date::option")]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub expected_on: Option<Date>,
+    pub line_id: Uuid,
+    pub item_id: Option<Uuid>,
+    pub sku: Option<String>,
+    pub name: String,
+    #[serde(serialize_with = "crate::plain")]
+    #[schema(value_type = String)]
+    pub quantity: Decimal,
+    #[serde(serialize_with = "crate::plain")]
+    #[schema(value_type = String)]
+    pub received: Decimal,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct OnOrderFilter {
+    pub ref_type: RefType,
+    pub ref_id: Uuid,
+}
+
+/// Lines (of orders you can see) bought for the ticket, project or sales
+/// order that are still to arrive: on orders not yet received in full or
+/// cancelled, drafts included. Oldest order first.
+pub async fn on_order(
+    conn: &mut PgConnection,
+    filter: &OnOrderFilter,
+) -> InventoryResult<Vec<OnOrder>> {
+    Ok(sqlx::query_as(
+        "SELECT o.id AS order_id, o.number, o.status, v.name AS vendor_name, o.expected_on, \
+                x.id AS line_id, x.item_id, x.sku, x.name, x.quantity, x.received \
+           FROM procurement_order_lines x \
+           JOIN procurement_orders o ON o.id = x.order_id \
+           JOIN vendors v ON v.id = o.vendor_id \
+          WHERE x.for_ref_type = $1 AND x.for_ref_id = $2 \
+            AND o.status NOT IN ('received', 'cancelled') AND x.received < x.quantity \
+          ORDER BY o.created_at, x.position",
+    )
+    .bind(filter.ref_type)
+    .bind(filter.ref_id)
+    .fetch_all(conn)
+    .await?)
+}
+
 pub async fn org_of(conn: &mut PgConnection, id: Uuid) -> InventoryResult<Option<Uuid>> {
     Ok(
         sqlx::query_scalar("SELECT org_id FROM procurement_orders WHERE id = $1")

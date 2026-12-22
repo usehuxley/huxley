@@ -613,19 +613,9 @@ pub async fn create_tasks(
     if expiry == 0 || expiry > MAX_EXPIRY_MINUTES {
         return Err(invalid("tasks expire after 1 minute to 7 days"));
     }
-    let version = match request.version {
-        Some(v) => v,
-        None => sqlx::query_scalar::<_, Option<i32>>(
-            "SELECT current_version FROM scripts WHERE id = $1",
-        )
-        .bind(request.script_id)
-        .fetch_optional(&mut *conn)
-        .await?
-        .ok_or(RegistryError::NotFound)?
-        .ok_or_else(|| invalid("the script isn't published yet"))?,
-    };
+    let version = run_version(&mut *conn, request).await?;
     let target = crate::approvals::script_version(&mut *conn, request.script_id, version).await?;
-    check_slots(&target.statement.secrets, &request.secrets)?;
+    check_slots(&target.statement, &request.secrets)?;
     let provider = target.statement.provider_org_id;
     let policy = crate::approvals::current_policy(&mut *conn, provider)
         .await?
@@ -790,6 +780,14 @@ pub async fn create_tasks(
                 output_bytes: MAX_OUTPUT_BYTES,
             },
             secrets_sha384: sealed.as_ref().map(task::secrets_digest),
+            // Which item filled each slot, for the device to check against
+            // the approved list; only when the version restricts them, so
+            // older agents still read every other envelope.
+            secret_items: if target.statement.secret_items.is_empty() {
+                BTreeMap::new()
+            } else {
+                request.secrets.clone()
+            },
         };
         let built = Task {
             envelope: envelope.sign(&key).map_err(|e| invalid(e.to_string()))?,
@@ -859,8 +857,37 @@ pub async fn create_tasks(
     Ok(views)
 }
 
-/// Every slot the approved version declares is filled, and nothing else.
-fn check_slots(slots: &[String], given: &BTreeMap<String, Uuid>) -> RegistryResult<()> {
+/// The version a run asks for, or the published one.
+async fn run_version(conn: &mut PgConnection, request: &NewTasks) -> RegistryResult<i32> {
+    match request.version {
+        Some(v) => Ok(v),
+        None => sqlx::query_scalar::<_, Option<i32>>(
+            "SELECT current_version FROM scripts WHERE id = $1",
+        )
+        .bind(request.script_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(RegistryError::NotFound)?
+        .ok_or_else(|| invalid("the script isn't published yet")),
+    }
+}
+
+/// Checks a run's secrets against the version it runs (every slot filled,
+/// nothing else, each from an item the version allows), before a person
+/// confirms it. Run in system scope.
+pub async fn check_run_secrets(conn: &mut PgConnection, request: &NewTasks) -> RegistryResult<()> {
+    let version = run_version(&mut *conn, request).await?;
+    let target = crate::approvals::script_version(&mut *conn, request.script_id, version).await?;
+    check_slots(&target.statement, &request.secrets)
+}
+
+/// Every slot the approved version declares is filled, nothing else, and
+/// each restricted slot from one of the vault items the version allows.
+fn check_slots(
+    statement: &task::ScriptStatement,
+    given: &BTreeMap<String, Uuid>,
+) -> RegistryResult<()> {
+    let slots = &statement.secrets;
     if let Some(extra) = given.keys().find(|k| !slots.contains(k)) {
         return Err(invalid(if slots.is_empty() {
             format!(
@@ -874,6 +901,15 @@ fn check_slots(slots: &[String], given: &BTreeMap<String, Uuid>) -> RegistryResu
         return Err(invalid(format!(
             "choose a vault item for the secret {missing:?}"
         )));
+    }
+    for (slot, item) in given {
+        if let Some(allowed) = statement.secret_items.get(slot)
+            && !allowed.contains(item)
+        {
+            return Err(invalid(format!(
+                "the vault item for the secret {slot:?} isn't one this version allows; choose one of its allowed items"
+            )));
+        }
     }
     Ok(())
 }

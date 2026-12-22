@@ -1022,6 +1022,14 @@ async fn exported_packs_install_elsewhere() {
         detail["draft"]["metadata"].get("tags").is_none(),
         "{detail}"
     );
+    // A secret slot limited to this installation's vault items: the slot
+    // travels, the items' IDs don't.
+    sqlx::query("UPDATE script_versions SET secrets = $2 WHERE script_id = $1::text::uuid")
+        .bind(first("scripts"))
+        .bind(json!([{ "name": "api_key", "allowedItems": [Uuid::now_v7()] }]))
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
     let request = json!({
         "orgId": s.org, "key": "contoso/exported", "name": "Exported", "version": "2.0.0",
         "publisher": "Contoso", "integrations": ids("integrations"), "workflows": ids("workflows"),
@@ -1055,6 +1063,7 @@ async fn exported_packs_install_elsewhere() {
     assert_eq!(exported["metadata"]["tags"], json!(["Widgets"]));
     let script: Value = serde_saphyr::from_str(pack.text("scripts/hello.yaml").unwrap()).unwrap();
     assert_eq!(script["spec"]["language"], "python");
+    assert_eq!(script["spec"]["secrets"], json!([{ "name": "api_key" }]));
     assert!(
         script["metadata"].get("tags").is_none(),
         "untagged: none written"
@@ -1144,6 +1153,29 @@ async fn integrations_are_packs_from_outside_the_binary() {
     assert!(
         added["overlay"]["actions"]["listUsers"]["pagination"].is_object(),
         "{added}"
+    );
+
+    // The ConnectWise Manage pack: its events and paging come with it.
+    let (status, review) = s.upload(&s.owner, published("cwmanage")).await;
+    assert_eq!(status, StatusCode::CREATED, "{review}");
+    let version = review["version"].as_str().unwrap().to_owned();
+    let (status, installed) = s.install(&s.owner, &review, &version).await;
+    assert_eq!(status, StatusCode::CREATED, "{installed}");
+    let id = installed["items"]["integrations"]["cwmanage"]
+        .as_str()
+        .unwrap();
+    let (_, added) = s.get(&format!("/api/v1/integrations/{id}")).await;
+    assert_eq!(
+        added["overlay"]["events"]["subscription"]["subscribe"]["action"], "postSystemCallbacks",
+        "{added}"
+    );
+    assert!(
+        added["overlay"]["actions"]["getServiceTickets"]["pagination"].is_object(),
+        "{added}"
+    );
+    assert!(
+        installed["items"]["workflows"]["cwmanage-sync-configurations"].is_string(),
+        "{installed}"
     );
 }
 

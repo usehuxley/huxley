@@ -580,3 +580,108 @@ async fn vendor_edits_are_audited_and_vendors_products_use_stay() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{problem}");
 }
+
+#[tokio::test]
+async fn a_clients_catalog_product_marks_it_as_using_the_vendor() {
+    let Some(s) = setup().await else { return };
+    let name = unique("Pax8");
+    let id = s.vendor(&name).await;
+    let vendor: Uuid = id.parse().unwrap();
+    let product = |org: Uuid, sku: &str| {
+        json!({ "orgId": org, "product": { "sku": unique(sku).replace(' ', "-"),
+            "name": format!("{sku} licence"), "kind": "product", "vendorId": id } })
+    };
+
+    // The provider's own product doesn't mark anyone.
+    s.ok(
+        &s.owner,
+        "POST",
+        "/api/v1/catalog/products",
+        Some(product(s.provider, "MSP")),
+        StatusCode::CREATED,
+    )
+    .await;
+    assert_eq!(
+        s.names(&s.tech, "/api/v1/vendors").await,
+        Vec::<String>::new()
+    );
+
+    // The client's does, once, audited as automatic.
+    let made = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/catalog/products",
+            Some(product(s.client, "CLINIC")),
+            StatusCode::CREATED,
+        )
+        .await;
+    let pid = made["id"].as_str().unwrap();
+    s.ok(
+        &s.owner,
+        "PUT",
+        &format!("/api/v1/catalog/products/{pid}"),
+        Some(
+            json!({ "sku": made["sku"], "name": "Clinic licence (annual)", "kind": "product",
+            "vendorId": id, "version": made["version"] }),
+        ),
+        StatusCode::OK,
+    )
+    .await;
+    let audits: Vec<Value> = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE action = 'vendor.client_added' AND target_id = $1",
+    )
+    .bind(vendor)
+    .fetch_all(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(audits.len(), 1, "{audits:?}");
+    assert_eq!(audits[0]["clientId"], s.client.to_string());
+    assert_eq!(audits[0]["automatic"], true);
+
+    // The client's technician now sees the vendor, its name on the product,
+    // and only the client's products on the vendor.
+    assert_eq!(
+        s.names(&s.tech, "/api/v1/vendors").await,
+        vec![name.clone()]
+    );
+    let seen = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/catalog/products/{pid}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(seen["vendorName"], name.as_str());
+    let tech_list = s
+        .names(&s.tech, &format!("/api/v1/catalog/products?vendorId={id}"))
+        .await;
+    assert_eq!(tech_list, vec!["Clinic licence (annual)".to_owned()]);
+    let owner_list = s
+        .names(&s.owner, &format!("/api/v1/catalog/products?vendorId={id}"))
+        .await;
+    assert_eq!(owner_list.len(), 2, "{owner_list:?}");
+
+    // The client stays marked while it has the product.
+    let clients = s
+        .ok(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/vendors/{id}/clients"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(clients[0]["products"], 1);
+    let (status, problem) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/vendors/{id}/clients/{}", s.client),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+}

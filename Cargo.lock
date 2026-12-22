@@ -2875,6 +2875,7 @@ dependencies = [
  "huxley-cmdb",
  "huxley-core",
  "huxley-db",
+ "huxley-inventory",
  "huxley-modules",
  "huxley-orgs",
  "huxley-servicedesk",

@@ -645,7 +645,10 @@ async fn render_script(conn: &mut PgConnection, item: &Item) -> EngineResult<Fil
     .await?;
     let meta = json!({ "name": name, "description": description, "tags": tags_field(item),
                        "project": project_field(item), "language": language,
-                       "parameters": parameters, "secrets": secrets });
+                       "parameters": parameters,
+                       // Allowed vault items are this installation's IDs:
+                       // left out, like the vault itself.
+                       "secrets": huxley_scripts::portable_slots(&huxley_scripts::slots_of(&secrets)) });
     Ok(File {
         contents: vec![document(item, ItemKind::Script, &meta)?, source],
         notes,

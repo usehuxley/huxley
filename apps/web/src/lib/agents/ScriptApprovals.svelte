@@ -18,8 +18,21 @@
 		state: approvals,
 		scriptId,
 		userId,
-		canApprove
-	}: { state: State; scriptId: string; userId: string; canApprove: boolean } = $props();
+		canApprove,
+		vaultItems = []
+	}: {
+		state: State;
+		scriptId: string;
+		userId: string;
+		canApprove: boolean;
+		/** Vault items you can see, to name the ones a slot is limited to. */
+		vaultItems?: { id: string; name: string; orgName: string }[];
+	} = $props();
+	const itemLabel = (id: string) => {
+		const item = vaultItems.find((i) => i.id === id);
+		return item ? `${item.name} · ${item.orgName}` : `Vault item ${id}`;
+	};
+	let limited = $derived(Object.entries(approvals.statement.secretItems ?? {}));
 
 	let counting = $derived(approvals.approvals.filter((a) => !a.revoked).length);
 	let mine = $derived(approvals.approvals.some((a) => a.userId === userId && !a.revoked));
@@ -78,6 +91,16 @@
 			Approving it lets runs fill these secrets from the vault:
 			<span class="font-mono text-fg">{approvals.statement.secrets.join(', ')}</span>
 		</p>
+		{#if limited.length}
+			<ul class="flex flex-col gap-1 text-[13px] text-fg-muted" aria-label="Allowed vault items">
+				{#each limited as [slot, ids] (slot)}
+					<li>
+						<span class="font-mono text-fg">{slot}</span> only from
+						{ids.map(itemLabel).join(', ')}
+					</li>
+				{/each}
+			</ul>
+		{/if}
 	{/if}
 	{#if canApprove && !mine}
 		{#if !approvals.me}

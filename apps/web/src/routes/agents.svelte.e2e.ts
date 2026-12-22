@@ -1,5 +1,6 @@
-import { signInPage } from '@usehuxley/e2e';
-import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { signInApi, signInPage } from '@usehuxley/e2e';
+import { expect, request, test } from '@playwright/test';
 
 // Full-stack: the API runs with agents.enabled and the scheduler making the
 // agent CA (see the e2e job). No gateway runs here; enrolling and approving
@@ -14,6 +15,7 @@ test.describe('Huxley Agent settings', () => {
 		const name = `Agent token ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await expect(page.getByRole('heading', { name: 'Huxley Agent', level: 2 })).toBeVisible();
 
 		// The scheduler makes the agent CA as the API starts, long before this.
@@ -81,6 +83,11 @@ test.describe('Huxley Agent settings', () => {
 	test('the signing root, policy and update rollout are set from Settings', async ({ page }) => {
 		await signInPage(page, email, password);
 		await page.goto('/settings/agents');
+		// Fill nothing before the page's script has started: as it hydrates,
+		// Svelte sets each field's value again, which can land between a fill
+		// selecting the old value and typing the new one ("25" + "10" became
+		// "2510", over the field's maximum, so the browser didn't submit it).
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await expect(
 			page.getByRole('heading', { name: /^Signing Root and Policy · / }).first()
 		).toBeVisible();
@@ -109,6 +116,7 @@ test.describe('Huxley Agent settings', () => {
 		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
 		await expect(page.getByText('Saved the update settings.')).toBeVisible();
 		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await expect(page.getByLabel('Canary devices (%)').first()).toHaveValue('25');
 		await expect(page.getByLabel('Delay for everyone else (hours)').first()).toHaveValue(delay);
 		await expect(page.getByLabel('Pin to version').first()).toHaveValue('1.2.3');
@@ -118,6 +126,7 @@ test.describe('Huxley Agent settings', () => {
 		await expect(page.getByText(/pin a version like 1\.2\.3/i)).toBeVisible();
 		// Back to the defaults for other tests.
 		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByLabel('Canary devices (%)').first().fill('10');
 		await page.getByLabel('Delay for everyone else (hours)').first().fill('24');
 		await page.getByLabel('Pin to version').first().fill('');
@@ -129,5 +138,386 @@ test.describe('Huxley Agent settings', () => {
 		await signInPage(page, email, password);
 		const response = await page.goto('/endpoints/00000000-0000-4000-8000-000000000000');
 		expect(response?.status()).toBe(404);
+	});
+});
+
+// Script secrets (sc-207): the vault item pickers in Run on Devices and in
+// the Run a script on devices step. No gateway runs here, so the approval
+// and the devices are written straight into the database (they'd come from
+// passkeys and enrolled agents), and removed again afterwards. These run
+// last in this file: the tests above expect no devices.
+const apiUrl = process.env.HUXLEY_API_URL;
+const dbUrl = process.env.HUXLEY_DATABASE__URL;
+const preset = process.env.E2E_PRESET ?? 'automation';
+
+function sql(query: string): string {
+	return execFileSync('psql', [dbUrl ?? '', '-v', 'ON_ERROR_STOP=1', '-qAt', '-c', query], {
+		encoding: 'utf8'
+	}).trim();
+}
+
+const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
+
+interface SecretsSetUp {
+	provider: string;
+	clientA: string;
+	clientB: string;
+	script: { id: string; key: string };
+	items: { provider: string; clientA: string; clientB: string };
+}
+
+/** Turns the vault on; makes two clients, a vault item in each and one in
+ * the provider, and a published script asking for `api_key` (limited to
+ * the provider's item with `onlyProvider`). */
+async function secretsSetUp(stamp: string, onlyProvider = false): Promise<SecretsSetUp> {
+	const api = await request.newContext({
+		baseURL: apiUrl,
+		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+	});
+	await signInApi(api, email, password);
+	const on = await api.put('/api/v1/modules/vault', { data: { enabled: true } });
+	expect(on.status(), await on.text()).toBe(200);
+	const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+		id: string;
+		parentId: string | null;
+	}[];
+	const provider = orgs.find((o) => o.parentId === null)!.id;
+	const client = async (name: string) => {
+		const made = await api.post('/api/v1/orgs', {
+			data: { parentId: provider, kind: 'client', name }
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		return ((await made.json()) as { id: string }).id;
+	};
+	const clientA = await client(`Secrets A ${stamp}`);
+	const clientB = await client(`Secrets B ${stamp}`);
+	const item = async (orgId: string, name: string) => {
+		const made = await api.post('/api/v1/vault/items', {
+			data: { orgId, name, kind: 'api_key', secret: `s3cret-${stamp}` }
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		return ((await made.json()) as { id: string }).id;
+	};
+	const items = {
+		provider: await item(provider, `Backup token ${stamp}`),
+		clientA: await item(clientA, `A admin ${stamp}`),
+		clientB: await item(clientB, `B admin ${stamp}`)
+	};
+	const key = `backup-${stamp}`;
+	const made = await api.post('/api/v1/scripts', {
+		data: {
+			orgId: provider,
+			publish: true,
+			script: {
+				key,
+				name: `Backup ${stamp}`,
+				language: 'pwsh',
+				source: 'Write-Output "backing up"\n',
+				secrets: [
+					{
+						name: 'api_key',
+						description: 'The backup service key',
+						// Limited to the provider's item when asked.
+						...(onlyProvider ? { allowedItems: [items.provider] } : {})
+					}
+				]
+			}
+		}
+	});
+	expect(made.status(), await made.text()).toBe(201);
+	const script = { id: ((await made.json()) as { id: string }).id, key };
+	await api.dispose();
+	return { provider, clientA, clientB, script, items };
+}
+
+/** Seeds an approval of version 1 of the script (the quorum is one
+ * without a policy) and an active device in client A; returns its
+ * hostname and a cleanup. */
+function seedRun(s: SecretsSetUp, stamp: string): { host: string; cleanup: () => void } {
+	const host = `r-${stamp}`;
+	const approver = sql(`
+		INSERT INTO agent_approvers (id, org_id, user_id, name, key, fingerprint, wrapped_seed)
+		SELECT gen_random_uuid(), ${literal(s.provider)}, u.id, 'Seeded approver ${stamp}',
+		       '{"passkey":{"credentialId":"AA","algorithm":"ES256","publicKey":"AA"},"mlDsa87":"AA"}',
+		       'seeded-${stamp}', '{"credentialId":"AA","nonce":"AA","ciphertext":"AA"}'
+		  FROM users u WHERE lower(u.email) = lower(${literal(email ?? '')})
+		RETURNING id`);
+	const cleanup = () =>
+		sql(`
+			DELETE FROM agent_devices WHERE hostname = ${literal(host)};
+			DELETE FROM agent_approvers WHERE id = ${literal(approver)}`);
+	try {
+		sql(`
+			INSERT INTO agent_script_approvals (id, org_id, script_id, version, approver_id, approval, post_quantum)
+			VALUES (gen_random_uuid(), ${literal(s.provider)}, ${literal(s.script.id)}, 1,
+			        ${literal(approver)}, '{}', true);
+			INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint,
+			                           identity_key_hash, ceiling)
+			VALUES (gen_random_uuid(), ${literal(s.clientA)}, 'active', ${literal(host)}, 'linux',
+			        '\\x00', 'seeded', '\\x00', 'scripts')`);
+	} catch (e) {
+		cleanup();
+		throw e;
+	}
+	return { host, cleanup };
+}
+
+test.describe('Huxley Agent script secrets', () => {
+	test.skip(!email || !password || !apiUrl, 'set E2E_EMAIL, E2E_PASSWORD and HUXLEY_API_URL');
+	test.skip(preset === 'automation', 'clients are off in this run');
+
+	test('Run on Devices offers the vault items each chosen device may get', async ({ page }) => {
+		test.skip(!dbUrl, 'set HUXLEY_DATABASE__URL (the approval and devices are seeded)');
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = await secretsSetUp(stamp);
+		const hostA = `a-${stamp}`;
+		const hostB = `b-${stamp}`;
+		// An approver key and its approval of version 1 (the quorum is one
+		// without a policy), and an active device in each client.
+		const approver = sql(`
+			INSERT INTO agent_approvers (id, org_id, user_id, name, key, fingerprint, wrapped_seed)
+			SELECT gen_random_uuid(), ${literal(s.provider)}, u.id, 'Seeded approver ${stamp}',
+			       '{"passkey":{"credentialId":"AA","algorithm":"ES256","publicKey":"AA"},"mlDsa87":"AA"}',
+			       'seeded-${stamp}', '{"credentialId":"AA","nonce":"AA","ciphertext":"AA"}'
+			  FROM users u WHERE lower(u.email) = lower(${literal(email ?? '')})
+			RETURNING id`);
+		try {
+			sql(`
+				INSERT INTO agent_script_approvals (id, org_id, script_id, version, approver_id, approval, post_quantum)
+				VALUES (gen_random_uuid(), ${literal(s.provider)}, ${literal(s.script.id)}, 1,
+				        ${literal(approver)}, '{}', true);
+				INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint,
+				                           identity_key_hash, ceiling)
+				VALUES (gen_random_uuid(), ${literal(s.clientA)}, 'active', ${literal(hostA)}, 'linux',
+				        '\\x00', 'seeded', '\\x00', 'scripts'),
+				       (gen_random_uuid(), ${literal(s.clientB)}, 'active', ${literal(hostB)}, 'windows',
+				        '\\x00', 'seeded', '\\x00', 'scripts')`);
+
+			await signInPage(page, email, password);
+			await page.goto(`/scripts/${s.script.id}`);
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			const run = page.getByRole('region', { name: 'Run on devices' });
+			const picker = run.getByLabel('Vault item for api_key');
+			const options = picker.locator('option');
+			const button = run.getByRole('button', { name: /^Run on/ });
+			await expect(run).toContainText('The backup service key');
+
+			// A device of client A: the provider's item and A's, never B's.
+			await run.getByRole('checkbox', { name: new RegExp(hostA) }).check();
+			await expect(options.filter({ hasText: `Backup token ${stamp}` })).toHaveCount(1);
+			await expect(options.filter({ hasText: `A admin ${stamp}` })).toHaveCount(1);
+			await expect(options.filter({ hasText: `B admin ${stamp}` })).toHaveCount(0);
+			// Nothing runs until each secret has an item.
+			await expect(button).toBeDisabled();
+			await picker.selectOption(s.items.clientA);
+			await expect(button).toBeEnabled();
+
+			// Adding client B's device leaves only the provider's item, and
+			// A's pick no longer counts.
+			await run.getByRole('checkbox', { name: new RegExp(hostB) }).check();
+			await expect(options.filter({ hasText: `A admin ${stamp}` })).toHaveCount(0);
+			await expect(options.filter({ hasText: `Backup token ${stamp}` })).toHaveCount(1);
+			await expect(button).toBeDisabled();
+			await run.getByRole('checkbox', { name: new RegExp(hostB) }).uncheck();
+			await picker.selectOption(s.items.clientA);
+
+			// The server checks the run (one device, so no passkey); the run
+			// itself is caught here, since no device could take it.
+			let sent: { secrets?: Record<string, string>; deviceIds?: string[] } | null = null;
+			await page.route(/\/scripts\/[^/]+\/run$/, async (route) => {
+				sent = route.request().postDataJSON() as typeof sent;
+				await route.fulfill({ status: 201, json: [] });
+			});
+			const confirm = page.waitForResponse(/\/run\/confirm$/);
+			await button.click();
+			expect((await confirm).status()).toBe(200);
+			await expect(page.getByText('Queued on 1 device')).toBeVisible();
+			expect(sent).toMatchObject({ secrets: { api_key: s.items.clientA } });
+			expect(sent!.deviceIds).toHaveLength(1);
+		} finally {
+			sql(`
+				DELETE FROM agent_devices WHERE hostname IN (${literal(hostA)}, ${literal(hostB)});
+				DELETE FROM agent_approvers WHERE id = ${literal(approver)}`);
+		}
+	});
+
+	test('the Run a script on devices step picks a vault item per secret', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = await secretsSetUp(stamp);
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, email, password);
+		const made = await api.post('/api/v1/workflows', {
+			data: {
+				orgId: s.provider,
+				document: {
+					apiVersion: 'usehuxley.io/v1',
+					kind: 'Workflow',
+					metadata: { key: `backup-run-${stamp}`, name: `Backup run ${stamp}` },
+					spec: {
+						steps: [
+							{
+								id: 'backup',
+								type: 'core.agent.run_script',
+								with: { script: s.script.key, devices: '{{ [] }}', parameters: {} }
+							}
+						]
+					}
+				}
+			}
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		const workflow = ((await made.json()) as { id: string }).id;
+
+		await signInPage(page, email, password);
+		await page.goto(`/workflows/${workflow}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'Step backup, Run a script on devices' }).click();
+		const settings = page.getByLabel('Step settings');
+		const picker = settings.getByLabel('Vault item for api_key');
+		await expect(picker.locator('option', { hasText: `Backup token ${stamp}` })).toHaveCount(1);
+		await expect(picker.locator('option', { hasText: `A admin ${stamp}` })).toHaveCount(1);
+		await picker.selectOption(s.items.provider);
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText(/^Draft saved/)).toBeVisible();
+
+		// Only the item's ID is in the workflow, and it's shown again.
+		const saved = (await (await api.get(`/api/v1/workflows/${workflow}`)).json()) as {
+			draft: { spec: { steps: { with: { secrets?: Record<string, string> } }[] } };
+		};
+		expect(saved.draft.spec.steps[0].with.secrets).toEqual({ api_key: s.items.provider });
+		await api.dispose();
+		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'Step backup, Run a script on devices' }).click();
+		await expect(settings.getByLabel('Vault item for api_key')).toHaveValue(s.items.provider);
+
+		// Cleared again, the step carries no secrets.
+		await settings.getByLabel('Vault item for api_key').selectOption('');
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText(/^Draft saved/)).toBeVisible();
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await expect(page.getByRole('textbox', { name: 'Workflow YAML' })).not.toContainText('secrets');
+	});
+	test('a secret limited to some vault items offers only those', async ({ page }) => {
+		test.skip(!dbUrl, 'set HUXLEY_DATABASE__URL (the approval and devices are seeded)');
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = await secretsSetUp(stamp, true);
+		const { host, cleanup } = seedRun(s, stamp);
+		try {
+			await signInPage(page, email, password);
+			await page.goto(`/scripts/${s.script.id}`);
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+
+			// The approvals name the allowed item.
+			await expect(page.getByLabel('Allowed vault items')).toContainText(
+				`api_key only from Backup token ${stamp}`
+			);
+
+			// A device of client A could take A's item, but the version
+			// allows only the provider's.
+			const run = page.getByRole('region', { name: 'Run on devices' });
+			await run.getByRole('checkbox', { name: new RegExp(host) }).check();
+			const picker = run.getByLabel('Vault item for api_key');
+			await expect(picker.locator('option', { hasText: `Backup token ${stamp}` })).toHaveCount(1);
+			await expect(picker.locator('option', { hasText: `A admin ${stamp}` })).toHaveCount(0);
+			await expect(run).toContainText('This version allows only 1 item here.');
+
+			// The server refuses another item, though it suits the device.
+			const refused = await page.request.post(`/scripts/${s.script.id}/run/confirm`, {
+				data: {
+					version: 1,
+					deviceIds: [sql(`SELECT id FROM agent_devices WHERE hostname = ${literal(host)}`)],
+					parameters: {},
+					secrets: { api_key: s.items.clientA }
+				}
+			});
+			expect(refused.status()).toBe(422);
+			expect(await refused.text()).toContain('allows');
+		} finally {
+			cleanup();
+		}
+	});
+
+	test('the Secrets tab limits a secret to some vault items', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = await secretsSetUp(stamp);
+		await signInPage(page, email, password);
+		await page.goto(`/scripts/${s.script.id}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('tab', { name: 'Secrets' }).click();
+		const allowed = page.getByRole('group', { name: 'Allowed items for secret 1' });
+		await expect(allowed).toContainText('Any vault item the run may use.');
+
+		// Items show with their organization.
+		const add = page.getByLabel('Allow a vault item for secret 1');
+		await expect(
+			add.locator('option', { hasText: `A admin ${stamp} · Secrets A ${stamp}` })
+		).toHaveCount(1);
+		await add.selectOption(s.items.provider);
+		await add.selectOption(s.items.clientA);
+		await expect(allowed.getByRole('listitem')).toHaveCount(2);
+		await expect(allowed).toContainText(`A admin ${stamp} · Secrets A ${stamp}`);
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText(/^Draft saved/)).toBeVisible();
+
+		// Saved as the slot's allowed items, and shown again.
+		await page.reload();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('tab', { name: 'Secrets' }).click();
+		await expect(allowed.getByRole('listitem')).toHaveCount(2);
+		await expect(page.getByLabel('Secrets summary')).toContainText(`api_key only from`);
+
+		// The step form offers only the published version's items: none
+		// limited yet, so publishing the draft limits them.
+		await page
+			.getByRole('button', { name: `Remove A admin ${stamp} · Secrets A ${stamp}` })
+			.click();
+		await expect(allowed.getByRole('listitem')).toHaveCount(1);
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText(/^Draft saved/)).toBeVisible();
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, email, password);
+		const draft = (await (await api.get(`/api/v1/scripts/${s.script.id}`)).json()) as {
+			draft: { secrets: { name: string; allowedItems?: string[] }[] };
+		};
+		expect(draft.draft.secrets).toEqual([
+			{ name: 'api_key', description: 'The backup service key', allowedItems: [s.items.provider] }
+		]);
+		const published = await api.post(`/api/v1/scripts/${s.script.id}/publish`, { data: {} });
+		expect(published.status(), await published.text()).toBe(200);
+		const made = await api.post('/api/v1/workflows', {
+			data: {
+				orgId: s.provider,
+				document: {
+					apiVersion: 'usehuxley.io/v1',
+					kind: 'Workflow',
+					metadata: { key: `limited-run-${stamp}`, name: `Limited run ${stamp}` },
+					spec: {
+						steps: [
+							{
+								id: 'backup',
+								type: 'core.agent.run_script',
+								with: { script: s.script.key, devices: '{{ [] }}', parameters: {} }
+							}
+						]
+					}
+				}
+			}
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		const workflow = ((await made.json()) as { id: string }).id;
+		await api.dispose();
+		await page.goto(`/workflows/${workflow}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'Step backup, Run a script on devices' }).click();
+		const picker = page.getByLabel('Step settings').getByLabel('Vault item for api_key');
+		await expect(picker.locator('option', { hasText: `Backup token ${stamp}` })).toHaveCount(1);
+		await expect(picker.locator('option', { hasText: `A admin ${stamp}` })).toHaveCount(0);
 	});
 });

@@ -526,3 +526,213 @@ async fn failed_calls_are_kept_and_tried_again() {
     assert_eq!(attempts, 1);
     assert!(later, "backs off before trying again");
 }
+
+/// What the mock `ConnectWise` server was asked: `(method, path, body,
+/// authorization, clientId)`.
+type CwCalls = Arc<Mutex<Vec<(String, String, Value, String, String)>>>;
+
+/// A `ConnectWise` PSA server's `/system/callbacks`.
+async fn connectwise() -> (u16, CwCalls) {
+    fn header(h: &http::HeaderMap, name: &str) -> String {
+        h.get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    }
+    let calls: CwCalls = Arc::default();
+    let app = axum::Router::new()
+        .route(
+            "/v4_6_release/apis/3.0/system/callbacks",
+            axum::routing::post(
+                |State(calls): State<CwCalls>,
+                 h: http::HeaderMap,
+                 axum::Json(body): axum::Json<Value>| async move {
+                    let mut calls = calls.lock().unwrap();
+                    let id = 100 + calls.len();
+                    calls.push((
+                        "POST".into(),
+                        "/system/callbacks".into(),
+                        body.clone(),
+                        header(&h, "authorization"),
+                        header(&h, "clientid"),
+                    ));
+                    let mut answer = body;
+                    answer["id"] = json!(id);
+                    (StatusCode::CREATED, axum::Json(answer))
+                },
+            ),
+        )
+        .route(
+            "/v4_6_release/apis/3.0/system/callbacks/{id}",
+            axum::routing::delete(
+                |State(calls): State<CwCalls>, h: http::HeaderMap, Path(id): Path<String>| async move {
+                    calls.lock().unwrap().push((
+                        "DELETE".into(),
+                        format!("/system/callbacks/{id}"),
+                        Value::Null,
+                        header(&h, "authorization"),
+                        header(&h, "clientid"),
+                    ));
+                    StatusCode::NO_CONTENT
+                },
+            ),
+        )
+        .with_state(calls.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (port, calls)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the pack set up, subscribed and unsubscribed
+async fn the_connectwise_manage_pack_registers_one_callback_per_record_type() {
+    let Some(pools) = pools().await else { return };
+    let (port, calls) = connectwise().await;
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let org = huxley_orgs::create(&mut tx, &ctx, root, OrgKind::Provider, &unique("CW"))
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    crypto(&pools)
+        .encrypt(
+            org,
+            huxley_crypto::Binding {
+                purpose: "test",
+                record: org,
+            },
+            b"x",
+        )
+        .await
+        .unwrap();
+    // The pack's own spec and overlay, pointed at the mock.
+    let spec = include_str!("../../../packs/cwmanage/integrations/cwmanage.yaml")
+        .replace("https://{site}/", &format!("http://127.0.0.1:{port}/"));
+    let overlay: huxley_integrations::overlay::Overlay = serde_json::from_str(include_str!(
+        "../../../packs/cwmanage/integrations/cwmanage.overlay.json"
+    ))
+    .unwrap();
+    let integration = format!("cwmanage-{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let created = huxley_integrations::store::create(&mut tx, &ctx, org, Some(&integration), &spec)
+        .await
+        .unwrap();
+    huxley_integrations::store::set_overlay(&mut tx, &ctx, created.summary.id, overlay)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut input = huxley_integrations::connections::ConnectionInput {
+        name: "Manage".into(),
+        key: Some("manage".into()),
+        auth_scheme: Some("apiMember".into()),
+        settings: serde_json::from_value(json!({ "username": "acme+pub" })).unwrap(),
+        secrets: [("password".to_owned(), "priv".to_owned())].into(),
+        ..huxley_integrations::connections::ConnectionInput::default()
+    };
+    // The ClientID is required: it's sent with every call.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let refused = huxley_integrations::connections::create(
+        &mut tx,
+        &crypto(&pools),
+        &ctx,
+        org,
+        created.summary.id,
+        &input,
+    )
+    .await;
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|e| format!("{e:?}").contains("settings.client_id")),
+        "{refused:?}"
+    );
+    drop(tx);
+    input.settings.insert("client_id".into(), json!("cid-123"));
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let connection = huxley_integrations::connections::create(
+        &mut tx,
+        &crypto(&pools),
+        &ctx,
+        org,
+        created.summary.id,
+        &input,
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+
+    // Two ticket events share one callback; a company event has its own.
+    let tickets = format!("tickets-{}", &Uuid::now_v7().simple().to_string()[20..]);
+    publish(
+        &pools,
+        org,
+        document(
+            &tickets,
+            &integration,
+            &json!(["ticket.added", "ticket.updated"]),
+            false,
+        ),
+    )
+    .await;
+    let companies = format!("companies-{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let companies = publish(
+        &pools,
+        org,
+        document(&companies, &integration, &json!("company.updated"), false),
+    )
+    .await;
+    keep(&pools, connection).await;
+    let active = rows(&pools, connection).await;
+    assert_eq!(active.len(), 2, "{active:?}");
+    assert!(active.iter().all(|r| r.status == "active"), "{active:?}");
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let endpoint =
+        huxley_integrations::connections::event_endpoint(&mut tx, &crypto(&pools), connection)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    {
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        let mut types: Vec<&str> = calls
+            .iter()
+            .map(|c| c.2["type"].as_str().unwrap())
+            .collect();
+        types.sort_unstable();
+        assert_eq!(types, ["Company", "Ticket"]);
+        for (method, _, body, authorization, client_id) in calls.iter() {
+            assert_eq!(method, "POST");
+            // Every record of the type (sc-80), not changes Huxley makes.
+            assert_eq!(body["level"], "Owner");
+            assert_eq!(body["objectId"], 1);
+            assert_eq!(body["isSelfSuppressedFlag"], true);
+            assert_eq!(body["inactiveFlag"], false);
+            assert_eq!(
+                body["url"],
+                json!(format!(
+                    "{PUBLIC_URL}/hooks/c/{connection}/{}",
+                    endpoint.token
+                ))
+            );
+            // companyId+publicKey:privateKey, and the ClientID.
+            assert_eq!(authorization, "Basic YWNtZStwdWI6cHJpdg==");
+            assert_eq!(client_id, "cid-123");
+        }
+    }
+
+    // The last company workflow gone: its callback is removed.
+    archive(&pools, companies).await;
+    keep(&pools, connection).await;
+    let left = rows(&pools, connection).await;
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].event_types, ["ticket.added", "ticket.updated"]);
+    let calls = calls.lock().unwrap();
+    let removed = calls.last().unwrap();
+    assert_eq!(removed.0, "DELETE");
+    assert!(removed.1.starts_with("/system/callbacks/10"), "{removed:?}");
+    assert_eq!(removed.4, "cid-123");
+}

@@ -15,6 +15,8 @@ export function vendorsAccess(user: User) {
 		canOrder: on('inventory') && has('procurement:write'),
 		/** Vendor risk (the grc module). */
 		seeRisk: on('grc') && has('grc:read'),
+		/** Catalog products bought from it (the contracts module). */
+		seeProducts: on('contracts') && has('catalog:read'),
 		canAssess: on('grc') && has('risk:manage')
 	};
 }

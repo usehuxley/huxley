@@ -448,6 +448,10 @@
 			<fieldset class="flex flex-col gap-2">
 				<legend class="text-sm font-medium text-fg">{field.label}</legend>
 				{#each known.secrets as slot (slot)}
+					{@const allowed = known.secretItems?.[slot]}
+					{@const choices = (editor.vaultItems ?? []).filter(
+						(i) => !allowed?.length || allowed.includes(i.id)
+					)}
 					<label class="flex flex-col gap-1 text-sm">
 						<span class="font-mono text-fg">{slot}</span>
 						<select
@@ -458,13 +462,27 @@
 							onchange={(e) => setSecret(slot, e.currentTarget.value)}
 						>
 							<option value="">Choose a vault item…</option>
-							{#each editor.vaultItems ?? [] as item (item.id)}
+							{#each choices as item (item.id)}
 								<option value={item.id}>{item.name} · {item.orgName}</option>
 							{/each}
-							{#if current[slot] && !(editor.vaultItems ?? []).some((i) => i.id === current[slot])}
-								<option value={text(current[slot])}>{text(current[slot])}</option>
+							{#if current[slot] && !choices.some((i) => i.id === current[slot])}
+								{@const other = (editor.vaultItems ?? []).find((i) => i.id === current[slot])}
+								<option value={text(current[slot])}>
+									{other ? `${other.name} · ${other.orgName}` : text(current[slot])}
+								</option>
 							{/if}
 						</select>
+						{#if allowed?.length}
+							<span class="text-xs text-fg-muted">
+								The script's published version allows only {allowed.length}
+								{allowed.length === 1 ? 'item' : 'items'} here.
+							</span>
+						{/if}
+						{#if current[slot] && allowed?.length && !allowed.includes(text(current[slot]))}
+							<span class="text-xs text-danger" role="alert">
+								The published version doesn't allow this item, so runs will fail.
+							</span>
+						{/if}
 					</label>
 				{/each}
 				<p class="text-xs text-fg-muted">

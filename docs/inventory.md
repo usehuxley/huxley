@@ -83,6 +83,8 @@ When the work is done, click **Used** on a set-aside part, or **Put Back** if it
 
 Not in stock? Click **Order Parts** to buy it for this ticket or project: see [Buying for a ticket, project or sales order](purchasing.md#buying-for-a-ticket-project-or-sales-order).
 
+Parts bought for the ticket or project that haven't arrived yet are listed under **On Order**: how many are still to come, the order's status (for example **Draft** or **Ordered**), the order number with a link to it, the vendor and the expected date. You see them if you can see purchase orders (`procurement:read`). Once they arrive, they move up to the parts set aside.
+
 Used parts record the last cost paid, so job costing and billing can use it. A serial number's history shows which ticket it went to.
 
 <Screenshot alt="The Parts card on a ticket with one part Set aside (showing the Used and Put Back buttons) and one part Used, and the Add a part dialog open beside it" />

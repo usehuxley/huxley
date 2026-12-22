@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
+	import { enhance } from '#lib/lists/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Inbox, LayoutTemplate, Plus, Shapes } from '@lucide/svelte';
@@ -28,7 +29,7 @@
 	let filtering = $derived(Boolean(data.q || data.typeKey || data.queueId));
 	/**
 	 * A form action that keeps the list's search and filters in the address
-	 * (for a submission without JavaScript; with it, `done` stays on the page).
+	 * (for a submission without JavaScript; with it, the list's enhance stays on the page).
 	 */
 	const action = (name: string) => {
 		const query = page.url.searchParams.toString();
@@ -55,10 +56,9 @@
 		(message: string, after?: () => void): SubmitFunction =>
 		() =>
 		async ({ result, update }) => {
-			// Stay on the page as it is now: a search typed while this was
-			// saving has changed the address, and following the result to
-			// where it was sent from would undo that search.
-			await update({ reset: false, navigate: false });
+			// The list's enhance stays on the page as it is now, with a
+			// search typed while this was saving.
+			await update({ reset: false });
 			if (result.type === 'success') {
 				toast.push({ title: message, tone: 'success' });
 				after?.();

@@ -11641,6 +11641,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/purchase-orders/on-order': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * What's on order for a ticket, project or sales order: lines bought for
+		 *     it that are still to arrive, on orders you can see (no costs).
+		 */
+		get: operations['purchase_order_lines_on_order'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/purchase-orders/reorder': {
 		parameters: {
 			query?: never;
@@ -19419,6 +19439,14 @@ export interface components {
 		/** @description How a connection authenticates. */
 		AuthScheme: components['schemas']['AuthKind'] & {
 			description?: string | null;
+			/**
+			 * @description Headers sent with every call, each from a plain connection setting:
+			 *     `{ header: connection field }` (`x-huxley-headers` on the scheme),
+			 *     such as `ConnectWise` PSA's `clientId` beside basic auth.
+			 */
+			extraHeaders?: {
+				[key: string]: string;
+			};
 			/** @description The spec's name for it (the `securitySchemes` key). */
 			key: string;
 		};
@@ -28432,6 +28460,28 @@ export interface components {
 			sku?: string | null;
 			unitCost?: string | null;
 		};
+		/**
+		 * @description A purchase order line bought for a ticket or project that hasn't all
+		 *     arrived, on an order that's still open.
+		 */
+		PurchaseOrderLineOnOrder: {
+			/** Format: date */
+			expectedOn?: string | null;
+			/** Format: uuid */
+			itemId?: string | null;
+			/** Format: uuid */
+			lineId: string;
+			name: string;
+			/** Format: int64 */
+			number: number;
+			/** Format: uuid */
+			orderId: string;
+			quantity: string;
+			received: string;
+			sku?: string | null;
+			status: components['schemas']['PurchaseOrderStatus'];
+			vendorName: string;
+		};
 		PurchaseOrderReceipt: {
 			/** Format: uuid */
 			id: string;
@@ -30883,6 +30933,13 @@ export interface components {
 		 *     approves its slots' names.
 		 */
 		ScriptSecretSlot: {
+			/**
+			 * @description The only vault items a run may fill it from (empty: any item the
+			 *     run's other checks allow). Part of what approving a version
+			 *     approves. Item IDs belong to one installation, so packs and Git
+			 *     sync leave them out.
+			 */
+			allowedItems?: string[];
 			/** @description What to fill it with, for the person running it. */
 			description?: string | null;
 			/**
@@ -30919,6 +30976,15 @@ export interface components {
 			runAs: string;
 			/** Format: uuid */
 			scriptId: string;
+			/**
+			 * @description The vault items each restricted slot may be filled from, by slot
+			 *     name (at most [`MAX_SECRET_ITEMS`] each, sorted). A slot left out
+			 *     takes any item the run's checks allow. Left out when no slot is
+			 *     restricted, so older statements keep their bytes.
+			 */
+			secretItems?: {
+				[key: string]: string[];
+			};
 			/**
 			 * @description The secret slots the script declares: the only names a run's
 			 *     sealed secrets may carry. Left out when there are none, so a
@@ -30964,6 +31030,13 @@ export interface components {
 			 * @description The draft's revision, for saving it (it changes with each save).
 			 */
 			revision: number;
+			/**
+			 * @description The vault items the published version limits slots to, by slot
+			 *     name (slots left out take any item).
+			 */
+			secretItems: {
+				[key: string]: string[];
+			};
 			/** @description The names of the published version's secret slots. */
 			secretSlots: string[];
 			/** @description Installed from a built-in pack: it stays in its System folder. */
@@ -33932,6 +34005,11 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			orgName: string;
+			/**
+			 * Format: int64
+			 * @description The client's catalog products bought from it.
+			 */
+			products: number;
 		};
 		VendorInput: {
 			accountNumber?: string | null;
@@ -57020,6 +57098,28 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	purchase_order_lines_on_order: {
+		parameters: {
+			query: {
+				refType: components['schemas']['InventoryRefType'];
+				refId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseOrderLineOnOrder'][];
 				};
 			};
 		};

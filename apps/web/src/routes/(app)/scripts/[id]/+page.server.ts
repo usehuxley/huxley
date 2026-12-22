@@ -59,21 +59,27 @@ export const load: PageServerLoad = async (event) => {
 					.then((r) => r.data ?? [])
 			])
 		: [null, [], []];
-	// Vault items to fill its secrets with (those the caller can see; the
-	// server checks vault:reveal when it runs).
+	// Vault items (with a secret) the caller can see: to limit a slot to
+	// some of them, to name them in the approvals, and to fill the secrets
+	// of a run (the server checks vault:reveal when it runs).
 	const slots = runVersion?.secrets ?? [];
-	const vaultItems =
-		canRun && slots.length
-			? ((await client.GET('/api/v1/vault/items')).data ?? [])
-					.filter((i) => i.hasSecret)
-					.map((i) => ({ id: i.id, name: i.name, orgId: i.orgId, orgName: i.orgName }))
-			: [];
+	const wantVault =
+		user.activeModules.includes('vault') &&
+		user.grantedPermissions.includes('vault:read') &&
+		(user.grantedPermissions.includes('script:manage') ||
+			agentApprovals !== null ||
+			slots.length > 0);
+	const vaultItems = wantVault
+		? ((await client.GET('/api/v1/vault/items')).data ?? [])
+				.filter((i) => i.hasSecret)
+				.map((i) => ({ id: i.id, name: i.name, orgId: i.orgId, orgName: i.orgName }))
+		: [];
 	const agentRun = canRun
 		? {
 				version: shown ?? 0,
 				parameters: runVersion?.parameters ?? { type: 'object' },
 				secrets: slots,
-				vaultItems,
+				vaultItems: slots.length ? vaultItems : [],
 				providerOrgId: agentApprovals?.statement.providerOrgId ?? null,
 				devices: devices
 					.filter((d) => d.status === 'active' && (d.ceiling ?? '').startsWith('scripts'))
@@ -85,6 +91,7 @@ export const load: PageServerLoad = async (event) => {
 		script: script.data,
 		agentApprovals,
 		agentRun,
+		vaultItems,
 		versions: versions.data ?? [],
 		old: old ?? null,
 		tagging,
@@ -101,7 +108,7 @@ export const actions: Actions = {
 		const parametersText = formString(form, 'parameters');
 		const secretsText = formString(form, 'secrets') || '[]';
 		let parameters: Record<string, unknown>;
-		let secrets: { name: string; description?: string | null }[];
+		let secrets: { name: string; description?: string | null; allowedItems?: string[] }[];
 		try {
 			parameters = JSON.parse(parametersText || '{}') as Record<string, unknown>;
 			secrets = JSON.parse(secretsText) as typeof secrets;

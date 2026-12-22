@@ -616,6 +616,7 @@ use crate::workforce_routes;
         crate::purchasing_routes::order_receipts,
         crate::purchasing_routes::order_pdf,
         crate::purchasing_routes::reorder_suggestions,
+        crate::purchasing_routes::lines_on_order,
         crate::purchasing_routes::draft_reorders,
         crate::purchasing_routes::get_settings,
         crate::purchasing_routes::put_settings,

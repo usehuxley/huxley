@@ -8,7 +8,7 @@
 
 - The **Inventory and procurement** module or the **Governance, risk and compliance** module must be on. The directory appears with either.
 - To see the directory you need **view vendors** (`vendor:read`). To add and change vendors you need **manage vendors** (`vendor:manage`) at your MSP (the provider organization).
-- The **Purchase Orders** tab needs `procurement:read` and the inventory module; the **Risk** tab needs `grc:read` and the compliance module.
+- The **Purchase Orders** tab needs `procurement:read` and the inventory module; the **Products** tab needs `catalog:read` and the contracts module; the **Risk** tab needs `grc:read` and the compliance module.
 
 ## Find a vendor
 
@@ -40,6 +40,12 @@ Open the vendor. The **Overview** tab holds **Contact and Commercial Details**: 
 
 The **Purchase Orders** tab lists your orders to the vendor. **New Purchase Order** takes you to [Purchasing](purchasing.md) to raise one.
 
+## See the products you buy from a vendor
+
+The **Products** tab, **Catalog Products**, lists the [catalog](catalog.md) products bought from the vendor: each one's name, SKU, price (and cost, if you can see costs), and the client it belongs to when it's a client's own product rather than yours. Retired products are marked **Retired**. Click a product to find it in the catalog.
+
+You only see the products of the organizations you have access to.
+
 ## Record which clients use a vendor
 
 The **Clients** tab, **Clients Using It**, lists the clients that depend on the vendor. This helps when a vendor has an outage or a security incident: you can see at once who's affected.
@@ -47,7 +53,7 @@ The **Clients** tab, **Clients Using It**, lists the clients that depend on the 
 1. Under **Client**, choose the client.
 2. Click **Mark as Using It**.
 
-**Remove** takes a client off the list. A purchase order or a risk assessment at a client marks the vendor as used by that client automatically, and the client stays on the list while it has either. **Vendor Risk** next to a client opens that client's assessment.
+**Remove** takes a client off the list. A purchase order, a risk assessment or a catalog product at a client marks the vendor as used by that client automatically, and the client stays on the list while it has any of them. Each client shows how many orders and products it has with the vendor. **Vendor Risk** next to a client opens that client's assessment.
 
 ## Assess a vendor's risk
 
@@ -77,6 +83,7 @@ When the directory was introduced, roles with `procurement:read` or `grc:read` w
 | `vendor:read` | See the directory and which clients use each vendor. |
 | `vendor:manage` | Keep the directory and mark which clients use each vendor. |
 | `procurement:read` | See the **Purchase Orders** tab. |
+| `catalog:read` | See the **Products** tab. |
 | `grc:read` | See the **Risk** tab. |
 | `risk:manage` | Add and change risk assessments and their documents. |
 
@@ -88,4 +95,4 @@ When the directory was introduced, roles with `procurement:read` or `grc:read` w
 - `GET`, `PUT` and `DELETE /api/v1/vendors/{id}`.
 - `GET` and `POST /api/v1/vendors/{id}/clients` (`{ "orgId" }`), and `DELETE /api/v1/vendors/{id}/clients/{orgId}`.
 
-**Audit events:** `vendor.created`, `vendor.updated` (with each changed field, before and after), `vendor.deleted`, `vendor.client_added` (with `"automatic": true` when a purchase order or risk assessment marked the client) and `vendor.client_removed`.
+**Audit events:** `vendor.created`, `vendor.updated` (with each changed field, before and after), `vendor.deleted`, `vendor.client_added` (with `"automatic": true` when a purchase order, risk assessment or catalog product marked the client) and `vendor.client_removed`.

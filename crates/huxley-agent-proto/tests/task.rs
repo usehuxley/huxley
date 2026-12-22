@@ -101,6 +101,7 @@ fn world(approvers: usize, quorum: u32) -> World {
         source_sha384: b64(&sha384(&[SOURCE.as_bytes()])),
         parameters_sha384: b64(&sha384(&[SCHEMA.as_bytes()])),
         secrets: Vec::new(),
+        secret_items: std::collections::BTreeMap::new(),
     })
     .unwrap();
     World {
@@ -126,6 +127,31 @@ impl World {
         statement.secrets = slots.iter().map(|s| (*s).to_owned()).collect();
         self.statement = serde_json::to_vec(&statement).unwrap();
         self
+    }
+
+    /// The same script, limiting a slot to these vault items.
+    fn with_allowed(mut self, slot: &str, items: &[Uuid]) -> Self {
+        let mut statement: ScriptStatement = serde_json::from_slice(&self.statement).unwrap();
+        statement
+            .secret_items
+            .insert(slot.to_owned(), items.to_vec());
+        self.statement = serde_json::to_vec(&statement).unwrap();
+        self
+    }
+
+    /// A task carrying sealed secrets, the envelope naming `items` as
+    /// the vault items that filled the slots.
+    fn sealed_task(&self, items: &[(&str, Uuid)]) -> Task {
+        let kem = DeviceKemKey::generate().unwrap().public().unwrap();
+        let mut env = self.envelope();
+        let sealed = kem
+            .seal(br#"{"api_key":"x"}"#, env.task_id.as_bytes())
+            .unwrap();
+        env.secrets_sha384 = Some(secrets_digest(&sealed));
+        env.secret_items = items.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+        let mut task = self.task(&env, vec![self.approval(0, ORIGIN)]);
+        task.secrets = Some(sealed);
+        task
     }
 
     fn approval(&self, i: usize, origin: &str) -> Approval {
@@ -154,6 +180,7 @@ impl World {
                 output_bytes: 1 << 20,
             },
             secrets_sha384: None,
+            secret_items: std::collections::BTreeMap::new(),
         }
     }
 
@@ -492,6 +519,99 @@ fn a_statement_without_slots_keeps_its_old_bytes() {
             .unwrap()
             .ends_with(r#""parametersSha384":"p","secrets":["api_key"]}"#)
     );
+}
+
+#[test]
+fn a_restricted_slot_takes_only_its_allowed_items() {
+    let (allowed, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let w = world(1, 1)
+        .with_slots(&["api_key"])
+        .with_allowed("api_key", &[allowed]);
+    // The allowed item.
+    assert!(w.check(&w.sealed_task(&[("api_key", allowed)])).is_ok());
+    // Another item, or none named, is refused before anything opens.
+    assert_eq!(
+        w.check(&w.sealed_task(&[("api_key", other)])).unwrap_err(),
+        Rejected::SecretItem("api_key".into())
+    );
+    assert_eq!(
+        w.check(&w.sealed_task(&[])).unwrap_err(),
+        Rejected::SecretItem("api_key".into())
+    );
+    // An item named for a slot the statement doesn't declare.
+    assert_eq!(
+        w.check(&w.sealed_task(&[("api_key", allowed), ("admin", allowed)]))
+            .unwrap_err(),
+        Rejected::UndeclaredSecret("admin".into())
+    );
+    // Items named without any secrets.
+    let mut env = w.envelope();
+    env.secret_items.insert("api_key".into(), allowed);
+    let task = w.task(&env, vec![w.approval(0, ORIGIN)]);
+    assert_eq!(w.check(&task).unwrap_err(), Rejected::Secrets);
+    // A restricted statement whose task carries no secrets runs without them.
+    let task = w.task(&w.envelope(), vec![w.approval(0, ORIGIN)]);
+    assert!(w.check(&task).is_ok());
+}
+
+#[test]
+fn an_unrestricted_slot_takes_any_item_named_or_not() {
+    // Legacy: an envelope from before restrictions names no items.
+    let w = world(1, 1).with_slots(&["api_key"]);
+    assert!(w.check(&w.sealed_task(&[])).is_ok());
+    assert!(
+        w.check(&w.sealed_task(&[("api_key", Uuid::now_v7())]))
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_restriction_must_name_a_declared_slot_and_some_items() {
+    let item = Uuid::now_v7();
+    let w = world(1, 1)
+        .with_slots(&["api_key"])
+        .with_allowed("other", &[item]);
+    assert!(matches!(
+        w.check(&w.sealed_task(&[("api_key", item)])).unwrap_err(),
+        Rejected::Statement(_)
+    ));
+    let w = world(1, 1)
+        .with_slots(&["api_key"])
+        .with_allowed("api_key", &[]);
+    assert!(matches!(
+        w.check(&w.sealed_task(&[("api_key", item)])).unwrap_err(),
+        Rejected::Statement(_)
+    ));
+    let many: Vec<Uuid> = (0..=huxley_agent_proto::task::MAX_SECRET_ITEMS)
+        .map(|_| Uuid::now_v7())
+        .collect();
+    let w = world(1, 1)
+        .with_slots(&["api_key"])
+        .with_allowed("api_key", &many);
+    assert!(matches!(
+        w.check(&w.sealed_task(&[("api_key", many[0])]))
+            .unwrap_err(),
+        Rejected::Statement(_)
+    ));
+}
+
+#[test]
+fn allowed_items_are_part_of_the_statement_and_left_out_when_none() {
+    let old = r#"{"kind":"script","v":1,"providerOrgId":"0193d000-0000-7000-8000-000000000001","orgId":"0193d000-0000-7000-8000-000000000001","scriptId":"0193d000-0000-7000-8000-000000000002","key":"k","name":"N","language":"pwsh","version":1,"runAs":"system","sourceSha384":"s","parametersSha384":"p","secrets":["api_key"]}"#;
+    let parsed: ScriptStatement = serde_json::from_str(old).unwrap();
+    assert!(parsed.secret_items.is_empty());
+    assert_eq!(serde_json::to_string(&parsed).unwrap(), old);
+    let mut with = parsed;
+    with.secret_items.insert(
+        "api_key".into(),
+        vec!["0193d000-0000-7000-8000-000000000003".parse().unwrap()],
+    );
+    assert!(serde_json::to_string(&with).unwrap().ends_with(
+        r#""secrets":["api_key"],"secretItems":{"api_key":["0193d000-0000-7000-8000-000000000003"]}}"#
+    ));
+    // The envelope leaves its items out when there are none, as before.
+    let env = world(1, 1).envelope();
+    assert!(!serde_json::to_string(&env).unwrap().contains("secretItems"));
 }
 
 #[test]
