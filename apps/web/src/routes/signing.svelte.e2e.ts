@@ -77,9 +77,9 @@ test.describe('document signing', () => {
 		await page.getByRole('button', { name: 'New Envelope' }).click();
 		const dialog = page.getByRole('dialog', { name: 'New Envelope' });
 		await dialog.getByLabel('For').selectOption({ label: clientName });
-		await dialog.getByLabel('Title').fill(`SOW ${stamp}`);
+		await dialog.getByLabel('Title', { exact: true }).fill(`SOW ${stamp}`);
 		await dialog
-			.getByLabel('PDF')
+			.getByLabel('PDF', { exact: true })
 			.setInputFiles({ name: 'sow.pdf', mimeType: 'application/pdf', buffer: samplePdf() });
 		await dialog.getByRole('button', { name: 'Upload' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`SOW ${stamp}`);
