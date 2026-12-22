@@ -52,7 +52,7 @@ Files go in storage under `signing/{envelope_id}/…` and `signing/templates/{te
 
 A worker sweeper (every minute, `huxley_sign::run_sweeper`) sends due reminders, expires envelopes, and retries sealing that failed.
 
-**Notifications.** Two new kinds: `envelope.to_sign` (in the app, for staff whose turn it is; the email is the signing invitation itself) and `envelope.finished` (in the app and by email, for the sender: completed and sealed, declined or expired). An envelope with no sender (a client accepting a quote in the portal, or a workflow sending a quote) tells the quote's owner instead, else the client's account managers (the account team's Account Manager role at the envelope's organization or the nearest above it), else its administrators (sc-223).
+**Notifications.** Two new kinds: `envelope.to_sign` (in the app, for staff whose turn it is; the email is the signing invitation itself) and `envelope.finished` (in the app and by email, for the sender: completed and sealed, declined or expired). An envelope with no sender (a client accepting a quote in the portal, or a workflow sending a template, quote, agreement or policy) tells the quote's owner instead, else the sending workflow's owner (workflows have no owner field: whoever created it; the envelope records `workflow_id`), else the client's account managers (the account team's Account Manager role at the envelope's organization or the nearest above it), else its administrators (sc-223, sc-231).
 
 ### Signers
 

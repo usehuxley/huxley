@@ -235,8 +235,14 @@ impl Engine {
     /// signature page), sent unless `send` is false. The envelope's
     /// organization is the run's or one below it; a template is the run
     /// organization's, one above it, or one below it; a source must be at
-    /// the run's organization or below. Output: the envelope.
-    pub(crate) async fn sign_send(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+    /// the run's organization or below. The envelope records the run's
+    /// workflow, whose owner hears how it ends. Output: the envelope.
+    pub(crate) async fn sign_send(
+        &self,
+        org_id: Uuid,
+        run_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
         let send = flag(input, "send")?.unwrap_or(true);
         let require_code = flag(input, "require_code")?;
         let expires = match &input["expires_in_days"] {
@@ -264,6 +270,15 @@ impl Engine {
             }
             self.sign_from_source(&subtree, input, &ctx).await?
         };
+        sqlx::query(
+            "UPDATE sign_envelopes SET workflow_id = (SELECT workflow_id FROM runs WHERE id = $2) \
+              WHERE id = $1",
+        )
+        .bind(env.id)
+        .bind(run_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
         if require_code.is_some() || expires.is_some() {
             env = envelopes::update(
                 &mut tx,

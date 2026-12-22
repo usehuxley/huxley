@@ -127,6 +127,16 @@ impl Harness {
     }
 
     async fn run(&self, org: Uuid, spec: &str) -> (RunStatus, Option<Json>, Option<Json>) {
+        self.run_of(org, None, spec).await
+    }
+
+    /// A test run of `spec`, as `workflow`'s draft when given.
+    async fn run_of(
+        &self,
+        org: Uuid,
+        workflow: Option<Uuid>,
+        spec: &str,
+    ) -> (RunStatus, Option<Json>, Option<Json>) {
         let yaml = format!(
             "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: t, name: T }}\nspec:\n{spec}"
         );
@@ -140,7 +150,7 @@ impl Harness {
                 &mut tx,
                 StartRun {
                     org_id: org,
-                    workflow_id: None,
+                    workflow_id: workflow,
                     version: None,
                     document: Some(document),
                     trigger_type: "manual".into(),
@@ -399,4 +409,111 @@ async fn workflows_send_quotes_and_agreements() {
         assert_eq!(status, RunStatus::Failed, "{with}");
         assert_eq!(error.unwrap()["kind"], kind, "{with}");
     }
+}
+
+/// A person, active, by email.
+async fn person(h: &Harness, email: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, $2, $2)")
+        .bind(id)
+        .bind(email)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    id
+}
+
+/// An envelope a workflow sends has no person behind it: how it ends goes
+/// to the workflow's owner (whoever created it), else the client's account
+/// manager (at the nearest organization up with one), else its
+/// administrators.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one envelope, each fallback in turn
+async fn workflow_envelopes_tell_the_workflow_owner_or_account_team() {
+    let Some(h) = harness().await else {
+        return;
+    };
+    let wendy = person(&h, "wendy@msp.example").await;
+    let manager = person(&h, "manager@msp.example").await;
+    let admin = person(&h, "admin@msp.example").await;
+    let workflow = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO workflows (id, org_id, key, name, draft, created_by) \
+         VALUES ($1, $2, 'send-agreement', 'Send agreement', '{}', $3)",
+    )
+    .bind(workflow)
+    .bind(h.provider)
+    .bind(wendy)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let agreement = h.agreement(h.client).await;
+    let (status, outputs, error) = h
+        .run_of(
+            h.provider,
+            Some(workflow),
+            &format!(
+                r#"  steps:
+    - id: send
+      type: core.sign.send
+      with:
+        source: {{ agreement: "{agreement}" }}
+        recipients: [{{ name: Pat Client, email: pat@acme.example }}]
+  outputs:
+    id: "{{{{ steps.send.output.id }}}}"
+"#
+            ),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let envelope: Uuid = outputs.unwrap()["id"].as_str().unwrap().parse().unwrap();
+    let senders = async || {
+        let mut tx = begin_scoped(&h.pools.app, &OrgScope::Orgs(vec![h.client]))
+            .await
+            .unwrap();
+        let env = huxley_sign::envelopes::get(&mut tx, envelope)
+            .await
+            .unwrap();
+        assert_eq!(env.created_by, None);
+        let who = huxley_sign::signer::senders(&mut tx, &env).await.unwrap();
+        tx.commit().await.unwrap();
+        who
+    };
+    assert_eq!(senders().await, vec![wendy]);
+
+    // The owner gone: the account manager on the provider's team (above
+    // the client).
+    sqlx::query("UPDATE users SET status = 'disabled' WHERE id = $1")
+        .bind(wendy)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO crm_account_team (id, org_id, user_id, role_id) \
+         SELECT $1, $2, $3, id FROM crm_team_roles WHERE name = 'Account Manager'",
+    )
+    .bind(Uuid::now_v7())
+    .bind(h.provider)
+    .bind(manager)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(senders().await, vec![manager]);
+
+    // No account manager either: the provider's administrators.
+    sqlx::query("DELETE FROM crm_account_team")
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_assignments (id, user_id, role_id, org_id, inherit) \
+         SELECT $1, $2, id, $3, true FROM roles WHERE key = 'admin'",
+    )
+    .bind(Uuid::now_v7())
+    .bind(admin)
+    .bind(h.provider)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(senders().await, vec![admin]);
 }
