@@ -239,7 +239,10 @@
 									>
 										{c.orgName}
 									</a>
-									{#if c.orders}<Badge tone="info">{c.orders} orders</Badge>{/if}
+									{#if c.orders}<Badge tone="info">
+											{c.orders}
+											{c.orders === 1 ? 'order' : 'orders'}
+										</Badge>{/if}
 									{#if c.products}<Badge tone="info">
 											{c.products}
 											{c.products === 1 ? 'product' : 'products'}
