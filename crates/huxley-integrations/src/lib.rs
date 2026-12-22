@@ -121,6 +121,11 @@ pub struct AuthScheme {
     pub description: Option<String>,
     #[serde(flatten)]
     pub kind: AuthKind,
+    /// Headers sent with every call, each from a plain connection setting:
+    /// `{ header: connection field }` (`x-huxley-headers` on the scheme),
+    /// such as `ConnectWise` PSA's `clientId` beside basic auth.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub extra_headers: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]

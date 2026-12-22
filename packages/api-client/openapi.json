@@ -51947,6 +51947,16 @@
 							"description": {
 								"type": ["string", "null"]
 							},
+							"extraHeaders": {
+								"type": "object",
+								"description": "Headers sent with every call, each from a plain connection setting:\n`{ header: connection field }` (`x-huxley-headers` on the scheme),\nsuch as `ConnectWise` PSA's `clientId` beside basic auth.",
+								"additionalProperties": {
+									"type": "string"
+								},
+								"propertyNames": {
+									"type": "string"
+								}
+							},
 							"key": {
 								"type": "string",
 								"description": "The spec's name for it (the `securitySchemes` key)."

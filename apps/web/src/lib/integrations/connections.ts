@@ -54,6 +54,8 @@ export interface SchemeShape {
 	headers?: Record<string, string>;
 	secrets?: string[];
 	optional?: string[];
+	/** Headers sent with every call, each from a plain setting (`x-huxley-headers`). */
+	extraHeaders?: Record<string, string>;
 }
 
 /** A field's label from its name: `client_id` → `Client ID`. */
@@ -63,11 +65,21 @@ export function fieldLabel(name: string): string {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** The fields for an auth scheme. */
+/** The fields for an auth scheme: its kind's, then its extra headers' settings. */
 export function fieldsFor(scheme: SchemeShape | undefined): ConnectionField[] {
 	if (!scheme) return [];
+	const fields = kindFields(scheme);
+	for (const name of new Set(Object.values(scheme.extraHeaders ?? {}))) {
+		if (!fields.some((f) => f.name === name)) {
+			fields.push({ name, label: fieldLabel(name), secret: false });
+		}
+	}
+	return fields;
+}
+
+function kindFields(scheme: SchemeShape): ConnectionField[] {
 	const { type } = scheme;
-	if (type === 'apiKey' || type === 'basic' || type === 'bearer') return FIELDS[type];
+	if (type === 'apiKey' || type === 'basic' || type === 'bearer') return [...FIELDS[type]];
 	if (type === 'tokenExchange') {
 		const names = [
 			...new Set([...Object.values(scheme.body ?? {}), ...Object.values(scheme.headers ?? {})])
@@ -79,7 +91,7 @@ export function fieldsFor(scheme: SchemeShape | undefined): ConnectionField[] {
 			hint: (scheme.optional ?? []).includes(name) ? 'Optional' : undefined
 		}));
 	}
-	return FIELDS.oauth;
+	return [...FIELDS.oauth];
 }
 
 export interface ConnectionBody {

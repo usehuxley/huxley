@@ -1,0 +1,681 @@
+openapi: 3.0.3
+info:
+  title: ConnectWise Manage
+  version: "3.0"
+  description: >-
+    Tickets, companies, contacts, configurations, time entries, members and
+    service boards in ConnectWise PSA (Manage), through its REST API (3.0).
+    Sign in with an API member's keys (Manage: System → Members → API
+    Members): the username is your company ID, a plus sign and the public
+    key (acme+AbCdEf123), and the password is the private key. Every call
+    also sends your ClientID from the ConnectWise developer portal
+    (developer.connectwise.com/ClientID). Set the site to your API host,
+    e.g. api-na.myconnectwise.net (cloud) or your own server's host.
+servers:
+  - url: https://{site}/{codebase}/apis/3.0
+    variables:
+      site:
+        default: ""
+        description: >-
+          Your API host: api-na.myconnectwise.net, api-eu.myconnectwise.net or
+          api-au.myconnectwise.net in the cloud, or your own server's host name
+      codebase:
+        default: v4_6_release
+        description: The codebase; v4_6_release works for cloud and on-premises servers
+components:
+  securitySchemes:
+    apiMember:
+      type: http
+      scheme: basic
+      description: >-
+        An API member's keys: username companyId+publicKey, password the
+        private key, and your ConnectWise ClientID.
+      x-huxley-headers:
+        clientId: client_id
+  parameters:
+    id: { name: id, in: path, required: true, description: The record's ID, schema: { type: integer } }
+    parentId: { name: parentId, in: path, required: true, description: The parent record's ID, schema: { type: integer } }
+    conditions:
+      name: conditions
+      in: query
+      description: 'A filter, e.g. board/name="Help Desk" and closedFlag=false, or lastUpdated > [2026-01-01T00:00:00Z]'
+      schema: { type: string }
+    childConditions:
+      name: childConditions
+      in: query
+      description: 'A filter on lists inside each record, e.g. communicationItems/value like "*@contoso.com"'
+      schema: { type: string }
+    customFieldConditions:
+      name: customFieldConditions
+      in: query
+      description: 'A filter on custom fields, e.g. caption="Contract" AND value != null'
+      schema: { type: string }
+    orderBy: { name: orderBy, in: query, description: "Sort order, e.g. id asc or lastUpdated desc", schema: { type: string } }
+    fields: { name: fields, in: query, description: "Only these fields, e.g. id,summary,status/name", schema: { type: string } }
+    page: { name: page, in: query, description: The page, from 1, schema: { type: integer, minimum: 1 } }
+    pageSize: { name: pageSize, in: query, description: Results a page (1-1000; default 25), schema: { type: integer, minimum: 1, maximum: 1000 } }
+  requestBodies:
+    Patch:
+      required: true
+      description: >-
+        The changes, as JSON Patch operations, e.g.
+        [{ "op": "replace", "path": "status/id", "value": 12 }]
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: "#/components/schemas/PatchOperation" } }
+  schemas:
+    Ref:
+      type: object
+      description: A reference to another record.
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        identifier: { type: string }
+    PatchOperation:
+      type: object
+      required: [op, path]
+      properties:
+        op: { type: string, enum: [add, replace, remove], description: "Usually replace" }
+        path: { type: string, description: "The field, e.g. summary or status/id" }
+        value: { description: The new value }
+    Ticket:
+      type: object
+      properties:
+        id: { type: integer }
+        summary: { type: string, maxLength: 100 }
+        recordType: { type: string, description: ServiceTicket, ProjectTicket or ProjectIssue }
+        board: { $ref: "#/components/schemas/Ref" }
+        status: { $ref: "#/components/schemas/Ref" }
+        type: { $ref: "#/components/schemas/Ref" }
+        subType: { $ref: "#/components/schemas/Ref" }
+        item: { $ref: "#/components/schemas/Ref" }
+        priority: { $ref: "#/components/schemas/Ref" }
+        severity: { type: string, description: Low, Medium or High }
+        impact: { type: string, description: Low, Medium or High }
+        company: { $ref: "#/components/schemas/Ref" }
+        site: { $ref: "#/components/schemas/Ref" }
+        contact: { $ref: "#/components/schemas/Ref" }
+        contactName: { type: string }
+        contactEmailAddress: { type: string }
+        contactPhoneNumber: { type: string }
+        owner: { $ref: "#/components/schemas/Ref" }
+        team: { $ref: "#/components/schemas/Ref" }
+        source: { $ref: "#/components/schemas/Ref" }
+        agreement: { $ref: "#/components/schemas/Ref" }
+        initialDescription: { type: string, description: "When creating: the ticket's first note" }
+        initialInternalAnalysis: { type: string, description: "When creating: a first internal note" }
+        closedFlag: { type: boolean }
+        closedDate: { type: string, format: date-time }
+        requiredDate: { type: string, format: date-time }
+        budgetHours: { type: number }
+        actualHours: { type: number }
+        resources: { type: string, description: The assigned members' identifiers }
+        dateEntered: { type: string, format: date-time }
+        enteredBy: { type: string }
+        customFields: { type: array, items: { $ref: "#/components/schemas/CustomField" } }
+    TicketNote:
+      type: object
+      properties:
+        id: { type: integer }
+        ticketId: { type: integer }
+        text: { type: string }
+        detailDescriptionFlag: { type: boolean, description: Shown in the Discussion }
+        internalAnalysisFlag: { type: boolean, description: An internal note }
+        resolutionFlag: { type: boolean, description: Part of the resolution }
+        customerUpdatedFlag: { type: boolean }
+        processNotifications: { type: boolean, description: Send the board's notifications (emails) for this note }
+        member: { $ref: "#/components/schemas/Ref" }
+        contact: { $ref: "#/components/schemas/Ref" }
+        dateCreated: { type: string, format: date-time }
+        createdBy: { type: string }
+    CustomField:
+      type: object
+      properties:
+        id: { type: integer }
+        caption: { type: string }
+        type: { type: string }
+        value: {}
+    Company:
+      type: object
+      properties:
+        id: { type: integer }
+        identifier: { type: string, description: The company's short ID, e.g. ContosoLtd }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/Ref" }
+        types: { type: array, items: { $ref: "#/components/schemas/Ref" } }
+        addressLine1: { type: string }
+        addressLine2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        zip: { type: string }
+        country: { $ref: "#/components/schemas/Ref" }
+        phoneNumber: { type: string }
+        website: { type: string }
+        territory: { $ref: "#/components/schemas/Ref" }
+        market: { $ref: "#/components/schemas/Ref" }
+        defaultContact: { $ref: "#/components/schemas/Ref" }
+        site: { $ref: "#/components/schemas/Ref", description: The main site (required when creating) }
+        deletedFlag: { type: boolean }
+        dateAcquired: { type: string, format: date-time }
+        customFields: { type: array, items: { $ref: "#/components/schemas/CustomField" } }
+    CommunicationItem:
+      type: object
+      properties:
+        id: { type: integer }
+        type: { $ref: "#/components/schemas/Ref" }
+        value: { type: string }
+        defaultFlag: { type: boolean }
+        communicationType: { type: string, description: Email, Phone or Fax }
+    Contact:
+      type: object
+      properties:
+        id: { type: integer }
+        firstName: { type: string }
+        lastName: { type: string }
+        title: { type: string }
+        company: { $ref: "#/components/schemas/Ref" }
+        site: { $ref: "#/components/schemas/Ref" }
+        types: { type: array, items: { $ref: "#/components/schemas/Ref" } }
+        communicationItems: { type: array, items: { $ref: "#/components/schemas/CommunicationItem" } }
+        defaultPhoneNbr: { type: string }
+        inactiveFlag: { type: boolean }
+        customFields: { type: array, items: { $ref: "#/components/schemas/CustomField" } }
+    Configuration:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/Ref" }
+        status: { $ref: "#/components/schemas/Ref" }
+        company: { $ref: "#/components/schemas/Ref" }
+        contact: { $ref: "#/components/schemas/Ref" }
+        site: { $ref: "#/components/schemas/Ref" }
+        deviceIdentifier: { type: string }
+        serialNumber: { type: string }
+        modelNumber: { type: string }
+        tagNumber: { type: string }
+        manufacturer: { $ref: "#/components/schemas/Ref" }
+        osType: { type: string }
+        osInfo: { type: string }
+        ipAddress: { type: string }
+        macAddress: { type: string }
+        lastLoginName: { type: string }
+        purchaseDate: { type: string, format: date-time }
+        warrantyExpirationDate: { type: string, format: date-time }
+        notes: { type: string }
+        activeFlag: { type: boolean }
+        customFields: { type: array, items: { $ref: "#/components/schemas/CustomField" } }
+    TimeEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        company: { $ref: "#/components/schemas/Ref" }
+        chargeToId: { type: integer, description: "The ticket's (or project's, activity's) ID" }
+        chargeToType: { type: string, description: ServiceTicket, ProjectTicket, ChargeCode or Activity }
+        member: { $ref: "#/components/schemas/Ref" }
+        workType: { $ref: "#/components/schemas/Ref" }
+        workRole: { $ref: "#/components/schemas/Ref" }
+        timeStart: { type: string, format: date-time }
+        timeEnd: { type: string, format: date-time }
+        actualHours: { type: number }
+        hoursDeduct: { type: number }
+        billableOption: { type: string, description: Billable, DoNotBill, NoCharge or NoDefault }
+        notes: { type: string }
+        internalNotes: { type: string }
+        addToDetailDescriptionFlag: { type: boolean, description: Also add the notes to the ticket's Discussion }
+        addToInternalAnalysisFlag: { type: boolean }
+        addToResolutionFlag: { type: boolean }
+        status: { type: string }
+    Member:
+      type: object
+      properties:
+        id: { type: integer }
+        identifier: { type: string, description: The member's user name }
+        firstName: { type: string }
+        lastName: { type: string }
+        officeEmail: { type: string }
+        primaryEmail: { type: string }
+        title: { type: string }
+        inactiveFlag: { type: boolean }
+        defaultLocation: { $ref: "#/components/schemas/Ref" }
+        defaultDepartment: { $ref: "#/components/schemas/Ref" }
+        securityRole: { $ref: "#/components/schemas/Ref" }
+        licenseClass: { type: string, description: "F (full), A (API), etc." }
+    Board:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        location: { $ref: "#/components/schemas/Ref" }
+        department: { $ref: "#/components/schemas/Ref" }
+        inactiveFlag: { type: boolean }
+        projectFlag: { type: boolean }
+    BoardStatus:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        board: { $ref: "#/components/schemas/Ref" }
+        sortOrder: { type: integer }
+        defaultFlag: { type: boolean }
+        inactive: { type: boolean }
+        closedStatus: { type: boolean }
+        timeEntryNotAllowed: { type: boolean }
+    BoardType:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        board: { $ref: "#/components/schemas/Ref" }
+        inactiveFlag: { type: boolean }
+    Priority:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        sortOrder: { type: integer }
+        color: { type: string }
+        defaultFlag: { type: boolean }
+    Callback:
+      type: object
+      properties:
+        id: { type: integer }
+        description: { type: string, maxLength: 100 }
+        url: { type: string }
+        objectId: { type: integer, description: "The record's ID; 1 with level Owner" }
+        type: { type: string, description: "Ticket, Company, Contact, Configuration, Time, Member, …" }
+        level: { type: string, description: "Owner (every record of the type), or a narrower level such as Board" }
+        memberId: { type: integer }
+        inactiveFlag: { type: boolean }
+        isSelfSuppressedFlag: { type: boolean, description: "Don't call back for changes this API member makes" }
+    SystemInfo:
+      type: object
+      properties:
+        version: { type: string }
+        isCloud: { type: boolean }
+        serverTimeZone: { type: string }
+        cloudRegion: { type: string }
+security: [{ apiMember: [] }]
+paths:
+  /system/info:
+    get:
+      operationId: getSystemInfo
+      summary: Read the server's version
+      description: The PSA version, and whether it's in the cloud. Handy to check a connection.
+      tags: [System]
+      responses:
+        "200": { description: The server, content: { application/json: { schema: { $ref: "#/components/schemas/SystemInfo" } } } }
+
+  /service/tickets:
+    get:
+      operationId: getServiceTickets
+      summary: List tickets
+      description: One page of service tickets, filtered by conditions.
+      tags: [Tickets]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/customFieldConditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/fields" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The tickets, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Ticket" } } } } }
+    post:
+      operationId: postServiceTickets
+      summary: Create a ticket
+      description: >-
+        Needs at least summary and company (by id or identifier); board,
+        status, priority and the rest take the board's defaults when left
+        out. initialDescription becomes the first note.
+      tags: [Tickets]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } }
+      responses:
+        "201": { description: The new ticket, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+  /service/tickets/{id}:
+    get:
+      operationId: getServiceTicketsById
+      summary: Get a ticket
+      tags: [Tickets]
+      parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/fields" }]
+      responses:
+        "200": { description: The ticket, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+    patch:
+      operationId: patchServiceTicketsById
+      summary: Update a ticket
+      description: 'Changes fields with JSON Patch, e.g. [{ "op": "replace", "path": "status/id", "value": 12 }].'
+      tags: [Tickets]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody: { $ref: "#/components/requestBodies/Patch" }
+      responses:
+        "200": { description: The ticket, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+    delete:
+      operationId: deleteServiceTicketsById
+      summary: Delete a ticket
+      tags: [Tickets]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "204": { description: Deleted }
+  /service/tickets/{parentId}/notes:
+    get:
+      operationId: getServiceTicketsByParentIdNotes
+      summary: List a ticket's notes
+      tags: [Tickets]
+      parameters:
+        - { $ref: "#/components/parameters/parentId" }
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The notes, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TicketNote" } } } } }
+    post:
+      operationId: postServiceTicketsByParentIdNotes
+      summary: Add a note to a ticket
+      description: >-
+        Set one of detailDescriptionFlag (Discussion), internalAnalysisFlag
+        (internal) or resolutionFlag (resolution) to true.
+      tags: [Tickets]
+      parameters: [{ $ref: "#/components/parameters/parentId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TicketNote" } } }
+      responses:
+        "201": { description: The note, content: { application/json: { schema: { $ref: "#/components/schemas/TicketNote" } } } }
+
+  /company/companies:
+    get:
+      operationId: getCompanyCompanies
+      summary: List companies
+      tags: [Companies]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/childConditions" }
+        - { $ref: "#/components/parameters/customFieldConditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/fields" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The companies, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Company" } } } } }
+    post:
+      operationId: postCompanyCompanies
+      summary: Create a company
+      description: Needs identifier, name, status, types and site (the main site's name).
+      tags: [Companies]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Company" } } }
+      responses:
+        "201": { description: The new company, content: { application/json: { schema: { $ref: "#/components/schemas/Company" } } } }
+  /company/companies/{id}:
+    get:
+      operationId: getCompanyCompaniesById
+      summary: Get a company
+      tags: [Companies]
+      parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/fields" }]
+      responses:
+        "200": { description: The company, content: { application/json: { schema: { $ref: "#/components/schemas/Company" } } } }
+    patch:
+      operationId: patchCompanyCompaniesById
+      summary: Update a company
+      tags: [Companies]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody: { $ref: "#/components/requestBodies/Patch" }
+      responses:
+        "200": { description: The company, content: { application/json: { schema: { $ref: "#/components/schemas/Company" } } } }
+
+  /company/contacts:
+    get:
+      operationId: getCompanyContacts
+      summary: List contacts
+      description: 'Filter by email with childConditions, e.g. communicationItems/value="ada@contoso.com".'
+      tags: [Contacts]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/childConditions" }
+        - { $ref: "#/components/parameters/customFieldConditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/fields" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The contacts, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Contact" } } } } }
+    post:
+      operationId: postCompanyContacts
+      summary: Create a contact
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } }
+      responses:
+        "201": { description: The new contact, content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
+  /company/contacts/{id}:
+    get:
+      operationId: getCompanyContactsById
+      summary: Get a contact
+      tags: [Contacts]
+      parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/fields" }]
+      responses:
+        "200": { description: The contact, content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
+    patch:
+      operationId: patchCompanyContactsById
+      summary: Update a contact
+      tags: [Contacts]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody: { $ref: "#/components/requestBodies/Patch" }
+      responses:
+        "200": { description: The contact, content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
+
+  /company/configurations:
+    get:
+      operationId: getCompanyConfigurations
+      summary: List configurations
+      description: Configurations are the devices and other items Manage tracks for each company.
+      tags: [Configurations]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/childConditions" }
+        - { $ref: "#/components/parameters/customFieldConditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/fields" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The configurations, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Configuration" } } } } }
+    post:
+      operationId: postCompanyConfigurations
+      summary: Create a configuration
+      description: Needs name, type and company.
+      tags: [Configurations]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Configuration" } } }
+      responses:
+        "201": { description: The new configuration, content: { application/json: { schema: { $ref: "#/components/schemas/Configuration" } } } }
+  /company/configurations/{id}:
+    get:
+      operationId: getCompanyConfigurationsById
+      summary: Get a configuration
+      tags: [Configurations]
+      parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/fields" }]
+      responses:
+        "200": { description: The configuration, content: { application/json: { schema: { $ref: "#/components/schemas/Configuration" } } } }
+    patch:
+      operationId: patchCompanyConfigurationsById
+      summary: Update a configuration
+      tags: [Configurations]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody: { $ref: "#/components/requestBodies/Patch" }
+      responses:
+        "200": { description: The configuration, content: { application/json: { schema: { $ref: "#/components/schemas/Configuration" } } } }
+
+  /time/entries:
+    get:
+      operationId: getTimeEntries
+      summary: List time entries
+      description: 'A ticket''s time: conditions chargeToType="ServiceTicket" AND chargeToId=123.'
+      tags: [Time]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/customFieldConditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/fields" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The time entries, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TimeEntry" } } } } }
+    post:
+      operationId: postTimeEntries
+      summary: Create a time entry
+      description: >-
+        Needs chargeToId and chargeToType (ServiceTicket for a ticket),
+        member, and timeStart (UTC); give timeEnd or actualHours.
+      tags: [Time]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TimeEntry" } } }
+      responses:
+        "201": { description: The new time entry, content: { application/json: { schema: { $ref: "#/components/schemas/TimeEntry" } } } }
+  /time/entries/{id}:
+    get:
+      operationId: getTimeEntriesById
+      summary: Get a time entry
+      tags: [Time]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200": { description: The time entry, content: { application/json: { schema: { $ref: "#/components/schemas/TimeEntry" } } } }
+    patch:
+      operationId: patchTimeEntriesById
+      summary: Update a time entry
+      tags: [Time]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody: { $ref: "#/components/requestBodies/Patch" }
+      responses:
+        "200": { description: The time entry, content: { application/json: { schema: { $ref: "#/components/schemas/TimeEntry" } } } }
+    delete:
+      operationId: deleteTimeEntriesById
+      summary: Delete a time entry
+      tags: [Time]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "204": { description: Deleted }
+
+  /system/members:
+    get:
+      operationId: getSystemMembers
+      summary: List members
+      description: 'Members are Manage''s users, e.g. conditions inactiveFlag=false.'
+      tags: [Members]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/fields" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The members, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Member" } } } } }
+  /system/members/{id}:
+    get:
+      operationId: getSystemMembersById
+      summary: Get a member
+      tags: [Members]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200": { description: The member, content: { application/json: { schema: { $ref: "#/components/schemas/Member" } } } }
+
+  /service/boards:
+    get:
+      operationId: getServiceBoards
+      summary: List service boards
+      tags: [Boards]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/fields" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The boards, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Board" } } } } }
+  /service/boards/{id}:
+    get:
+      operationId: getServiceBoardsById
+      summary: Get a service board
+      tags: [Boards]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200": { description: The board, content: { application/json: { schema: { $ref: "#/components/schemas/Board" } } } }
+  /service/boards/{parentId}/statuses:
+    get:
+      operationId: getServiceBoardsByParentIdStatuses
+      summary: List a board's statuses
+      tags: [Boards]
+      parameters:
+        - { $ref: "#/components/parameters/parentId" }
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The statuses, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/BoardStatus" } } } } }
+  /service/boards/{parentId}/types:
+    get:
+      operationId: getServiceBoardsByParentIdTypes
+      summary: List a board's ticket types
+      tags: [Boards]
+      parameters:
+        - { $ref: "#/components/parameters/parentId" }
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The types, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/BoardType" } } } } }
+  /service/priorities:
+    get:
+      operationId: getServicePriorities
+      summary: List ticket priorities
+      tags: [Boards]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The priorities, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Priority" } } } } }
+
+  /system/callbacks:
+    get:
+      operationId: getSystemCallbacks
+      summary: List callbacks
+      description: The callbacks (webhooks) registered on the server, Huxley's included.
+      tags: [Callbacks]
+      parameters:
+        - { $ref: "#/components/parameters/conditions" }
+        - { $ref: "#/components/parameters/orderBy" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses:
+        "200": { description: The callbacks, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Callback" } } } } }
+    post:
+      operationId: postSystemCallbacks
+      summary: Register a callback
+      description: >-
+        Huxley registers its own for the events workflows use. Level Owner
+        with objectId 1 covers every record of the type.
+      tags: [Callbacks]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Callback" } } }
+      responses:
+        "201": { description: The callback, content: { application/json: { schema: { $ref: "#/components/schemas/Callback" } } } }
+  /system/callbacks/{id}:
+    delete:
+      operationId: deleteSystemCallbacksById
+      summary: Remove a callback
+      tags: [Callbacks]
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "204": { description: Removed }

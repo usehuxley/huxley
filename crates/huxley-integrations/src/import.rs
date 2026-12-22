@@ -226,6 +226,7 @@ fn token_exchange(exchange: &Json, r: &mut Resolver<'_>, at: &str) -> Option<Aut
 
 /// The schemes, and each spec scheme name's keys among them (an `OAuth2`
 /// scheme with two usable flows becomes two schemes).
+#[allow(clippy::too_many_lines)] // one arm per kind of scheme
 fn auth_schemes(
     doc: &Json,
     r: &mut Resolver<'_>,
@@ -241,12 +242,14 @@ fn auth_schemes(
             continue;
         };
         let description = text(&def["description"]);
+        let extra_headers = extra_headers(&def["x-huxley-headers"], r, &at);
         let mut push = |key: String, kind: AuthKind| {
             keys.entry(name.clone()).or_default().push(key.clone());
             schemes.push(AuthScheme {
                 key,
                 description: description.clone(),
                 kind,
+                extra_headers: extra_headers.clone(),
             });
         };
         // A token-exchange login, whatever the scheme's declared type.
@@ -331,6 +334,52 @@ fn auth_schemes(
         }
     }
     (schemes, keys)
+}
+
+/// The secret connection fields of the auth kinds, which a scheme's
+/// `x-huxley-headers` can't send: headers come from plain settings.
+const SECRET_FIELDS: &[&str] = &["key", "password", "token", "client_secret"];
+
+/// A security scheme's `x-huxley-headers`: `{ header: connection field }`,
+/// headers sent with every call from plain connection settings. Entries
+/// that aren't a header name and a field name (lowercase letters, digits
+/// and underscores) are left out with a warning.
+fn extra_headers(value: &Json, r: &mut Resolver<'_>, at: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if value.is_null() {
+        return out;
+    }
+    let Some(map) = value.as_object() else {
+        r.warn(
+            at,
+            "x-huxley-headers must map header names to connection fields",
+        );
+        return out;
+    };
+    for (header, field) in map {
+        let header_ok = !header.is_empty()
+            && header
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            && !header.eq_ignore_ascii_case("authorization")
+            && !header.eq_ignore_ascii_case("cookie");
+        let field_ok = field.as_str().is_some_and(|f| {
+            f.starts_with(|c: char| c.is_ascii_lowercase())
+                && f.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                && !SECRET_FIELDS.contains(&f)
+        });
+        match (header_ok, field.as_str()) {
+            (true, Some(f)) if field_ok => {
+                out.insert(header.clone(), f.to_owned());
+            }
+            _ => r.warn(
+                at,
+                format!("x-huxley-headers: {header:?} needs a header name and a plain connection field such as client_id"),
+            ),
+        }
+    }
+    out
 }
 
 fn location(value: &Json) -> Option<ParamLocation> {

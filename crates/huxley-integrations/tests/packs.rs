@@ -52,13 +52,37 @@ fn every_published_integration_imports_with_its_overlay() {
                         .check(&definition)
                         .unwrap_or_else(|e| panic!("{key} events: {e:?}"));
                     with_events.push(key.to_owned());
+                    if key == "cwmanage" {
+                        connectwise_callbacks_cover_every_record(events);
+                    }
                 }
             }
         }
     }
     assert_eq!(
-        seen, 6,
-        "msgraph, slack, cwautomate, immybot, quickbooks, xero"
+        seen, 7,
+        "msgraph, slack, cwautomate, cwmanage, immybot, quickbooks, xero"
     );
-    assert_eq!(with_events, ["msgraph"]);
+    with_events.sort();
+    assert_eq!(with_events, ["cwmanage", "msgraph"]);
+}
+
+/// `ConnectWise` PSA callbacks with level `Owner` and objectId 1 cover every
+/// record of their type (its developer guide; sc-80), and each record
+/// type's events share one callback.
+fn connectwise_callbacks_cover_every_record(events: &huxley_integrations::events::Events) {
+    assert!(events.dedupe.is_none(), "callbacks carry no delivery id");
+    let mut record_types = std::collections::BTreeSet::new();
+    for t in &events.types {
+        let params = t.params.as_ref().unwrap_or_else(|| panic!("{}", t.name));
+        assert_eq!(params["level"], "Owner", "{}", t.name);
+        assert_eq!(params["objectId"], 1, "{}", t.name);
+        let record = params["type"].as_str().unwrap().to_lowercase();
+        assert!(t.name.starts_with(&format!("{record}.")), "{}", t.name);
+        record_types.insert(record);
+    }
+    assert_eq!(
+        record_types.into_iter().collect::<Vec<_>>(),
+        ["company", "configuration", "contact", "ticket"]
+    );
 }
