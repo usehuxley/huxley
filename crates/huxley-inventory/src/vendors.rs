@@ -433,6 +433,8 @@ pub struct VendorClient {
     pub assessment_id: Option<Uuid>,
     /// The client's purchase orders to it.
     pub orders: i64,
+    /// The client's catalog products bought from it.
+    pub products: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -443,6 +445,7 @@ pub async fn clients(conn: &mut PgConnection, vendor: Uuid) -> InventoryResult<V
         "SELECT c.org_id, o.name AS org_name, \
             (SELECT g.id FROM grc_vendors g WHERE g.vendor_id = c.vendor_id AND g.org_id = c.org_id) AS assessment_id, \
             (SELECT count(*) FROM procurement_orders p WHERE p.vendor_id = c.vendor_id AND p.org_id = c.org_id) AS orders, \
+            (SELECT count(*) FROM catalog_products p WHERE p.vendor_id = c.vendor_id AND p.org_id = c.org_id) AS products, \
             c.created_at \
          FROM vendor_clients c JOIN organizations o ON o.id = c.org_id \
          WHERE c.vendor_id = $1 ORDER BY lower(o.name)",
@@ -492,8 +495,8 @@ pub async fn add_client(
 }
 
 /// No longer marks `org` as using the vendor. Refused while the client has
-/// a risk assessment of it or purchase orders to it: they need the client
-/// to see the vendor.
+/// a risk assessment of it, purchase orders to it or catalog products
+/// bought from it: they need the client to see the vendor.
 pub async fn remove_client(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -501,9 +504,10 @@ pub async fn remove_client(
     org: Uuid,
 ) -> InventoryResult<()> {
     let current = get(&mut *conn, vendor).await?;
-    let (assessed, ordered): (bool, bool) = sqlx::query_as(
+    let (assessed, ordered, products): (bool, bool, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM grc_vendors WHERE vendor_id = $1 AND org_id = $2), \
-                EXISTS (SELECT 1 FROM procurement_orders WHERE vendor_id = $1 AND org_id = $2)",
+                EXISTS (SELECT 1 FROM procurement_orders WHERE vendor_id = $1 AND org_id = $2), \
+                EXISTS (SELECT 1 FROM catalog_products WHERE vendor_id = $1 AND org_id = $2)",
     )
     .bind(vendor)
     .bind(org)
@@ -517,6 +521,11 @@ pub async fn remove_client(
     if ordered {
         return Err(InventoryError::Conflict(
             "the client has purchase orders to it".into(),
+        ));
+    }
+    if products {
+        return Err(InventoryError::Conflict(
+            "the client has catalog products bought from it".into(),
         ));
     }
     let removed = sqlx::query("DELETE FROM vendor_clients WHERE vendor_id = $1 AND org_id = $2")
@@ -541,7 +550,8 @@ pub async fn remove_client(
 }
 
 /// Marks `org` as using the vendor unless it's the vendor's provider: an
-/// order or risk assessment there needs the organization to see it.
+/// order, risk assessment or catalog product there needs the organization
+/// to see it.
 pub async fn ensure_client(
     conn: &mut PgConnection,
     ctx: &RequestContext,

@@ -156,4 +156,80 @@ test.describe('product catalog', () => {
 		await expect(page.getByLabel('Search the catalog')).toHaveValue('');
 		await expect(page.getByRole('button', { name: 'Status: Offered' })).toBeVisible();
 	});
+
+	test('a client product marks the client as using its vendor, and the vendor lists it', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const m of ['contracts', 'inventory']) {
+			const on = await api.put(`/api/v1/modules/${m}`, { data: { enabled: true } });
+			expect(on.status(), await on.text()).toBe(200);
+		}
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const msp = orgs.find((o) => o.parentId === null)!;
+		const client = await api.post('/api/v1/orgs', {
+			data: { parentId: msp.id, kind: 'client', name: `Clinic ${stamp}` }
+		});
+		expect(client.status(), await client.text()).toBe(201);
+		const clientId = ((await client.json()) as { id: string }).id;
+		const vendor = await api.post('/api/v1/vendors', {
+			data: { orgId: msp.id, vendor: { name: `Pax8 ${stamp}` } }
+		});
+		expect(vendor.status(), await vendor.text()).toBe(201);
+		const vendorId = ((await vendor.json()) as { id: string }).id;
+		for (const [org, name] of [
+			[msp.id, `Ours ${stamp}`],
+			[clientId, `Theirs ${stamp}`]
+		]) {
+			const made = await api.post('/api/v1/catalog/products', {
+				data: {
+					orgId: org,
+					product: {
+						sku: `${name.split(' ')[0]}-${stamp}`,
+						name,
+						kind: 'product',
+						vendorId,
+						price: '42'
+					}
+				}
+			});
+			expect(made.status(), await made.text()).toBe(201);
+		}
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/vendors/${vendorId}?tab=products`);
+		const products = page.getByRole('list', { name: 'Catalog products' });
+		await expect(products.getByRole('listitem')).toHaveCount(2);
+		const theirs = products.getByRole('listitem').filter({ hasText: `Theirs ${stamp}` });
+		await expect(theirs).toContainText(`Clinic ${stamp}`);
+		await expect(theirs).toContainText('42');
+		await expect(
+			products.getByRole('listitem').filter({ hasText: `Ours ${stamp}` })
+		).not.toContainText('Clinic');
+
+		// The client was marked as using the vendor, and stays while it has the product.
+		await page.getByRole('tab', { name: 'Clients (1)' }).click();
+		const using = page.getByRole('list', { name: 'Clients using it' }).getByRole('listitem');
+		await expect(using).toHaveCount(1);
+		await expect(using).toContainText(`Clinic ${stamp}`);
+		await expect(using).toContainText('1 product');
+		await expect(using.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+
+		// A product links to the catalog, found by its SKU.
+		await page.getByRole('tab', { name: 'Products (2)' }).click();
+		await theirs.getByRole('link', { name: `Theirs ${stamp}` }).click();
+		await expect(page).toHaveURL(new RegExp(`/catalog\\?q=Theirs-${stamp}`));
+		await expect(
+			page.getByRole('table', { name: 'Products' }).getByRole('button', { name: `Theirs ${stamp}` })
+		).toBeVisible();
+	});
 });

@@ -71,6 +71,9 @@
 			...(data.seeOrders
 				? [{ value: 'orders', label: `Purchase Orders (${data.orders.length})` }]
 				: []),
+			...(data.seeProducts
+				? [{ value: 'products', label: `Products (${data.products.length})` }]
+				: []),
 			{ value: 'clients', label: `Clients (${data.clients.length})` },
 			...(data.seeRisk ? [{ value: 'risk', label: `Risk (${data.assessments.length})` }] : [])
 		]}
@@ -185,6 +188,43 @@
 						</p>
 					{/if}
 				</Card>
+			{:else if value === 'products'}
+				<Card title="Catalog Products" description="Catalog products bought from this vendor.">
+					{#if data.products.length === 0}
+						<EmptyState
+							title="No Products"
+							description="Catalog products with this vendor show here."
+						/>
+					{:else}
+						<ul class="divide-y divide-border" aria-label="Catalog products">
+							{#each data.products as p (p.id)}
+								<li class="flex flex-wrap items-center gap-3 py-2.5">
+									<div class="min-w-0 flex-1">
+										<a
+											href="{resolve('/(app)/catalog')}?q={encodeURIComponent(p.sku)}"
+											class="text-sm font-medium text-fg hover:underline"
+										>
+											{p.name}
+										</a>
+										<p class="text-xs text-fg-muted">
+											<span class="font-mono">{p.sku}</span>{#if p.org}
+												· {p.org}{/if}
+										</p>
+									</div>
+									{#if !p.active}<Badge>Retired</Badge>{/if}
+									{#if p.cost !== null}
+										<span class="text-xs text-fg-muted tabular-nums">
+											cost {money(p.cost, p.currency)}
+										</span>
+									{/if}
+									<span class="font-mono text-sm text-fg-muted tabular-nums">
+										{p.price === null ? '—' : money(p.price, p.currency)}
+									</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
 			{:else if value === 'clients'}
 				<Card title="Clients Using It" description="Clients that depend on this vendor.">
 					{#if data.clients.length === 0}
@@ -200,6 +240,10 @@
 										{c.orgName}
 									</a>
 									{#if c.orders}<Badge tone="info">{c.orders} orders</Badge>{/if}
+									{#if c.products}<Badge tone="info">
+											{c.products}
+											{c.products === 1 ? 'product' : 'products'}
+										</Badge>{/if}
 									{#if c.assessmentId && data.seeRisk}
 										<a
 											href="{resolve('/(app)/vendors/[id]', { id: v.id })}?tab=risk&org={c.orgId}"
@@ -208,7 +252,7 @@
 											Vendor Risk
 										</a>
 									{/if}
-									{#if data.canManage && !c.assessmentId && !c.orders}
+									{#if data.canManage && !c.assessmentId && !c.orders && !c.products}
 										<form method="POST" action="?/removeClient" use:enhance={toasted()}>
 											<input type="hidden" name="orgId" value={c.orgId} />
 											<Button

@@ -33923,6 +33923,11 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			orgName: string;
+			/**
+			 * Format: int64
+			 * @description The client's catalog products bought from it.
+			 */
+			products: number;
 		};
 		VendorInput: {
 			accountNumber?: string | null;
