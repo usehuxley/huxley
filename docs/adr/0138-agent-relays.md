@@ -42,7 +42,7 @@ The agent then does its normal TLS 1.3 handshake (X25519MLKEM768 only, pinned CA
 
 CONNECT was chosen over a raw TCP forwarder (a fixed port forward) because the same client code then works with ordinary HTTP proxies, and the head lets the relay refuse other destinations explicitly and identify itself. SNI and ALPN pass through untouched inside the tunnel.
 
-The agent gains a plain HTTP proxy route (`proxy = "host:port"`) from the same code: an unauthenticated `CONNECT` proxy. System proxy settings, PAC and authenticated proxies (§6.10.4.3) are still to do.
+The agent gains a plain HTTP proxy route (`proxy = "host:port"`) from the same code: an unauthenticated `CONNECT` proxy. System proxy settings, PAC and authenticated proxies (§6.10.4.3) are still to do. (Added by sc-248: Basic credentials for `proxy`, then `HTTPS_PROXY` and the OS settings, after the configured proxy and before direct.)
 
 ### How agents find relays
 

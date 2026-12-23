@@ -124,7 +124,9 @@ async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()
             () = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
         }
     }
-    let config = huxley_agent::config::AgentConfig::load(&config)?;
+    let path = config;
+    let config = huxley_agent::config::AgentConfig::load(&path)?;
+    warn_if_readable(&path, &config);
     let socket = config.socket.clone();
     let core = std::sync::Arc::new(huxley_agent::core::Core::open(config)?);
     let listener = huxley_agent::core::bind(&socket, core.net_uid(), core.net_gid())?;
@@ -138,6 +140,25 @@ async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()
     ));
     huxley_agent::core::serve(core, listener, stop).await;
     Ok(())
+}
+
+/// A proxy password in a config file anyone can read is worth a warning
+/// (Unix: Windows' installer keeps the data folder to SYSTEM and admins).
+fn warn_if_readable(path: &std::path::Path, config: &huxley_agent::config::AgentConfig) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if config.proxy_credentials.is_some()
+            && std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o004 != 0)
+        {
+            tracing::warn!(
+                config = %path.display(),
+                "the config holds a proxy password and anyone on this device can read it: chmod 600 it"
+            );
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (path, config);
 }
 
 async fn run_net(socket: PathBuf, stop: CancellationToken) -> anyhow::Result<()> {
@@ -249,7 +270,31 @@ fn status(config: &std::path::Path) -> anyhow::Result<()> {
     let ca = state.ca_pem.as_deref().unwrap_or(&config.ca_pem);
     println!("gateway:   {}", config.gateway);
     let mut routes: Vec<String> = config.relays.iter().map(|r| format!("relay {r}")).collect();
-    routes.extend(config.proxy.iter().map(|p| format!("proxy {p}")));
+    routes.extend(config.proxy.iter().map(|p| {
+        if config.proxy_credentials.is_some() {
+            format!("proxy {p} (with a username and password)")
+        } else {
+            format!("proxy {p}")
+        }
+    }));
+    if config.system_proxy {
+        let system = huxley_agent::proxy::system(
+            &config.gateway,
+            &huxley_agent::proxy::Lookup {
+                enabled: true,
+                pac_url: config.proxy_pac.clone(),
+                auto_detect: config.proxy_auto_detect,
+            },
+        );
+        if system.is_empty() {
+            routes.push("system proxy (none found for this account)".into());
+        }
+        routes.extend(
+            system
+                .iter()
+                .map(|p| format!("system proxy {} (as this account sees it)", p.address)),
+        );
+    }
     if config.direct || routes.is_empty() {
         routes.push("direct".into());
     }

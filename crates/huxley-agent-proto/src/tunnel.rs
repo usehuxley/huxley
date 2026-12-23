@@ -70,13 +70,15 @@ pub struct Opened {
 }
 
 /// Asks the relay or proxy on `stream` for a tunnel to `target`
-/// (`host:port`). On success the stream carries the tunnel.
+/// (`host:port`), with a `Proxy-Authorization` value when the proxy needs
+/// one. On success the stream carries the tunnel.
 ///
 /// The response is read without reading past it: the gateway speaks only
 /// after the agent's TLS `ClientHello`, so nothing follows it yet.
 pub async fn open<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     target: &str,
+    authorization: Option<&str>,
 ) -> Result<Opened, TunnelError> {
     if target.is_empty()
         || target
@@ -85,8 +87,15 @@ pub async fn open<S: AsyncRead + AsyncWrite + Unpin>(
     {
         return Err(TunnelError::Malformed(format!("bad target {target:?}")));
     }
-    let request =
-        format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nUser-Agent: huxley-agent\r\n\r\n");
+    if authorization.is_some_and(|a| a.bytes().any(|b| b.is_ascii_control())) {
+        return Err(TunnelError::Malformed("bad proxy credentials".into()));
+    }
+    let auth = authorization
+        .map(|a| format!("Proxy-Authorization: {a}\r\n"))
+        .unwrap_or_default();
+    let request = format!(
+        "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nUser-Agent: huxley-agent\r\n{auth}\r\n"
+    );
     tokio::time::timeout(HEAD_TIMEOUT, async {
         stream.write_all(request.as_bytes()).await?;
         stream.flush().await?;
@@ -121,6 +130,12 @@ fn parse_response(head: &str) -> Result<Opened, TunnelError> {
     let code = parts.next().unwrap_or_default();
     if !version.starts_with("HTTP/1.") || code.len() != 3 {
         return Err(TunnelError::Malformed(truncate(status)));
+    }
+    if code == "407" {
+        return Err(TunnelError::Refused(format!(
+            "{} (the proxy needs credentials, or refused the ones in agent.toml)",
+            truncate(status)
+        )));
     }
     if code != "200" {
         return Err(TunnelError::Refused(truncate(status)));
@@ -209,6 +224,55 @@ mod tests {
         // A header that can't be a device ID is ignored.
         let odd = parse_response("HTTP/1.1 200 OK\r\nhuxley-relay: a b\r\n\r\n").unwrap();
         assert!(odd.relay.is_none());
+    }
+
+    #[tokio::test]
+    async fn credentials_go_in_the_connect_request() {
+        let (mut agent, mut proxy) = tokio::io::duplex(16 * 1024);
+        let asked = tokio::spawn(async move {
+            let (head, _) = read_head(&mut proxy).await.unwrap();
+            proxy
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .unwrap();
+            head
+        });
+        open(&mut agent, "gw.example.com:8444", Some("Basic dTpw"))
+            .await
+            .unwrap();
+        let head = asked.await.unwrap();
+        assert!(
+            head.starts_with("CONNECT gw.example.com:8444 HTTP/1.1\r\n"),
+            "{head}"
+        );
+        assert!(
+            head.contains("\r\nProxy-Authorization: Basic dTpw\r\n"),
+            "{head}"
+        );
+
+        // No credentials: no header. A 407 says what's wrong.
+        let (mut agent, mut proxy) = tokio::io::duplex(16 * 1024);
+        let asked = tokio::spawn(async move {
+            let (head, _) = read_head(&mut proxy).await.unwrap();
+            proxy
+                .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+                .await
+                .unwrap();
+            head
+        });
+        let refused = open(&mut agent, "gw.example.com:8444", None).await;
+        assert!(
+            matches!(&refused, Err(TunnelError::Refused(m)) if m.contains("credentials")),
+            "{refused:?}"
+        );
+        assert!(!asked.await.unwrap().contains("Proxy-Authorization"));
+
+        // Credentials can't smuggle in headers.
+        let (mut agent, _proxy) = tokio::io::duplex(1024);
+        assert!(matches!(
+            open(&mut agent, "gw:1", Some("Basic x\r\nEvil: 1")).await,
+            Err(TunnelError::Malformed(_))
+        ));
     }
 
     #[tokio::test]
