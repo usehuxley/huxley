@@ -10,6 +10,7 @@
 	import MonthCalendar from '#lib/projects/MonthCalendar.svelte';
 	import ScopeChanges from '#lib/projects/ScopeChanges.svelte';
 	import QcChecklist from '#lib/projects/QcChecklist.svelte';
+	import RelatedTickets from '#lib/projects/RelatedTickets.svelte';
 	import StatusReports from '#lib/projects/StatusReports.svelte';
 	import Timeline from '#lib/projects/Timeline.svelte';
 	import type { PageProps } from './$types';
@@ -495,6 +496,7 @@
 		</div>
 	</Card>
 
+	{#if data.related}<RelatedTickets tickets={data.related} />{/if}
 	<QcChecklist project={p} canWrite={data.canWrite} canManage={data.canManage} />
 	<StatusReports reports={p.statusReports} canManage={data.canManage} />
 	<ScopeChanges changes={p.scopeChanges} canManage={data.canManage} />

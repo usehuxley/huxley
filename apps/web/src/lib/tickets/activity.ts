@@ -11,7 +11,8 @@ const FIELDS: Record<string, string> = {
 	queue: 'queue',
 	requester: 'requester',
 	assignee: 'assignee',
-	team: 'team'
+	team: 'team',
+	project: 'project'
 };
 
 /** A value from an activity entry as text. */
@@ -90,6 +91,11 @@ export function describe(
 				.filter(([field]) => field in FIELDS)
 				.map(([field, change]) => {
 					if (change.changed) return `edited the ${FIELDS[field]}`;
+					if (field === 'project') {
+						return change.to === null || change.to === undefined
+							? `removed it from project ${shown(field, change.from)}`
+							: `related it to project ${shown(field, change.to)}`;
+					}
 					if (field === 'assignee' || field === 'team') {
 						return change.to === null || change.to === undefined
 							? `unassigned ${field === 'team' ? 'the team' : shown(field, change.from)}`

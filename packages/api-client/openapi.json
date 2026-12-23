@@ -40273,6 +40273,16 @@
 						}
 					},
 					{
+						"name": "projectId",
+						"in": "query",
+						"description": "Only tickets related to this project (not its tasks).",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"description": "1 to 200 (default 50).",
@@ -40418,7 +40428,7 @@
 			},
 			"patch": {
 				"tags": ["servicedesk"],
-				"summary": "Changes a ticket's fields; send back the `version` you read. `null`\nclears queue, requester or assignee; leaving a field out keeps it.",
+				"summary": "Changes a ticket's fields; send back the `version` you read. `null`\nclears queue, requester, assignee or project; leaving a field out keeps\nit. Relating it to a project (one of its organization's), or\nunrelating it, also takes `project:read` there.",
 				"operationId": "update_ticket",
 				"parameters": [
 					{
@@ -67739,6 +67749,11 @@
 						"type": ["string", "null"],
 						"description": "`p1` to `p4`, instead of the priority matrix."
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about: one of the organization's projects."
+					},
 					"queueId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -84026,6 +84041,11 @@
 						"type": "boolean",
 						"description": "Chosen by someone rather than following the matrix."
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about (sc-245): one of its client's projects. Not\nset on a project's own tasks."
+					},
 					"queueId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -84208,6 +84228,11 @@
 					"priority": {
 						"type": ["string", "null"],
 						"description": "`p1` to `p4`, or `auto` to follow the priority matrix again."
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about: one of the ticket's organization's\nprojects; `null` unrelates it."
 					},
 					"queueId": {
 						"type": ["string", "null"],

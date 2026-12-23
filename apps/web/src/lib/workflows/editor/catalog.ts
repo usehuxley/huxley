@@ -312,6 +312,12 @@ export const STEPS: StepSpec[] = [
 				label: 'Assignee',
 				kind: 'expression',
 				hint: 'A person’s id'
+			},
+			{
+				path: 'with.project_id',
+				label: 'Project',
+				kind: 'expression',
+				hint: 'A project of the same organization'
 			}
 		]
 	},
@@ -350,6 +356,12 @@ export const STEPS: StepSpec[] = [
 			},
 			{ path: 'with.search', label: 'Search', kind: 'expression', hint: 'Title or number' },
 			{ path: 'with.org_id', label: 'Only this organization', kind: 'expression' },
+			{
+				path: 'with.project_id',
+				label: 'Related to project',
+				kind: 'expression',
+				hint: 'A project’s id'
+			},
 			{ path: 'with.limit', label: 'Limit', kind: 'expression', hint: 'Default 50' }
 		]
 	},
@@ -371,6 +383,12 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.resolution', label: 'Resolution', kind: 'expression' },
 			{ path: 'with.assignee_user_id', label: 'Assignee', kind: 'expression' },
 			{ path: 'with.queue_id', label: 'Queue', kind: 'expression' },
+			{
+				path: 'with.project_id',
+				label: 'Project',
+				kind: 'expression',
+				hint: 'A project of the same organization; null clears'
+			},
 			{ path: 'with.priority', label: 'Priority', kind: 'text', hint: 'p1…p4, or auto' }
 		]
 	},

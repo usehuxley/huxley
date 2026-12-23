@@ -112,6 +112,17 @@ export const load: PageServerLoad = async (event) => {
 				]).then(([options, of]) => ({ ...options, current: of[event.params.id] ?? [] }))
 			: null
 	]);
+	// The project it's about (sc-245): shown to those who read projects.
+	const projects =
+		user.activeModules.includes('projects') &&
+		user.grantedPermissions.includes('project:read') &&
+		ticket.data.typeKey !== 'project_task';
+	const project =
+		projects && ticket.data.projectId
+			? await client.GET('/api/v1/projects/{id}', {
+					params: { path: { id: ticket.data.projectId } }
+				})
+			: null;
 	// A change ticket: its change details, the risk questions, its impact
 	// and the client's assets to pick from.
 	const isChange = ticket.data.typeKey === 'change' && user.activeModules.includes('change');
@@ -162,6 +173,13 @@ export const load: PageServerLoad = async (event) => {
 		similar: similar.data ?? null,
 		parts,
 		expenses,
+		project: projects
+			? {
+					current: project?.data
+						? { id: project.data.id, name: project.data.name, status: project.data.status }
+						: null
+				}
+			: null,
 		escalation: await escalationFor(event, event.params.id),
 		layout: layout.data?.value ?? null
 	};
@@ -199,6 +217,11 @@ export const actions: Actions = {
 	applyReading: (event) => applyReading(event),
 	deleteExpense: (event) => deleteExpense(event),
 	closePart: (event) => closePart(event),
+	setProject: async (event) => {
+		const form = await event.request.formData();
+		const projectId = formString(form, 'projectId') || null;
+		return patch(event, form, { projectId }, 'project');
+	},
 	linkAsset: async (event) => {
 		const assetId = formString(await event.request.formData(), 'assetId');
 		const { error: problem, response } = await api(event).POST(

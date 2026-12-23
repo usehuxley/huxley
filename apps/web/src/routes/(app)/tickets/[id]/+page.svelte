@@ -60,6 +60,8 @@
 	import InsightCard from '#lib/tickets/InsightCard.svelte';
 	import ChangeCard from '#lib/tickets/ChangeCard.svelte';
 	import ProblemCard from '#lib/tickets/ProblemCard.svelte';
+	import SearchField from '#lib/search/SearchField.svelte';
+	import { STATUSES as PROJECT_STATUSES, label as labelOf } from '#lib/projects/labels.ts';
 	import EscalateButton from '#lib/tickets/EscalateButton.svelte';
 	import EscalationBanner from '#lib/tickets/EscalationBanner.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
@@ -74,7 +76,7 @@
 		type TicketLayout
 	} from '#lib/tickets/layout.ts';
 	import { OUTCOME } from '#lib/agreements/coverage.ts';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -265,6 +267,16 @@
 
 	const when = (iso: string) => new Date(iso).toLocaleString();
 
+	// The project it's about (sc-245): picking one in the finder relates it.
+	let projectText = $state('');
+	let projectPicked = $state('');
+	let projectForm: HTMLFormElement | undefined = $state();
+	async function pickProject(found: { id: string }) {
+		projectPicked = found.id;
+		await tick();
+		projectForm?.requestSubmit();
+	}
+
 	// Where the ticket is in its life, by status category.
 	const STAGES = [
 		{ key: 'new', label: 'New' },
@@ -364,6 +376,7 @@
 			ticket.statusCategory !== 'resolved' &&
 			ticket.statusCategory !== 'closed',
 		sla: !!ticket.slaPolicy,
+		project: !!data.project,
 		problem: !!data.problem,
 		change: !!data.change,
 		assets: !!data.assets,
@@ -1135,6 +1148,69 @@
 					<CalendarPlus size={14} /> Book
 				</Button>
 			</form>
+		{/if}
+	{:else if id === 'project'}
+		{@const current = data.project?.current}
+		{#if current}
+			<div class="flex items-start justify-between gap-2 text-sm">
+				<div class="min-w-0">
+					<a
+						href={resolve('/(app)/projects/[id]', { id: current.id })}
+						class="block truncate text-accent hover:underline"
+					>
+						{current.name}
+					</a>
+					<p class="text-xs text-fg-muted">{labelOf(PROJECT_STATUSES, current.status)}</p>
+				</div>
+				{#if canWrite}
+					<form
+						method="POST"
+						action="?/setProject"
+						use:enhance={saved('Removed from the project.')}
+					>
+						<input type="hidden" name="version" value={ticket.version} />
+						<input type="hidden" name="projectId" value="" />
+						<button
+							type="submit"
+							class="rounded-control p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg"
+							aria-label={`Remove from ${current.name}`}
+						>
+							<X size={14} />
+						</button>
+					</form>
+				{/if}
+			</div>
+		{:else if ticket.projectId}
+			<p class="text-sm text-fg-muted">A project you can’t see.</p>
+		{:else}
+			<p class="text-sm text-fg-muted">None.</p>
+		{/if}
+		{#if canWrite}
+			<div class="mt-1">
+				<SearchField
+					id="ticket-project"
+					source="/projects/find"
+					params={{ org: ticket.orgId, open: '1' }}
+					bind:text={projectText}
+					label={current ? 'Find another project' : 'Find a project'}
+					placeholder={current ? 'Change the project' : `Find a ${ticket.orgName} project`}
+					inline
+					onpick={pickProject}
+				/>
+				<form
+					bind:this={projectForm}
+					method="POST"
+					action="?/setProject"
+					class="hidden"
+					use:enhance={saved('Project set.', () => {
+						projectText = '';
+						projectPicked = '';
+					})}
+				>
+					<input type="hidden" name="version" value={ticket.version} />
+					<input type="hidden" name="projectId" value={projectPicked} />
+				</form>
+			</div>
 		{/if}
 	{:else if id === 'links'}
 		{#if data.links.length === 0}

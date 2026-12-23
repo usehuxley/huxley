@@ -218,6 +218,7 @@ impl Engine {
             requester_id: id(input, "requester_id")?,
             assignee_user_id: id(input, "assignee_user_id")?,
             assignee_team_id: id(input, "assignee_team_id")?,
+            project_id: id(input, "project_id")?,
             source: Some(text(input, "source")?.unwrap_or_else(|| "workflow".into())),
         };
         // The prefix and SLA come from above too: system scope.
@@ -253,6 +254,7 @@ async fn find(tx: &mut PgConnection, input: &Json, org: Option<Uuid>) -> Result<
         limit: input["limit"].as_i64(),
         offset: None,
         escalation: None,
+        project_id: id(input, "project_id")?,
     };
     let page = tickets::list(tx, &filter).await.map_err(desk_error)?;
     Ok(json!({ "tickets": page.items, "total": page.total, "totalCapped": page.total_capped }))
@@ -284,6 +286,7 @@ async fn update(tx: &mut PgConnection, ticket: Uuid, input: &Json) -> Result<Jso
         requester_id: id_or_clear(input, "requester_id")?,
         assignee_user_id: id_or_clear(input, "assignee_user_id")?,
         assignee_team_id: id_or_clear(input, "assignee_team_id")?,
+        project_id: id_or_clear(input, "project_id")?,
     };
     let touches_fields = changes.title.is_some()
         || changes.description.is_some()
@@ -293,7 +296,8 @@ async fn update(tx: &mut PgConnection, ticket: Uuid, input: &Json) -> Result<Jso
         || changes.queue_id.is_some()
         || changes.requester_id.is_some()
         || changes.assignee_user_id.is_some()
-        || changes.assignee_team_id.is_some();
+        || changes.assignee_team_id.is_some()
+        || changes.project_id.is_some();
     let mut updated = if touches_fields {
         tickets::update(tx, &ctx, ticket, &changes)
             .await
