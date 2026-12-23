@@ -37,6 +37,10 @@ pub fn routes() -> Router<AppState> {
             "/defaults/{record}",
             put(set_report_default).delete(clear_report_default),
         )
+        .route(
+            "/defaults/{record}/customize",
+            post(customize_report_default),
+        )
         .route("/preview", post(preview_report))
         .route(
             "/{id}",
@@ -757,6 +761,88 @@ pub async fn clear_report_default(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CustomizeReportRequest {
+    pub org_id: Uuid,
+}
+
+/// Starts a custom report for a record kind at an organization: a copy of
+/// the one its PDFs use there now (the built-in one, or one chosen here or
+/// above), published as version 1 and chosen for the kind's PDFs here, so
+/// nothing changes until the copy is edited and published again.
+#[utoipa::path(post, path = "/api/v1/reports/defaults/{record}/customize", operation_id = "customize_report_default", tag = "reports",
+    params(("record" = String, Path)), request_body = CustomizeReportRequest,
+    responses((status = 201, body = Item), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn customize_report_default(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(record): Path<String>,
+    Json(body): Json<CustomizeReportRequest>,
+) -> ApiResult<(StatusCode, Json<Item>)> {
+    let record = record_kind(&record)?;
+    authed
+        .require_at(&state, permissions::REPORT_MANAGE, body.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let chosen = store::default_for(&mut tx, body.org_id, record)
+        .await
+        .map_err(map_store)?;
+    let (key, name, spec) = if let Some(chosen) = chosen {
+        let item = store::get(&mut tx, Kind::Report, chosen.report_id)
+            .await
+            .map_err(map_store)?;
+        let spec = item.spec.unwrap_or(item.draft);
+        (item.summary.key, item.summary.name, spec)
+    } else {
+        let b = huxley_reports::builtin::of(record);
+        let spec = serde_json::to_value(&b.spec).map_err(db_err)?;
+        (b.key, b.name, spec)
+    };
+    let description = Some(format!(
+        "How {} PDFs look. Publish a change to use it.",
+        record.label().to_lowercase()
+    ));
+    let mut made = None;
+    for n in 1..=50 {
+        let input = NewItem {
+            key: if n == 1 {
+                key.clone()
+            } else {
+                format!("{key}-{n}")
+            },
+            name: name.clone(),
+            description: description.clone(),
+            spec: spec.clone(),
+        };
+        match store::create(&mut tx, &authed.user.ctx, Kind::Report, body.org_id, &input).await {
+            Ok(item) => {
+                made = Some(item);
+                break;
+            }
+            Err(StoreError::KeyTaken(_)) => {}
+            Err(e) => return Err(map_store(e)),
+        }
+    }
+    let made = made.ok_or_else(|| {
+        ApiError::conflict("There are too many reports with this key here: rename some.")
+    })?;
+    let id = made.summary.id;
+    store::publish(&mut tx, &authed.user.ctx, Kind::Report, id, None)
+        .await
+        .map_err(map_store)?;
+    store::set_default(&mut tx, &authed.user.ctx, body.org_id, record, id)
+        .await
+        .map_err(map_store)?;
+    let item = store::get(&mut tx, Kind::Report, id)
+        .await
+        .map_err(map_store)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(item)))
+}
+
 // ---- rendering ----
 
 /// A record of `kind` for a report: its own read permission is checked.
@@ -850,16 +936,25 @@ async fn render_spec(
 ) -> ApiResult<(huxley_reports::pdf::Document, String)> {
     let params = huxley_reports::params::resolve(&spec.parameters, &body.params)
         .map_err(|(k, m)| ApiError::validation().with_field_error(format!("/params/{k}"), m))?;
+    // Without a record: a made-up one (invoices and quotes) for a made-up
+    // client, else an empty one.
+    let mut sample_org = None;
     let (org_id, record, title) = match (spec.record, body.record_id) {
         (Some(kind), Some(rid)) => {
             let data = load_record(state, authed, kind, rid).await?;
             (data.org_id, Some(data.record), data.title)
         }
-        (Some(_), None) => (
-            body.org_id.unwrap_or(report_org),
-            Some(JsonValue::Object(Map::new())),
-            name.to_owned(),
-        ),
+        (Some(kind), None) => {
+            let sample = huxley_reports::records::sample(kind);
+            if sample.is_some() {
+                sample_org = Some(huxley_reports::records::sample_org());
+            }
+            (
+                body.org_id.unwrap_or(report_org),
+                Some(sample.map_or_else(|| JsonValue::Object(Map::new()), |s| s.record)),
+                name.to_owned(),
+            )
+        }
         (None, Some(_)) => {
             return Err(ApiError::validation()
                 .with_field_error("/recordId", "this report isn't for a record"));
@@ -871,7 +966,10 @@ async fn render_spec(
             .require_at(state, permissions::REPORT_READ, org)
             .await?;
     }
-    let ctx = report_render::context(state, org_id, params, record).await?;
+    let mut ctx = report_render::context(state, org_id, params, record).await?;
+    if let Some(org) = sample_org {
+        ctx["org"] = org;
+    }
     report_render::lay_out(
         state,
         spec,
@@ -906,7 +1004,8 @@ pub struct PreviewReportRequest {
     #[serde(default)]
     #[schema(value_type = Object)]
     pub params: Map<String, JsonValue>,
-    /// For a record report: a record to show (default: an empty one).
+    /// For a record report: a record to show (default: a made-up invoice or
+    /// quote for a made-up client; an empty record for the other kinds).
     #[serde(default)]
     pub record_id: Option<Uuid>,
     #[serde(default)]

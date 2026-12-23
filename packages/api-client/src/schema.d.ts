@@ -12313,6 +12313,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/reports/defaults/{record}/customize': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts a custom report for a record kind at an organization: a copy of
+		 *     the one its PDFs use there now (the built-in one, or one chosen here or
+		 *     above), published as version 1 and chosen for the kind's PDFs here, so
+		 *     nothing changes until the copy is edited and published again.
+		 */
+		post: operations['customize_report_default'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/reports/preview': {
 		parameters: {
 			query?: never;
@@ -19713,6 +19735,11 @@ export interface components {
 			key: string;
 			name: string;
 			record: components['schemas']['RecordKind'];
+			/**
+			 * @description A made-up record of its kind (invoices and quotes): what the
+			 *     designer previews without a real one, and lists the fields of.
+			 */
+			sample?: Record<string, never> | null;
 			spec: components['schemas']['ReportSpec'];
 		};
 		/**
@@ -21553,6 +21580,10 @@ export interface components {
 			/** Format: uuid */
 			ticketId: string;
 			title: string;
+		};
+		CustomizeReportRequest: {
+			/** Format: uuid */
+			orgId: string;
 		};
 		Dashboard: {
 			audienceRoles: string[];
@@ -27977,7 +28008,8 @@ export interface components {
 			params?: Record<string, never>;
 			/**
 			 * Format: uuid
-			 * @description For a record report: a record to show (default: an empty one).
+			 * @description For a record report: a record to show (default: a made-up invoice or
+			 *     quote for a made-up client; an empty record for the other kinds).
 			 */
 			recordId?: string | null;
 			spec: Record<string, never>;
@@ -58668,6 +58700,39 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	customize_report_default: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				record: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CustomizeReportRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
 			};
 		};
 	};

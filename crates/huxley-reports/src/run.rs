@@ -54,25 +54,104 @@ pub async fn subtree(conn: &mut PgConnection, org_id: Uuid) -> Result<Vec<Uuid>,
     .map_err(internal)
 }
 
-/// `org` and `brand` for an organization.
-pub async fn org_context(conn: &mut PgConnection, org_id: Uuid) -> Result<(Json, Json), RunError> {
-    let org: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT id, name FROM organizations WHERE id = $1")
-            .bind(org_id)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(internal)?;
-    let (id, name) =
-        org.ok_or_else(|| RunError::Input("org".into(), "no such organization".into()))?;
+/// What a report sees of the organization it's for: `org` (its name, and
+/// from its company details its address, phone and website), `brand`
+/// (name, accent color and logo from the branding settings) and `provider`
+/// (the nearest provider organization at or above it, the one sending the
+/// invoice or quote, with the same details as `org`).
+#[derive(Debug, Clone)]
+pub struct OrgContext {
+    pub org: Json,
+    pub brand: Json,
+    pub provider: Json,
+}
+
+/// An organization's name and contact details: `address` is its primary
+/// site's address as lines (`addressLines`) and as one text with a line
+/// each (for the `lines` filter).
+async fn org_details(conn: &mut PgConnection, org_id: Uuid) -> Result<Option<Json>, RunError> {
+    type Row = (
+        Uuid,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT o.id, o.name, coalesce(nullif(c.phone, ''), s.phone), c.website, \
+                s.address_line1, s.address_line2, s.city, s.region, s.postal_code, s.country \
+           FROM organizations o \
+           LEFT JOIN crm_companies c ON c.org_id = o.id \
+           LEFT JOIN crm_sites s ON s.org_id = o.id AND s.is_primary AND s.archived_at IS NULL \
+          WHERE o.id = $1",
+    )
+    .bind(org_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(internal)?;
+    let Some((id, name, phone, website, street, street2, city, region, postal, country)) = row
+    else {
+        return Ok(None);
+    };
+    let filled = |v: Option<String>| v.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    let place = [filled(city), filled(region), filled(postal)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let address: Vec<String> = [
+        filled(street),
+        filled(street2),
+        filled(Some(place)),
+        filled(country),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    Ok(Some(json!({
+        "id": id,
+        "name": name,
+        "address": address.join("\n"),
+        "addressLines": address,
+        "phone": filled(phone),
+        "website": filled(website),
+    })))
+}
+
+/// `org`, `brand` and `provider` for an organization.
+pub async fn org_context(conn: &mut PgConnection, org_id: Uuid) -> Result<OrgContext, RunError> {
+    let org = org_details(&mut *conn, org_id)
+        .await?
+        .ok_or_else(|| RunError::Input("org".into(), "no such organization".into()))?;
+    let provider_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT a.id FROM organizations a, organizations o \
+          WHERE o.id = $1 AND a.path @> o.path AND a.kind = 'provider' \
+          ORDER BY nlevel(a.path) DESC LIMIT 1",
+    )
+    .bind(org_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(internal)?;
+    let provider = match provider_id {
+        Some(p) if p == org_id => org.clone(),
+        Some(p) => org_details(&mut *conn, p).await?.unwrap_or(Json::Null),
+        None => Json::Null,
+    };
     let mut brand = huxley_portal::branding::at(conn, org_id)
         .await
         .map_err(internal)?;
     // A report's `brand` is its name, colour and logo, not the portal's CSS.
     brand.theme_css = None;
-    Ok((
-        json!({ "id": id, "name": name }),
-        serde_json::to_value(&brand).map_err(internal)?,
-    ))
+    Ok(OrgContext {
+        org,
+        brand: serde_json::to_value(&brand).map_err(internal)?,
+        provider,
+    })
 }
 
 /// Runs a spec's queries over `scope`: rows (maps by column key) as
@@ -292,11 +371,16 @@ async fn render_found(
         Some(r) => (r.org_id, r.title.clone(), r.file_name.clone()),
         None => (org_id, found.name.clone(), format!("{key}.pdf")),
     };
-    let (org, brand) = org_context(&mut tx, for_org).await?;
+    let OrgContext {
+        org,
+        brand,
+        provider,
+    } = org_context(&mut tx, for_org).await?;
     let mut ctx = json!({
         "params": params,
         "org": org,
         "brand": brand,
+        "provider": provider,
         "now": time::OffsetDateTime::now_utc()
             .format(&time::format_description::well_known::Rfc3339)
             .unwrap_or_default(),

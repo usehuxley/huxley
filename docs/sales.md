@@ -225,11 +225,12 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 
 **Turn the module on:** **Settings → Modules**, **Sales and quoting**.
 
-**Settings → Sales Pipeline** (needs **configure sales**, `sales:configure`):
+**Settings → Sales Pipeline** (needs **configure sales**, `sales:configure`; **Quote PDF** needs permission to manage reports):
 
 - **Stages:** **New Stage** adds one with a **Name**, a **Kind** (**Open (worked)**, **Won** or **Lost**) and a **Chance of winning %**. Use the arrows to reorder. A stage with open opportunities can't be removed until they move.
 - **Why deals are won** and **Why deals are lost:** the reasons offered when a deal closes.
 - **Quote review:** **New Rule** sets when a quote needs review and who reviews it. **Needs review when** is one of **Every quote**, **Margin below (%)**, **First year above (amount)**, **A line discounted more than (%)**, **The client's first quote**, **Includes a product category** (list **Categories** separated by commas) or **An expression is true** (an [expression](expressions.md) over the quote). **Reviewed by** takes `role:<key>`, `team:<id>` or `user:<id>`, separated by commas; the first decision counts. Without a matching rule, quotes go straight out.
+- **Quote PDF:** the template quote PDFs use for each provider. **Customize** copies the one in use (Huxley's built-in quote at first), uses the copy and opens it in the [report designer](reports.md#create-a-report); quotes look the same until you publish a change. The designer previews a sample quote, or one of your latest under **Preview With**, and its **Fields** list shows what a template can use: the quote's `record.sections` (lines by heading), `record.options`, `record.scope` (the Scope of Work), `record.intro`, `record.terms`, `record.totals`, the contact, and `org` and `provider` with their addresses. **Edit Template** opens it again, **Use Another Template** picks another published quote report, and **Reset to Default** goes back to the one above or the built-in one. It needs permission to manage reports (`report:manage`). The signature page that [signing](signing.md#quotes) adds follows whichever template is used.
 - **Lead and Opportunity Sources:** the choices for a lead's or opportunity's **Source**. Renaming one renames it on the leads and opportunities that use it. Removing one leaves their value alone (it shows as not on the list).
 
 **Packs that power sales automation** (install them from **Settings → Packs**, then switch on each pack's workflow trigger; see [Packs](packs.md)):

@@ -207,28 +207,22 @@ pub(crate) async fn run_queries(
     Ok((Json::Object(data), Json::Object(columns)))
 }
 
-/// `org` and `brand` for an organization.
-pub(crate) async fn org_context(state: &AppState, org_id: Uuid) -> ApiResult<(Json, Json)> {
+/// `org`, `brand` and `provider` for an organization.
+pub(crate) async fn org_context(
+    state: &AppState,
+    org_id: Uuid,
+) -> ApiResult<huxley_reports::run::OrgContext> {
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let org: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT id, name FROM organizations WHERE id = $1")
-            .bind(org_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db_err)?;
-    let mut brand = huxley_portal::branding::at(&mut tx, org_id)
+    let found = huxley_reports::run::org_context(&mut tx, org_id)
         .await
-        .map_err(db_err)?;
+        .map_err(|e| match e {
+            huxley_reports::run::RunError::Input(..) => ApiError::not_found(),
+            other => db_err(other),
+        })?;
     tx.commit().await.map_err(db_err)?;
-    let (id, name) = org.ok_or_else(ApiError::not_found)?;
-    // A report's `brand` is its name, colour and logo, not the portal's CSS.
-    brand.theme_css = None;
-    Ok((
-        json!({ "id": id, "name": name }),
-        serde_json::to_value(&brand).map_err(db_err)?,
-    ))
+    Ok(found)
 }
 
 fn now() -> String {
@@ -244,11 +238,12 @@ pub(crate) async fn context(
     params: Json,
     record: Option<Json>,
 ) -> ApiResult<Json> {
-    let (org, brand) = org_context(state, org_id).await?;
+    let found = org_context(state, org_id).await?;
     let mut ctx = json!({
         "params": params,
-        "org": org,
-        "brand": brand,
+        "org": found.org,
+        "brand": found.brand,
+        "provider": found.provider,
         "now": now(),
     });
     if let Some(r) = record {
