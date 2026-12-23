@@ -67,7 +67,7 @@ Changing settings needs **Change organization settings** (`org:settings:manage`)
 
 ### Custom fields and tags
 
-**Settings → Fields & Tags** (`custom_field:manage`) is where you define your own fields for organizations: typed, optionally required, and optionally limited to one client's part of the tree. Tags are shared labels you can put on records; managing them needs `tag:manage`.
+**Settings → Fields** (`custom_field:manage`) is where you define your own fields for organizations: typed, optionally required, and optionally limited to one client's part of the tree. **Settings → Tags** (`tag:manage`) is where you create and delete tags: shared labels you can put on records.
 
 ## Users
 
