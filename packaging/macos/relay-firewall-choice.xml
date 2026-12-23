@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Picks the "Let Relay Connections Through the Firewall" choice in an
+     unattended install (sc-252):
+       sudo installer -pkg huxley-agent.pkg -target / -applyChoiceChangesXML relay-firewall-choice.xml -->
+<plist version="1.0">
+<array>
+    <dict>
+        <key>attributeSetting</key>
+        <integer>1</integer>
+        <key>choiceAttribute</key>
+        <string>selected</string>
+        <key>choiceIdentifier</key>
+        <string>relay-firewall</string>
+    </dict>
+</array>
+</plist>

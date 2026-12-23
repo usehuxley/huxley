@@ -4,6 +4,9 @@
 #
 #   .\install.ps1 -Binary .\huxley-agent.exe -Config .\huxley-agent.toml
 #
+# For a relay, -RelayPort 8445 (the port in [relay] listen) also lets that
+# port in through Windows Firewall, for the relay service only (sc-252).
+#
 # - HuxleyAgentCore runs as LocalSystem with no network: a Windows Firewall
 #   rule blocks every connection from its service SID.
 # - HuxleyAgentNet runs as its own virtual account (NT SERVICE\HuxleyAgentNet)
@@ -18,7 +21,8 @@
 
 param(
     [Parameter(Mandatory)] [string] $Binary,
-    [Parameter(Mandatory)] [string] $Config
+    [Parameter(Mandatory)] [string] $Config,
+    [ValidateRange(1, 65535)] [int] $RelayPort = 0
 )
 $ErrorActionPreference = 'Stop'
 
@@ -63,6 +67,12 @@ Get-NetFirewallRule -Group 'Huxley agent' -ErrorAction SilentlyContinue | Remove
 foreach ($direction in 'Outbound', 'Inbound') {
     New-NetFirewallRule -DisplayName "Huxley agent core: no network ($direction)" -Group 'Huxley agent' `
         -Direction $direction -Action Block -Service HuxleyAgentCore -Profile Any | Out-Null
+}
+# A relay's listen port, for the relay service's SID only.
+if ($RelayPort) {
+    New-NetFirewallRule -DisplayName 'Huxley agent relay (in)' -Group 'Huxley agent' `
+        -Direction Inbound -Action Allow -Protocol TCP -LocalPort $RelayPort `
+        -Service HuxleyAgentRelay -Profile Any | Out-Null
 }
 
 Start-Service HuxleyAgentCore
