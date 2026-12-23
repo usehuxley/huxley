@@ -4,6 +4,7 @@ import js from '@eslint/js';
 import svelte from 'eslint-plugin-svelte';
 import { defineConfig, includeIgnoreFile } from 'eslint/config';
 import globals from 'globals';
+import huxley from '@usehuxley/eslint-plugin';
 import ts from 'typescript-eslint';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
@@ -15,6 +16,8 @@ export default defineConfig(
 	svelte.configs.recommended,
 	prettier,
 	svelte.configs.prettier,
+	// Huxley's own rules (packages/eslint-plugin).
+	huxley.configs.recommended,
 	{
 		languageOptions: {
 			parserOptions: { projectService: true },
