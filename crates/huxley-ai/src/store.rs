@@ -19,14 +19,7 @@ const KEY_PURPOSE: &str = "ai_provider_key";
 
 /// What a provider is for: answering (chat, structured output, tools) or
 /// embeddings. An organization may set one of each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-#[schema(as = AiProviderUse)]
-pub enum Use {
-    Chat,
-    Embeddings,
-}
+pub use huxley_integrations::ai::Use;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -91,10 +84,16 @@ fn check(input: &ProviderInput, purpose: Use) -> Result<String, StoreError> {
         (Use::Embeddings, ProviderKind::Anthropic) => {
             return Err(invalid("kind", "Anthropic doesn't make embeddings"));
         }
+        (_, ProviderKind::Gemini) => {
+            return Err(invalid(
+                "kind",
+                "add Google Gemini as an AI provider in Integrations",
+            ));
+        }
         _ => {}
     }
     let default = match purpose {
-        Use::Chat => input.kind.default_model(),
+        Use::Chat => input.kind.default_model(huxley_integrations::ai::Use::Chat),
         Use::Embeddings => crate::embed::default_model(input.kind),
     };
     let model = input
@@ -330,9 +329,9 @@ pub async fn calls(
 /// budget, calls it, and logs the call.
 #[derive(Debug, Clone)]
 pub struct Ai {
-    db: PgPool,
-    crypto: Crypto,
-    http: reqwest::Client,
+    pub(crate) db: PgPool,
+    pub(crate) crypto: Crypto,
+    pub(crate) http: reqwest::Client,
 }
 
 /// What a successful call used.
@@ -342,6 +341,31 @@ struct Usage<'a> {
     input: i64,
     output: i64,
 }
+
+/// What a call is counted against: a legacy provider (ADR-031), or an AI
+/// provider integration's connection (ADR-140).
+#[derive(Debug, Clone)]
+pub(crate) struct Billing {
+    pub(crate) provider_id: Option<Uuid>,
+    pub(crate) integration_id: Option<Uuid>,
+    pub(crate) connection_id: Option<Uuid>,
+    /// The model asked for (logged when the call fails).
+    pub(crate) model: String,
+}
+
+impl Billing {
+    fn legacy(provider: &ProviderView) -> Self {
+        Self {
+            provider_id: Some(provider.id),
+            integration_id: None,
+            connection_id: None,
+            model: provider.model.clone(),
+        }
+    }
+}
+
+/// An endpoint and its key, or why the call can't be made now.
+pub(crate) type Ready = Result<(Endpoint, String), AiError>;
 
 /// What a call is for, for the log.
 #[derive(Debug, Clone, Copy)]
@@ -359,7 +383,7 @@ impl Ai {
     async fn log(
         &self,
         org_id: Uuid,
-        provider: &ProviderView,
+        billing: &Billing,
         purpose: Purpose<'_>,
         result: Result<Usage<'_>, &AiError>,
     ) -> Result<(), AiError> {
@@ -377,7 +401,7 @@ impl Ai {
                     AiError::OverBudget { .. } => "over_budget",
                     _ => "failed",
                 };
-                (outcome, Some(e.to_string()), provider.model.clone(), 0, 0)
+                (outcome, Some(e.to_string()), billing.model.clone(), 0, 0)
             }
         };
         let internal = |e: &dyn std::fmt::Display| AiError::Internal(e.to_string());
@@ -385,12 +409,13 @@ impl Ai {
             .await
             .map_err(|e| internal(&e))?;
         sqlx::query(
-            "INSERT INTO ai_calls (id, org_id, provider_id, feature, run_id, model, input_tokens, output_tokens, outcome, error) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            "INSERT INTO ai_calls (id, org_id, provider_id, feature, run_id, model, input_tokens, output_tokens, outcome, error, \
+                                   integration_id, connection_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(huxley_core::new_id())
         .bind(org_id)
-        .bind(provider.id)
+        .bind(billing.provider_id)
         .bind(purpose.feature)
         .bind(purpose.run_id)
         .bind(model)
@@ -398,6 +423,8 @@ impl Ai {
         .bind(output)
         .bind(outcome)
         .bind(error)
+        .bind(billing.integration_id)
+        .bind(billing.connection_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| internal(&e))?;
@@ -412,7 +439,7 @@ impl Ai {
         org_id: Uuid,
         purpose: Use,
         model: Option<&str>,
-    ) -> Result<(ProviderView, Result<(Endpoint, String), AiError>), AiError> {
+    ) -> Result<(Billing, Ready), AiError> {
         let internal = |e: &dyn std::fmt::Display| AiError::Internal(e.to_string());
         let mut tx = begin_scoped(&self.db, &OrgScope::System)
             .await
@@ -437,7 +464,10 @@ impl Ai {
             .map_err(|e| internal(&e))?;
         tx.commit().await.map_err(|e| internal(&e))?;
         if let Some(budget) = provider.monthly_token_budget.filter(|b| used >= *b) {
-            return Ok((provider, Err(AiError::OverBudget { used, budget })));
+            return Ok((
+                Billing::legacy(&provider),
+                Err(AiError::OverBudget { used, budget }),
+            ));
         }
         let key = self
             .crypto
@@ -460,7 +490,7 @@ impl Ai {
             deployment: provider.deployment.clone(),
         };
         Ok((
-            provider,
+            Billing::legacy(&provider),
             Ok((endpoint, String::from_utf8_lossy(&key).into_owned())),
         ))
     }
@@ -474,7 +504,19 @@ impl Ai {
         model: Option<&str>,
         request: &Request,
     ) -> Result<Completion, AiError> {
-        let (provider, ready) = self.prepare(org_id, Use::Chat, model).await?;
+        let (billing, ready) = self.prepare(org_id, Use::Chat, model).await?;
+        self.complete_on(org_id, purpose, &billing, ready, request)
+            .await
+    }
+
+    pub(crate) async fn complete_on(
+        &self,
+        org_id: Uuid,
+        purpose: Purpose<'_>,
+        billing: &Billing,
+        ready: Ready,
+        request: &Request,
+    ) -> Result<Completion, AiError> {
         let result = match ready {
             Ok((endpoint, key)) => provider::complete(&self.http, &endpoint, &key, request).await,
             Err(e) => Err(e),
@@ -484,7 +526,7 @@ impl Ai {
             input: c.input_tokens,
             output: c.output_tokens,
         });
-        self.log(org_id, &provider, purpose, usage).await?;
+        self.log(org_id, billing, purpose, usage).await?;
         result
     }
 
@@ -501,7 +543,25 @@ impl Ai {
         tools: &[crate::chat::ToolDef],
         on_text: Option<&(dyn Fn(&str) + Send + Sync)>,
     ) -> Result<crate::chat::Turn, AiError> {
-        let (provider, ready) = self.prepare(org_id, Use::Chat, None).await?;
+        let (billing, ready) = self.prepare(org_id, Use::Chat, None).await?;
+        self.turn_on(
+            org_id, purpose, &billing, ready, system, messages, tools, on_text,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn turn_on(
+        &self,
+        org_id: Uuid,
+        purpose: Purpose<'_>,
+        billing: &Billing,
+        ready: Ready,
+        system: Option<&str>,
+        messages: &[crate::chat::Message],
+        tools: &[crate::chat::ToolDef],
+        on_text: Option<&(dyn Fn(&str) + Send + Sync)>,
+    ) -> Result<crate::chat::Turn, AiError> {
         let result = match (ready, on_text) {
             (Ok((endpoint, key)), None) => {
                 crate::chat::turn(&self.http, &endpoint, &key, system, messages, tools, 0).await
@@ -519,7 +579,7 @@ impl Ai {
             input: t.input_tokens,
             output: t.output_tokens,
         });
-        self.log(org_id, &provider, purpose, usage).await?;
+        self.log(org_id, billing, purpose, usage).await?;
         result
     }
 
@@ -533,7 +593,20 @@ impl Ai {
         inputs: &[String],
         input_type: crate::embed::InputType,
     ) -> Result<crate::embed::Embeddings, AiError> {
-        let (provider, ready) = self.prepare(org_id, Use::Embeddings, None).await?;
+        let (billing, ready) = self.prepare(org_id, Use::Embeddings, None).await?;
+        self.embed_on(org_id, purpose, &billing, ready, inputs, input_type)
+            .await
+    }
+
+    pub(crate) async fn embed_on(
+        &self,
+        org_id: Uuid,
+        purpose: Purpose<'_>,
+        billing: &Billing,
+        ready: Ready,
+        inputs: &[String],
+        input_type: crate::embed::InputType,
+    ) -> Result<crate::embed::Embeddings, AiError> {
         let result = match ready {
             Ok((endpoint, key)) => {
                 crate::embed::embed(&self.http, &endpoint, &key, inputs, input_type).await
@@ -545,7 +618,7 @@ impl Ai {
             input: e.tokens,
             output: 0,
         });
-        self.log(org_id, &provider, purpose, usage).await?;
+        self.log(org_id, billing, purpose, usage).await?;
         result
     }
 }

@@ -2645,6 +2645,7 @@ dependencies = [
  "huxley-core",
  "huxley-crypto",
  "huxley-db",
+ "huxley-integrations",
  "huxley-orgs",
  "reqwest 0.13.5",
  "serde",

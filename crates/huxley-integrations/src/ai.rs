@@ -1,0 +1,704 @@
+//! AI providers as integrations (ADR-140).
+//!
+//! An AI provider is registered with a small document instead of an
+//! OpenAPI spec:
+//!
+//! ```yaml
+//! ai:
+//!   provider: anthropic           # anthropic, openai, azure_openai, gemini, voyage, openai_compatible
+//!   title: Anthropic
+//!   url: https://api.anthropic.com   # optional where the provider has a default
+//!   models:                       # optional: offered besides those the API lists
+//!     - { id: claude-haiku-5-5, use: chat, label: Haiku }
+//!   default_model: claude-opus-5-5
+//!   default_embedding_model: null
+//! ```
+//!
+//! It becomes a [`Definition`] with `source_format: ai`, the URL as its one
+//! server, the provider's auth scheme (its connections hold the key), no
+//! actions, and [`Definition::ai`] saying which provider it is. `huxley-ai`
+//! calls it.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value as Json, json};
+use sqlx::PgConnection;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::connections::ConnectionStatus;
+use crate::{Definition, ImportError, Imported};
+
+/// The `source_format` of an AI provider's versions.
+pub const SOURCE_FORMAT: &str = "ai";
+
+/// The auth scheme key of every AI provider (its connections use it).
+pub const SCHEME_KEY: &str = "key";
+
+/// Most models a document may list.
+pub const MAX_MODELS: usize = 200;
+
+/// Which API an AI provider speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = AiProviderKind)]
+pub enum Provider {
+    Anthropic,
+    Openai,
+    AzureOpenai,
+    /// Google Gemini, through its OpenAI-compatible endpoint.
+    Gemini,
+    /// Voyage AI: embeddings only.
+    Voyage,
+    /// Any server that speaks OpenAI's Chat Completions: Ollama, vLLM,
+    /// `LiteLLM`, `OpenRouter`, …
+    OpenaiCompatible,
+}
+
+impl Provider {
+    pub const ALL: [Self; 6] = [
+        Self::Anthropic,
+        Self::Openai,
+        Self::AzureOpenai,
+        Self::Gemini,
+        Self::Voyage,
+        Self::OpenaiCompatible,
+    ];
+
+    /// Its name for people.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Anthropic => "Anthropic",
+            Self::Openai => "OpenAI",
+            Self::AzureOpenai => "Azure OpenAI",
+            Self::Gemini => "Google Gemini",
+            Self::Voyage => "Voyage AI",
+            Self::OpenaiCompatible => "OpenAI-compatible",
+        }
+    }
+
+    /// Its integration key, when made for it.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Anthropic => "anthropic",
+            Self::Openai => "openai",
+            Self::AzureOpenai => "azure-openai",
+            Self::Gemini => "gemini",
+            Self::Voyage => "voyage",
+            Self::OpenaiCompatible => "openai-compatible",
+        }
+    }
+
+    /// Its own API's base URL, if it has one (Azure and compatible servers
+    /// don't: the document must give it).
+    pub const fn default_url(self) -> Option<&'static str> {
+        match self {
+            Self::Anthropic => Some("https://api.anthropic.com"),
+            Self::Openai => Some("https://api.openai.com"),
+            Self::Gemini => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
+            Self::Voyage => Some("https://api.voyageai.com"),
+            Self::AzureOpenai | Self::OpenaiCompatible => None,
+        }
+    }
+
+    pub const fn chats(self) -> bool {
+        !matches!(self, Self::Voyage)
+    }
+
+    pub const fn embeds(self) -> bool {
+        !matches!(self, Self::Anthropic)
+    }
+
+    /// Whether it can do `purpose`.
+    pub const fn can(self, purpose: Use) -> bool {
+        match purpose {
+            Use::Chat => self.chats(),
+            Use::Embeddings => self.embeds(),
+        }
+    }
+
+    /// Whether a connection may leave the key out (a local Ollama has none).
+    pub const fn key_optional(self) -> bool {
+        matches!(self, Self::OpenaiCompatible)
+    }
+
+    /// The model used when none is chosen, where Huxley knows a good one.
+    pub const fn default_model(self, purpose: Use) -> Option<&'static str> {
+        match (self, purpose) {
+            (Self::Anthropic, Use::Chat) => Some("claude-opus-5-5"),
+            (Self::Openai, Use::Embeddings) => Some("text-embedding-3-small"),
+            (Self::Gemini, Use::Embeddings) => Some("gemini-embedding-001"),
+            (Self::Voyage, Use::Embeddings) => Some("voyage-3.5"),
+            _ => None,
+        }
+    }
+
+    /// The connection secret that holds the key: `key` for an API key
+    /// header, `token` for a bearer token.
+    pub const fn secret_field(self) -> &'static str {
+        match self {
+            Self::Anthropic | Self::AzureOpenai => "key",
+            _ => "token",
+        }
+    }
+
+    /// The security scheme its connections use, as `OpenAPI` writes it.
+    fn security_scheme(self) -> Json {
+        match self {
+            Self::Anthropic => {
+                json!({ "type": "apiKey", "in": "header", "name": "x-api-key", "description": "API key" })
+            }
+            Self::AzureOpenai => {
+                json!({ "type": "apiKey", "in": "header", "name": "api-key", "description": "API key" })
+            }
+            _ => json!({ "type": "http", "scheme": "bearer", "description": "API key" }),
+        }
+    }
+}
+
+/// What a model (or a choice) is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = AiUse)]
+pub enum Use {
+    Chat,
+    Embeddings,
+}
+
+/// A model an AI provider offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AiModel)]
+pub struct Model {
+    /// What a step's `model` says.
+    pub id: String,
+    #[serde(rename = "use")]
+    pub purpose: Use,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// What an AI provider integration is (`Definition::ai`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AiProfile)]
+pub struct Profile {
+    pub provider: Provider,
+    /// Models the document lists (the only list for Azure and Voyage).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<Model>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_embedding_model: Option<String>,
+}
+
+impl Profile {
+    /// The model to use for `purpose` when none is chosen.
+    pub fn default_for(&self, purpose: Use) -> Option<&str> {
+        match purpose {
+            Use::Chat => self.default_model.as_deref(),
+            Use::Embeddings => self.default_embedding_model.as_deref(),
+        }
+        .or_else(|| self.provider.default_model(purpose))
+    }
+}
+
+/// Which AI provider, connection and model to use (ADR-140): what an
+/// `ai_model` variable holds, what Settings → AI keeps, and what a step
+/// with `integration` means.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = AiModelChoice)]
+pub struct Choice {
+    /// An AI provider integration's key (the nearest with it, at or above
+    /// the organization using the choice).
+    pub integration: String,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the organization may use (its own, then shared ones
+    /// above it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// Default: the integration's default model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl Choice {
+    /// Reads a choice from JSON (a variable's value, a rendered step
+    /// field), checking its shape: `integration` is a key, `connection`
+    /// one too, `model` at most 200 characters. Empty strings are left out.
+    pub fn from_json(value: &Json) -> Result<Self, String> {
+        let Json::Object(map) = value else {
+            return Err("an AI model is an object: { integration, connection, model }".into());
+        };
+        if let Some(extra) = map
+            .keys()
+            .find(|k| !matches!(k.as_str(), "integration" | "connection" | "model"))
+        {
+            return Err(format!(
+                "{extra:?} isn't part of an AI model (integration, connection, model)"
+            ));
+        }
+        let field = |name: &str| -> Result<Option<String>, String> {
+            match &map.get(name) {
+                None | Some(Json::Null) => Ok(None),
+                Some(Json::String(s)) => Ok(Some(s.trim().to_owned()).filter(|s| !s.is_empty())),
+                Some(_) => Err(format!("{name} is text")),
+            }
+        };
+        let integration = field("integration")?
+            .ok_or_else(|| "integration is required: an AI provider's key".to_owned())?;
+        if !crate::store::valid_key(&integration) {
+            return Err(format!("{integration:?} isn't an integration key"));
+        }
+        let connection = field("connection")?;
+        if let Some(c) = &connection
+            && !crate::store::valid_key(c)
+        {
+            return Err(format!("{c:?} isn't a connection key"));
+        }
+        let model = field("model")?;
+        if model.as_ref().is_some_and(|m| m.len() > 200) {
+            return Err("model is at most 200 characters".into());
+        }
+        Ok(Self {
+            integration,
+            connection,
+            model,
+        })
+    }
+}
+
+/// Whether a definition is an AI provider's.
+pub fn is_ai(definition: &Definition) -> bool {
+    definition.source_format == SOURCE_FORMAT && definition.ai.is_some()
+}
+
+/// Whether a parsed document is an AI provider document.
+pub(crate) fn is_document(doc: &Json) -> bool {
+    doc.get("ai").is_some_and(Json::is_object) && doc.get("openapi").is_none()
+}
+
+fn bad(message: impl Into<String>) -> ImportError {
+    ImportError::NotAi(message.into())
+}
+
+fn text(value: &Json) -> Option<String> {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
+/// Reads a document's `models`.
+fn models(value: &Json, provider: Provider) -> Result<Vec<Model>, ImportError> {
+    let Some(items) = value.as_array() else {
+        return if value.is_null() {
+            Ok(Vec::new())
+        } else {
+            Err(bad("ai.models must be a list"))
+        };
+    };
+    if items.len() > MAX_MODELS {
+        return Err(bad(format!("ai.models lists at most {MAX_MODELS} models")));
+    }
+    let mut out: Vec<Model> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        // A bare string is a chat model (an embeddings one for Voyage).
+        let (id, purpose, label) = match item {
+            Json::String(id) => (text(&json!(id)), None, None),
+            Json::Object(_) => (
+                text(&item["id"]),
+                item.get("use")
+                    .map(|u| {
+                        serde_json::from_value::<Use>(u.clone())
+                            .map_err(|_| bad(format!("ai.models[{i}].use is chat or embeddings")))
+                    })
+                    .transpose()?,
+                text(&item["label"]),
+            ),
+            _ => return Err(bad(format!("ai.models[{i}] is a model id or an object"))),
+        };
+        let id = id.ok_or_else(|| bad(format!("ai.models[{i}] has no id")))?;
+        if id.len() > 200 {
+            return Err(bad(format!("ai.models[{i}].id is at most 200 characters")));
+        }
+        let purpose = purpose.unwrap_or(if provider.chats() {
+            Use::Chat
+        } else {
+            Use::Embeddings
+        });
+        if !provider.can(purpose) {
+            return Err(bad(format!(
+                "ai.models[{i}]: {} doesn't do {}",
+                provider.label(),
+                if purpose == Use::Chat {
+                    "chat"
+                } else {
+                    "embeddings"
+                }
+            )));
+        }
+        if !out.iter().any(|m| m.id == id && m.purpose == purpose) {
+            out.push(Model { id, purpose, label });
+        }
+    }
+    Ok(out)
+}
+
+/// Imports an AI provider document.
+pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
+    let ai = &doc["ai"];
+    let provider: Provider = serde_json::from_value(ai["provider"].clone()).map_err(|_| {
+        bad(format!(
+            "ai.provider is one of {}",
+            Provider::ALL
+                .iter()
+                .map(|p| serde_json::to_value(p)
+                    .unwrap_or_default()
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    })?;
+    let url = text(&ai["url"])
+        .or_else(|| provider.default_url().map(str::to_owned))
+        .ok_or_else(|| bad(format!("{} needs ai.url, its base URL", provider.label())))?;
+    let parsed = url::Url::parse(&url).map_err(|_| bad(format!("{url:?} isn't a URL")))?;
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return Err(bad("ai.url must be an http or https URL"));
+    }
+    let title = text(&ai["title"]).unwrap_or_else(|| provider.label().to_owned());
+    let models = models(&ai["models"], provider)?;
+    let default_model = text(&ai["default_model"]);
+    let default_embedding_model = text(&ai["default_embedding_model"]);
+    if default_model.is_some() && !provider.chats() {
+        return Err(bad(format!(
+            "{} doesn't chat: no default_model",
+            provider.label()
+        )));
+    }
+    if default_embedding_model.is_some() && !provider.embeds() {
+        return Err(bad(format!(
+            "{} has no embeddings: no default_embedding_model",
+            provider.label()
+        )));
+    }
+    // Through the OpenAPI importer, for its server and auth handling.
+    let openapi = json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": title,
+            "version": ai["version"].as_str().unwrap_or("1"),
+            "description": ai["description"],
+        },
+        "servers": [{ "url": url.trim_end_matches('/') }],
+        "components": { "securitySchemes": { SCHEME_KEY: provider.security_scheme() } },
+        "paths": {},
+    });
+    let mut imported = crate::import::import_value(openapi)?;
+    imported.definition.source_format = SOURCE_FORMAT.into();
+    imported.definition.actions.clear();
+    imported.definition.ai = Some(Profile {
+        provider,
+        models,
+        default_model,
+        default_embedding_model,
+    });
+    Ok(imported)
+}
+
+/// What Add AI Provider asks for.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = AiProviderDocument)]
+pub struct DocumentInput {
+    pub provider: Provider,
+    /// Default: the provider's name.
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The API's base URL. Required for Azure OpenAI
+    /// (`https://<resource>.openai.azure.com`) and compatible servers
+    /// (e.g. `http://localhost:11434/v1`).
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub models: Vec<Model>,
+    #[serde(default)]
+    pub default_model: Option<String>,
+    #[serde(default)]
+    pub default_embedding_model: Option<String>,
+}
+
+/// The document for a new AI provider.
+pub fn document(input: &DocumentInput) -> Json {
+    let mut ai = json!({ "provider": input.provider });
+    let mut put = |field: &str, value: Option<&String>| {
+        if let Some(v) = value.map(|v| v.trim()).filter(|v| !v.is_empty()) {
+            ai[field] = json!(v);
+        }
+    };
+    put("title", input.title.as_ref());
+    put("description", input.description.as_ref());
+    put("url", input.url.as_ref());
+    put("default_model", input.default_model.as_ref());
+    put(
+        "default_embedding_model",
+        input.default_embedding_model.as_ref(),
+    );
+    if !input.models.is_empty() {
+        ai["models"] = json!(input.models);
+    }
+    json!({ "ai": ai })
+}
+
+/// An AI provider some organization can use: for pickers.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderOption {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    /// What a choice's `integration` says.
+    pub key: String,
+    pub name: String,
+    pub profile: Profile,
+    /// The connections the organization can use: its own, then shared
+    /// ones above it. The first is what a choice without `connection` uses.
+    /// (The profile's default models are filled in from the provider's.)
+    pub connections: Vec<AiConnectionOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct AiConnectionOption {
+    pub id: Uuid,
+    pub key: String,
+    pub name: String,
+    pub org_id: Uuid,
+    pub shared: bool,
+    pub status: ConnectionStatus,
+}
+
+/// The nearest integration with `key` at or above `org_id`, if it's an AI
+/// provider: its id and profile. `Err(())` when the nearest one isn't.
+pub async fn find(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    key: &str,
+) -> sqlx::Result<Option<Result<(Uuid, Profile), ()>>> {
+    let row: Option<(Uuid, String, Json)> = sqlx::query_as(
+        "SELECT i.id, v.source_format, v.definition FROM integrations i \
+           JOIN organizations o ON o.id = i.org_id \
+           JOIN integration_versions v ON v.integration_id = i.id AND v.version = i.current_version \
+          WHERE i.key = $1 AND o.path @> (SELECT path FROM organizations WHERE id = $2) \
+          ORDER BY nlevel(o.path) DESC LIMIT 1",
+    )
+    .bind(key)
+    .bind(org_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(|(id, format, definition)| {
+        if format != SOURCE_FORMAT {
+            return Err(());
+        }
+        serde_json::from_value::<Profile>(definition["ai"].clone())
+            .map(|p| (id, p))
+            .map_err(|_| ())
+    }))
+}
+
+/// The connection to integration `integration_id` that `org_id` uses: the
+/// one with `key`, or the nearest (its own, then shared ones above).
+pub async fn find_connection(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    integration_id: Uuid,
+    key: Option<&str>,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT c.id FROM connections c JOIN organizations o ON o.id = c.org_id \
+          WHERE c.integration_id = $1 AND ($3::text IS NULL OR c.key = $3) \
+            AND (c.org_id = $2 OR (c.shared AND \
+                 o.path @> (SELECT path FROM organizations WHERE id = $2))) \
+          ORDER BY nlevel(o.path) DESC, c.id LIMIT 1",
+    )
+    .bind(integration_id)
+    .bind(org_id)
+    .bind(key)
+    .fetch_optional(conn)
+    .await
+}
+
+/// An AI provider row: id, owner, key, name, definition.
+type ProviderRow = (Uuid, Uuid, String, String, Json);
+
+/// The AI providers `org_id` can use (for `purpose`, if given): the nearest
+/// integration with each key, at or above it, when it's an AI provider.
+pub async fn available(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    purpose: Option<Use>,
+) -> sqlx::Result<Vec<AiProviderOption>> {
+    let rows: Vec<ProviderRow> = sqlx::query_as(
+        "SELECT id, org_id, key, name, definition FROM ( \
+           SELECT DISTINCT ON (i.key) i.id, i.org_id, i.key, i.name, \
+                  v.source_format, v.definition \
+             FROM integrations i \
+             JOIN organizations o ON o.id = i.org_id \
+             JOIN integration_versions v ON v.integration_id = i.id AND v.version = i.current_version \
+            WHERE o.path @> (SELECT path FROM organizations WHERE id = $1) \
+            ORDER BY i.key, nlevel(o.path) DESC) nearest \
+          WHERE source_format = $2 ORDER BY lower(name), key",
+    )
+    .bind(org_id)
+    .bind(SOURCE_FORMAT)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out = Vec::new();
+    for (id, owner, key, name, definition) in rows {
+        let Ok(mut profile) = serde_json::from_value::<Profile>(definition["ai"].clone()) else {
+            continue;
+        };
+        if purpose.is_some_and(|p| !profile.provider.can(p)) {
+            continue;
+        }
+        // Pickers show the model a choice without one gets.
+        let defaults = [Use::Chat, Use::Embeddings].map(|u| {
+            profile
+                .provider
+                .can(u)
+                .then(|| profile.default_for(u).map(str::to_owned))
+                .flatten()
+        });
+        [profile.default_model, profile.default_embedding_model] = defaults;
+        let connections: Vec<AiConnectionOption> = sqlx::query_as(
+            "SELECT c.id, c.key, c.name, c.org_id, c.shared, c.status \
+               FROM connections c JOIN organizations o ON o.id = c.org_id \
+              WHERE c.integration_id = $1 \
+                AND (c.org_id = $2 OR (c.shared AND \
+                     o.path @> (SELECT path FROM organizations WHERE id = $2))) \
+              ORDER BY nlevel(o.path) DESC, c.id",
+        )
+        .bind(id)
+        .bind(org_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        out.push(AiProviderOption {
+            id,
+            org_id: owner,
+            key,
+            name,
+            profile,
+            connections,
+        });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn imported(doc: &Json) -> Result<Imported, ImportError> {
+        crate::import_value(doc.clone())
+    }
+
+    #[test]
+    fn documents_become_definitions_without_actions() {
+        let doc = json!({ "ai": { "provider": "anthropic",
+            "models": ["claude-haiku-5-5", { "id": "claude-opus-5-5", "label": "Opus" }],
+            "default_model": "claude-opus-5-5" } });
+        let d = imported(&doc).unwrap().definition;
+        assert!(is_ai(&d));
+        assert_eq!(d.title, "Anthropic");
+        assert_eq!(d.servers[0].url, "https://api.anthropic.com");
+        assert_eq!(d.actions.len(), 0);
+        assert_eq!(d.auth_schemes.len(), 1);
+        assert_eq!(d.auth_schemes[0].key, "key");
+        let profile = d.ai.unwrap();
+        assert_eq!(profile.provider, Provider::Anthropic);
+        assert_eq!(profile.models.len(), 2);
+        assert_eq!(profile.models[1].label.as_deref(), Some("Opus"));
+        assert!(profile.models.iter().all(|m| m.purpose == Use::Chat));
+        assert_eq!(profile.default_for(Use::Chat), Some("claude-opus-5-5"));
+        assert_eq!(profile.default_for(Use::Embeddings), None);
+    }
+
+    #[test]
+    fn providers_without_a_default_url_need_one() {
+        let e = imported(&json!({ "ai": { "provider": "azure_openai" } })).unwrap_err();
+        assert!(e.to_string().contains("ai.url"), "{e}");
+        let d = imported(&json!({ "ai": { "provider": "openai_compatible",
+            "url": "http://localhost:11434/v1/", "title": "Ollama" } }))
+        .unwrap()
+        .definition;
+        assert_eq!(d.servers[0].url, "http://localhost:11434/v1");
+        assert_eq!(d.title, "Ollama");
+        assert!(imported(&json!({ "ai": { "provider": "x" } })).is_err());
+        assert!(imported(&json!({ "ai": { "provider": "openai", "url": "ftp://x" } })).is_err());
+    }
+
+    #[test]
+    fn capabilities_are_checked() {
+        // Voyage's bare model ids are embeddings models.
+        let d = imported(&json!({ "ai": { "provider": "voyage", "models": ["voyage-3.5"] } }))
+            .unwrap()
+            .definition;
+        assert_eq!(d.ai.unwrap().models[0].purpose, Use::Embeddings);
+        assert!(
+            imported(&json!({ "ai": { "provider": "anthropic",
+                "models": [{ "id": "x", "use": "embeddings" }] } }))
+            .is_err()
+        );
+        assert!(
+            imported(&json!({ "ai": { "provider": "voyage", "default_model": "x" } })).is_err()
+        );
+        assert!(Provider::Gemini.chats() && Provider::Gemini.embeds());
+        assert!(!Provider::Anthropic.embeds() && !Provider::Voyage.chats());
+    }
+
+    #[test]
+    fn choices_are_checked() {
+        let c = Choice::from_json(
+            &json!({ "integration": "openai", "connection": " ", "model": "gpt-5-mini" }),
+        )
+        .unwrap();
+        assert_eq!(c.integration, "openai");
+        assert_eq!(c.connection, None);
+        assert_eq!(c.model.as_deref(), Some("gpt-5-mini"));
+        assert!(Choice::from_json(&json!("gpt-5")).is_err());
+        assert!(Choice::from_json(&json!({ "model": "x" })).is_err());
+        assert!(Choice::from_json(&json!({ "integration": "Open AI" })).is_err());
+        assert!(Choice::from_json(&json!({ "integration": "openai", "temp": 1 })).is_err());
+        assert!(Choice::from_json(&json!({ "integration": "openai", "model": 3 })).is_err());
+    }
+
+    #[test]
+    fn add_ai_provider_writes_a_document_that_imports() {
+        let doc = document(&DocumentInput {
+            provider: Provider::AzureOpenai,
+            title: Some(" Contoso Azure ".into()),
+            description: None,
+            url: Some("https://contoso.openai.azure.com".into()),
+            models: vec![Model {
+                id: "gpt-4o-prod".into(),
+                purpose: Use::Chat,
+                label: None,
+            }],
+            default_model: Some("gpt-4o-prod".into()),
+            default_embedding_model: Some(String::new()),
+        });
+        assert_eq!(doc["ai"]["title"], "Contoso Azure");
+        assert!(doc["ai"].get("default_embedding_model").is_none());
+        let d = imported(&doc).unwrap().definition;
+        assert_eq!(d.auth_schemes[0].key, "key");
+        assert_eq!(d.ai.unwrap().models[0].id, "gpt-4o-prod");
+    }
+}

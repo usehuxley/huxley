@@ -11,6 +11,7 @@
 //! (a missing `info.version`, a stray field, a dangling `$ref`) become
 //! [`Warning`]s instead of failing the whole import.
 
+pub mod ai;
 pub mod connections;
 pub mod detect;
 pub mod diff;
@@ -47,6 +48,8 @@ pub enum ImportError {
     NotOpenApi(String),
     #[error("the spec has more than {MAX_ACTIONS} operations")]
     TooManyActions,
+    #[error("not a valid AI provider document: {0}")]
+    NotAi(String),
 }
 
 /// An API, as Huxley uses it.
@@ -71,6 +74,10 @@ pub struct Definition {
     /// sign-in reaches several (the spec's `x-huxley-tenant`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tenant: Option<TenantChoice>,
+    /// For an AI provider (`source_format: ai`, ADR-140): which provider
+    /// it is and its models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<ai::Profile>,
 }
 
 /// How a connection's tenant is chosen (`x-huxley-tenant`): a read-only

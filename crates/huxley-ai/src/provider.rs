@@ -10,35 +10,15 @@ use serde_json::{Value as Json, json};
 use utoipa::ToSchema;
 
 /// Anthropic API version sent with every request.
-const ANTHROPIC_VERSION: &str = "2026-10-21";
+pub(crate) const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// Server-side refusal fallback (the API reroutes declined requests).
 const ANTHROPIC_FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 pub(crate) const AZURE_API_VERSION: &str = "2024-10-21";
 /// How long one call may take.
 pub const TIMEOUT: Duration = Duration::from_secs(120);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum ProviderKind {
-    Anthropic,
-    Openai,
-    AzureOpenai,
-    OpenaiCompatible,
-    /// Voyage AI: embeddings only.
-    Voyage,
-}
-
-impl ProviderKind {
-    /// The model used when none is set.
-    pub const fn default_model(self) -> Option<&'static str> {
-        match self {
-            Self::Anthropic => Some("claude-opus-5-5"),
-            // OpenAI-style providers name their models (or deployments).
-            _ => None,
-        }
-    }
-}
+/// Which API a provider speaks (ADR-140: an AI provider integration says).
+pub use huxley_integrations::ai::Provider as ProviderKind;
 
 /// Where and how to call a provider (its key is passed separately).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -137,6 +117,10 @@ pub enum AiError {
     NoEmbeddings,
     #[error("the AI provider's monthly budget is used up ({used} of {budget} tokens)")]
     OverBudget { used: i64, budget: i64 },
+    /// An AI model choice that can't be used: an unknown integration, no
+    /// connection, no model (ADR-140).
+    #[error("{0}")]
+    Choice(String),
     #[error("{0}")]
     Internal(String),
 }
@@ -146,6 +130,7 @@ fn name(kind: ProviderKind) -> &'static str {
         ProviderKind::Anthropic => "Anthropic",
         ProviderKind::Openai => "OpenAI",
         ProviderKind::AzureOpenai => "Azure OpenAI",
+        ProviderKind::Gemini => "Google Gemini",
         ProviderKind::OpenaiCompatible => "the AI provider",
         ProviderKind::Voyage => "Voyage AI",
     }
@@ -164,6 +149,15 @@ pub(crate) fn base(endpoint: &Endpoint, default: &str) -> Result<String, AiError
         )));
     }
     Ok(url.to_owned())
+}
+
+/// `Authorization: Bearer <key>`, unless there's no key (a local server).
+pub(crate) fn bearer(key: &str) -> Vec<(&'static str, String)> {
+    if key.is_empty() {
+        Vec::new()
+    } else {
+        vec![("authorization", format!("Bearer {key}"))]
+    }
 }
 
 /// An HTTP request to a provider.
@@ -237,11 +231,21 @@ pub(crate) fn build(endpoint: &Endpoint, key: &str, request: &Request) -> Result
                         "{}/v1/chat/completions",
                         base(endpoint, "https://api.openai.com")?
                     ),
-                    vec![("authorization", format!("Bearer {key}"))],
+                    bearer(key),
+                ),
+                ProviderKind::Gemini => (
+                    format!(
+                        "{}/chat/completions",
+                        base(
+                            endpoint,
+                            ProviderKind::Gemini.default_url().unwrap_or_default()
+                        )?
+                    ),
+                    bearer(key),
                 ),
                 _ => (
                     format!("{}/chat/completions", base(endpoint, "")?),
-                    vec![("authorization", format!("Bearer {key}"))],
+                    bearer(key),
                 ),
             };
             Ok(Http { url, headers, body })

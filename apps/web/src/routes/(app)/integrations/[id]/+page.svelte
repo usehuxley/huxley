@@ -4,6 +4,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
+	import AiModels from '#lib/integrations/AiModels.svelte';
 	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
 	import { describeAuth, fieldsFor } from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
@@ -109,9 +110,11 @@
 			<span class="font-mono">{integration.key}</span>
 			· version {integration.currentVersion}
 			{#if definition.version}· API {definition.version}{/if}
-			· from {definition.sourceFormat === '2.0'
-				? 'Swagger 2.0'
-				: `OpenAPI ${definition.sourceFormat}`}
+			· {definition.ai
+				? 'AI provider'
+				: definition.sourceFormat === '2.0'
+					? 'from Swagger 2.0'
+					: `from OpenAPI ${definition.sourceFormat}`}
 		</p>
 		{#if definition.description}
 			<p class="mt-2 text-sm text-fg">{definition.description}</p>
@@ -134,105 +137,115 @@
 		</Card>
 	{/if}
 
-	<Card
-		title="Actions"
-		description="{definition.actions
-			.length} operations workflows can call. Your edits to names, groups and visibility are kept when the spec is updated."
-	>
-		{#each groups as [group, actions] (group)}
-			<section class="mb-4 last:mb-0">
-				<h2 class="mb-2 text-sm font-semibold text-fg">{group}</h2>
-				<ul class="flex flex-col divide-y divide-border" aria-label="{group} actions">
-					{#each actions as action (action.key)}
-						<li class="flex items-start justify-between gap-4 py-2">
-							<div class="min-w-0 flex-1">
-								<p class="text-sm text-fg">
-									{action.name}
-									{#if action.deprecated}<Badge tone="warning">Deprecated</Badge>{/if}
-									{#if action.hidden}<Badge tone="neutral">Hidden</Badge>{/if}
-								</p>
-								<p class="mt-0.5 font-mono text-xs break-all text-fg-muted">
-									{action.key} · {action.path}
-								</p>
-								{#if action.pagination}
-									<p class="mt-0.5 text-xs text-fg-muted">
-										Pages: {describePagination(action.pagination)}
+	{#if definition.ai}
+		<AiModels
+			orgId={integration.orgId}
+			integration={integration.key}
+			list={form && 'models' in form && form.models ? form.models : data.ai}
+		/>
+	{:else}
+		<Card
+			title="Actions"
+			description="{definition.actions
+				.length} operations workflows can call. Your edits to names, groups and visibility are kept when the spec is updated."
+		>
+			{#each groups as [group, actions] (group)}
+				<section class="mb-4 last:mb-0">
+					<h2 class="mb-2 text-sm font-semibold text-fg">{group}</h2>
+					<ul class="flex flex-col divide-y divide-border" aria-label="{group} actions">
+						{#each actions as action (action.key)}
+							<li class="flex items-start justify-between gap-4 py-2">
+								<div class="min-w-0 flex-1">
+									<p class="text-sm text-fg">
+										{action.name}
+										{#if action.deprecated}<Badge tone="warning">Deprecated</Badge>{/if}
+										{#if action.hidden}<Badge tone="neutral">Hidden</Badge>{/if}
 									</p>
-								{/if}
-								{#if canManage}
-									{@const edit = integration.overlay.actions?.[action.key]}
-									{@const guess = detected?.key === action.key ? detected : null}
-									<details
-										class="mt-1"
-										open={guess || detectError?.key === action.key ? true : undefined}
-									>
-										<summary class="cursor-pointer text-xs text-accent">Edit</summary>
-										<form
-											method="POST"
-											action="?/editAction"
-											use:enhance={() =>
-												({ update }) =>
-													update({ reset: false })}
-											class="mt-2 flex flex-col gap-2"
+									<p class="mt-0.5 font-mono text-xs break-all text-fg-muted">
+										{action.key} · {action.path}
+									</p>
+									{#if action.pagination}
+										<p class="mt-0.5 text-xs text-fg-muted">
+											Pages: {describePagination(action.pagination)}
+										</p>
+									{/if}
+									{#if canManage}
+										{@const edit = integration.overlay.actions?.[action.key]}
+										{@const guess = detected?.key === action.key ? detected : null}
+										<details
+											class="mt-1"
+											open={guess || detectError?.key === action.key ? true : undefined}
 										>
-											<input type="hidden" name="key" value={action.key} />
-											<Field label="Name" for="name-{action.key}">
-												<Input
-													id="name-{action.key}"
-													name="name"
-													value={edit?.name ?? ''}
-													placeholder={action.name}
-													maxlength={200}
-												/>
-											</Field>
-											<Field label="Group" for="group-{action.key}">
-												<Input
-													id="group-{action.key}"
-													name="group"
-													value={edit?.group ?? ''}
-													placeholder={action.group ?? ''}
-													maxlength={100}
-												/>
-											</Field>
-											<Field label="Description" for="description-{action.key}">
-												<Input
-													id="description-{action.key}"
-													name="description"
-													value={edit?.description ?? ''}
-												/>
-											</Field>
-											<label class="flex items-center gap-2 text-sm text-fg">
-												<input type="checkbox" name="hidden" checked={edit?.hidden ?? false} />
-												Hide it from the action picker (workflows using it keep working)
-											</label>
-											{#key guess}
-												<PaginationFields
-													actionKey={action.key}
-													initial={guess?.pagination ??
-														edit?.pagination ??
-														action.pagination ??
-														null}
-													origin={!guess && !edit?.pagination && action.pagination ? 'spec' : null}
-													detection={guess}
-													connections={connectionOptions}
-													canTry={action.method === 'GET'}
-													message={detectError?.key === action.key ? detectError.message : null}
-												/>
-											{/key}
-											<div><Button type="submit" size="sm">Save</Button></div>
-										</form>
-									</details>
-								{/if}
-							</div>
-							<Badge tone={methodTone(action.method)}>{action.method}</Badge>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/each}
-	</Card>
+											<summary class="cursor-pointer text-xs text-accent">Edit</summary>
+											<form
+												method="POST"
+												action="?/editAction"
+												use:enhance={() =>
+													({ update }) =>
+														update({ reset: false })}
+												class="mt-2 flex flex-col gap-2"
+											>
+												<input type="hidden" name="key" value={action.key} />
+												<Field label="Name" for="name-{action.key}">
+													<Input
+														id="name-{action.key}"
+														name="name"
+														value={edit?.name ?? ''}
+														placeholder={action.name}
+														maxlength={200}
+													/>
+												</Field>
+												<Field label="Group" for="group-{action.key}">
+													<Input
+														id="group-{action.key}"
+														name="group"
+														value={edit?.group ?? ''}
+														placeholder={action.group ?? ''}
+														maxlength={100}
+													/>
+												</Field>
+												<Field label="Description" for="description-{action.key}">
+													<Input
+														id="description-{action.key}"
+														name="description"
+														value={edit?.description ?? ''}
+													/>
+												</Field>
+												<label class="flex items-center gap-2 text-sm text-fg">
+													<input type="checkbox" name="hidden" checked={edit?.hidden ?? false} />
+													Hide it from the action picker (workflows using it keep working)
+												</label>
+												{#key guess}
+													<PaginationFields
+														actionKey={action.key}
+														initial={guess?.pagination ??
+															edit?.pagination ??
+															action.pagination ??
+															null}
+														origin={!guess && !edit?.pagination && action.pagination
+															? 'spec'
+															: null}
+														detection={guess}
+														connections={connectionOptions}
+														canTry={action.method === 'GET'}
+														message={detectError?.key === action.key ? detectError.message : null}
+													/>
+												{/key}
+												<div><Button type="submit" size="sm">Save</Button></div>
+											</form>
+										</details>
+									{/if}
+								</div>
+								<Badge tone={methodTone(action.method)}>{action.method}</Badge>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/each}
+		</Card>
+	{/if}
 
-	{#if canManage}
+	{#if canManage && !definition.ai}
 		<Card
 			title="Rate Limit"
 			description="At most this many calls per connection in each window, shared by every worker. Calls over it wait for the next window. Leave empty for none."

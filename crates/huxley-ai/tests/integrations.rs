@@ -1,0 +1,538 @@
+//! AI provider integrations (ADR-140) against a real PostgreSQL and mock
+//! provider APIs on localhost: choices resolved through connections down
+//! the tree, keys, per-connection budgets, the call log, model lists.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::routing::{get, post};
+use huxley_ai::choice::Fetch;
+use huxley_ai::embed::InputType;
+use huxley_ai::{Ai, AiError, Choice, Purpose, Request};
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_integrations::connections::{self, ConnectionInput};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+type Seen = Arc<Mutex<Vec<(String, HeaderMap, Value)>>>;
+
+async fn messages(
+    State(seen): State<Seen>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    seen.lock()
+        .unwrap()
+        .push(("messages".into(), headers, body.clone()));
+    let prompt = body["messages"][0]["content"].as_str().unwrap_or_default();
+    Json(json!({ "model": body["model"], "stop_reason": "end_turn",
+                 "content": [{ "type": "text", "text": format!("echo: {prompt}") }],
+                 "usage": { "input_tokens": 40, "output_tokens": 10 } }))
+}
+
+async fn completions(
+    State(seen): State<Seen>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    seen.lock()
+        .unwrap()
+        .push(("completions".into(), headers, body.clone()));
+    Json(
+        json!({ "model": body["model"], "choices": [{ "finish_reason": "stop", "message": { "content": "hi" } }],
+                 "usage": { "prompt_tokens": 7, "completion_tokens": 3 } }),
+    )
+}
+
+async fn embeddings(
+    State(seen): State<Seen>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    seen.lock()
+        .unwrap()
+        .push(("embeddings".into(), headers, body.clone()));
+    Json(
+        json!({ "model": body["model"], "data": [{ "index": 0, "embedding": [0.5, 0.25, 0.125] }],
+                 "usage": { "total_tokens": 2 } }),
+    )
+}
+
+async fn anthropic_models(State(seen): State<Seen>, headers: HeaderMap) -> Json<Value> {
+    seen.lock()
+        .unwrap()
+        .push(("models".into(), headers, Value::Null));
+    Json(json!({ "data": [
+        { "id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "type": "model" },
+        { "id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5", "type": "model" }
+    ], "has_more": false }))
+}
+
+async fn compatible_models() -> Json<Value> {
+    Json(json!({ "data": [{ "id": "llama3.3" }, { "id": "nomic-embed-text" }] }))
+}
+
+/// Anthropic at `/v1/...`, an OpenAI-compatible server at `/compat/...`.
+async fn mock() -> (String, Seen) {
+    let seen: Seen = Arc::default();
+    let app = axum::Router::new()
+        .route("/v1/messages", post(messages))
+        .route("/v1/models", get(anthropic_models))
+        .route("/compat/chat/completions", post(completions))
+        .route("/compat/embeddings", post(embeddings))
+        .route("/compat/models", get(compatible_models))
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, seen)
+}
+
+struct Setup {
+    msp: Uuid,
+    client: Uuid,
+    crypto: Crypto,
+    url: String,
+    seen: Seen,
+    anthropic: Uuid,
+    msp_connection: Uuid,
+}
+
+async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: &str) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let id = huxley_orgs::create(&mut tx, &ctx, parent, kind, &unique(name))
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn integration(pools: &TestPools, org: Uuid, key: &str, document: &Value) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let id =
+        huxley_integrations::store::create(&mut tx, &ctx, org, Some(key), &document.to_string())
+            .await
+            .unwrap()
+            .summary
+            .id;
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn connection(
+    pools: &TestPools,
+    crypto: &Crypto,
+    org: Uuid,
+    integration: Uuid,
+    key: &str,
+    secret: Option<(&str, &str)>,
+    shared: bool,
+) -> Uuid {
+    // The org's first data key audits on its own: make it first.
+    crypto
+        .encrypt(
+            org,
+            huxley_crypto::Binding {
+                purpose: "test",
+                record: org,
+            },
+            b"x",
+        )
+        .await
+        .unwrap();
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let mut secrets = BTreeMap::new();
+    if let Some((field, value)) = secret {
+        secrets.insert(field.to_owned(), value.to_owned());
+    }
+    let input = ConnectionInput {
+        name: key.into(),
+        key: Some(key.into()),
+        auth_scheme: secret.map(|_| "key".to_owned()),
+        secrets,
+        shared,
+        ..ConnectionInput::default()
+    };
+    let id = connections::create(&mut tx, crypto, &ctx, org, integration, &input)
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn setup(pools: &TestPools) -> Setup {
+    let (url, seen) = mock().await;
+    let root = ensure_root(pools).await;
+    let msp = org(pools, root, huxley_orgs::OrgKind::Provider, "AI int MSP").await;
+    let client = org(pools, msp, huxley_orgs::OrgKind::Client, "AI int client").await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let anthropic = integration(
+        pools,
+        msp,
+        "anthropic",
+        &json!({ "ai": { "provider": "anthropic", "url": url } }),
+    )
+    .await;
+    let msp_connection = connection(
+        pools,
+        &crypto,
+        msp,
+        anthropic,
+        "msp-key",
+        Some(("key", "sk-ant-MSP")),
+        true,
+    )
+    .await;
+    Setup {
+        msp,
+        client,
+        crypto,
+        url,
+        seen,
+        anthropic,
+        msp_connection,
+    }
+}
+
+fn request(prompt: &str) -> Request {
+    Request {
+        system: None,
+        prompt: prompt.into(),
+        schema: None,
+        max_tokens: 100,
+        attachment: None,
+    }
+}
+
+const PURPOSE: Purpose<'static> = Purpose {
+    feature: "test",
+    run_id: None,
+};
+
+fn choice(integration: &str, connection: Option<&str>, model: Option<&str>) -> Choice {
+    Choice {
+        integration: integration.into(),
+        connection: connection.map(str::to_owned),
+        model: model.map(str::to_owned),
+    }
+}
+
+#[tokio::test]
+async fn choices_go_through_connections_down_the_tree() {
+    let Some(pools) = pools().await else { return };
+    let s = setup(&pools).await;
+    let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
+
+    // The client uses the MSP's shared connection, and the default model.
+    let done = ai
+        .complete_with(
+            s.client,
+            PURPOSE,
+            &choice("anthropic", None, None),
+            &request("hi"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(done.text, "echo: hi");
+    {
+        let seen = s.seen.lock().unwrap();
+        let (_, headers, body) = seen.last().unwrap();
+        assert_eq!(headers["x-api-key"], "sk-ant-MSP");
+        assert_eq!(body["model"], "claude-opus-5-5");
+    }
+
+    // Its own connection, once it has one, comes first.
+    connection(
+        &pools,
+        &s.crypto,
+        s.client,
+        s.anthropic,
+        "client-key",
+        Some(("key", "sk-ant-CLIENT")),
+        false,
+    )
+    .await;
+    ai.complete_with(
+        s.client,
+        PURPOSE,
+        &choice("anthropic", None, Some("claude-haiku-5-5")),
+        &request("again"),
+    )
+    .await
+    .unwrap();
+    {
+        let seen = s.seen.lock().unwrap();
+        let (_, headers, body) = seen.last().unwrap();
+        assert_eq!(headers["x-api-key"], "sk-ant-CLIENT");
+        assert_eq!(body["model"], "claude-haiku-5-5");
+    }
+    // A named connection is that one.
+    ai.complete_with(
+        s.client,
+        PURPOSE,
+        &choice("anthropic", Some("msp-key"), None),
+        &request("named"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        s.seen.lock().unwrap().last().unwrap().1["x-api-key"],
+        "sk-ant-MSP"
+    );
+
+    // The MSP can't use the client's connection.
+    let e = ai
+        .complete_with(
+            s.msp,
+            PURPOSE,
+            &choice("anthropic", Some("client-key"), None),
+            &request("x"),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(e, AiError::Choice(_)), "{e:?}");
+
+    // Each call is logged against its connection.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let rows: Vec<(Option<Uuid>, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT integration_id, connection_id, outcome FROM ai_calls WHERE org_id = $1 ORDER BY created_at",
+    )
+    .bind(s.client)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|r| r.0 == Some(s.anthropic) && r.2 == "ok"));
+    assert_eq!(rows[0].1, Some(s.msp_connection));
+}
+
+#[tokio::test]
+async fn budgets_are_per_connection() {
+    let Some(pools) = pools().await else { return };
+    let s = setup(&pools).await;
+    let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget) VALUES ($1, $2, 60)",
+    )
+    .bind(s.msp_connection)
+    .bind(s.msp)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let anthropic = choice("anthropic", None, None);
+    // 50 tokens: one call fits (from either organization), then it's spent.
+    ai.complete_with(s.client, PURPOSE, &anthropic, &request("one"))
+        .await
+        .unwrap();
+    ai.complete_with(s.msp, PURPOSE, &anthropic, &request("two"))
+        .await
+        .unwrap();
+    let sent = s.seen.lock().unwrap().len();
+    let over = ai
+        .complete_with(s.msp, PURPOSE, &anthropic, &request("three"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        over,
+        AiError::OverBudget {
+            used: 100,
+            budget: 60
+        }
+    );
+    assert_eq!(s.seen.lock().unwrap().len(), sent, "not sent");
+}
+
+#[tokio::test]
+async fn wrong_choices_say_why() {
+    let Some(pools) = pools().await else { return };
+    let s = setup(&pools).await;
+    let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
+    let message = |e: AiError| match e {
+        AiError::Choice(m) => m,
+        other => panic!("{other:?}"),
+    };
+    let e = ai
+        .complete_with(
+            s.client,
+            PURPOSE,
+            &choice("nothing", None, None),
+            &request("x"),
+        )
+        .await
+        .unwrap_err();
+    assert!(message(e).contains("no AI provider \"nothing\""));
+    // Anthropic has no embeddings.
+    let e = ai
+        .embed_with(
+            s.client,
+            PURPOSE,
+            &choice("anthropic", None, None),
+            &["x".into()],
+            InputType::Query,
+        )
+        .await
+        .unwrap_err();
+    assert!(message(e).contains("doesn't make embeddings"));
+    // An ordinary API isn't an AI provider.
+    let api = json!({ "openapi": "3.1.0", "info": { "title": "Plain", "version": "1" },
+                      "servers": [{ "url": s.url }], "paths": {} });
+    integration(&pools, s.msp, "plain", &api).await;
+    let e = ai
+        .complete_with(
+            s.client,
+            PURPOSE,
+            &choice("plain", None, None),
+            &request("x"),
+        )
+        .await
+        .unwrap_err();
+    assert!(message(e).contains("isn't an AI provider"));
+    // A compatible server has no default model.
+    let compat = integration(
+        &pools,
+        s.msp,
+        "local",
+        &json!({ "ai": { "provider": "openai_compatible", "url": format!("{}/compat", s.url) } }),
+    )
+    .await;
+    let e = ai
+        .complete_with(
+            s.client,
+            PURPOSE,
+            &choice("local", None, None),
+            &request("x"),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        message(e).contains("no connection"),
+        "nothing to connect with yet"
+    );
+    connection(&pools, &s.crypto, s.msp, compat, "ollama", None, true).await;
+    let e = ai
+        .complete_with(
+            s.client,
+            PURPOSE,
+            &choice("local", None, None),
+            &request("x"),
+        )
+        .await
+        .unwrap_err();
+    assert!(message(e).contains("choose a model"));
+}
+
+#[tokio::test]
+async fn compatible_servers_without_a_key_chat_and_embed() {
+    let Some(pools) = pools().await else { return };
+    let s = setup(&pools).await;
+    let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
+    let local = integration(
+        &pools,
+        s.msp,
+        "local",
+        &json!({ "ai": { "provider": "openai_compatible", "url": format!("{}/compat", s.url),
+                         "default_embedding_model": "nomic-embed-text" } }),
+    )
+    .await;
+    connection(&pools, &s.crypto, s.msp, local, "ollama", None, true).await;
+    let done = ai
+        .complete_with(
+            s.client,
+            PURPOSE,
+            &choice("local", None, Some("llama3.3")),
+            &request("x"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(done.text, "hi");
+    let embedded = ai
+        .embed_with(
+            s.client,
+            PURPOSE,
+            &choice("local", None, None),
+            &["printer".into()],
+            InputType::Document,
+        )
+        .await
+        .unwrap();
+    assert_eq!(embedded.vectors[0].len(), 3);
+    let seen = s.seen.lock().unwrap();
+    let (_, headers, body) = seen.iter().find(|(k, ..)| k == "embeddings").unwrap();
+    assert!(headers.get("authorization").is_none(), "no key, no header");
+    assert_eq!(body["model"], "nomic-embed-text");
+}
+
+#[tokio::test]
+async fn model_lists_are_fetched_and_cached() {
+    let Some(pools) = pools().await else { return };
+    let s = setup(&pools).await;
+    let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
+    // Never asked: nothing cached, and nothing fetched.
+    let list = ai
+        .models(s.client, "anthropic", None, Fetch::Never)
+        .await
+        .unwrap();
+    assert!(list.models.is_empty() && list.fetched_at.is_none());
+    assert_eq!(list.connection, "msp-key");
+    let list = ai
+        .models(s.client, "anthropic", None, Fetch::IfMissing)
+        .await
+        .unwrap();
+    assert_eq!(list.models.len(), 2);
+    assert_eq!(list.models[1].label.as_deref(), Some("Claude Opus 5.5"));
+    assert!(list.fetched_at.is_some());
+    {
+        let seen = s.seen.lock().unwrap();
+        let (_, headers, _) = seen.iter().find(|(k, ..)| k == "models").unwrap();
+        assert_eq!(headers["x-api-key"], "sk-ant-MSP");
+    }
+    // Now from the cache.
+    let before = s.seen.lock().unwrap().len();
+    let cached = ai
+        .models(s.msp, "anthropic", Some("msp-key"), Fetch::IfMissing)
+        .await
+        .unwrap();
+    assert_eq!(cached.models, list.models);
+    assert_eq!(s.seen.lock().unwrap().len(), before);
+
+    // A document's own models come first; listing marks embeddings.
+    let local = integration(
+        &pools,
+        s.msp,
+        "local",
+        &json!({ "ai": { "provider": "openai_compatible", "url": format!("{}/compat", s.url),
+                         "models": [{ "id": "qwen3", "label": "Qwen 3" }] } }),
+    )
+    .await;
+    connection(&pools, &s.crypto, s.msp, local, "ollama", None, true).await;
+    let list = ai
+        .models(s.client, "local", None, Fetch::Always)
+        .await
+        .unwrap();
+    let ids: Vec<(&str, huxley_ai::Use)> = list
+        .models
+        .iter()
+        .map(|m| (m.id.as_str(), m.purpose))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("qwen3", huxley_ai::Use::Chat),
+            ("llama3.3", huxley_ai::Use::Chat),
+            ("nomic-embed-text", huxley_ai::Use::Embeddings)
+        ]
+    );
+}

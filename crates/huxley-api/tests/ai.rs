@@ -348,3 +348,172 @@ async fn a_failed_run_is_explained_from_its_failed_step() {
     assert!(prompt.contains("boom (fail)"), "the failed step: {prompt}");
     assert!(prompt.contains("<data-"), "fenced as data");
 }
+
+async fn mock_anthropic_with_models() -> String {
+    let app = axum::Router::new()
+        .route(
+            "/v1/messages",
+            axum::routing::post(
+                |headers: http::HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                    assert_eq!(headers["x-api-key"], "sk-ant-api-test");
+                    axum::Json(json!({ "model": body["model"], "stop_reason": "end_turn",
+                                   "content": [{ "type": "text", "text": "ready" }],
+                                   "usage": { "input_tokens": 9, "output_tokens": 1 } }))
+                },
+            ),
+        )
+        .route(
+            "/v1/models",
+            axum::routing::get(|| async {
+                axum::Json(json!({ "data": [{ "id": "claude-opus-5-5" }], "has_more": false }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+/// ADR-140: Add AI Provider, the pickers' lists, a test, budgets.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn ai_providers_are_added_as_integrations() {
+    let Some(s) = setup().await else { return };
+    let url = mock_anthropic_with_models().await;
+    let (status, body) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(json!({ "orgId": s.org, "provider": "anthropic", "url": url,
+                         "apiKey": "sk-ant-api-test" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["integration"]["key"], "anthropic");
+    assert_eq!(body["connection"]["shared"], true);
+    assert_eq!(body["connection"]["secretFields"], json!(["key"]));
+    assert!(!body.to_string().contains("sk-ant-api-test"));
+    let connection = body["connection"]["id"].as_str().unwrap().to_owned();
+
+    // A key is required for Anthropic; Azure needs its URL.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(
+                json!({ "orgId": s.org, "provider": "anthropic", "key": "other",
+                         "connection": { "name": "No key" } }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(json!({ "orgId": s.org, "provider": "azure_openai" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.to_string().contains("url"), "{body}");
+
+    let (status, list) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/integrations/ai/providers?orgId={}&use=chat", s.org),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["profile"]["provider"], "anthropic");
+    assert_eq!(list[0]["connections"][0]["key"], "anthropic");
+    let (_, none) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!(
+                "/api/v1/integrations/ai/providers?orgId={}&use=embeddings",
+                s.org
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(none, json!([]));
+
+    let (status, models) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!(
+                "/api/v1/integrations/ai/models?orgId={}&integration=anthropic",
+                s.org
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{models}");
+    assert_eq!(models["models"][0]["id"], "claude-opus-5-5");
+
+    let (status, test) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/ai/test",
+            Some(json!({ "orgId": s.org, "choice": { "integration": "anthropic" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        test,
+        json!({ "ok": true, "message": "ready", "model": "claude-opus-5-5" })
+    );
+
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/ai/budgets",
+            Some(json!({ "connectionId": connection, "monthlyTokenBudget": 10 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, budgets) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/ai/budgets?orgId={}", s.org),
+            None,
+        )
+        .await;
+    assert_eq!(budgets[0]["monthlyTokenBudget"], 10);
+    assert_eq!(budgets[0]["usedThisMonth"], 10);
+    // Spent: the next test fails without reaching the provider.
+    let (_, test) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/ai/test",
+            Some(json!({ "orgId": s.org, "choice": { "integration": "anthropic" } })),
+        )
+        .await;
+    assert_eq!(test["ok"], false);
+    assert!(test["message"].as_str().unwrap().contains("budget"));
+
+    // Someone without ai:manage or workflow access sees none of it.
+    let nobody = login(&s.app, &user(&s.pools, false).await).await;
+    for uri in [
+        format!("/api/v1/integrations/ai/providers?orgId={}", s.org),
+        format!("/api/v1/ai/budgets?orgId={}", s.org),
+    ] {
+        let (status, _) = s.call(&nobody, "GET", &uri, None).await;
+        assert!(
+            matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+            "{uri}: {status}"
+        );
+    }
+}

@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
             "/{id}/actions/{key}/detect-pagination",
             post(detect_pagination),
         )
+        .merge(crate::ai_provider_routes::routes())
         .layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES))
 }
 
@@ -45,7 +46,7 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&e)
 }
 
-fn map_store(e: StoreError) -> ApiError {
+pub(crate) fn map_store(e: StoreError) -> ApiError {
     match e {
         StoreError::NotFound | StoreError::VersionNotFound(_) => ApiError::not_found(),
         StoreError::Stale(_) => ApiError::new(

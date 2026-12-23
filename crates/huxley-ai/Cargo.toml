@@ -11,6 +11,7 @@ publish = false
 huxley-core.workspace = true
 huxley-crypto.workspace = true
 huxley-db.workspace = true
+huxley-integrations.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
