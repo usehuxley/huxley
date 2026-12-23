@@ -1193,12 +1193,11 @@ impl Core {
     /// yet (macOS clears `/var/run` at boot; on Linux the network service's
     /// `RuntimeDirectory` makes it instead). Best effort: the network
     /// process says so if it can't listen.
+    #[cfg_attr(not(unix), allow(clippy::unused_self))] // nothing to make on Windows
     pub fn prepare_relay_socket(&self) {
-        if self.config.relay.is_none() {
-            return;
-        }
         #[cfg(unix)]
-        if let Some(dir) = self.config.relay_socket.parent()
+        if self.config.relay.is_some()
+            && let Some(dir) = self.config.relay_socket.parent()
             && !dir.exists()
             && rustix::process::geteuid().is_root()
         {
