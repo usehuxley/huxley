@@ -112,6 +112,67 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/agents/bindings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Scripts that bind secrets per client, and the bindings for your
+		 *     company's devices.
+		 */
+		get: operations['portal_agent_bindings'];
+		put?: never;
+		/**
+		 * Binds one of your company's vault items to a script's secret, for your
+		 *     devices. It waits for approvals (yours count).
+		 */
+		post: operations['portal_create_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/bindings/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves a binding for your company's devices. */
+		post: operations['portal_approve_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/bindings/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Revokes a binding for your company's devices: runs stop using it at
+		 *     once.
+		 */
+		post: operations['portal_revoke_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/agents/controls': {
 		parameters: {
 			query?: never;
@@ -2780,6 +2841,85 @@ export interface paths {
 		put?: never;
 		/** Revokes an approver key: yours, or anyone's with `agent:manage`. */
 		post: operations['revoke_agent_approver'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Secret bindings of a script, or for an organization's devices (live
+		 *     first).
+		 */
+		get: operations['list_agent_secret_bindings'];
+		put?: never;
+		/**
+		 * Binds a vault item to a script's bound secret for one organization's
+		 *     devices. It waits for approvals; once there are enough, it replaces
+		 *     that organization's previous binding for the secret.
+		 */
+		post: operations['create_agent_secret_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One binding, with what the browser or the CLI needs to approve it. */
+		get: operations['get_agent_secret_binding'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves a binding with the caller's approver key. */
+		post: operations['approve_agent_secret_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Revokes a binding: runs stop using it at once (its queued tasks
+		 *     expire), and the next draft policy revokes it on devices too.
+		 */
+		post: operations['revoke_agent_secret_binding'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -18127,6 +18267,94 @@ export interface components {
 			/** Format: int32 */
 			version?: number | null;
 		};
+		/** @description A binding, as people see it. */
+		AgentSecretBinding: {
+			/** Format: date-time */
+			activeAt?: string | null;
+			approvals: components['schemas']['AgentSecretBindingApproval'][];
+			/**
+			 * Format: int32
+			 * @description ... of which from the client's own approvers (its co-approvals).
+			 */
+			clientRequired: number;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Set when a client's portal contact made it.
+			 */
+			createdByPortal?: string | null;
+			/** @description base64url SHA-384 digest: the passkey's challenge. */
+			digest: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			itemId: string;
+			itemName: string;
+			/**
+			 * Format: uuid
+			 * @description The item's organization.
+			 */
+			itemOrgId: string;
+			/**
+			 * Format: uuid
+			 * @description The client (or the provider) whose devices it's for.
+			 */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			providerOrgId: string;
+			/**
+			 * Format: int32
+			 * @description Approvals it needs (the policy's quorum) ...
+			 */
+			required: number;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			revokedReason?: string | null;
+			/** Format: uuid */
+			scriptId: string;
+			scriptName: string;
+			slot: string;
+			statement: Record<string, never>;
+			/** @description base64url of the exact statement bytes that are signed. */
+			statementBytes: string;
+			/**
+			 * @description `pending` (waiting for approvals), `active` (runs use it) or
+			 *     `revoked`.
+			 */
+			status: string;
+		};
+		/** @description One approval of a binding. */
+		AgentSecretBindingApproval: {
+			/** Format: uuid */
+			approverId: string;
+			approverName: string;
+			/**
+			 * Format: uuid
+			 * @description Set when the client's own approver gave it.
+			 */
+			clientOrgId?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			postQuantum: boolean;
+			/** @description The approver has been revoked: the approval no longer counts. */
+			revoked: boolean;
+		};
+		/** @description A binding and what approving it takes. */
+		AgentSecretBindingState: {
+			binding: components['schemas']['AgentSecretBinding'];
+			/**
+			 * @description The signed policy needs the script's bindings approved in the CLI
+			 *     (`huxley agent approve binding`).
+			 */
+			cliOnly: boolean;
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			rpId: string;
+		};
 		/** @description A task, as people see it. */
 		AgentTask: {
 			/** Format: date-time */
@@ -18742,6 +18970,9 @@ export interface components {
 			workflowName?: string | null;
 		};
 		ApproveAgentAdHocRequest: {
+			approval: Record<string, never>;
+		};
+		ApproveAgentSecretBinding: {
 			approval: Record<string, never>;
 		};
 		ApproveRequest: {
@@ -26049,6 +26280,24 @@ export interface components {
 			timeoutSecs?: number | null;
 			title: string;
 		};
+		/** @description What to bind. */
+		NewAgentSecretBinding: {
+			/**
+			 * Format: uuid
+			 * @description The vault item that fills the slot there: at that organization, or
+			 *     (for the provider's approvers) at the provider.
+			 */
+			itemId: string;
+			/**
+			 * Format: uuid
+			 * @description The client (or the provider) whose devices it's for.
+			 */
+			orgId: string;
+			/** Format: uuid */
+			scriptId: string;
+			/** @description A slot the script's published version marks as bound. */
+			slot: string;
+		};
 		/** @description What to run, where. */
 		NewAgentTasks: {
 			/**
@@ -26068,10 +26317,13 @@ export interface components {
 			scriptId: string;
 			/**
 			 * @description The vault item that fills each of the version's secret slots, by
-			 *     slot name. Every slot needs one. The caller needs `vault:reveal`
-			 *     where each item is, and an item must belong to each device's own
-			 *     organization or its provider. Each device gets the values sealed to
-			 *     its own key; they're never stored or logged in clear.
+			 *     slot name. Every slot needs one, except a slot bound per client:
+			 *     each device's organization's binding fills it (an item given for a
+			 *     slot that's also limited to some items fills it where there's no
+			 *     binding). The caller needs `vault:reveal` where each item is, and
+			 *     an item must belong to each device's own organization or its
+			 *     provider. Each device gets the values sealed to its own key; they're
+			 *     never stored or logged in clear.
 			 */
 			secrets?: {
 				[key: string]: string;
@@ -27267,6 +27519,18 @@ export interface components {
 			rpId: string;
 			scripts: components['schemas']['PortalScriptApproval'][];
 		};
+		PortalAgentBindings: {
+			/** @description The bindings for your devices, live first (revoked ones too). */
+			bindings: components['schemas']['AgentSecretBinding'][];
+			/** @description Whether you may make, approve and revoke bindings. */
+			canApprove: boolean;
+			/** @description Your company's vault items you can bind (approvers only). */
+			items: components['schemas']['PortalVaultItem'][];
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			rpId: string;
+			scripts: components['schemas']['PortalBoundScript'][];
+		};
 		/** @description One of the company's devices with the agent. */
 		PortalAgentDevice: {
 			agentVersion?: string | null;
@@ -27411,6 +27675,17 @@ export interface components {
 		PortalAttestInput: {
 			/** @description Your full name. */
 			name: string;
+		};
+		/**
+		 * @description A script whose published version binds secrets per client, and may run
+		 *     on the company's devices.
+		 */
+		PortalBoundScript: {
+			name: string;
+			/** Format: uuid */
+			scriptId: string;
+			/** @description The secrets each client binds. */
+			slots: string[];
 		};
 		PortalBranding: {
 			/** @description The theme's light-mode accent colour (CSS), for reports and emails. */
@@ -27672,6 +27947,16 @@ export interface components {
 			recoveryCodesLeft: number;
 			/** @description An authenticator app is set up. */
 			totp: boolean;
+		};
+		PortalNewBinding: {
+			/**
+			 * Format: uuid
+			 * @description One of your company's vault items.
+			 */
+			itemId: string;
+			/** Format: uuid */
+			scriptId: string;
+			slot: string;
 		};
 		PortalNewPerson: {
 			email: string;
@@ -28050,6 +28335,12 @@ export interface components {
 			otpauthUri: string;
 			/** @description For typing into the app (base32). */
 			secret: string;
+		};
+		/** @description One of the company's vault items with a secret (its name only). */
+		PortalVaultItem: {
+			/** Format: uuid */
+			id: string;
+			name: string;
 		};
 		/** @description How a framework stands in a program. */
 		Posture: {
@@ -31218,6 +31509,14 @@ export interface components {
 			 *     sync leave them out.
 			 */
 			allowedItems?: string[];
+			/**
+			 * @description Filled per client from a signed binding (`{script, slot, client,
+			 *     item}`), which the provider's approvers or the client's own make
+			 *     apart from versions. Part of what approving a version approves.
+			 *     With allowed items too, a client without a binding takes one of
+			 *     those.
+			 */
+			bound?: boolean;
 			/** @description What to fill it with, for the person running it. */
 			description?: string | null;
 			/**
@@ -31231,6 +31530,14 @@ export interface components {
 		 *     these parameters, this script, run as this account.
 		 */
 		ScriptStatement: {
+			/**
+			 * @description The slots each client's approvers fill with a signed binding
+			 *     ([`BindingStatement`]): on a device, the item must be one a valid
+			 *     binding for the device's own organization names (or, if the slot is
+			 *     also in `secretItems`, one of those). Sorted. Left out when no slot
+			 *     is bound, so older statements keep their bytes.
+			 */
+			boundSecrets?: string[];
 			key: string;
 			/** @description `script`. */
 			kind: string;
@@ -31278,6 +31585,11 @@ export interface components {
 		};
 		ScriptSummary: {
 			archived: boolean;
+			/**
+			 * @description The published version's slots filled per client from signed
+			 *     bindings.
+			 */
+			boundSecrets: string[];
 			/**
 			 * Format: int32
 			 * @description The published version, which runs (none: never published).
@@ -34799,6 +35111,110 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApproverView'];
+				};
+			};
+		};
+	};
+	portal_agent_bindings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalAgentBindings'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_create_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalNewBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_approve_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalApproveScript'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+		};
+	};
+	portal_revoke_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
 				};
 			};
 		};
@@ -39352,6 +39768,149 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApproverView'];
+				};
+			};
+		};
+	};
+	list_agent_secret_bindings: {
+		parameters: {
+			query?: {
+				/** @description One script's bindings (needs `agent:read` at its organization). */
+				scriptId?: string;
+				/**
+				 * @description The bindings for one organization's devices, and its clients'
+				 *     (needs `agent:read` there).
+				 */
+				orgId?: string;
+				/** @description Revoked ones too. */
+				includeRevoked?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'][];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	create_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewAgentSecretBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBindingState'];
+				};
+			};
+		};
+	};
+	approve_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApproveAgentSecretBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	revoke_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
 				};
 			};
 		};

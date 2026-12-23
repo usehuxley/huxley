@@ -110,6 +110,78 @@
 			busy = '';
 		}
 	}
+	// Secret bindings: which of the company's vault items fills a script's
+	// bound secret on its devices.
+	type Binding = NonNullable<typeof data.bindings>['bindings'][number];
+	const BINDING_STATUS: Record<string, { label: string; tone: 'success' | 'warning' | 'neutral' }> =
+		{
+			active: { label: 'Active', tone: 'success' },
+			pending: { label: 'Waiting for Approvals', tone: 'warning' },
+			revoked: { label: 'Revoked', tone: 'neutral' }
+		};
+	const liveApprovals = (b: Binding) => b.approvals.filter((a) => !a.revoked);
+	let bindScript = $state('');
+	let bindSlot = $state('');
+	let bindItem = $state('');
+	let bindingProblem = $state('');
+	let chosenScript = $derived(
+		data.bindings?.scripts.find((s) => s.scriptId === bindScript) ?? data.bindings?.scripts[0]
+	);
+	let chosenSlot = $derived(
+		chosenScript?.slots.includes(bindSlot) ? bindSlot : (chosenScript?.slots[0] ?? '')
+	);
+	async function bind(e: SubmitEvent) {
+		e.preventDefault();
+		if (!chosenScript) return;
+		busy = 'bind';
+		bindingProblem = '';
+		const done = await postJson<{ message?: string }>(resolve('/(portal)/agent/bindings'), {
+			scriptId: chosenScript.scriptId,
+			slot: chosenSlot,
+			itemId: bindItem
+		});
+		busy = '';
+		if (!done.ok) bindingProblem = done.data.message ?? 'Could not bind it.';
+		else {
+			bindItem = '';
+			await invalidateAll();
+		}
+	}
+	async function approveBinding(b: Binding) {
+		if (!data.bindings?.me) return;
+		busy = `binding:${b.id}`;
+		bindingProblem = '';
+		try {
+			const body = await approveStatement({
+				statementBytes: b.statementBytes,
+				digest: b.digest,
+				rpId: data.bindings.rpId,
+				prfSalt: data.bindings.prfSalt,
+				me: data.bindings.me
+			} as unknown as ApprovalTarget);
+			const done = await postJson<{ message?: string }>(
+				resolve('/(portal)/agent/bindings/[id]/approve', { id: b.id }),
+				body
+			);
+			if (!done.ok) bindingProblem = done.data.message ?? 'Could not approve it.';
+			else await invalidateAll();
+		} catch (err) {
+			if (!isCancelled(err))
+				bindingProblem = err instanceof Error ? err.message : 'Could not approve it.';
+		} finally {
+			busy = '';
+		}
+	}
+	async function revokeBinding(b: Binding) {
+		busy = `binding:${b.id}`;
+		bindingProblem = '';
+		const done = await postJson<{ message?: string }>(
+			resolve('/(portal)/agent/bindings/[id]/revoke', { id: b.id })
+		);
+		busy = '';
+		if (!done.ok) bindingProblem = done.data.message ?? 'Could not revoke it.';
+		else await invalidateAll();
+	}
 	const RUN_TONE: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
 		succeeded: 'success',
 		running: 'warning',
@@ -356,6 +428,107 @@
 				</ul>
 			{/if}
 			{#if problem}<p class="mt-2 text-sm text-danger" role="alert">{problem}</p>{/if}
+		</Card>
+	{/if}
+
+	{#if data.bindings && (data.bindings.scripts.length || data.bindings.bindings.length)}
+		<Card
+			title="Secret Bindings"
+			description="Some of your provider’s scripts fill a secret on each client’s devices from that client’s own vault item. A binding names yours; your approvers or your provider’s sign it, and your devices check it."
+		>
+			{#if data.bindings.bindings.length === 0}
+				<p class="text-sm text-fg-muted">No bindings for your devices yet.</p>
+			{:else}
+				<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Secret bindings">
+					{#each data.bindings.bindings as b (b.id)}
+						{@const status = BINDING_STATUS[b.status] ?? BINDING_STATUS.pending}
+						{@const mine = liveApprovals(b).some((a) => a.approverId === data.bindings?.me?.id)}
+						<li class="flex flex-wrap items-center gap-2 py-2.5">
+							<span class="font-medium text-fg">{b.scriptName}</span>
+							<span class="font-mono text-fg-muted">{b.slot}</span>
+							<span class="text-fg-muted">from {b.itemName}</span>
+							<Badge tone={status.tone}>{status.label}</Badge>
+							{#if b.status === 'pending'}
+								<span class="text-xs text-fg-subtle">
+									{liveApprovals(b).length} of {b.required} approvals
+								</span>
+							{/if}
+							{#if data.bindings.canApprove && b.status !== 'revoked'}
+								{#if b.status === 'pending' && data.bindings.me && !mine}
+									<Button size="sm" disabled={busy !== ''} onclick={() => approveBinding(b)}>
+										{busy === `binding:${b.id}` ? 'Waiting for Your Passkey…' : 'Approve'}
+									</Button>
+								{/if}
+								<Button
+									size="sm"
+									variant="secondary"
+									disabled={busy !== ''}
+									onclick={() => revokeBinding(b)}
+									aria-label="Revoke the binding of {b.slot} for {b.scriptName}"
+								>
+									Revoke
+								</Button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if data.bindings.canApprove && data.bindings.scripts.length}
+				{#if !data.bindings.me}
+					<p class="mt-3 text-sm text-fg-muted">
+						Enrol as an approver above to approve bindings. You can still bind an item now.
+					</p>
+				{/if}
+				<form class="mt-3 flex flex-wrap items-end gap-2 text-sm" onsubmit={bind}>
+					<label class="flex flex-col gap-1">
+						Script
+						<select
+							bind:value={bindScript}
+							aria-label="Script"
+							class="rounded border border-border-strong bg-surface px-2 py-1"
+						>
+							{#each data.bindings.scripts as s (s.scriptId)}
+								<option value={s.scriptId}>{s.name}</option>
+							{/each}
+						</select>
+					</label>
+					<label class="flex flex-col gap-1">
+						Secret
+						<select
+							bind:value={bindSlot}
+							aria-label="Secret"
+							class="rounded border border-border-strong bg-surface px-2 py-1 font-mono"
+						>
+							{#each chosenScript?.slots ?? [] as name (name)}
+								<option value={name}>{name}</option>
+							{/each}
+						</select>
+					</label>
+					<label class="flex flex-col gap-1">
+						Your vault item
+						<select
+							bind:value={bindItem}
+							aria-label="Your vault item"
+							required
+							class="rounded border border-border-strong bg-surface px-2 py-1"
+						>
+							<option value="">Choose one…</option>
+							{#each data.bindings.items as item (item.id)}
+								<option value={item.id}>{item.name}</option>
+							{/each}
+						</select>
+					</label>
+					<Button type="submit" size="sm" disabled={busy !== '' || !bindItem}>Bind Item</Button>
+				</form>
+				{#if data.bindings.items.length === 0}
+					<p class="mt-2 text-xs text-fg-subtle">
+						Your company has no vault items with a secret yet; ask your provider to add one.
+					</p>
+				{/if}
+			{/if}
+			{#if bindingProblem}
+				<p class="mt-2 text-sm text-danger" role="alert">{bindingProblem}</p>
+			{/if}
 		</Card>
 	{/if}
 

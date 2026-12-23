@@ -15,6 +15,7 @@
 	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import ScriptApprovals from '#lib/agents/ScriptApprovals.svelte';
 	import RunOnDevices from '#lib/agents/RunOnDevices.svelte';
+	import SecretBindings from '#lib/agents/SecretBindings.svelte';
 	import { editorLanguage, lintParameters, scriptWords } from '#lib/scripts/editor.ts';
 	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
 	import type { PageProps } from './$types';
@@ -37,13 +38,19 @@
 
 	// What's being edited: the draft (again after a save; kept if a save fails).
 	let savedParameters = $derived(JSON.stringify(script.draft.parameters, null, 2));
-	type Slot = { name: string; description?: string | null; allowedItems?: string[] };
+	type Slot = {
+		name: string;
+		description?: string | null;
+		allowedItems?: string[];
+		bound?: boolean;
+	};
 	const slotsText = (list: Slot[]) =>
 		JSON.stringify(
 			list.map((s) => ({
 				name: s.name,
 				description: s.description || null,
-				...(s.allowedItems?.length ? { allowedItems: [...s.allowedItems].sort() } : {})
+				...(s.allowedItems?.length ? { allowedItems: [...s.allowedItems].sort() } : {}),
+				...(s.bound ? { bound: true } : {})
 			}))
 		);
 	// Vault items a slot may be limited to (those you can see), by ID.
@@ -324,6 +331,11 @@
 							A secret can be limited to some vault items: runs can then only fill it from those,
 							and each device checks this too. Changing the list also needs a new approval.
 						</p>
+						<p class="mt-1">
+							A secret can also be bound per client: each client's devices then get the vault item
+							that client's binding names. Approvers (the client's own, too) sign each binding apart
+							from versions, so adding a client doesn't need a new version.
+						</p>
 					</div>
 					{#if secrets.length === 0}
 						<p class="text-[13.5px] text-fg-subtle">This script asks for no secrets.</p>
@@ -363,6 +375,21 @@
 										<X size={15} />
 									</Button>
 								{/if}
+								<label class="flex w-full items-start gap-2 text-[12.5px] text-fg-muted">
+									<input
+										type="checkbox"
+										class="mt-0.5"
+										bind:checked={slot.bound}
+										disabled={!canEdit}
+										aria-label="Bind secret {i + 1} per client"
+									/>
+									<span>
+										<span class="font-semibold">Bind per client</span>: each client's devices get
+										the item that client's signed binding names{slot.allowedItems?.length
+											? '; clients without one take an allowed item'
+											: ''}.
+									</span>
+								</label>
 								<div
 									class="flex w-full flex-col gap-1 text-[12.5px]"
 									role="group"
@@ -544,6 +571,11 @@
 								{(slot.allowedItems ?? []).map(itemLabel).join(', ')}.
 							</p>
 						{/each}
+						{#each script.draft.secrets.filter((s) => s.bound) as slot (slot.name)}
+							<p class="text-fg-muted">
+								<span class="font-mono text-fg">{slot.name}</span> is bound per client.
+							</p>
+						{/each}
 					</section>
 				{/if}
 
@@ -554,6 +586,17 @@
 						userId={data.user.id}
 						canApprove={data.user.grantedPermissions.includes('agent:approve')}
 						vaultItems={data.vaultItems}
+					/>
+				{/if}
+				{#if data.agentBindings && data.agentApprovals}
+					<SecretBindings
+						bindings={data.agentBindings.list}
+						scripts={[{ id: script.id, name: script.name, slots: data.agentBindings.slots }]}
+						orgs={data.agentBindings.orgs}
+						vaultItems={data.vaultItems}
+						providerOrgId={data.agentApprovals.statement.providerOrgId}
+						canApprove={data.user.grantedPermissions.includes('agent:approve')}
+						myApproverId={data.agentApprovals.me?.id ?? null}
 					/>
 				{/if}
 				{#if data.agentRun && data.agentApprovals}

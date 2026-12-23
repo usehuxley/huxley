@@ -42,6 +42,15 @@ pub fn routes() -> Router<AppState> {
             "/agents/approvals/adhoc/{id}",
             axum::routing::post(approve_adhoc),
         )
+        .route("/agents/bindings", get(list_bindings).post(create_binding))
+        .route(
+            "/agents/bindings/{id}/approve",
+            axum::routing::post(approve_binding),
+        )
+        .route(
+            "/agents/bindings/{id}/revoke",
+            axum::routing::post(revoke_binding),
+        )
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {
@@ -860,4 +869,235 @@ pub async fn approve_adhoc(
             dispatched: !approved.tasks.is_empty(),
         }),
     ))
+}
+
+// Secret bindings (sc-229): a script the MSP runs on every client can fill
+// a secret per client, from the vault item that client's binding names.
+// The company's approvers see the bindings for its devices, can bind one
+// of the company's own vault items, approve bindings (the MSP's too) and
+// revoke them.
+
+use huxley_agent_gateway::bindings::{self, BindingView};
+
+/// A script whose published version binds secrets per client, and may run
+/// on the company's devices.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalBoundScript {
+    pub script_id: Uuid,
+    pub name: String,
+    /// The secrets each client binds.
+    pub slots: Vec<String>,
+}
+
+/// One of the company's vault items with a secret (its name only).
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalVaultItem {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalAgentBindings {
+    pub scripts: Vec<PortalBoundScript>,
+    /// The bindings for your devices, live first (revoked ones too).
+    pub bindings: Vec<BindingView>,
+    /// Your company's vault items you can bind (approvers only).
+    pub items: Vec<PortalVaultItem>,
+    pub rp_id: String,
+    pub prf_salt: String,
+    /// Your approver key, to approve with.
+    pub me: Option<approvals::MyApprover>,
+    /// Whether you may make, approve and revoke bindings.
+    pub can_approve: bool,
+}
+
+/// Scripts that bind secrets per client, and the bindings for your
+/// company's devices.
+#[utoipa::path(get, path = "/api/portal/v1/agents/bindings", operation_id = "portal_agent_bindings", tag = "portal",
+    responses((status = 200, body = PortalAgentBindings),
+              (status = 403, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_bindings(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Json<PortalAgentBindings>> {
+    if state.agents.is_none() {
+        return Err(ApiError::not_found());
+    }
+    if !authed.principal.can(Perm::Agents) {
+        return Err(ApiError::forbidden());
+    }
+    let can_approve = authed.principal.can(Perm::AgentsApprove);
+    let client = authed.principal.org_id;
+    let rp_id = portal_rp(&state).map(|(rp, _)| rp).unwrap_or_default();
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let provider = huxley_agent_gateway::policy::provider_of(&mut tx, client)
+        .await
+        .map_err(crate::agent_routes::map_err)?;
+    // Published scripts that may run here, whose version binds a secret.
+    let rows: Vec<(Uuid, String, Vec<String>)> = sqlx::query_as(
+        "SELECT s.id, s.name, ARRAY(SELECT e->>'name' FROM jsonb_array_elements(v.secrets) e \
+                 WHERE (e->>'bound')::boolean IS TRUE ORDER BY 1) \
+           FROM scripts s JOIN script_versions v ON v.script_id = s.id AND v.version = s.current_version \
+          WHERE (s.org_id = $1 OR s.org_id = $2) AND NOT s.archived \
+            AND EXISTS (SELECT 1 FROM jsonb_array_elements(v.secrets) e WHERE (e->>'bound')::boolean IS TRUE) \
+          ORDER BY s.name LIMIT 200",
+    )
+    .bind(provider)
+    .bind(client)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let list = bindings::list(
+        &mut tx,
+        &bindings::Filter {
+            script_id: None,
+            org_ids: Some(vec![client]),
+            include_revoked: true,
+        },
+    )
+    .await
+    .map_err(crate::agent_routes::map_err)?;
+    let (items, me) = if can_approve {
+        let items: Vec<PortalVaultItem> = sqlx::query_as(
+            "SELECT id, name FROM vault_items WHERE org_id = $1 AND secret_sealed IS NOT NULL \
+              ORDER BY name LIMIT 500",
+        )
+        .bind(client)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        let me = approvals::my_approver(
+            &mut tx,
+            provider,
+            Who::Portal {
+                account: authed.principal.account_id,
+                client,
+            },
+        )
+        .await
+        .map_err(crate::agent_routes::map_err)?;
+        (items, me)
+    } else {
+        (Vec::new(), None)
+    };
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(PortalAgentBindings {
+        scripts: rows
+            .into_iter()
+            .map(|(script_id, name, slots)| PortalBoundScript {
+                script_id,
+                name,
+                slots,
+            })
+            .collect(),
+        bindings: list,
+        items,
+        rp_id,
+        prf_salt: b64(&wrap::prf_salt(Purpose::ApproverKey)),
+        me,
+        can_approve,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PortalNewBinding {
+    pub script_id: Uuid,
+    pub slot: String,
+    /// One of your company's vault items.
+    pub item_id: Uuid,
+}
+
+/// Binds one of your company's vault items to a script's secret, for your
+/// devices. It waits for approvals (yours count).
+#[utoipa::path(post, path = "/api/portal/v1/agents/bindings", operation_id = "portal_create_agent_binding", tag = "portal",
+    request_body = PortalNewBinding,
+    responses((status = 201, body = BindingView),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn create_binding(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    Json(body): Json<PortalNewBinding>,
+) -> ApiResult<(axum::http::StatusCode, Json<BindingView>)> {
+    let (who, _) = approver_of(&state, &authed).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let view = bindings::create(
+        &mut tx,
+        &authed.ctx,
+        &bindings::NewBinding {
+            script_id: body.script_id,
+            slot: body.slot,
+            org_id: authed.principal.org_id,
+            item_id: body.item_id,
+        },
+        who,
+    )
+    .await
+    .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((axum::http::StatusCode::CREATED, Json(view)))
+}
+
+/// Approves a binding for your company's devices.
+#[utoipa::path(post, path = "/api/portal/v1/agents/bindings/{id}/approve", operation_id = "portal_approve_agent_binding", tag = "portal",
+    params(("id" = Uuid, Path)),
+    request_body = PortalApproveScript,
+    responses((status = 201, body = BindingView)))]
+pub async fn approve_binding(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+    Json(body): Json<PortalApproveScript>,
+) -> ApiResult<(axum::http::StatusCode, Json<BindingView>)> {
+    let (who, _) = approver_of(&state, &authed).await?;
+    let (rp_id, origin) = portal_rp(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    // Only this company's bindings (approve says not found otherwise).
+    let view = bindings::approve(
+        &mut tx,
+        &authed.ctx,
+        id,
+        who,
+        &body.approval,
+        &Check {
+            rp_id: &rp_id,
+            origins: &[origin.as_str()],
+            user_verification: true,
+            require_post_quantum: true,
+        },
+    )
+    .await
+    .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((axum::http::StatusCode::CREATED, Json(view)))
+}
+
+/// Revokes a binding for your company's devices: runs stop using it at
+/// once.
+#[utoipa::path(post, path = "/api/portal/v1/agents/bindings/{id}/revoke", operation_id = "portal_revoke_agent_binding", tag = "portal",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = BindingView)))]
+pub async fn revoke_binding(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+) -> ApiResult<Json<BindingView>> {
+    let (who, _) = approver_of(&state, &authed).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let view = bindings::revoke(&mut tx, &authed.ctx, id, who)
+        .await
+        .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(view))
 }

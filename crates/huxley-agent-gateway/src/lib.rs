@@ -16,6 +16,7 @@
 
 pub mod adhoc;
 pub mod approvals;
+pub mod bindings;
 pub mod ca;
 pub mod cmdb_sync;
 pub mod controls;

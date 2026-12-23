@@ -230,9 +230,25 @@ The names are part of what approvers sign, so a version that adds or renames a s
 
 The allowed items are part of what approvers sign too: adding, changing or removing them makes a new version that needs approving again. The approvals panel lists them under the secrets, and **Run on devices** and the workflow step only offer them. Huxley refuses a run that fills the secret from another item, and each device checks it again before it runs anything.
 
-Use this when a script works on one system and should only ever get that system's credential. For a provider-wide script that should use each client's own credential, list every client's item, or leave the list empty.
+Use this when a script works on one system and should only ever get that system's credential. For a provider-wide script that should use each client's own credential, bind the secret per client instead (below).
 
-Vault item IDs only mean something in this Huxley. [Packs](packs.md) and [Git sync](git-sync.md) carry a script's secrets without their allowed items. Installing a pack, or syncing a script back in, keeps the allowed items this Huxley already has for secrets with the same name. A new script arrives with no limits.
+Vault item IDs only mean something in this Huxley. [Packs](packs.md) and [Git sync](git-sync.md) carry a script's secrets without their allowed items. Installing a pack, or syncing a script back in, keeps the allowed items this Huxley already has for secrets with the same name. A new script arrives with no limits. Whether a secret is bound per client does travel with the script.
+
+### Bind a secret per client
+
+A provider-wide script, such as one that resets a local admin password on every client's devices, should use each client's own credential. Listing every client's item would mean a new version, and new approvals, whenever you add a client. A **binding** avoids that: it says which vault item fills a secret on one organization's devices, and approvers sign it on its own, apart from the version.
+
+1. On the script's **Secrets** tab, tick **Bind per client** for the secret. Save and publish: binding is part of what approvers sign, so the version needs approving again.
+2. Once it's approved, the script's side panel shows **Secret bindings**. Choose the organization and one of its vault items (or one of your own), and click **Bind Item**. You need `agent:approve` for that organization and `vault:read` where the item is.
+3. Approvers approve the binding with their passkey, as they approve versions. It needs as many approvals as a version: your quorum, from your approvers or the client's own, plus the client's co-approvals if they require them. Then it's **Active**.
+
+A client's own approvers can bind and approve too, in the portal (see [What clients see and control](#what-clients-see-and-control)), but only for their own devices and their own vault items.
+
+When you run the script, you don't choose an item for a bound secret: each device gets the item its client's binding names. A device whose client has no active binding stops the whole run before anything is sent, and the error names it. If the secret also has **Allowed items**, a run can fill it from one of them for clients without a binding; a binding then takes precedence for its client.
+
+Each organization has at most one active binding per secret. Binding a new item and getting it approved replaces the old one (shown as **Replaced**). **Revoke** stops it at once: Huxley stops using it for new runs and expires queued runs that carry it. The next signed policy lists its approvals as revoked, so devices refuse it too. You need `agent:approve` or `agent:manage` to revoke one.
+
+**Settings → Huxley Agent → Secret Bindings** lists the bindings for an organization and its clients, across scripts. The audit log records `agent.secret_binding_created`, `_approved`, `_activated` and `_revoked`, and each run's `agent.task_created` names the binding behind each secret.
 
 **Fill them when you run it.** Under **Run on devices**, **Secrets** lists each one with a choice of vault items. You need `vault:reveal` where each item is, and each item must belong to the device's own client or to your organization (the provider). On a run across several clients, only the provider's items fit every device. The run is refused before anything is sent if any of this doesn't hold.
 
@@ -292,9 +308,10 @@ You need an API token (from your profile, under **API Tokens**) and your approve
 export HUXLEY_SERVER=https://huxley.example.com HUXLEY_TOKEN=…
 huxley agent approve script <script id> --version 3
 huxley agent approve adhoc <run id>
+huxley agent approve binding <binding id>
 ```
 
-The command fetches the statement, source and parameter schema (or, for an ad-hoc run, the parameters and devices) and checks their hashes itself. It prints everything and asks you to type `approve`. For a script whose secrets are limited to some vault items, it lists each secret's allowed items by ID, with the item's name and organization when your token can see it. Then it asks for your security key's PIN and a touch. The API token only carries the approval: without your security key, it can't make one.
+The command fetches the statement, source and parameter schema (or, for an ad-hoc run, the parameters and devices) and checks their hashes itself. It prints everything and asks you to type `approve`. For a script whose secrets are limited to some vault items, it lists each secret's allowed items by ID, with the item's name and organization when your token can see it. For a binding, it prints the script, secret, organization and vault item the binding names, and checks them against the signed statement. Then it asks for your security key's PIN and a touch. The API token only carries the approval: without your security key, it can't make one.
 
 The `huxley` command needs to be built with security-key support (`cargo build -p huxley-server --features fido2`, which needs hidapi). The server's container image leaves it out.
 
@@ -362,6 +379,8 @@ In the client portal, under **Huxley Agent**, a client's administrators (`portal
 - every run on their devices: script and version (or ad-hoc), who approved it, status, exit code and the first lines of output, with **Export for Audits (CSV)**.
 
 With `portal.agent:manage`, they can **lower** what the agent may do on their devices (to inventory only, or approved scripts only), and turn ad-hoc scripts off. Huxley stops sending scripts as soon as they save; devices enforce it themselves once the next signed policy includes it. They can also require **co-approval**: up to five approvals from their own approvers (`portal.agent:approve`) as well as yours. Their approvals never count towards yours, or yours towards theirs. See [Client portal](portal.md#huxley-agent).
+
+Under **Secret Bindings**, they see which of their vault items fills each of your scripts' bound secrets on their devices. Their approvers (`portal.agent:approve`) can bind one of their own items, approve a binding with their passkey, and revoke one. They can't bind another organization's item, or bind for another organization's devices.
 
 ## Use the agent in workflows
 
@@ -591,7 +610,7 @@ The server checks an uploaded policy as devices do, and devices check it again: 
 
 ### What a device checks before running anything
 
-A device runs a script only from a **task** that passes every check in its core. A task carries the **envelope** (signed by a dispatch key the policy lists, naming this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account and the limits), the approved **statement** (which names the script's secrets, if it has any) and its **approvals**, the **source** and **parameter schema**, and optional **secrets** sealed to the device's `x25519+ml-kem-1024` key for this task.
+A device runs a script only from a **task** that passes every check in its core. A task carries the **envelope** (signed by a dispatch key the policy lists, naming this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account and the limits), the approved **statement** (which names the script's secrets, if it has any) and its **approvals**, the **source** and **parameter schema**, optional **secrets** sealed to the device's `x25519+ml-kem-1024` key for this task, and the signed **bindings** for any secrets bound per client.
 
 The core refuses the task unless:
 
@@ -603,7 +622,7 @@ The core refuses the task unless:
 6. Enough distinct approvers in the policy approved it: revoked approvals don't count, both halves are needed unless the policy says otherwise, approvals must come from an origin the policy lists, and CLI-only scripts need CLI approvals. A client's co-approvals are counted separately.
 7. The parameters fit the approved schema (for ad-hoc runs, they're exactly the approved ones, and this device is listed).
 8. The secrets are exactly the ones the envelope names (by their SHA-384), or there are none; and only a statement that declares secrets gets any.
-9. When the statement limits a secret to some vault items, the envelope names one of them as the item that filled it.
+9. When the statement limits a secret to some vault items, the envelope names one of them as the item that filled it. When the statement **binds** a secret per client, the task carries a signed **binding** for this device's organization that names that item (or, if the secret is limited too, the item is on the list). Each binding must be for this script, a secret it binds and this organization, and approved by enough approvers the policy allows for that organization (the provider's or its own), none of them revoked.
 10. Once the secrets are opened, just before the run, each one's name is one the statement declares. Otherwise the task is reported as `rejected` and nothing runs.
 
 Every verdict goes in the device's local audit log, with the reason when a task is refused, and is reported back to Huxley.

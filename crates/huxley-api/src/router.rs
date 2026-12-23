@@ -79,6 +79,7 @@ fn platform_routes() -> Router<AppState> {
             "/agents",
             agent_routes::routes()
                 .merge(crate::agent_approval_routes::routes())
+                .merge(crate::agent_binding_routes::routes())
                 .merge(crate::agent_task_routes::routes())
                 .merge(crate::agent_adhoc_routes::routes())
                 .merge(crate::agent_task_routes::standing_routes())
