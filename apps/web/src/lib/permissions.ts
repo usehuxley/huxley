@@ -114,6 +114,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Workforce'
 	},
 	{
+		key: 'timesheets',
+		label: 'Timesheets',
+		permission: 'workforce:manage',
+		module: 'workforce',
+		group: 'Workforce'
+	},
+	{
 		key: 'asset-sync',
 		label: 'Asset Sync',
 		permission: 'cmdb:configure',
