@@ -39,6 +39,9 @@ pub fn parse(text: &str) -> Result<Json, ImportError> {
 
 /// Imports a spec that's already been parsed.
 pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
+    if crate::mcp::is_document(&doc) {
+        return crate::mcp::import(&doc);
+    }
     let (doc, source_format) = if let Some(v) = doc["openapi"].as_str() {
         if !v.starts_with("3.") {
             return Err(ImportError::NotOpenApi(format!("openapi version {v}")));
@@ -49,7 +52,7 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
         (crate::swagger::convert(&doc), "2.0".to_owned())
     } else {
         return Err(ImportError::NotOpenApi(
-            "it has neither an `openapi` nor a `swagger: \"2.0\"` field".into(),
+            "it has neither an `openapi` nor a `swagger: \"2.0\"` field (nor `mcp`, for an MCP server)".into(),
         ));
     };
 

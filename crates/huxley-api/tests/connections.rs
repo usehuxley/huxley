@@ -476,3 +476,185 @@ async fn microsoft_graph_connections_check_their_tenant() {
     let (status, created) = call(&app, "POST", "/api/v1/connections", &owner, Some(partner)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn mcp_servers_are_integrations_with_connections() {
+    let Some(pools) = pools().await else { return };
+    let app = app_with_public_url(&pools);
+    let msp = provider_org(&pools).await;
+    let client = child_org(&pools, msp, huxley_orgs::OrgKind::Client).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let key = format!("docs-{}", &Uuid::now_v7().simple().to_string()[24..]);
+
+    // Checked before anything is saved.
+    for (body, field) in [
+        (
+            json!({ "url": "ftp://x.example/mcp", "auth": { "type": "none" } }),
+            "url",
+        ),
+        (
+            json!({ "url": "https://x.example/mcp", "auth": { "type": "header", "name": "two words" } }),
+            "auth.name",
+        ),
+    ] {
+        let mut body = body;
+        body["orgId"] = json!(msp);
+        body["name"] = json!("Docs");
+        let (status, problem) =
+            call(&app, "POST", "/api/v1/integrations/mcp", &owner, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["pointer"], field, "{problem}");
+    }
+
+    let (status, server) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/mcp",
+        &owner,
+        Some(json!({ "orgId": msp, "key": key, "name": "Vendor Docs",
+                     "description": "Search the docs",
+                     "url": "https://127.0.0.1/mcp", "auth": { "type": "bearer" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{server}");
+    assert_eq!(server["definition"]["sourceFormat"], "mcp");
+    assert_eq!(server["definition"]["actions"], json!([]));
+    assert_eq!(server["definition"]["authSchemes"][0]["key"], "token");
+
+    let (_, overview) = call(&app, "GET", "/api/v1/integrations/overview", &owner, None).await;
+    let listed = overview
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["key"] == key.as_str())
+        .unwrap();
+    assert_eq!(listed["kind"], "mcp");
+
+    let (status, connection) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &owner,
+        Some(json!({
+            "orgId": msp,
+            "integrationId": server["id"],
+            "connection": { "name": "Main", "key": "main", "authScheme": "token",
+                            "secrets": { "token": "t-1" }, "shared": true }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{connection}");
+
+    // The client's workflows can call it through the shared connection.
+    let (status, servers) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/mcp/servers?orgId={client}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{servers}");
+    let found = servers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == key.as_str())
+        .unwrap();
+    assert_eq!(found["url"], "https://127.0.0.1/mcp");
+    assert_eq!(found["connections"][0]["key"], "main");
+
+    // Listing tools goes through the egress policy: 127.0.0.1 isn't public.
+    let (status, problem) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/mcp/tools?orgId={client}&server={key}&refresh=true"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(
+        problem["type"].as_str().map(|t| t.ends_with("mcp-failed")),
+        Some(true),
+        "{problem}"
+    );
+
+    // Workflows naming a server that isn't there, or isn't MCP, get problems.
+    let doc = json!({
+        "apiVersion": "usehuxley.io/v1", "kind": "Workflow",
+        "metadata": { "key": format!("ask-{key}"), "name": "Ask" },
+        "spec": { "steps": [
+            { "id": "ok", "type": "mcp.call", "server": key, "tool": "search" },
+            { "id": "missing", "type": "mcp.call", "server": "nowhere-at-all", "tool": "search" }
+        ] }
+    });
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/workflows",
+        &owner,
+        Some(json!({ "orgId": client, "document": doc })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let problems: Vec<&str> = created["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert_eq!(problems, ["spec.steps[1].server"], "{created}");
+}
+
+#[tokio::test]
+async fn mcp_sign_ins_send_the_resource() {
+    let Some(pools) = pools().await else { return };
+    let app = app_with_public_url(&pools);
+    let msp = provider_org(&pools).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let (status, server) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/mcp",
+        &owner,
+        Some(json!({ "orgId": msp, "name": unique("Signed"),
+                     "url": "https://mcp.example.com/mcp",
+                     "auth": { "type": "oauth2", "authorizationUrl": "https://auth.example.com/authorize",
+                               "tokenUrl": "https://auth.example.com/token", "scopes": ["tools"] } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{server}");
+    let (status, connection) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &owner,
+        Some(json!({
+            "orgId": msp,
+            "integrationId": server["id"],
+            "connection": { "name": "Me", "authScheme": "oauth",
+                            "settings": { "client_id": "huxley-app" },
+                            "secrets": { "client_secret": "s" } }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{connection}");
+    let start = format!(
+        "/api/v1/connections/{}/sign-in",
+        connection["id"].as_str().unwrap()
+    );
+    let (status, started) = call(&app, "POST", &start, &owner, None).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let url = started["authorizeUrl"].as_str().unwrap();
+    assert!(
+        url.starts_with("https://auth.example.com/authorize?"),
+        "{url}"
+    );
+    assert!(url.contains("scope=tools"), "{url}");
+    assert!(
+        url.contains("resource=https%3A%2F%2Fmcp.example.com%2Fmcp"),
+        "{url}"
+    );
+}

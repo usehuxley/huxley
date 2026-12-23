@@ -104,7 +104,7 @@ Click a ticket to open it. Like other records, it opens as a tab in the top bar.
 The page has three parts:
 
 - **The top bar:** the title, reference, status, priority and the SLA countdown, with the buttons for the whole ticket: **Assign to Me**, **Ask the Assistant**, and the **Actions** menu, which holds **Escalate** (or **Request Escalation**), **Merge** and **Download PDF**. Open it with a click, or with Enter or Space when it has focus; the arrow keys move through it and Escape closes it. The two buttons at the far right are **Customize Layout** and the button that hides or shows the side panel.
-- **The main column:** the **Description**, then the **Conversation** (every reply, internal note and change, oldest first) with the reply box under it. Other cards, such as **Insight**, **Actions**, **Assets** or **Knowledge**, sit above or below the conversation.
+- **The main column:** the **Description**, then the **Conversation** (every reply, internal note and change; see [Read the conversation](#read-the-conversation)) with the reply box. Other cards, such as **Insight**, **Actions**, **Assets** or **Knowledge**, sit above or below the conversation.
 - **The side panel:** **Status**, **Properties**, **Who Should Take It**, **SLA**, **Project**, **Details**, **Time**, **Appointments** and **Linked Tickets**.
 
 **Who else is here.** If someone else has the ticket open, a line at the top of the conversation says so, and says when they're writing a reply. Check it before you answer, so two people don't reply to the same requester.
@@ -113,12 +113,28 @@ The page has three parts:
 
 Click **Assign to Me** in the top bar. To give it to someone else, use **Properties** (below) or **Who Should Take It**.
 
+### Read the conversation
+
+The conversation holds two kinds of entry:
+
+- **Messages** are cards, each with who wrote it and a label saying whose voice it is:
+  - **Client:** the requester or another contact, from the portal or by email. Teal edge.
+  - **Technician:** a reply from your team, which the requester sees. Accent-coloured edge.
+  - **Internal Note:** only your team sees it. Lock icon, yellow edge and background.
+  - **Resolution:** how the ticket was resolved. Green edge and background.
+- **Activity** is what was done to the ticket, one short line each with an icon: created, status changes, assignments and other edits, links, merges, escalations, SLA alerts and Actions run. Lines from workflows, schedules and integrations show the Huxley mark.
+
+Above the conversation:
+
+- **All**, **Messages** and **Activity** choose what's shown, for this visit.
+- **Oldest First** and **Newest First** choose the order. Your choice is kept for every ticket, in every browser. Newest first, the reply box moves to the top, where the next entry goes.
+
 ### Reply to the requester or add an internal note
 
-The box under the conversation writes either kind of note:
+The reply box (under the conversation, or above it when it's newest first) writes either kind of note:
 
 - **Reply:** the requester sees it. It's emailed to them, and they see it in the portal. Your first reply meets the ticket's first response deadline.
-- **Internal note:** only your team sees it. Internal notes have a lock badge and a yellow background in the conversation.
+- **Internal note:** only your team sees it. Internal notes are labelled **Internal Note**, with a lock icon and a yellow background, in the conversation.
 
 1. Choose **Reply** or **Internal note**.
 2. Write it in the box.

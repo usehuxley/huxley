@@ -420,6 +420,8 @@ pub struct IntegrationOverview {
     /// How connections can authenticate: `apiKey`, `basic`, `bearer`,
     /// `oAuth2ClientCredentials`, … (none: the API needs no credentials).
     pub auth_kinds: Vec<String>,
+    /// `api` (from an OpenAPI spec) or `mcp` (an MCP server, ADR-137).
+    pub kind: String,
 }
 
 /// Every integration in the caller's scope, by name, with its current
@@ -431,7 +433,8 @@ pub async fn overview(conn: &mut PgConnection) -> StoreResult<Vec<IntegrationOve
                 coalesce(jsonb_array_length(v.definition->'actions'), 0) AS action_count, \
                 ARRAY(SELECT DISTINCT s->>'type' \
                         FROM jsonb_array_elements(coalesce(v.definition->'authSchemes', '[]')) s \
-                       WHERE s->>'type' IS NOT NULL ORDER BY 1) AS auth_kinds \
+                       WHERE s->>'type' IS NOT NULL ORDER BY 1) AS auth_kinds, \
+                CASE WHEN v.source_format = 'mcp' THEN 'mcp' ELSE 'api' END AS kind \
            FROM integrations i \
            LEFT JOIN integration_versions v \
              ON v.integration_id = i.id AND v.version = i.current_version \

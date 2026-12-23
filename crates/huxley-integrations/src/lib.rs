@@ -16,6 +16,7 @@ pub mod detect;
 pub mod diff;
 pub mod events;
 mod import;
+pub mod mcp;
 pub mod oauth;
 pub mod overlay;
 mod refs;
@@ -47,6 +48,8 @@ pub enum ImportError {
     NotOpenApi(String),
     #[error("the spec has more than {MAX_ACTIONS} operations")]
     TooManyActions,
+    #[error("not a valid MCP server document: {0}")]
+    NotMcp(String),
 }
 
 /// An API, as Huxley uses it.
