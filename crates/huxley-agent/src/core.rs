@@ -733,6 +733,15 @@ impl Core {
             );
             d.insert("runAs".into(), json!(verified.envelope.run_as));
             d.insert("approvers".into(), json!(verified.approvers));
+            if !verified.bindings.is_empty() {
+                // Which signed binding filled each bound slot (IDs only).
+                let bindings: serde_json::Map<String, serde_json::Value> = verified
+                    .bindings
+                    .iter()
+                    .map(|b| (b.slot.clone(), json!(b.binding_id)))
+                    .collect();
+                d.insert("bindings".into(), bindings.into());
+            }
             d.insert("policyVersion".into(), json!(policy.version));
         }
         self.record("task.accepted", detail).await;

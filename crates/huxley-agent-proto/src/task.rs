@@ -75,10 +75,55 @@ pub struct ScriptStatement {
     /// restricted, so older statements keep their bytes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secret_items: BTreeMap<String, Vec<Uuid>>,
+    /// The slots each client's approvers fill with a signed binding
+    /// ([`BindingStatement`]): on a device, the item must be one a valid
+    /// binding for the device's own organization names (or, if the slot is
+    /// also in `secretItems`, one of those). Sorted. Left out when no slot
+    /// is bound, so older statements keep their bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bound_secrets: Vec<String>,
 }
 
 /// The most vault items one secret slot may be restricted to.
 pub const MAX_SECRET_ITEMS: usize = 20;
+
+pub const BINDING_KIND: &str = "secret-binding";
+
+/// What approving a secret binding means (sc-229): on `client_org_id`'s
+/// devices, this script's `slot` is filled from this vault item, in every
+/// version that declares the slot bound. Kept apart from script versions,
+/// so adding a client is one binding, not a new version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BindingStatement {
+    /// `secret-binding`.
+    pub kind: String,
+    pub v: u32,
+    /// The provider whose policy lists the approvers.
+    pub provider_org_id: Uuid,
+    /// This binding (a new one after a revocation is a new statement).
+    pub binding_id: Uuid,
+    pub script_id: Uuid,
+    pub slot: String,
+    /// The organization whose devices it's for: a client, or the provider.
+    pub client_org_id: Uuid,
+    /// The vault item that fills the slot there.
+    pub item_id: Uuid,
+    /// Unix seconds when it was made.
+    pub issued_at: i64,
+}
+
+/// A binding and its approvals, as a task carries it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SignedBinding {
+    /// base64url of the binding statement's exact bytes.
+    pub statement: String,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Vec<Object>))]
+    pub approvals: Vec<Approval>,
+}
 
 pub const SCRIPT_KIND: &str = "script";
 pub const ADHOC_KIND: &str = "adhoc";
@@ -202,6 +247,11 @@ pub struct Task {
     pub parameters_schema: String,
     #[serde(default)]
     pub secrets: Option<Sealed>,
+    /// The signed bindings for the statement's bound slots, for this
+    /// device's organization (at most one per bound slot). Left out when
+    /// there are none, so older agents still read every other task.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bindings: Vec<SignedBinding>,
 }
 
 /// The device as the core knows it.
@@ -225,6 +275,8 @@ pub struct Verified {
     pub secrets: Option<Sealed>,
     /// The approvers whose approvals counted.
     pub approvers: Vec<Uuid>,
+    /// The bindings that filled bound slots (checked).
+    pub bindings: Vec<BindingStatement>,
     /// For an ad-hoc run: the key to remember until it expires, so the
     /// approval runs once (`seen` refuses it afterwards).
     pub single_use: Option<(String, i64)>,
@@ -263,6 +315,10 @@ pub enum Rejected {
     NoSecretSlots,
     #[error("the vault item for the secret {0:?} isn't one the approved statement allows")]
     SecretItem(String),
+    #[error("the binding for the secret {0:?} isn't valid here: {1}")]
+    Binding(String, String),
+    #[error("no valid binding for this organization names the vault item for the secret {0:?}")]
+    Unbound(String),
 }
 
 fn b64_sha384(bytes: &[u8]) -> String {
@@ -503,13 +559,17 @@ pub fn verify(
         return Err(Rejected::NoSecretSlots);
     }
     // 9. Which vault items filled the slots, where the approvers limited
-    // them: every restricted slot names one of its approved items.
-    check_secret_items(&statement, &envelope, task.secrets.is_some())?;
+    // them: every restricted slot names one of its approved items, and
+    // every bound slot one that a valid binding for this device's
+    // organization names (or, if it's restricted too, one of those).
+    let bound = check_bindings(task, &statement, policy, device, cli_only)?;
+    check_secret_items(&statement, &envelope, task.secrets.is_some(), &bound)?;
     Ok(Verified {
         statement,
         source: task.source.clone(),
         secrets: task.secrets.clone(),
         approvers,
+        bindings: bound,
         envelope,
         single_use,
     })
@@ -530,6 +590,7 @@ fn check_secret_items(
     statement: &Statement,
     envelope: &Envelope,
     has_secrets: bool,
+    bound: &[BindingStatement],
 ) -> Result<(), Rejected> {
     let items = &envelope.secret_items;
     if !items.is_empty() && !has_secrets {
@@ -546,11 +607,156 @@ fn check_secret_items(
         return Ok(());
     }
     for (slot, allowed) in &s.secret_items {
+        if s.bound_secrets.contains(slot) {
+            continue; // with the bound slots, below
+        }
         if !items.get(slot).is_some_and(|id| allowed.contains(id)) {
             return Err(Rejected::SecretItem(slot.clone()));
         }
     }
+    for slot in &s.bound_secrets {
+        let Some(item) = items.get(slot) else {
+            return Err(Rejected::Unbound(slot.clone()));
+        };
+        let listed = s.secret_items.get(slot).is_some_and(|l| l.contains(item));
+        let binding = bound.iter().any(|b| b.slot == *slot && b.item_id == *item);
+        if !listed && !binding {
+            return Err(Rejected::Unbound(slot.clone()));
+        }
+    }
     Ok(())
+}
+
+/// Checks every binding a task carries: each for this script, one of its
+/// bound slots and this device's organization, once per slot, approved by
+/// enough approvers the policy authorises for that organization (the
+/// provider's, or the organization's own), none revoked. Returns them.
+fn check_bindings(
+    task: &Task,
+    statement: &Statement,
+    policy: &Policy,
+    device: &Device,
+    cli_only: bool,
+) -> Result<Vec<BindingStatement>, Rejected> {
+    if task.bindings.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Statement::Script(script) = statement else {
+        return Err(Rejected::Statement("an ad-hoc run has no bindings".into()));
+    };
+    let mut out: Vec<BindingStatement> = Vec::new();
+    for signed in &task.bindings {
+        let b = verify_binding(signed, script, policy, device, cli_only)?;
+        if out.iter().any(|o| o.slot == b.slot) {
+            return Err(Rejected::Binding(b.slot, "more than one binding".into()));
+        }
+        out.push(b);
+    }
+    Ok(out)
+}
+
+/// One binding: its statement, then its approvals against the policy.
+///
+/// # Errors
+/// [`Rejected::Binding`] naming the slot (or `?` when the statement can't
+/// be read) and why.
+pub fn verify_binding(
+    signed: &SignedBinding,
+    script: &ScriptStatement,
+    policy: &Policy,
+    device: &Device,
+    cli_only: bool,
+) -> Result<BindingStatement, Rejected> {
+    let unreadable = |why: &str| Rejected::Binding("?".into(), why.into());
+    let bytes = URL_SAFE_NO_PAD
+        .decode(&signed.statement)
+        .map_err(|_| unreadable("not base64url"))?;
+    if bytes.len() > approval::MAX_STATEMENT_BYTES {
+        return Err(unreadable("too large"));
+    }
+    let b: BindingStatement =
+        serde_json::from_slice(&bytes).map_err(|e| unreadable(&e.to_string()))?;
+    let fail = |why: &str| Rejected::Binding(b.slot.clone(), why.into());
+    if b.kind != BINDING_KIND || b.v != 1 {
+        return Err(fail("not a binding statement"));
+    }
+    if b.provider_org_id != policy.org_id {
+        return Err(fail("approved under another provider"));
+    }
+    if b.script_id != script.script_id || !script.bound_secrets.contains(&b.slot) {
+        return Err(fail("for another script, or a slot it doesn't bind"));
+    }
+    if b.client_org_id != device.org_id {
+        return Err(fail("for another organization's devices"));
+    }
+    let rules = &policy.approvals;
+    let staff_origins: Vec<&str> = rules.origins.iter().map(String::as_str).collect();
+    let staff = Check {
+        rp_id: &rules.rp_id,
+        origins: &staff_origins,
+        user_verification: true,
+        require_post_quantum: rules.require_post_quantum,
+    };
+    let client_origins: Vec<&str> = rules
+        .client_rp
+        .iter()
+        .flat_map(|rp| rp.origins.iter().map(String::as_str))
+        .collect();
+    let client_check = rules.client_rp.as_ref().map(|rp| Check {
+        rp_id: &rp.rp_id,
+        origins: &client_origins,
+        user_verification: true,
+        require_post_quantum: rules.require_post_quantum,
+    });
+    let mut counted: Vec<Uuid> = Vec::new();
+    let mut by_client: Vec<Uuid> = Vec::new();
+    for a in &signed.approvals {
+        if a.statement != signed.statement || policy.revoked_approvals.contains(&approval_id(a)) {
+            continue;
+        }
+        // Only approvers authorised for this organization: the
+        // provider's own, or this organization's.
+        let Some(approver) = policy.approvers.iter().find(|p| {
+            (p.client_org_id.is_none() || p.client_org_id == Some(device.org_id))
+                && p.key.passkey.credential_id == a.assertion.credential_id
+        }) else {
+            continue;
+        };
+        let ok = if approver.client_org_id.is_none() {
+            approval::verify(&approver.key, a, &staff)
+                .is_ok_and(|v| !cli_only || v.origin == CLI_ORIGIN)
+        } else {
+            client_check
+                .as_ref()
+                .is_some_and(|c| approval::verify(&approver.key, a, c).is_ok())
+        };
+        if !ok || counted.contains(&approver.id) {
+            continue;
+        }
+        counted.push(approver.id);
+        if approver.client_org_id.is_some() {
+            by_client.push(approver.id);
+        }
+    }
+    let required = rules.quorum.default.max(1) as usize;
+    if counted.len() < required {
+        return Err(fail(&format!(
+            "{} of {required} valid approvals",
+            counted.len()
+        )));
+    }
+    let client_required = rules
+        .client_quorum
+        .get(&device.org_id)
+        .copied()
+        .unwrap_or(0) as usize;
+    if by_client.len() < client_required {
+        return Err(fail(&format!(
+            "{} of {client_required} approvals from the organization's own approvers",
+            by_client.len()
+        )));
+    }
+    Ok(b)
 }
 
 /// Checks opened secrets: a JSON object of strings, each named by one of
@@ -621,6 +827,15 @@ fn script_statement(
                 "the allowed vault items for {slot:?} aren't valid"
             )));
         }
+    }
+    if let Some(slot) = statement
+        .bound_secrets
+        .iter()
+        .find(|s| !statement.secrets.contains(s))
+    {
+        return Err(Rejected::Statement(format!(
+            "the bound secret {slot:?} isn't declared"
+        )));
     }
     Ok(statement)
 }
