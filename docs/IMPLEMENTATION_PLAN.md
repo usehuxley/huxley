@@ -493,7 +493,7 @@ Then the held Phase 13 items: the `/api/v1` freeze and deprecation policy, the a
 |---|---|
 | **PSA/documentation importers** | ConnectWise PSA, HaloPSA, Autotask, IT Glue/Hudu, delivered as packs. |
 | **Chat and phone intake** | Teams chat, live chat widget, telephony (3CX, RingCentral, etc.) as ticket intake channels. Workflows and webhooks can bridge these before then. |
-| **Agent relays and OpenRC** | Relays for sites without internet (TLS passed through, not terminated) and Alpine/OpenRC support, if asked for (design §6.10.11). |
+| **Agent OpenRC** | Alpine/OpenRC support, if asked for (design §6.10.11). Relays were built on 2026-12-23 (ADR-138). |
 | **External MCP client step** | `mcp.call` step to call tools on external MCP servers from workflows. |
 
 ## 4. Cross-cutting tracks (run continuously)

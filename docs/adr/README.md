@@ -120,7 +120,7 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [114](0114-interface-changes-and-pack-origin.md) | Versions stay numbered; each workflow version records what changed in its interface, and versions record their pack | Accepted |
 | [115](0115-knowledge-templates.md) | Knowledge templates are keyed starting points, shipped in packs and followed by AI drafts | Accepted |
 | [116](0116-git-sync.md) | Git sync commits what's published to a repository; Git stays the way in through CI | Accepted |
-| [117](0117-huxley-agent.md) | An optional Huxley agent, which a server compromise alone can't use to run code | Accepted (amended by 123) |
+| [117](0117-huxley-agent.md) | An optional Huxley agent, which a server compromise alone can't use to run code | Accepted (amended by 123, extended by 138) |
 | [118](0118-integrations-are-registry-packs.md) | Integrations are registry packs, not built into the binary | Accepted |
 | [119](0119-first-run-setup-wizard.md) | A first-run setup wizard for the first owner | Accepted |
 | [120](0120-post-quantum-cryptography.md) | Post-quantum cryptography | Accepted (amended by 123) |
@@ -140,3 +140,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [134](0134-widgets-and-dashboard-designer.md) | Widgets as library items, a dashboard designer, and widgets on other pages | Accepted |
 | [135](0135-announcements.md) | Announcements: notifications staff send to staff and to clients | Accepted |
 | [136](0136-document-signing.md) | Document signing: envelopes, signers, sealed PDFs | Accepted |
+| [138](0138-agent-relays.md) | Agent relays: a CONNECT forwarder on an enrolled agent, TLS end to end | Accepted |
