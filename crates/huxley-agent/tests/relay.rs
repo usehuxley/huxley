@@ -355,6 +355,27 @@ async fn an_agent_enrols_and_checks_in_through_a_relay() {
     })
     .await;
 
+    // A relay list for the client (sc-249): the agent's core keeps it for
+    // its next connections; the relay, which connects on its own, gets none.
+    let pushed = vec!["10.9.9.9:8445".to_owned(), relay_listen.clone()];
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::set_relay_list(&mut tx, &RequestContext::system(Via::System), org, &pushed)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let kept = |dir: &Path| {
+        huxley_agent::state::Store::open(&dir.join("state"))
+            .ok()
+            .and_then(|s| s.load().ok())
+            .map(|s| s.pushed_relays)
+            .unwrap_or_default()
+    };
+    wait_for("the agent to keep the pushed relays", || async {
+        (kept(agent_dir.path()) == pushed).then_some(())
+    })
+    .await;
+    assert!(kept(relay_dir.path()).is_empty(), "relays get no list");
+
     // Revoking the relay device stops the relay too.
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     registry::revoke_device(

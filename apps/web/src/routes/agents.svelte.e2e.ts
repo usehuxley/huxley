@@ -674,4 +674,42 @@ test.describe('Huxley Agent relays', () => {
 			cleanup();
 		}
 	});
+
+	test('a relay list is set, changed and removed per client', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const provider = sql(
+			`SELECT id FROM organizations WHERE kind = 'provider' ORDER BY created_at LIMIT 1`
+		);
+		const name = sql(`SELECT name FROM organizations WHERE id = ${literal(provider)}`);
+		sql(`DELETE FROM agent_relay_lists WHERE org_id = ${literal(provider)}`);
+		try {
+			await signInPage(page, email, password);
+			await page.goto('/settings/agents');
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await page.locator('#relay-list-org').selectOption({ label: name });
+			await page.locator('#relay-list-new').fill(`10.0.0.5:8445, relay-${stamp}.lan:8445`);
+			await page.getByRole('button', { name: 'Add Relay List' }).click();
+			await expect(page.getByText(/^Saved the relay list/)).toBeVisible();
+			const row = page.getByRole('list', { name: 'Relay lists' }).locator('li', { hasText: name });
+			const input = row.getByLabel('Relays');
+			await expect(input).toHaveValue(`10.0.0.5:8445, relay-${stamp}.lan:8445`);
+			expect(
+				sql(`SELECT array_to_string(relays, ' ') FROM agent_relay_lists
+			             WHERE org_id = ${literal(provider)}`)
+			).toBe(`10.0.0.5:8445 relay-${stamp}.lan:8445`);
+
+			// A bad address is refused, and says why.
+			await input.fill('10.0.0.5');
+			await row.getByRole('button', { name: 'Save' }).click();
+			await expect(page.getByText(/isn't an address and port/)).toBeVisible();
+
+			await row.getByRole('button', { name: 'Remove' }).click();
+			await expect(page.getByText(/^Removed the relay list/)).toBeVisible();
+			expect(
+				sql(`SELECT count(*) FROM agent_relay_lists WHERE org_id = ${literal(provider)}`)
+			).toBe('0');
+		} finally {
+			sql(`DELETE FROM agent_relay_lists WHERE org_id = ${literal(provider)}`);
+		}
+	});
 });

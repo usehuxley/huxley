@@ -64,6 +64,9 @@ pub enum Request {
         targets: String,
         target: String,
     },
+    /// The relay list Huxley pushed in a heartbeat answer (sc-249), to keep
+    /// in place of the last one. Empty: none.
+    PushedRelays { relays: Vec<String> },
     /// A piece of the release being downloaded (base64url).
     UpdateChunk {
         target: String,
@@ -104,9 +107,13 @@ pub enum Response {
         /// The device's ID, once it has enrolled.
         #[serde(default)]
         device_id: Option<Uuid>,
-        /// Relays to try, in order (ADR-138).
+        /// Relays to try, in order (ADR-138): the config's own.
         #[serde(default)]
         relays: Vec<String>,
+        /// Then the ones Huxley pushed (sc-249), unless the config says
+        /// `pushed_relays = false` (then empty).
+        #[serde(default)]
+        pushed_relays: Vec<String>,
         /// An HTTP `CONNECT` proxy to try after them.
         #[serde(default)]
         proxy: Option<String>,

@@ -100,11 +100,25 @@ struct Hello {
     device_id: Option<uuid::Uuid>,
     /// How to reach the gateway, in order (ADR-138).
     routes: Vec<Route>,
+    /// The relays Huxley pushed, as the core holds them (sc-249).
+    pushed_relays: Vec<String>,
     relay: Option<RelaySettings>,
 }
 
-/// Relays first, then the proxy, then direct (unless switched off).
-fn routes(relays: Vec<String>, proxy: Option<String>, direct: bool) -> Vec<Route> {
+/// The config's relays first, then the pushed ones it doesn't list
+/// already (sc-249), then the proxy, then direct (unless switched off).
+fn routes(
+    relays: Vec<String>,
+    pushed: &[String],
+    proxy: Option<String>,
+    direct: bool,
+) -> Vec<Route> {
+    let mut relays = relays;
+    for r in pushed {
+        if !relays.iter().any(|have| have.eq_ignore_ascii_case(r)) {
+            relays.push(r.clone());
+        }
+    }
     let mut routes: Vec<Route> = relays.into_iter().map(Route::Relay).collect();
     routes.extend(proxy.map(Route::Proxy));
     if direct || routes.is_empty() {
@@ -125,6 +139,7 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             policy_version,
             device_id,
             relays,
+            pushed_relays,
             proxy,
             direct,
             relay,
@@ -137,7 +152,8 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             cert_expires_at,
             policy_version,
             device_id,
-            routes: routes(relays, proxy, direct),
+            routes: routes(relays, &pushed_relays, proxy, direct),
+            pushed_relays,
             relay,
         }),
         other => anyhow::bail!("unexpected answer from the core: {other:?}"),
@@ -400,6 +416,31 @@ async fn reports(
 
 /// Checks in until something changes: the certificate is renewed (return
 /// to pick it up), or the gateway refuses the device.
+/// Hands a new relay list from a heartbeat answer to the core, which keeps
+/// it for the next connections (sc-249).
+async fn keep_pushed_relays(
+    core: &mut CoreClient,
+    pushed: &mut Vec<String>,
+    relays: Vec<String>,
+) -> anyhow::Result<()> {
+    if relays == *pushed {
+        return Ok(());
+    }
+    match core
+        .call(&Request::PushedRelays {
+            relays: relays.clone(),
+        })
+        .await?
+    {
+        Response::Ok => {
+            tracing::info!(relays = ?relays, "Huxley sent a new relay list");
+            *pushed = relays;
+        }
+        other => tracing::warn!(answer = ?other, "the core refused the relay list"),
+    }
+    Ok(())
+}
+
 async fn check_in(
     core: &mut CoreClient,
     h: &Hello,
@@ -414,6 +455,7 @@ async fn check_in(
     let mut policy_version = h.policy_version;
     let mut policy_checked: Option<std::time::Instant> = None;
     let mut update_checked: Option<std::time::Instant> = None;
+    let mut pushed = h.pushed_relays.clone();
     loop {
         if policy_checked.is_none_or(|t| t.elapsed() >= timing.policy_check) {
             policy_checked = Some(std::time::Instant::now());
@@ -463,9 +505,11 @@ async fn check_in(
             .await
         {
             Ok(reply) => {
+                let reply = reply.into_inner();
                 if let Some(relay) = relay {
-                    relay.set_enabled(reply.into_inner().relay_enabled);
+                    relay.set_enabled(reply.relay_enabled);
                 }
+                keep_pushed_relays(core, &mut pushed, reply.relays).await?;
             }
             Err(status) if status.code() == Code::PermissionDenied => {
                 if let Some(relay) = relay {
@@ -644,4 +688,28 @@ async fn start_relay(h: &Hello, stop: &CancellationToken) -> Option<Arc<RelaySta
         stop.clone(),
     ));
     Some(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pushed_relays_come_after_the_configs_own() {
+        let names = |r: &[Route]| r.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            names(&routes(
+                vec!["a:1".into()],
+                &["B:2".into(), "A:1".into()],
+                Some("p:3".into()),
+                true
+            )),
+            ["relay a:1", "relay B:2", "proxy p:3", "direct"]
+        );
+        assert_eq!(
+            names(&routes(vec![], &["b:2".into()], None, false)),
+            ["relay b:2"]
+        );
+        assert_eq!(names(&routes(vec![], &[], None, false)), ["direct"]);
+    }
 }

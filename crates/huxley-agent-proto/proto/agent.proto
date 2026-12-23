@@ -124,6 +124,9 @@ message HeartbeatResponse {
   // Whether this device may relay (it reported a relay, and an
   // administrator hasn't switched it off).
   bool relay_enabled = 4;
+  // Relays to try after the ones in the device's own config (sc-249): its
+  // client's list in Huxley, in order. Empty: none (and never for a relay).
+  repeated string relays = 5;
 }
 
 message InventoryRequest {

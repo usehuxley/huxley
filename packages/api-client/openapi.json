@@ -7400,6 +7400,123 @@
 				}
 			}
 		},
+		"/api/v1/agents/relay-lists": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Relay lists (sc-249) in organizations where the caller holds\n`agent:read`: the relays each client's devices try after the ones in\ntheir own config.",
+				"operationId": "list_agent_relay_lists",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/RelayListView"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/relay-lists/{org_id}": {
+			"put": {
+				"tags": ["agents"],
+				"summary": "Sets an organization's relay list. Its devices pick it up at their next\nheartbeat and try these relays after the ones in their own config.",
+				"operationId": "set_agent_relay_list",
+				"parameters": [
+					{
+						"name": "org_id",
+						"in": "path",
+						"description": "The client (or provider) organization",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetRelayList"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RelayListView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["agents"],
+				"summary": "Removes an organization's relay list: its devices drop it at their next\nheartbeat.",
+				"operationId": "remove_agent_relay_list",
+				"parameters": [
+					{
+						"name": "org_id",
+						"in": "path",
+						"description": "The organization",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/relays": {
 			"get": {
 				"tags": ["agents"],
@@ -70904,6 +71021,49 @@
 					}
 				}
 			},
+			"PortalAgentRelay": {
+				"type": "object",
+				"description": "One of the company's relays, read-only.",
+				"required": [
+					"deviceId",
+					"hostname",
+					"deviceStatus",
+					"enabled",
+					"listen",
+					"agents",
+					"lastSeenAt"
+				],
+				"properties": {
+					"agents": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Devices whose last check-in, in the last 10 minutes, came through it."
+					},
+					"deviceId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The relay's own device."
+					},
+					"deviceStatus": {
+						"$ref": "#/components/schemas/DeviceStatus",
+						"description": "The relay device's status: it forwards only while it's active."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Switched off by your provider when false."
+					},
+					"hostname": {
+						"type": "string"
+					},
+					"lastSeenAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"listen": {
+						"type": "string"
+					}
+				}
+			},
 			"PortalAgentRoot": {
 				"type": "object",
 				"required": ["custody", "fingerprint"],
@@ -70988,7 +71148,7 @@
 			},
 			"PortalAgents": {
 				"type": "object",
-				"required": ["devices", "caFingerprints", "controls", "canManage"],
+				"required": ["devices", "caFingerprints", "controls", "canManage", "relays", "relayList"],
 				"properties": {
 					"caFingerprints": {
 						"type": "array",
@@ -71010,6 +71170,20 @@
 						"items": {
 							"$ref": "#/components/schemas/PortalAgentDevice"
 						}
+					},
+					"relayList": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The relays your provider has your devices try, after the ones in\neach device's own config (sc-249). Empty: none."
+					},
+					"relays": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalAgentRelay"
+						},
+						"description": "Your company's own relays (ADR-138, sc-250): devices of yours that\npass other devices' connections on to Huxley."
 					},
 					"root": {
 						"oneOf": [
@@ -75999,6 +76173,28 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"RelayListView": {
+				"type": "object",
+				"description": "A client's relay list (sc-249): the relays its devices try after the\nones in their own config.",
+				"required": ["orgId", "relays", "changedAt"],
+				"properties": {
+					"changedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"relays": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "`host:port`, tried in order."
+					}
+				}
 			},
 			"RelayView": {
 				"type": "object",
@@ -81496,6 +81692,21 @@
 						"type": ["string", "null"],
 						"format": "uuid",
 						"description": "The project (of the items' organization) to put them in, or none to\ntake them out of theirs."
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetRelayList": {
+				"type": "object",
+				"description": "A client's relay list, to set (sc-249).",
+				"required": ["relays"],
+				"properties": {
+					"relays": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "`host:port` each, tried in order (at most 16)."
 					}
 				},
 				"additionalProperties": false

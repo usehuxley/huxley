@@ -59,6 +59,11 @@ pub struct State {
     pub update_download: Option<crate::update::Download>,
     #[serde(default)]
     pub pending_install: Option<crate::update::PendingInstall>,
+    /// Relays Huxley pushed for this device's client (sc-249), tried after
+    /// the config's own. Kept so a restart without the gateway still has
+    /// them.
+    #[serde(default)]
+    pub pushed_relays: Vec<String>,
 }
 
 /// An accepted task, waiting to run.

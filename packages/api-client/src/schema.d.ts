@@ -3081,6 +3081,51 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/relay-lists': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Relay lists (sc-249) in organizations where the caller holds
+		 *     `agent:read`: the relays each client's devices try after the ones in
+		 *     their own config.
+		 */
+		get: operations['list_agent_relay_lists'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/relay-lists/{org_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Sets an organization's relay list. Its devices pick it up at their next
+		 *     heartbeat and try these relays after the ones in their own config.
+		 */
+		put: operations['set_agent_relay_list'];
+		post?: never;
+		/**
+		 * Removes an organization's relay list: its devices drop it at their next
+		 *     heartbeat.
+		 */
+		delete: operations['remove_agent_relay_list'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/relays': {
 		parameters: {
 			query?: never;
@@ -27553,6 +27598,27 @@ export interface components {
 			osVersion?: string | null;
 			status: components['schemas']['DeviceStatus'];
 		};
+		/** @description One of the company's relays, read-only. */
+		PortalAgentRelay: {
+			/**
+			 * Format: int64
+			 * @description Devices whose last check-in, in the last 10 minutes, came through it.
+			 */
+			agents: number;
+			/**
+			 * Format: uuid
+			 * @description The relay's own device.
+			 */
+			deviceId: string;
+			/** @description The relay device's status: it forwards only while it's active. */
+			deviceStatus: components['schemas']['DeviceStatus'];
+			/** @description Switched off by your provider when false. */
+			enabled: boolean;
+			hostname: string;
+			/** Format: date-time */
+			lastSeenAt: string;
+			listen: string;
+		};
 		PortalAgentRoot: {
 			custody: string;
 			fingerprint: string;
@@ -27597,6 +27663,16 @@ export interface components {
 			/** @description What you allow the agent to do on your devices. */
 			controls: components['schemas']['ClientControls'];
 			devices: components['schemas']['PortalAgentDevice'][];
+			/**
+			 * @description The relays your provider has your devices try, after the ones in
+			 *     each device's own config (sc-249). Empty: none.
+			 */
+			relayList: string[];
+			/**
+			 * @description Your company's own relays (ADR-138, sc-250): devices of yours that
+			 *     pass other devices' connections on to Huxley.
+			 */
+			relays: components['schemas']['PortalAgentRelay'][];
 			root?: components['schemas']['PortalAgentRoot'] | null;
 		};
 		/** @description The client's answer from the portal. */
@@ -29609,6 +29685,18 @@ export interface components {
 			key: string;
 			registry: number;
 			version: string;
+		};
+		/**
+		 * @description A client's relay list (sc-249): the relays its devices try after the
+		 *     ones in their own config.
+		 */
+		RelayListView: {
+			/** Format: date-time */
+			changedAt: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description `host:port`, tried in order. */
+			relays: string[];
 		};
 		/**
 		 * @description A relay (ADR-138): an agent with `[relay]` in its local config, as it
@@ -31845,6 +31933,11 @@ export interface components {
 			 *     take them out of theirs.
 			 */
 			projectId?: string | null;
+		};
+		/** @description A client's relay list, to set (sc-249). */
+		SetRelayList: {
+			/** @description `host:port` each, tried in order (at most 16). */
+			relays: string[];
 		};
 		SetReportDefaultRequest: {
 			/** Format: uuid */
@@ -40183,6 +40276,103 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AgentPolicyRules'];
+				};
+			};
+		};
+	};
+	list_agent_relay_lists: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RelayListView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_agent_relay_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The client (or provider) organization */
+				org_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetRelayList'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RelayListView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_agent_relay_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The organization */
+				org_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

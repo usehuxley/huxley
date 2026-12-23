@@ -153,7 +153,7 @@ Each of these appears only when its module is on for the client:
 - **Policies:** policies a contact has been asked to read and acknowledge. Every role sees this.
 - **Documents to Sign:** documents sent to the contact for signature, and ones they've signed. See [Document signing](signing.md).
 - **Technology Plan** and **Business Reviews:** the client's roadmap and recommendations to decide on, and the reviews you've delivered. See [Advisory](advisory.md).
-- **Huxley Agent** (client admins): which of the company's devices run the [Huxley Agent](agents.md), every script run on them, and controls to limit what the agent may do or to require their own approvals as well as yours.
+- **Huxley Agent** (client admins): which of the company's devices run the [Huxley Agent](agents.md), its relays (read-only), every script run on them, and controls to limit what the agent may do or to require their own approvals as well as yours.
 
 ### Announcements
 

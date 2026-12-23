@@ -89,6 +89,7 @@ A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its n
 | | A connection flood against the relay | At most `max_connections` (512) tunnels, `max_per_source` (16) per source address, an optional `allow` list of source networks, a 4 KiB request head read within 10 seconds, and an idle timeout (300 seconds) |
 | **E**levation | A LAN attacker exploiting the relay listener | It runs in the unprivileged network process, which holds no keys, and parses only one bounded request head before copying bytes blindly. A compromised network process can get the core to sign TLS handshakes, so it can act as the relay device towards the gateway, which can't make any device run code |
 | | Turning any device into a relay remotely | Relaying is switched on only in the local `agent.toml`; Huxley can switch a relay off but never on. A revoked, quarantined or disabled relay stops forwarding at its next heartbeat |
+| | A pushed relay list (sc-249) that points devices at an attacker's relay, set by a compromised server or a rogue administrator | A list is only an order to try connections in: TLS inside the tunnel still checks the pinned CA, so the attacker's relay gets what any relay gets (ciphertext, timing, source addresses). The config's own relays and the direct route come first, the core accepts at most 16 `host:port` entries, setting or removing a list needs `agent:manage` at that organization and is audited, and `pushed_relays = false` opts a device out |
 
 ### Agent gateway
 

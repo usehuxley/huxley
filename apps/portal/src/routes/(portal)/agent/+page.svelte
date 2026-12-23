@@ -14,6 +14,19 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	// A relay's state as the portal shows it (sc-250): on only while its
+	// device is active, checking in, and not switched off.
+	const RELAY_FRESH_MS = 10 * 60 * 1000;
+	function relayState(r: (typeof data.agents.relays)[number]): {
+		label: string;
+		tone: 'success' | 'warning' | 'danger' | 'neutral';
+	} {
+		if (!r.enabled) return { label: 'Switched Off', tone: 'neutral' };
+		if (r.deviceStatus !== 'active') return { label: 'Not Approved', tone: 'warning' };
+		if (Date.now() - new Date(r.lastSeenAt).getTime() > RELAY_FRESH_MS)
+			return { label: 'Offline', tone: 'danger' };
+		return { label: 'Online', tone: 'success' };
+	}
 	let ceiling = $state('');
 	let adhoc = $state(true);
 	let coApprovals = $state(0);
@@ -251,6 +264,41 @@
 			</ul>
 		{/if}
 	</Card>
+
+	{#if data.agents.relays.length || data.agents.relayList.length}
+		<Card
+			title="Relays"
+			description="Your devices that pass other devices' connections on to your provider, for sites without internet access. They can't read or change what they pass on."
+		>
+			{#if data.agents.relays.length}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Relays">
+					{#each data.agents.relays as relay (relay.deviceId)}
+						{@const shown = relayState(relay)}
+						<li class="flex flex-col gap-1 py-3 text-sm first:pt-0 last:pb-0">
+							<p class="font-medium text-fg">
+								{relay.hostname}
+								<Badge tone={shown.tone}>{shown.label}</Badge>
+							</p>
+							<p class="text-xs text-fg-muted">
+								Listens on <code>{relay.listen}</code> · {relay.agents}
+								{relay.agents === 1 ? 'device' : 'devices'} connected through it · last seen {when(
+									relay.lastSeenAt
+								)}
+							</p>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="text-sm text-fg-muted">None of your devices is a relay.</p>
+			{/if}
+			{#if data.agents.relayList.length}
+				<p class="mt-3 text-xs text-fg-muted">
+					Your provider has your devices try these relays after the ones in their own config:
+					{#each data.agents.relayList as r, i (r)}{i ? ', ' : ''}<code>{r}</code>{/each}.
+				</p>
+			{/if}
+		</Card>
+	{/if}
 
 	<Card
 		title="Check the Connection Yourself"

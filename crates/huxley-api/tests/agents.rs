@@ -416,6 +416,27 @@ async fn client_admins_see_their_company_s_agent_devices_in_the_portal() {
     }
     let acme_device = enrol(&pools, &secrets[0], "ACME-01").await;
     let globex_device = enrol(&pools, &secrets[1], "GLOBEX-01").await;
+    // Each company has a relay (sc-250); Acme has a relay list (sc-249).
+    for (device, org) in [(acme_device, acme), (globex_device, globex)] {
+        sqlx::query(
+            "INSERT INTO agent_relays (device_id, org_id, listen, max_connections, max_per_source, \
+                    idle_timeout_secs) VALUES ($1, $2, '0.0.0.0:8445', 512, 16, 300)",
+        )
+        .bind(device)
+        .bind(org)
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+    }
+    let (status, _) = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/agents/relay-lists/{acme}"),
+        &owner,
+        Some(json!({ "relays": ["10.1.0.5:8445"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 
     let admin = portal_user(&app, &pools, &owner, acme, "client_admin").await;
     let (status, me) = call(&app, "GET", "/api/portal/v1/me", &admin, None).await;
@@ -452,6 +473,15 @@ async fn client_admins_see_their_company_s_agent_devices_in_the_portal() {
             .unwrap()
             .starts_with("sha384:")
     );
+    // Its own relay only, read-only, and the relays its devices are sent.
+    let relays = agents["relays"].as_array().unwrap();
+    assert_eq!(relays.len(), 1, "{relays:?}");
+    assert_eq!(relays[0]["deviceId"], acme_device.to_string());
+    assert_eq!(relays[0]["hostname"], "ACME-01");
+    assert_eq!(relays[0]["agents"], 0);
+    assert!(relays[0]["lastSeenAt"].is_string());
+    assert!(relays[0].get("refusedConnections").is_none());
+    assert_eq!(agents["relayList"], json!(["10.1.0.5:8445"]));
     // Nothing about keys or enrolment secrets reaches the portal.
     let text = agents.to_string();
     for secret in ["kemFingerprint", "pollSecret", "identityKey", "hxae_"] {
@@ -3672,6 +3702,67 @@ async fn relays_are_listed_and_switched_off_with_agent_manage() {
             .await
             .unwrap();
     for expected in ["agent.relay_disabled", "agent.relay_enabled"] {
+        assert!(
+            actions.iter().any(|a| a == expected),
+            "{expected} in {actions:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn relay_lists_are_set_per_client_with_agent_manage() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let acme = org(&pools, root, "Acme").await;
+    let globex = org(&pools, root, "Globex").await;
+    let owner = huxley_testkit::sign_in(&app, &user(&pools, "owner", None).await, PASSWORD).await;
+    let tech_acme = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "technician", Some(acme)).await,
+        PASSWORD,
+    )
+    .await;
+    let uri = format!("/api/v1/agents/relay-lists/{acme}");
+    let body = json!({ "relays": ["10.0.0.5:8445", " relay.acme.lan:8445 ", "10.0.0.5:8445"] });
+
+    // Only agent:manage sets one; it comes back tidied.
+    let (status, _) = call(&app, "PUT", &uri, &tech_acme, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, list) = call(&app, "PUT", &uri, &owner, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(
+        list["relays"],
+        json!(["10.0.0.5:8445", "relay.acme.lan:8445"])
+    );
+    for bad in [json!([]), json!(["10.0.0.5"]), json!(["a b:1"])] {
+        let (status, _) = call(&app, "PUT", &uri, &owner, Some(json!({ "relays": bad }))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+
+    // Acme's technician sees Acme's list; the list isn't Globex's.
+    let (status, lists) = call(&app, "GET", "/api/v1/agents/relay-lists", &tech_acme, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let lists = lists.as_array().unwrap();
+    assert!(lists.iter().any(|l| l["orgId"] == acme.to_string()));
+    assert!(!lists.iter().any(|l| l["orgId"] == globex.to_string()));
+
+    // Removed: gone, and a second removal is a 404.
+    let (status, _) = call(&app, "DELETE", &uri, &tech_acme, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&app, "DELETE", &uri, &owner, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, "DELETE", &uri, &owner, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE target_id = $1 ORDER BY id")
+            .bind(acme)
+            .fetch_all(&pools.owner)
+            .await
+            .unwrap();
+    for expected in ["agent.relay_list_set", "agent.relay_list_removed"] {
         assert!(
             actions.iter().any(|a| a == expected),
             "{expected} in {actions:?}"

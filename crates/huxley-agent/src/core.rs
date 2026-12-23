@@ -344,6 +344,11 @@ impl Core {
                     policy_version: state.policy_version.unwrap_or(0),
                     device_id: state.device_id,
                     relays: self.config.relays.clone(),
+                    pushed_relays: if self.config.pushed_relays {
+                        state.pushed_relays.clone()
+                    } else {
+                        Vec::new()
+                    },
                     proxy: self.config.proxy.clone(),
                     direct: self.config.direct,
                     relay: self.config.relay.clone(),
@@ -478,6 +483,31 @@ impl Core {
                 // Logged before the state lock goes, so anyone who sees the
                 // new status finds it in the log too.
                 self.record("status.changed", json!({ "from": was, "to": status }))
+                    .await;
+                drop(state);
+                Response::Ok
+            }
+            Request::PushedRelays { relays } => {
+                // Routing hints only: TLS to the gateway checks the pinned
+                // CA whatever relay carries it. Still, keep them sane.
+                if relays.len() > MAX_PUSHED_RELAYS
+                    || relays.iter().any(|r| {
+                        r.len() > 255
+                            || !crate::config::host_port(r)
+                            || r.contains(char::is_whitespace)
+                    })
+                {
+                    return error("bad relay list");
+                }
+                let mut state = self.state.lock().await;
+                if state.pushed_relays == relays {
+                    return Response::Ok;
+                }
+                let was = std::mem::replace(&mut state.pushed_relays, relays.clone());
+                if let Err(e) = self.store.save(&state) {
+                    return error(e.to_string());
+                }
+                self.record("relays.pushed", json!({ "from": was, "to": relays }))
                     .await;
                 drop(state);
                 Response::Ok
@@ -1173,6 +1203,9 @@ impl Core {
         self.net_gid
     }
 }
+
+/// The most relays Huxley may push to a device.
+pub const MAX_PUSHED_RELAYS: usize = 16;
 
 /// Opens the core's local endpoint (see [`crate::transport`]).
 #[allow(clippy::similar_names)] // uid and gid

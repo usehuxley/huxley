@@ -62,6 +62,8 @@ struct Raw {
     #[serde(default)]
     relays: Vec<String>,
     #[serde(default)]
+    pushed_relays: Option<bool>,
+    #[serde(default)]
     proxy: Option<String>,
     #[serde(default)]
     direct: Option<bool>,
@@ -124,7 +126,8 @@ impl RelaySettings {
     }
 }
 
-fn host_port(value: &str) -> bool {
+/// Whether `value` is a `host:port` (a relay or proxy address).
+pub fn host_port(value: &str) -> bool {
     value
         .rsplit_once(':')
         .is_some_and(|(h, p)| !h.is_empty() && p.parse::<u16>().is_ok())
@@ -175,6 +178,9 @@ pub struct AgentConfig {
     /// Relays to reach the gateway through (`host:port`), tried in order
     /// (ADR-138).
     pub relays: Vec<String>,
+    /// Whether to also try the relays Huxley pushes for this device's
+    /// client, after `relays` (sc-249; default on).
+    pub pushed_relays: bool,
     /// An HTTP proxy that accepts `CONNECT`, tried after the relays.
     pub proxy: Option<String>,
     /// Whether to try the gateway directly after the relays and proxy.
@@ -290,6 +296,7 @@ impl AgentConfig {
             net_uid: raw.net_uid,
             net_user: raw.net_user.unwrap_or_else(|| DEFAULT_NET_USER.into()),
             relays: raw.relays,
+            pushed_relays: raw.pushed_relays.unwrap_or(true),
             proxy: raw.proxy,
             direct,
             relay: raw.relay,
@@ -418,6 +425,12 @@ pub(crate) mod tests {
         let relayed =
             AgentConfig::parse(&format!("{good}\nrelays = [\"a:1\", \"b:2\"]\n")).unwrap();
         assert_eq!(relayed.relays, ["a:1", "b:2"]);
+        assert!(relayed.pushed_relays, "pushed relays are on by default");
+        assert!(
+            !AgentConfig::parse(&format!("{good}\npushed_relays = false\n"))
+                .unwrap()
+                .pushed_relays
+        );
         assert!(relayed.direct);
         assert!(relayed.relay.is_none());
         let relay = AgentConfig::parse(&format!("{good}\n[relay]\nlisten = \"0.0.0.0:8445\"\n"))
