@@ -55,7 +55,8 @@ test.describe('service desk', () => {
 
 		// A queue to put it in.
 		await page.goto('/settings/queues');
-		await page.getByLabel('Name', { exact: true }).fill(queue);
+		await page.getByRole('button', { name: 'New Queue' }).click();
+		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(queue);
 		await page.getByRole('button', { name: 'Create Queue' }).click();
 		await expect(page.getByRole('link', { name: queue })).toBeVisible();
 

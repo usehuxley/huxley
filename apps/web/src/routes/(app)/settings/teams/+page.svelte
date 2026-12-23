@@ -1,12 +1,34 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Button, Card, Field, Input } from '@usehuxley/ui';
+	import { Plus } from '@lucide/svelte';
+	import { Button, Card, Dialog, Field, Input, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data }: PageProps = $props();
 	let canManage = $derived(data.user.grantedPermissions.includes('team:manage'));
+
+	let creating = $state(false);
+	let createError = $state('');
+	function startCreate() {
+		createError = '';
+		creating = true;
+	}
+
+	/** Creating opens the new team; errors stay in the dialog. */
+	const created: SubmitFunction =
+		() =>
+		async ({ result, update }) => {
+			if (result.type === 'redirect') {
+				toast.push({ title: 'Team created.', tone: 'success' });
+				creating = false;
+			} else if (result.type === 'failure') {
+				const failed = result.data as { message?: string } | undefined;
+				createError = failed?.message ?? 'Something went wrong.';
+			}
+			await update({ reset: false });
+		};
 </script>
 
 <PageTitle title="Teams · Settings" />
@@ -16,6 +38,11 @@
 		title="Teams"
 		description="Groups of people who share roles. Members get a team's roles on top of their own."
 	>
+		{#snippet actions()}
+			{#if canManage}
+				<Button onclick={startCreate}><Plus size={16} /> New Team</Button>
+			{/if}
+		{/snippet}
 		{#if data.teams.length === 0}
 			<p class="text-sm text-fg-muted">No teams yet.</p>
 		{:else}
@@ -41,27 +68,22 @@
 			</ul>
 		{/if}
 	</Card>
-
-	{#if canManage}
-		<Card title="New Team">
-			<form method="POST" action="?/create" class="flex flex-wrap items-end gap-2" use:enhance>
-				{#if form?.message}<p role="alert" class="w-full text-sm text-danger">
-						{form.message}
-					</p>{/if}
-				<Field label="Team name" for="teamName">
-					<Input
-						id="teamName"
-						name="name"
-						required
-						maxlength={100}
-						placeholder="e.g. Service desk"
-					/>
-				</Field>
-				<Field label="Description" for="teamDescription">
-					<Input id="teamDescription" name="description" maxlength={500} />
-				</Field>
-				<Button type="submit" variant="primary">Create Team</Button>
-			</form>
-		</Card>
-	{/if}
 </div>
+
+<Dialog bind:open={creating} title="New Team">
+	<form method="POST" action="?/create" class="flex flex-col gap-4" use:enhance={created}>
+		{#if createError}
+			<p role="alert" class="text-sm text-danger">{createError}</p>
+		{/if}
+		<Field label="Name" for="teamName">
+			<Input id="teamName" name="name" required maxlength={100} placeholder="e.g. Service desk" />
+		</Field>
+		<Field label="Description" for="teamDescription">
+			<Input id="teamDescription" name="description" maxlength={500} />
+		</Field>
+		<div class="flex justify-end gap-2">
+			<Button onclick={() => (creating = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Create Team</Button>
+		</div>
+	</form>
+</Dialog>

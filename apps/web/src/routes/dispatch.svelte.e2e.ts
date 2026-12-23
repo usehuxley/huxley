@@ -79,7 +79,8 @@ test.describe('dispatch', () => {
 
 		// A queue that takes turns, with me in it.
 		await page.goto('/settings/queues');
-		await page.getByLabel('Name', { exact: true }).fill(queue);
+		await page.getByRole('button', { name: 'New Queue' }).click();
+		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(queue);
 		await page.getByLabel('Dispatch').selectOption('round_robin');
 		await page.getByRole('checkbox', { name: 'E2E User' }).check();
 		await page.getByRole('button', { name: 'Create Queue' }).click();
