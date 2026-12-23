@@ -62,6 +62,32 @@ fn graph_blocks(items: &Json) -> Vec<Block> {
         .collect()
 }
 
+/// What `core.calendar.write` is for: an appointment or a sales meeting.
+fn write_target(input: &Json) -> Result<(&'static str, Uuid), Json> {
+    let id_of = |key: &str| {
+        input[key]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| {
+                Uuid::parse_str(s.trim()).map_err(|_| error("input", format!("{key} isn't an id")))
+            })
+            .transpose()
+    };
+    match (id_of("appointment_id")?, id_of("activity_id")?) {
+        (Some(id), None) => Ok((calendar::source::APPOINTMENT, id)),
+        (None, Some(id)) => Ok((calendar::source::SALES_MEETING, id)),
+        _ => Err(error("input", "give one of appointment_id or activity_id")),
+    }
+}
+
+/// What goes in someone's calendar: an appointment or a sales meeting.
+struct Entry {
+    user_id: Uuid,
+    starts_at: OffsetDateTime,
+    ends_at: OffsetDateTime,
+    event: Json,
+}
+
 /// What a sync read for one person: their blocks, or why it failed.
 type Read = Result<Vec<Block>, String>;
 
@@ -326,15 +352,13 @@ impl Engine {
         }
     }
 
-    /// `core.calendar.write`: puts an appointment in its person's calendar
+    /// `core.calendar.write`: puts an appointment (`appointment_id`) or a
+    /// sales meeting (`activity_id`, sc-255) in its person's calendar
     /// (Microsoft 365, when writing back is on), keeps it in step when it
     /// moves or changes hands, and removes it when it's cancelled. Output:
     /// `{ written, action, event_id }` or `{ written: false, reason }`.
     pub(crate) async fn calendar_write(&self, input: &Json) -> Result<Json, Json> {
-        let id = input["appointment_id"]
-            .as_str()
-            .and_then(|s| Uuid::parse_str(s).ok())
-            .ok_or_else(|| error("input", "appointment_id is required"))?;
+        let (source, id) = write_target(input)?;
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(internal)?;
@@ -344,11 +368,7 @@ impl Engine {
                 json!({ "written": false, "reason": "Writing appointments to calendars is off" }),
             );
         };
-        let current = match huxley_servicedesk::appointments::get(&mut tx, id).await {
-            Ok(a) => Some(a),
-            Err(huxley_servicedesk::DeskError::NotFound) => None,
-            Err(e) => return Err(internal(e)),
-        };
+        let current = self.entry(&mut tx, source, id).await?;
         let written = calendar::written(&mut tx, id).await.map_err(internal)?;
         let address = match &current {
             Some(a) => calendar::provider_address(&mut tx, a.user_id)
@@ -376,7 +396,7 @@ impl Engine {
                 json!({ "written": false, "reason": "Their calendar isn't synced from Microsoft 365" }),
             );
         };
-        let event = self.event_for(&a);
+        let event = a.event;
         let (event_id, action) = match same {
             Some(w) => {
                 let updated = self
@@ -407,7 +427,8 @@ impl Engine {
         calendar::record_written(
             &mut tx,
             &calendar::Written {
-                appointment_id: id,
+                source: source.to_owned(),
+                source_id: id,
                 user_id: a.user_id,
                 address,
                 event_id: event_id.clone(),
@@ -420,8 +441,44 @@ impl Engine {
         Ok(json!({ "written": true, "action": action, "event_id": event_id }))
     }
 
-    /// Removes an appointment's event from the calendar (gone already is
-    /// fine) and forgets it.
+    /// What should be in the calendar for an appointment or meeting: none
+    /// when it's gone (or a meeting no longer has a time and an owner).
+    async fn entry(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        source: &'static str,
+        id: Uuid,
+    ) -> Result<Option<Entry>, Json> {
+        Ok(if source == calendar::source::APPOINTMENT {
+            match huxley_servicedesk::appointments::get(&mut *tx, id).await {
+                Ok(a) => Some(Entry {
+                    user_id: a.user_id,
+                    starts_at: a.starts_at,
+                    ends_at: a.ends_at,
+                    event: self.event_for(&a),
+                }),
+                Err(huxley_servicedesk::DeskError::NotFound) => None,
+                Err(e) => return Err(internal(e)),
+            }
+        } else {
+            match huxley_sales::activities::get(&mut *tx, id).await {
+                // No longer a meeting with a time and an owner: off the calendar.
+                Ok(a) => a
+                    .calendar_slot()
+                    .map(|(user_id, starts_at, ends_at)| Entry {
+                        user_id,
+                        starts_at,
+                        ends_at,
+                        event: self.meeting_event(&a, starts_at, ends_at),
+                    }),
+                Err(huxley_sales::SalesError::NotFound) => None,
+                Err(e) => return Err(internal(e)),
+            }
+        })
+    }
+
+    /// Removes an appointment's or meeting's event from the calendar (gone
+    /// already is fine) and forgets it.
     async fn remove_event(&self, settings: &Settings, w: &calendar::Written) -> Result<(), Json> {
         let removed = self
             .graph(
@@ -438,7 +495,7 @@ impl Engine {
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(internal)?;
-        calendar::forget_written(&mut tx, w.appointment_id)
+        calendar::forget_written(&mut tx, w.source_id)
             .await
             .map_err(internal)?;
         tx.commit().await.map_err(internal)
@@ -466,8 +523,52 @@ impl Engine {
         event
     }
 
-    /// Creates the event (idempotently: the appointment's id is its
-    /// transaction id). Returns its id.
+    /// The calendar event for a sales meeting: its subject, what it's about
+    /// and its details, its location, and a link back to the deal or lead.
+    fn meeting_event(
+        &self,
+        a: &huxley_sales::activities::Activity,
+        starts_at: OffsetDateTime,
+        ends_at: OffsetDateTime,
+    ) -> Json {
+        let at =
+            |t: OffsetDateTime| json!({ "dateTime": iso(t.unix_timestamp()), "timeZone": "UTC" });
+        let link = self
+            .public_url
+            .as_deref()
+            .map(|u| format!("{}{}", u.trim_end_matches('/'), a.link()))
+            .unwrap_or_default();
+        let about = a
+            .opportunity_name
+            .as_deref()
+            .or(a.lead_name.as_deref())
+            .unwrap_or_default();
+        let with = a
+            .contact_name
+            .as_deref()
+            .map(|c| format!("With {c}"))
+            .unwrap_or_default();
+        let content = [about, with.as_str(), a.body.trim(), link.as_str()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut event = json!({
+            "subject": a.subject,
+            "body": { "contentType": "text", "content": content },
+            "start": at(starts_at),
+            "end": at(ends_at),
+            "showAs": "busy",
+            "categories": ["Huxley"],
+        });
+        if let Some(place) = a.location.as_deref().filter(|l| !l.trim().is_empty()) {
+            event["location"] = json!({ "displayName": place });
+        }
+        event
+    }
+
+    /// Creates the event (idempotently: the appointment's or meeting's id
+    /// is its transaction id). Returns its id.
     async fn create_event(
         &self,
         settings: &Settings,

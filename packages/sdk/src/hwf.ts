@@ -4621,17 +4621,20 @@ export interface CalendarSync {
 	user_id?: unknown;
 }
 /**
- * An appointment to write to its person's calendar
- * (`core.calendar.write`): `appointment_id`. When writing back is on (and
- * their calendar is Microsoft 365) the event is created, kept in step when
- * the appointment moves or changes hands, and removed when it's cancelled.
- * Output: `{ written, action, event_id }` or `{ written: false, reason }`.
+ * An appointment or a sales meeting to write to its person's calendar
+ * (`core.calendar.write`): `appointment_id` (a ticket's appointment) or
+ * `activity_id` (a meeting on a deal or lead), one of them. When writing
+ * back is on (and their calendar is Microsoft 365) the event is created,
+ * kept in step when it moves or changes hands, and removed when it's
+ * cancelled. Output: `{ written, action, event_id }` or `{ written: false,
+ * reason }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "CalendarWrite".
  */
 export interface CalendarWrite {
-	appointment_id: unknown;
+	activity_id?: unknown;
+	appointment_id?: unknown;
 }
 /**
  * What to gather for status reports (`core.project.status`): one

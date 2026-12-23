@@ -19611,6 +19611,11 @@ export interface components {
 			hours?: {
 				[key: string]: string[][];
 			} | null;
+			/**
+			 * @description Their sales meetings (with the sales module, sc-255). Only the time
+			 *     shows where you can't read the deal or lead.
+			 */
+			meetings: components['schemas']['SalesMeeting'][];
 			name: string;
 			/** @description Approved time off overlapping the range: `[{ startsOn, endsOn, kind }]`. */
 			timeOff: {
@@ -30453,6 +30458,28 @@ export interface components {
 		};
 		/** @enum {string} */
 		SalesActivityKind: 'task' | 'call' | 'meeting' | 'note' | 'email';
+		/** @description A sales meeting on someone's calendar, for the dispatch board. */
+		SalesMeeting: {
+			/** @description The opportunity's name, or the lead's company. */
+			about?: string | null;
+			/** Format: date-time */
+			endsAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			leadId?: string | null;
+			location?: string | null;
+			/** Format: uuid */
+			opportunityId?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			startsAt: string;
+			/** @description None when you can't read the deal (it still shows as busy). */
+			subject?: string | null;
+			/** Format: uuid */
+			userId: string;
+		};
 		SalesOrder: {
 			/** Format: uuid */
 			agreementId?: string | null;

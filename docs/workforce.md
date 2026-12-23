@@ -193,6 +193,8 @@ Huxley can read people's work calendars so dispatch, the dispatch board and capa
 
 **Appointments in calendars.** With write-back on, the Calendar sync pack's **Put appointments in calendars** workflow creates an event in the person's Microsoft 365 calendar when an appointment is booked (subject: the ticket reference and title; location: the client; with a link to the ticket), moves it when the appointment moves, moves it between calendars when it's reassigned, and removes it when it's cancelled. Huxley's own events aren't counted as extra busy time.
 
+**Sales meetings in calendars.** The same pack's **Put sales meetings in calendars** workflow does the same for meetings on deals and leads: the event goes in the meeting owner's calendar, with the meeting's subject and place and a link to the deal or lead (see [Meetings in calendars](sales.md#meetings-in-calendars)). If you installed the pack before it had this workflow, update it from **Packs**.
+
 **Conflicts.** When a sync finds busy or out-of-office time overlapping someone's upcoming appointment, it raises `calendar.conflict` once for that clash, so a workflow can tell the dispatcher.
 
 ## Permissions
