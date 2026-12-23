@@ -21,6 +21,14 @@
 	// device's own config, where Huxley can't raise it.
 	let ceiling = $state('');
 	const created = $derived(form && 'created' in form ? form.created : null);
+	// Optional relays for the install config (ADR-138).
+	let relays = $state('');
+	const relayList = $derived(
+		relays
+			.split(/[\s,]+/)
+			.map((r) => r.trim())
+			.filter((r) => r !== '')
+	);
 	const config = $derived(
 		created && ceiling
 			? [
@@ -29,6 +37,9 @@
 					`enrollment_token = "${created.secret}"`,
 					`ceiling = "${ceiling}"`,
 					...(created.rootKey ? [`root_key = "${created.rootKey}"`] : []),
+					...(relayList.length
+						? [`relays = [${relayList.map((r) => JSON.stringify(r)).join(', ')}]`]
+						: []),
 					`ca_pem = """`,
 					created.caPem.trimEnd(),
 					`"""`
@@ -47,6 +58,18 @@
 	const needsAction = $derived(
 		data.devices.filter((d) => d.status === 'pending' || d.status === 'quarantined')
 	);
+
+	// A relay that hasn't reported for 10 minutes counts as offline, like
+	// a device.
+	const relayState = (r: (typeof data.relays)[number]) => {
+		if (r.deviceStatus !== 'active')
+			return { label: 'Device Not Active', tone: 'warning' as const };
+		if (!r.enabled) return { label: 'Switched Off', tone: 'neutral' as const };
+		if (Date.now() - new Date(r.lastSeenAt).getTime() > 10 * 60 * 1000)
+			return { label: 'Offline', tone: 'danger' as const };
+		return { label: 'Forwarding', tone: 'success' as const };
+	};
+	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 </script>
 
 <PageTitle title="Huxley Agent · Settings" />
@@ -94,6 +117,65 @@
 					See them under Engine → Endpoints
 				</a>
 			</p>
+		</Card>
+
+		<Card
+			title="Relays"
+			description="Devices that pass other devices' connections on to the gateway, for sites without internet access. They can't read or change what they pass on."
+		>
+			{#if data.relays.length}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Relays">
+					{#each data.relays as relay (relay.deviceId)}
+						{@const shown = relayState(relay)}
+						<li class="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+							<div class="min-w-0">
+								<p class="font-medium text-fg">
+									<a
+										class="hover:underline"
+										href={resolve('/(app)/endpoints/[id]', { id: relay.deviceId })}
+									>
+										{relay.hostname}
+									</a>
+									<Badge tone={shown.tone}>{shown.label}</Badge>
+								</p>
+								<p class="text-xs text-fg-muted">
+									{orgName(relay.orgId)} · listens on <code>{relay.listen}</code> ·
+									{plural(relay.agents, 'device', 'devices')} through it · last seen {when(
+										relay.lastSeenAt
+									)}
+								</p>
+								<p class="text-xs text-fg-subtle">
+									{plural(relay.activeConnections, 'connection', 'connections')} open of {relay.maxConnections}
+									· {relay.acceptedConnections} accepted, {relay.refusedConnections} refused since it
+									started
+								</p>
+							</div>
+							{#if canManage}
+								<form method="POST" action="?/setRelay" use:enhance>
+									<input type="hidden" name="id" value={relay.deviceId} />
+									<input type="hidden" name="enabled" value={relay.enabled ? 'false' : 'true'} />
+									<Button type="submit" variant="secondary" size="sm">
+										{relay.enabled ? 'Switch Off' : 'Switch On'}
+									</Button>
+								</form>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="text-sm text-fg-muted">
+					No relays yet. A device becomes a relay when its own config file has a <code>
+						[relay]
+					</code>
+					section: Huxley can switch a relay off, but can't make one.
+					<a
+						class="underline"
+						href="https://docs.usehuxley.io/agents#devices-without-internet-access-relays"
+					>
+						How to set one up
+					</a>
+				</p>
+			{/if}
 		</Card>
 
 		<Card
@@ -146,6 +228,13 @@
 							bind:value={ceiling}
 							options={[{ value: '', label: 'Choose…' }, ...CEILINGS]}
 						/>
+					</Field>
+					<Field
+						label="Relays (optional)"
+						for="agent-relays"
+						hint="For devices that can't reach the internet: the relays' address:port, separated by commas. They're tried in order, then the gateway directly."
+					>
+						<Input id="agent-relays" bind:value={relays} placeholder="10.0.0.5:8445" />
 					</Field>
 					{#if config}
 						<p class="text-fg-muted">

@@ -336,6 +336,14 @@ direct = false   # optional: never try the gateway directly
 
 The device tries each relay in turn, then the `proxy` if there is one, then the gateway directly unless `direct = false`. Each try gets 10 seconds. Leave `direct` on for laptops that move between networks.
 
+When you create an enrolment token under **Settings → Huxley Agent**, fill in **Relays (optional)** and the install config it shows includes the `relays` line.
+
+### See and switch off relays
+
+**Settings → Huxley Agent → Relays** lists every relay: its status (**Forwarding**, **Switched Off**, **Offline** after 10 minutes without a check-in, or **Device Not Active**), the address it listens on, how many devices checked in through it in the last 10 minutes, and its connection counts. A device's page under **Engine → Endpoints** shows **Connected via** with the relay its last check-in came through.
+
+With *Create enrolment tokens, and approve and revoke Huxley Agent devices* (`agent:manage`), **Switch Off** stops a relay within a minute: it closes its open connections and refuses new ones. **Switch On** undoes it. Both are in the audit log (`agent.relay_disabled`, `agent.relay_enabled`). Revoking the relay's device also stops the relay. Huxley can't make a device a relay; that takes the device's own config. The trigger event `agent.relay_added` fires when a device first reports itself as a relay.
+
 ### What a relay can and can't do
 
 - It sees which devices connect, when, and how much they send. It can't see what they send: not tokens, inventory, scripts or results.
@@ -373,7 +381,7 @@ The workflow editor has these steps, under **Actions** and **Data**:
 - A waiting step checks its tasks every 10 seconds. By default it waits as long as an offline device may still pick the task up, plus the script's timeout. The step's `timeout` overrides that.
 - Script output (`stdout`, `stderr`) comes from the device: don't use it to decide anything sensitive without checking it.
 
-Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`) and `agent.device_online` (with `offlineSince`).
+Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`), `agent.device_online` (with `offlineSince`) and `agent.relay_added` (a device reported itself as a relay; with `deviceId`, `hostname` and `listen`).
 
 ### Evidence for audits and GRC
 

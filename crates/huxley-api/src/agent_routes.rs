@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_agent_gateway::registry::{
-    self, DeviceView, InventoryView, NewToken, RegistryError, TokenView,
+    self, DeviceView, InventoryView, NewToken, RegistryError, RelayView, TokenView,
 };
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
@@ -31,6 +31,9 @@ pub fn routes() -> Router<AppState> {
         .route("/devices/{id}/inventory", get(get_inventory))
         .route("/devices/{id}/approve", post(approve_device))
         .route("/devices/{id}/revoke", post(revoke_device))
+        .route("/relays", get(list_relays))
+        .route("/relays/{id}/disable", post(disable_relay))
+        .route("/relays/{id}/enable", post(enable_relay))
         .route("/root", get(get_root).post(register_root))
         .route("/policy", get(get_policy).post(upload_policy))
         .route("/evidence", get(get_evidence))
@@ -611,4 +614,72 @@ pub async fn upload_policy(
         }),
     )
     .await
+}
+
+/// Relays (ADR-138) in organizations where the caller holds `agent:read`.
+#[utoipa::path(get, path = "/api/v1/agents/relays", operation_id = "list_agent_relays", tag = "agents",
+    responses((status = 200, body = Vec<RelayView>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_relays(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Vec<RelayView>>> {
+    enabled(&state)?;
+    let scope = authed
+        .permission_scope(&state, permissions::AGENT_READ, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let relays = registry::list_relays(&mut tx).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(relays))
+}
+
+async fn set_relay(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+    on: bool,
+) -> ApiResult<Json<RelayView>> {
+    enabled(state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let relay = registry::get_relay(&mut tx, id).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    authed
+        .require_at(state, permissions::AGENT_MANAGE, relay.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let relay = registry::set_relay_enabled(&mut tx, &authed.user.ctx, id, on)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(relay))
+}
+
+/// Switches a relay off: it stops forwarding (and closes its tunnels) at
+/// its next heartbeat. Huxley can't make a device a relay; only its local
+/// config can.
+#[utoipa::path(post, path = "/api/v1/agents/relays/{id}/disable", operation_id = "disable_agent_relay", tag = "agents",
+    params(("id" = Uuid, Path, description = "The relay's device ID")),
+    responses((status = 200, body = RelayView), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn disable_relay(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<RelayView>> {
+    set_relay(&state, &authed, id, false).await
+}
+
+/// Switches a relay that was switched off back on.
+#[utoipa::path(post, path = "/api/v1/agents/relays/{id}/enable", operation_id = "enable_agent_relay", tag = "agents",
+    params(("id" = Uuid, Path, description = "The relay's device ID")),
+    responses((status = 200, body = RelayView), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn enable_relay(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<RelayView>> {
+    set_relay(&state, &authed, id, true).await
 }
