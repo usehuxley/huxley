@@ -573,6 +573,11 @@ test.describe('Huxley Agent relays', () => {
 			await expect(page.getByText(`Switched the relay on ${relayHost} back on.`)).toBeVisible();
 			await expect(row).toContainText('Forwarding');
 
+			// Checking in, but its relay service isn't listening (sc-251).
+			sql(`UPDATE agent_relays SET listening = false WHERE device_id = ${literal(relay)}`);
+			await page.reload();
+			await expect(row).toContainText('Not Listening');
+
 			// The device behind it says how it connects.
 			await page.goto(`/endpoints/${agent}`);
 			await expect(page.getByText('Connected via')).toBeVisible();

@@ -45,9 +45,19 @@
             <ServiceDependency Id="HuxleyAgentCore" />
             <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
           </ServiceInstall>
+          <!-- The relay listener (sc-251): its own virtual account, which
+               can't open the core's pipe; idle unless the config has [relay]. -->
+          <ServiceInstall Id="RelayService" Name="HuxleyAgentRelay" DisplayName="Huxley agent (relay)"
+                          Description="Forwards other Huxley agents' connections to the gateway when this device is a relay. Holds no keys and can't reach the core."
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT SERVICE\HuxleyAgentRelay"
+                          Arguments="relay --service" Vital="yes">
+            <ServiceDependency Id="HuxleyAgentNet" />
+            <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
+          </ServiceInstall>
           <ServiceControl Id="ControlCore" Name="HuxleyAgentCore" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <ServiceControl Id="ControlNet" Name="HuxleyAgentNet" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <ServiceControl Id="ControlExec" Name="HuxleyAgentExec" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          <ServiceControl Id="ControlRelay" Name="HuxleyAgentRelay" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
         </Component>
       </Directory>
     </StandardDirectory>

@@ -13,6 +13,7 @@ use std::path::Path;
 pub const CORE_SERVICE: &str = "HuxleyAgentCore";
 pub const NET_SERVICE: &str = "HuxleyAgentNet";
 pub const EXEC_SERVICE: &str = "HuxleyAgentExec";
+pub const RELAY_SERVICE: &str = "HuxleyAgentRelay";
 
 /// A service's SID (`NT SERVICE\<name>`): S-1-5-80 followed by the SHA-1
 /// of the upper-cased name in UTF-16LE, as five little-endian integers.
@@ -43,6 +44,13 @@ pub fn pipe_sddl(net_service_sid: &str) -> String {
     format!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GRGW;;;{net_service_sid})")
 }
 
+/// The relay pipe's (sc-251), which the network process creates: SYSTEM
+/// and the network service in full, read/write for the relay service,
+/// network logons refused. The relay service can't open the core's pipe.
+pub fn relay_pipe_sddl(net_service_sid: &str, relay_service_sid: &str) -> String {
+    format!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;{net_service_sid})(A;;GRGW;;;{relay_service_sid})")
+}
+
 #[cfg(unix)]
 mod imp {
     use super::Path;
@@ -54,8 +62,9 @@ mod imp {
     #[derive(Debug)]
     pub struct Listener {
         inner: UnixListener,
-        /// The network process's uid; the core's own uid is always allowed.
-        net_uid: Option<u32>,
+        /// The one other uid allowed (the network process's, or for the
+        /// relay socket the relay process's); our own is always allowed.
+        peer_uid: Option<u32>,
     }
 
     /// Binds the core's socket: the directory 0750 and the socket 0660,
@@ -88,7 +97,10 @@ mod imp {
         let inner = UnixListener::bind(path)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
         group(path)?;
-        Ok(Listener { inner, net_uid })
+        Ok(Listener {
+            inner,
+            peer_uid: net_uid,
+        })
     }
 
     /// Binds the exec socket: 0600, owned by the core's user (root), and
@@ -103,18 +115,41 @@ mod imp {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         Ok(Listener {
             inner,
-            net_uid: None,
+            peer_uid: None,
         })
+    }
+
+    /// Binds the network process's relay socket (sc-251): 0666 in a
+    /// directory others can reach, since the relay process has an account
+    /// of its own, but only `relay_uid` (and our own uid) may talk on it.
+    pub fn bind_relay(path: &Path, relay_uid: Option<u32>) -> std::io::Result<Listener> {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let _ = std::fs::remove_file(path);
+        let inner = UnixListener::bind(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666))?;
+        Ok(Listener {
+            inner,
+            peer_uid: relay_uid,
+        })
+    }
+
+    /// Whether the process at the other end of `stream` runs as us or as
+    /// `uid`.
+    pub fn peer_is(stream: &Stream, uid: Option<u32>) -> bool {
+        let me = rustix::process::geteuid().as_raw();
+        stream
+            .peer_cred()
+            .is_ok_and(|cred| cred.uid() == me || uid.is_some_and(|u| cred.uid() == u))
     }
 
     impl Listener {
         /// The next connection, and whether its peer may talk to the core.
         pub async fn accept(&mut self) -> std::io::Result<(Stream, bool)> {
             let (stream, _) = self.inner.accept().await?;
-            let me = rustix::process::geteuid().as_raw();
-            let allowed = stream.peer_cred().is_ok_and(|cred| {
-                cred.uid() == me || self.net_uid.is_some_and(|uid| cred.uid() == uid)
-            });
+            let allowed = peer_is(&stream, self.peer_uid);
             Ok((stream, allowed))
         }
     }
@@ -177,6 +212,27 @@ mod imp {
         Ok(Listener { inner })
     }
 
+    /// Creates the relay pipe (see [`super::relay_pipe_sddl`]).
+    pub fn bind_relay(path: &Path, _relay_uid: Option<u32>) -> std::io::Result<Listener> {
+        let sddl = super::relay_pipe_sddl(
+            &super::service_sid(super::NET_SERVICE),
+            &super::service_sid(super::RELAY_SERVICE),
+        );
+        let wide = widestring::U16CString::from_str(&sddl)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        let descriptor = SecurityDescriptor::deserialize(&wide)?;
+        let mut options = PipeListenerOptions::new().path(path);
+        options.security_descriptor = Some(descriptor);
+        options.accept_remote = false;
+        let inner = options.create_tokio_duplex::<pipe_mode::Bytes>()?;
+        Ok(Listener { inner })
+    }
+
+    /// The access list of the pipe decides who's at the other end.
+    pub fn peer_is(_stream: &Stream, _uid: Option<u32>) -> bool {
+        true
+    }
+
     impl Listener {
         /// The next connection; the access list already decided who may
         /// open the pipe.
@@ -194,7 +250,10 @@ mod imp {
     }
 }
 
-pub use imp::{BlockingStream, Listener, Stream, bind, bind_exec, connect, connect_blocking};
+pub use imp::{
+    BlockingStream, Listener, Stream, bind, bind_exec, bind_relay, connect, connect_blocking,
+    peer_is,
+};
 
 #[cfg(test)]
 mod tests {
@@ -215,6 +274,11 @@ mod tests {
         // The exec pipe admits SYSTEM only: no service SID, so not the
         // network process.
         assert!(!EXEC_PIPE_SDDL.contains("S-1-5-80"));
+        // The relay pipe names the relay service read/write only, and the
+        // core's pipe doesn't name it at all.
+        let relay = service_sid(RELAY_SERVICE);
+        assert!(relay_pipe_sddl("S-1-5-80-1", &relay).ends_with(&format!("(A;;GRGW;;;{relay})")));
+        assert!(!pipe_sddl(&service_sid(NET_SERVICE)).contains(&relay));
     }
 
     #[cfg(unix)]

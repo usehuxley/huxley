@@ -67,6 +67,8 @@
 		if (!r.enabled) return { label: 'Switched Off', tone: 'neutral' as const };
 		if (Date.now() - new Date(r.lastSeenAt).getTime() > 10 * 60 * 1000)
 			return { label: 'Offline', tone: 'danger' as const };
+		// Checking in, but its relay service isn't running or can't listen.
+		if (!r.listening) return { label: 'Not Listening', tone: 'danger' as const };
 		return { label: 'Forwarding', tone: 'success' as const };
 	};
 	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
