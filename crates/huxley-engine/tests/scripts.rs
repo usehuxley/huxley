@@ -506,6 +506,7 @@ async fn allowed_vault_items_are_published_and_kept_through_pack_content() {
         name: "api_key".into(),
         description: None,
         allowed_items: items.to_vec(),
+        bound: false,
     };
     let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
     let script = huxley_scripts::create(

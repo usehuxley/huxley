@@ -76,7 +76,7 @@ impl Who {
             Self::Portal { .. } => None,
         }
     }
-    const fn account(self) -> Option<Uuid> {
+    pub(crate) const fn account(self) -> Option<Uuid> {
         match self {
             Self::User(_) => None,
             Self::Portal { account, .. } => Some(account),

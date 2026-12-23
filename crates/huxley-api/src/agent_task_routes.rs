@@ -38,16 +38,14 @@ fn enabled(state: &AppState) -> ApiResult<()> {
         .ok_or_else(ApiError::not_found)
 }
 
-/// The caller may reveal every vault item the run's secrets name
-/// (`vault:reveal` where each item is, with the vault module on there).
+/// The caller may reveal every vault item the run would use, the ones it
+/// names and the ones bindings name for bound slots (`vault:reveal` where
+/// each item is, with the vault module on there).
 async fn may_reveal(state: &AppState, authed: &Authed, body: &NewTasks) -> ApiResult<()> {
-    if body.secrets.is_empty() {
-        return Ok(());
-    }
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let items = dispatch::secret_item_orgs(&mut tx, &body.secrets)
+    let items = dispatch::run_secret_item_orgs(&mut tx, body)
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;

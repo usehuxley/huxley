@@ -246,10 +246,7 @@ impl Engine {
             secrets: secret_refs(input)?,
             confirmation: None,
         };
-        if !request.secrets.is_empty() {
-            self.may_reveal(&mut tx, link.run_id, &request.secrets)
-                .await?;
-        }
+        self.may_reveal(&mut tx, link.run_id, &request).await?;
         let ctx = RequestContext::system(Via::Workflow);
         let tasks =
             dispatch::create_tasks(&mut tx, &self.crypto, &ctx, &request, Some(link), false)
@@ -261,14 +258,20 @@ impl Engine {
 
     /// Whoever the run acts as (the person who started it, or the
     /// workflow's run-as service account) may reveal every vault item the
-    /// secrets name: `vault:reveal` where each item is, with the vault
-    /// module on there.
+    /// run uses (the ones it names, and the bindings' for bound slots):
+    /// `vault:reveal` where each item is, with the vault module on there.
     async fn may_reveal(
         &self,
         conn: &mut sqlx::PgConnection,
         run_id: Uuid,
-        secrets: &std::collections::BTreeMap<String, Uuid>,
+        request: &NewTasks,
     ) -> Result<(), Json> {
+        let items = dispatch::run_secret_item_orgs(&mut *conn, request)
+            .await
+            .map_err(agent_error)?;
+        if items.is_empty() {
+            return Ok(());
+        }
         let actor: Option<Uuid> = sqlx::query_scalar("SELECT actor_id FROM runs WHERE id = $1")
             .bind(run_id)
             .fetch_optional(&mut *conn)
@@ -284,9 +287,6 @@ impl Engine {
         let principal = huxley_authz::load_principal(&mut *conn, actor)
             .await
             .map_err(internal)?;
-        let items = dispatch::secret_item_orgs(&mut *conn, secrets)
-            .await
-            .map_err(agent_error)?;
         for (item, org) in items {
             let path = huxley_authz::org_path(&mut *conn, org)
                 .await

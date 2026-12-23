@@ -2771,7 +2771,8 @@ async fn secrets_come_sealed_from_vault_items_the_caller_may_reveal() {
     let (status, body) = post(&owner, run(json!({ "api_key": theirs }), vec![*device])).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert!(body.to_string().contains("another client"), "{body}");
-    let (status, _) = call(
+    // Refused before anyone is asked for a passkey, and when building.
+    let (status, body) = call(
         &app,
         "POST",
         "/api/v1/agents/tasks/confirm",
@@ -2779,7 +2780,8 @@ async fn secrets_come_sealed_from_vault_items_the_caller_may_reveal() {
         Some(run(json!({ "api_key": ours }), vec![*device, other_device])),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("other-pc"), "{body}");
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     let refused = huxley_agent_gateway::dispatch::create_tasks(
         &mut tx,
@@ -2995,4 +2997,559 @@ async fn secrets_come_sealed_from_vault_items_the_caller_may_reveal() {
         .open(verified.secrets.as_ref().unwrap(), task_id.as_bytes())
         .unwrap();
     assert_eq!(&opened[..], br#"{"api_key":"s3cret-msp-value"}"#);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story: bind, approve, run per client, portal, revoke
+async fn bound_secrets_take_each_clients_signed_binding() {
+    use base64::Engine as _;
+    use huxley_agent_crypto::approval::{Approval, ApproverPqKey, digest};
+    use huxley_agent_crypto::wrap::{self, Purpose};
+    use huxley_agent_proto::policy::Policy;
+    use huxley_agent_proto::task::{Device, Rejected, Task, verify};
+    let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    let unb64 = |s: &str| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(s)
+            .unwrap()
+    };
+    let Some(db) = huxley_db::testing::isolated("agent_bindings").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "portal", "cmdb", "vault"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    let msp = huxley_orgs::create(&mut tx, &ctx, root, huxley_orgs::OrgKind::Provider, "MSP")
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    let app = app_with_portal(&pools);
+    let a = org(&pools, msp, "Client A").await;
+    let b = org(&pools, msp, "Client B").await;
+    let owner_email = user(&pools, "owner", None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+
+    // Each client's own credential, another of B's, and the MSP's.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let mut item = async |org_id: Uuid, name: &str, secret: &str| {
+        huxley_vault::create(
+            &mut tx,
+            &ctx,
+            &crypto,
+            &huxley_vault::ItemInput {
+                org_id,
+                name: name.into(),
+                kind: Some("api_key".into()),
+                username: None,
+                url: None,
+                notes: None,
+                tags: None,
+                secret: Some(secret.into()),
+            },
+        )
+        .await
+        .unwrap()
+        .id
+    };
+    let a_key = item(a, "A backup key", "s3cret-a").await;
+    let b_key = item(b, "B backup key", "s3cret-b").await;
+    let b_new = item(b, "B new key", "s3cret-b2").await;
+    let shared = item(msp, "MSP key", "s3cret-msp").await;
+    tx.commit().await.unwrap();
+
+    // A provider script whose secret is bound per client, falling back to
+    // the MSP's key.
+    let script = Uuid::now_v7();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query("INSERT INTO scripts (id, org_id, key, name, language, draft_source, draft_parameters, current_version) VALUES ($1, $2, 'backup', 'Backup check', 'pwsh', '', '{}', 1)")
+        .bind(script).bind(msp).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO script_versions (script_id, version, org_id, source, parameters, secrets) VALUES ($1, 1, $2, 'Get-Date', '{\"type\":\"object\"}', $3)")
+        .bind(script).bind(msp)
+        .bind(json!([{ "name": "api_key", "allowedItems": [shared], "bound": true }]))
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (pq, cred) = enrol_approver(&app, &owner_email, &owner, msp).await;
+    let staff_sign = async |bytes: &[u8]| Approval {
+        statement: b64(bytes),
+        assertion: passkey_assertion(&owner_email, &[json!(cred)], &digest(bytes)).await,
+        ml_dsa_87: Some(pq.sign(bytes).unwrap()),
+    };
+    let path = format!("/api/v1/agents/approvals/scripts/{script}/versions/1");
+    let (_, v1) = call(&app, "GET", &path, &owner, None).await;
+    assert_eq!(v1["statement"]["boundSecrets"], json!(["api_key"]), "{v1}");
+    let approval = staff_sign(&unb64(v1["statementBytes"].as_str().unwrap())).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        &path,
+        &owner,
+        Some(json!({ "approval": approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // B's admin enrols as B's approver in the portal.
+    let admin = portal_user(&app, &pools, &owner, b, "client_admin").await;
+    let mut portal_device = huxley_testkit::Device::at(PORTAL_URL);
+    let (_, options) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/me/mfa/passkeys/options",
+        &admin,
+        Some(json!({})),
+    )
+    .await;
+    let created = portal_device.register(&options["options"]).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/me/mfa/passkeys",
+        &admin,
+        Some(json!({ "ceremony": options["ceremony"], "name": "laptop", "credential": created })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, challenge) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/agents/approvers/enrol",
+        &admin,
+        Some(json!({})),
+    )
+    .await;
+    let (contact_pq, contact_seed) = ApproverPqKey::generate().unwrap();
+    let statement = serde_json::to_vec(&json!({
+        "kind": "approver-enrolment", "orgId": challenge["orgId"], "userId": challenge["userId"],
+        "nonce": challenge["nonce"], "mlDsa87": contact_pq.public(),
+    }))
+    .unwrap();
+    let enrolment = Approval {
+        statement: b64(&statement),
+        assertion: device_assertion(
+            &mut portal_device,
+            "portal.example.com",
+            &digest(&statement),
+        )
+        .await,
+        ml_dsa_87: Some(contact_pq.sign(&statement).unwrap()),
+    };
+    let contact_cred = enrolment.assertion.credential_id.clone();
+    let (status, body) = call(&app, "POST", "/api/portal/v1/agents/approvers/enrol/finish", &admin,
+        Some(json!({
+            "name": "B IT", "approval": enrolment,
+            "wrappedSeed": wrap::wrap(&[3; 32], Purpose::ApproverKey, &contact_cred, &contact_seed[..]).unwrap(),
+        }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // The root signs a policy with both approvers; a device per client.
+    let root_key = huxley_agent_crypto::SigningKey::generate(
+        huxley_agent_crypto::SignatureSuite::Ed25519SlhDsaSha2_256s,
+    )
+    .unwrap();
+    call(
+        &app,
+        "POST",
+        "/api/v1/agents/root",
+        &owner,
+        Some(
+            json!({ "orgId": msp, "publicKey": root_key.public().to_text(), "custody": "offline" }),
+        ),
+    )
+    .await;
+    let sign_policy = async || {
+        let (_, state) = call(
+            &app,
+            "GET",
+            &format!("/api/v1/agents/policy?orgId={msp}"),
+            &owner,
+            None,
+        )
+        .await;
+        let draft: Policy = serde_json::from_value(state["draft"].clone()).unwrap();
+        let (status, body) = call(
+            &app,
+            "POST",
+            "/api/v1/agents/policy",
+            &owner,
+            Some(json!({ "orgId": msp, "signed": draft.sign(&[&root_key]).unwrap() })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        draft
+    };
+    let policy = sign_policy().await;
+    let mut devices = Vec::new();
+    for (org_id, host) in [(a, "a-pc"), (b, "b-pc")] {
+        let (_, token) = call(
+            &app,
+            "POST",
+            "/api/v1/agents/tokens",
+            &owner,
+            Some(json!({ "orgId": org_id, "name": "T", "expiresInDays": 1, "maxUses": 1 })),
+        )
+        .await;
+        let (device, kem) = enrol_with_kem(&pools, token["secret"].as_str().unwrap(), host).await;
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/agents/devices/{device}/approve"),
+            &owner,
+            None,
+        )
+        .await;
+        let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        sqlx::query("UPDATE agent_devices SET ceiling = 'scripts' WHERE id = $1")
+            .bind(device)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        devices.push((device, org_id, kem));
+    }
+    let (a_pc, b_pc) = (devices[0].0, devices[1].0);
+    let post =
+        async |body: Value| call(&app, "POST", "/api/v1/agents/tasks", &owner, Some(body)).await;
+    let stored = async |id: &Value| -> Task {
+        serde_json::from_value(
+            sqlx::query_scalar::<_, Value>("SELECT task FROM agent_tasks WHERE id = $1")
+                .bind(id.as_str().unwrap().parse::<Uuid>().unwrap())
+                .fetch_one(&pools.owner)
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let device_of = |i: usize| Device {
+        device_id: devices[i].0,
+        org_id: devices[i].1,
+        scripts_allowed: true,
+        adhoc_allowed: false,
+    };
+    let now = || time::OffsetDateTime::now_utc().unix_timestamp();
+
+    // No binding yet: the run needs the fallback item, and only that one.
+    let (status, body) = post(json!({ "scriptId": script, "deviceIds": [a_pc] })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(
+        body.to_string()
+            .contains("a-pc's organization has no approved binding"),
+        "{body}"
+    );
+    let (status, body) =
+        post(json!({ "scriptId": script, "deviceIds": [a_pc], "secrets": { "api_key": a_key } }))
+            .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, tasks) =
+        post(json!({ "scriptId": script, "deviceIds": [a_pc], "secrets": { "api_key": shared } }))
+            .await;
+    assert_eq!(status, StatusCode::CREATED, "{tasks}");
+    let task = stored(&tasks[0]["id"]).await;
+    assert_eq!(task.bindings.len(), 0);
+    assert!(verify(&task, &policy, &device_of(0), now(), |_| false).is_ok());
+
+    // Binding checks: the item must be the client's or the provider's.
+    let bind = |org_id: Uuid, item_id: Uuid| json!({ "scriptId": script, "slot": "api_key", "orgId": org_id, "itemId": item_id });
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/bindings",
+        &owner,
+        Some(bind(a, b_key)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/bindings",
+        &owner,
+        Some(json!({ "scriptId": script, "slot": "other", "orgId": a, "itemId": a_key })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // The MSP binds A's own key for A's devices; it waits for approval.
+    let (status, a_binding) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/bindings",
+        &owner,
+        Some(bind(a, a_key)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{a_binding}");
+    assert_eq!(a_binding["status"], "pending");
+    let a_id = a_binding["id"].as_str().unwrap().to_owned();
+    let (status, body) = post(json!({ "scriptId": script, "deviceIds": [a_pc] })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, binding_state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/bindings/{a_id}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{binding_state}");
+    assert!(binding_state["me"].is_object());
+    let bytes = unb64(binding_state["binding"]["statementBytes"].as_str().unwrap());
+    let approval = staff_sign(&bytes).await;
+    let (status, approved) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/bindings/{a_id}/approve"),
+        &owner,
+        Some(json!({ "approval": approval })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{approved}");
+    assert_eq!(approved["status"], "active");
+
+    // Now A's devices get A's key, with the binding, and the device's own
+    // check passes; B's still take the fallback.
+    let (status, tasks) = post(json!({ "scriptId": script, "deviceIds": [a_pc] })).await;
+    assert_eq!(status, StatusCode::CREATED, "{tasks}");
+    let task = stored(&tasks[0]["id"]).await;
+    assert_eq!(task.bindings.len(), 1);
+    let verified = verify(&task, &policy, &device_of(0), now(), |_| false).unwrap();
+    assert_eq!(
+        verified.envelope.secret_items,
+        [("api_key".to_owned(), a_key)].into()
+    );
+    let task_id: Uuid = tasks[0]["id"].as_str().unwrap().parse().unwrap();
+    let opened = devices[0]
+        .2
+        .open(verified.secrets.as_ref().unwrap(), task_id.as_bytes())
+        .unwrap();
+    assert_eq!(&opened[..], br#"{"api_key":"s3cret-a"}"#);
+    let details: Value = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE action = 'agent.task_created' AND details->>'taskId' = $1",
+    )
+    .bind(task_id.to_string())
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(details["bindings"]["api_key"], json!(a_id), "{details}");
+    // One run across both clients (confirmed): each device its own item.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let both = huxley_agent_gateway::dispatch::create_tasks(
+        &mut tx, &crypto, &ctx,
+        &serde_json::from_value(json!({ "scriptId": script, "deviceIds": [a_pc, b_pc], "secrets": { "api_key": shared } })).unwrap(),
+        None, true,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for t in &both {
+        let task = stored(&json!(t.id)).await;
+        let i = usize::from(t.device_id == b_pc);
+        let v = verify(&task, &policy, &device_of(i), now(), |_| false).unwrap();
+        let want = if i == 0 { a_key } else { shared };
+        assert_eq!(v.envelope.secret_items["api_key"], want);
+    }
+    // A's binding never reaches B's device: put on B's task, B refuses it.
+    let mut b_task = stored(&json!(
+        both.iter().find(|t| t.device_id == b_pc).unwrap().id
+    ))
+    .await;
+    b_task.bindings = task.bindings.clone();
+    assert!(matches!(
+        verify(&b_task, &policy, &device_of(1), now(), |_| false),
+        Err(Rejected::Binding(..))
+    ));
+
+    // B's own approver binds B's key in the portal, and approves it.
+    let (status, list) = call(&app, "GET", "/api/portal/v1/agents/bindings", &admin, None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["scripts"][0]["slots"], json!(["api_key"]), "{list}");
+    let names: Vec<&str> = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["B backup key", "B new key"], "only B's own items");
+    assert!(
+        list["bindings"].as_array().unwrap().is_empty(),
+        "A's aren't shown to B"
+    );
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/agents/bindings",
+        &admin,
+        Some(json!({ "scriptId": script, "slot": "api_key", "itemId": shared })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the MSP's item isn't B's: {body}"
+    );
+    let (status, b_binding) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/agents/bindings",
+        &admin,
+        Some(json!({ "scriptId": script, "slot": "api_key", "itemId": b_key })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{b_binding}");
+    let b_id = b_binding["id"].as_str().unwrap().to_owned();
+    let portal_sign = async |device: &mut huxley_testkit::Device, bytes: &[u8]| Approval {
+        statement: b64(bytes),
+        assertion: device_assertion(device, "portal.example.com", &digest(bytes)).await,
+        ml_dsa_87: Some(contact_pq.sign(bytes).unwrap()),
+    };
+    // B's approver can't approve A's binding.
+    let a_bytes = unb64(a_binding["statementBytes"].as_str().unwrap());
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/portal/v1/agents/bindings/{a_id}/approve"),
+        &admin,
+        Some(json!({ "approval": portal_sign(&mut portal_device, &a_bytes).await })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/portal/v1/agents/bindings/{a_id}/revoke"),
+        &admin,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let bytes = unb64(b_binding["statementBytes"].as_str().unwrap());
+    let (status, approved) = call(
+        &app,
+        "POST",
+        &format!("/api/portal/v1/agents/bindings/{b_id}/approve"),
+        &admin,
+        Some(json!({ "approval": portal_sign(&mut portal_device, &bytes).await })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{approved}");
+    assert_eq!(approved["status"], "active");
+    let (status, tasks) = post(json!({ "scriptId": script, "deviceIds": [b_pc] })).await;
+    assert_eq!(status, StatusCode::CREATED, "{tasks}");
+    let task = stored(&tasks[0]["id"]).await;
+    let v = verify(&task, &policy, &device_of(1), now(), |_| false).unwrap();
+    assert_eq!(v.envelope.secret_items["api_key"], b_key);
+
+    // A new binding for B replaces the old one once approved.
+    let (_, newer) = call(
+        &app,
+        "POST",
+        "/api/portal/v1/agents/bindings",
+        &admin,
+        Some(json!({ "scriptId": script, "slot": "api_key", "itemId": b_new })),
+    )
+    .await;
+    let new_id = newer["id"].as_str().unwrap().to_owned();
+    let bytes = unb64(newer["statementBytes"].as_str().unwrap());
+    call(
+        &app,
+        "POST",
+        &format!("/api/portal/v1/agents/bindings/{new_id}/approve"),
+        &admin,
+        Some(json!({ "approval": portal_sign(&mut portal_device, &bytes).await })),
+    )
+    .await;
+    let (_, list) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/bindings?orgId={b}&includeRevoked=true"),
+        &owner,
+        None,
+    )
+    .await;
+    let status_of = |id: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == id)
+            .unwrap()["status"]
+            .clone()
+    };
+    assert_eq!(
+        (status_of(&new_id), status_of(&b_id)),
+        (json!("active"), json!("revoked")),
+        "{list}"
+    );
+
+    // Revoking A's binding stops its queued tasks at once; A's runs fall
+    // back again; and the next policy revokes it on devices too.
+    let queued = tasks_for(&pools, a_pc).await;
+    let (status, revoked) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/bindings/{a_id}/revoke"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{revoked}");
+    assert_eq!(revoked["status"], "revoked");
+    for id in queued {
+        let (status, reason): (String, Option<String>) =
+            sqlx::query_as("SELECT status, reason FROM agent_tasks WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pools.owner)
+                .await
+                .unwrap();
+        let carried: Vec<Uuid> =
+            sqlx::query_scalar("SELECT binding_ids FROM agent_tasks WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pools.owner)
+                .await
+                .unwrap();
+        if carried.is_empty() {
+            assert_eq!(status, "queued");
+        } else {
+            assert_eq!(status, "expired", "{reason:?}");
+        }
+    }
+    let (status, body) = post(json!({ "scriptId": script, "deviceIds": [a_pc] })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let next = sign_policy().await;
+    assert_ne!(next.revoked_approvals.len(), 0);
+    let old: Task = stored(&json!(task_id)).await;
+    assert!(matches!(
+        verify(&old, &next, &device_of(0), now(), |_| false),
+        Err(Rejected::Binding(_, why)) if why.contains("0 of 1")
+    ));
+
+    // Every step is audited.
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT action FROM audit_events WHERE action LIKE 'agent.secret_binding_%'",
+    )
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap();
+    for want in ["created", "approved", "activated", "revoked"] {
+        assert!(
+            actions.contains(&format!("agent.secret_binding_{want}")),
+            "{actions:?}"
+        );
+    }
+}
+
+/// A device's tasks, newest first.
+async fn tasks_for(pools: &TestPools, device: Uuid) -> Vec<Uuid> {
+    sqlx::query_scalar("SELECT id FROM agent_tasks WHERE device_id = $1 ORDER BY created_at DESC")
+        .bind(device)
+        .fetch_all(&pools.owner)
+        .await
+        .unwrap()
 }

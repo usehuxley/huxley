@@ -1,5 +1,6 @@
-//! `huxley agent approve`: approving a script version or an ad-hoc run from
-//! the command line, with a security key (design §6.10.3.9).
+//! `huxley agent approve`: approving a script version, an ad-hoc run or a
+//! secret binding from the command line, with a security key (design
+//! §6.10.3.9).
 //!
 //! It doesn't trust the server's page for what it shows. It fetches the
 //! statement, checks the source (and the parameter schema, or the ad-hoc
@@ -21,7 +22,7 @@ use clap::{Args, Subcommand};
 use huxley_agent_crypto::approval::{self, Approval, ApproverPqKey};
 use huxley_agent_crypto::webauthn::{self, Assertion};
 use huxley_agent_crypto::wrap::{self, Purpose, Wrapped};
-use huxley_agent_proto::task::{AdHocStatement, ScriptStatement};
+use huxley_agent_proto::task::{AdHocStatement, BindingStatement, ScriptStatement};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
@@ -48,6 +49,9 @@ pub enum Target {
     },
     /// An ad-hoc run, for that run only.
     Adhoc { run_id: Uuid },
+    /// A secret binding: which vault item fills a script's bound secret on
+    /// one client's devices.
+    Binding { binding_id: Uuid },
 }
 
 /// A security key's answer over CTAP2.
@@ -165,6 +169,15 @@ pub fn check_script(
             };
         }
     }
+    for slot in &s.bound_secrets {
+        let _ = write!(
+            secrets,
+            "\n  {slot} is filled on each client's devices from that client's signed binding"
+        );
+        if s.secret_items.contains_key(slot) {
+            secrets.push_str(" (or one of the items above, where there's none)");
+        }
+    }
     let summary = format!(
         "Script {} ({}), version {}, {} as {}\nSource SHA-384 {}\n{}\n\n{}\n\nParameter schema:\n{}",
         s.name,
@@ -222,6 +235,35 @@ pub fn check_adhoc(
         s.source_sha384,
         source,
         serde_json::to_string_pretty(&s.parameters)?
+    );
+    Ok((s, summary))
+}
+
+/// Checks a binding's statement against the binding asked for, and says
+/// what it is. The names (from the server) are only reminders: the IDs are
+/// what's signed.
+pub fn check_binding(
+    statement: &[u8],
+    binding_id: Uuid,
+    names: &Json,
+) -> anyhow::Result<(BindingStatement, String)> {
+    let s: BindingStatement = serde_json::from_slice(statement)
+        .context("the server sent something that isn't a binding statement")?;
+    ensure!(
+        s.kind == huxley_agent_proto::task::BINDING_KIND && s.binding_id == binding_id,
+        "the statement is for another binding"
+    );
+    let name = |field: &str| names[field].as_str().unwrap_or("?").to_owned();
+    let summary = format!(
+        "Secret binding {}\nScript {} ({})\nSecret {}\nOn the devices of {} ({})\nFilled from the vault item {} ({})\n\nIt holds for every version of the script that binds this secret, until it's revoked or replaced.",
+        s.binding_id,
+        name("scriptName"),
+        s.script_id,
+        s.slot,
+        name("orgName"),
+        s.client_org_id,
+        name("itemName"),
+        s.item_id,
     );
     Ok((s, summary))
 }
@@ -338,6 +380,46 @@ async fn vault_item_names(
     names
 }
 
+/// What approving an ad-hoc run takes: its approval state (with the
+/// statement where a script's is), a summary to show, and where to post.
+async fn adhoc_target(client: &Client, run_id: Uuid) -> anyhow::Result<(Json, String, String)> {
+    let state = client
+        .get(&format!("/api/v1/agents/adhoc/{run_id}"))
+        .await?;
+    let devices = client
+        .get("/api/v1/agents/devices")
+        .await
+        .unwrap_or(Json::Null);
+    let hostnames: Vec<(Uuid, String)> = devices
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|d| {
+                    Some((
+                        d["id"].as_str()?.parse().ok()?,
+                        d["hostname"].as_str()?.to_owned(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let statement = b64_field(&state["run"]["statement"], "statement")?;
+    let (_, summary) = check_adhoc(
+        &statement,
+        run_id,
+        state["run"]["source"].as_str().unwrap_or_default(),
+        &hostnames,
+    )?;
+    // The approval state's fields, where the script's are.
+    let mut flat = state.clone();
+    flat["statementBytes"] = state["run"]["statement"].clone();
+    Ok((
+        flat,
+        summary,
+        format!("/api/v1/agents/adhoc/{run_id}/approve"),
+    ))
+}
+
 pub async fn run(args: ApproveArgs) -> anyhow::Result<()> {
     let client = Client {
         http: reqwest::Client::builder().build()?,
@@ -370,41 +452,19 @@ pub async fn run(args: ApproveArgs) -> anyhow::Result<()> {
                 format!("/api/v1/agents/approvals/scripts/{script_id}/versions/{version}"),
             )
         }
-        Target::Adhoc { run_id } => {
+        Target::Adhoc { run_id } => adhoc_target(&client, run_id).await?,
+        Target::Binding { binding_id } => {
             let state = client
-                .get(&format!("/api/v1/agents/adhoc/{run_id}"))
+                .get(&format!("/api/v1/agents/bindings/{binding_id}"))
                 .await?;
-            let devices = client
-                .get("/api/v1/agents/devices")
-                .await
-                .unwrap_or(Json::Null);
-            let hostnames: Vec<(Uuid, String)> = devices
-                .as_array()
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|d| {
-                            Some((
-                                d["id"].as_str()?.parse().ok()?,
-                                d["hostname"].as_str()?.to_owned(),
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let statement = b64_field(&state["run"]["statement"], "statement")?;
-            let (_, summary) = check_adhoc(
-                &statement,
-                run_id,
-                state["run"]["source"].as_str().unwrap_or_default(),
-                &hostnames,
-            )?;
-            // The approval state's fields, where the script's are.
+            let statement = b64_field(&state["binding"]["statementBytes"], "statement")?;
+            let (_, summary) = check_binding(&statement, binding_id, &state["binding"])?;
             let mut flat = state.clone();
-            flat["statementBytes"] = state["run"]["statement"].clone();
+            flat["statementBytes"] = state["binding"]["statementBytes"].clone();
             (
                 flat,
                 summary,
-                format!("/api/v1/agents/adhoc/{run_id}/approve"),
+                format!("/api/v1/agents/bindings/{binding_id}/approve"),
             )
         }
     };
@@ -431,6 +491,8 @@ pub async fn run(args: ApproveArgs) -> anyhow::Result<()> {
     let done = client.post(&path, &json!({ "approval": approval })).await?;
     if done["run"]["status"] == "dispatched" {
         println!("Approved. That completed the approvals: it's on its way to the devices.");
+    } else if done["status"] == "active" {
+        println!("Approved. That completed the approvals: runs use this binding from now on.");
     } else {
         println!("Approved.");
     }
@@ -666,6 +728,31 @@ mod tests {
         assert!(summary.contains("api_key may only be filled from:"));
         assert!(summary.contains(&format!("Acme API · Acme ({known})")));
         assert!(summary.contains(&format!("vault item {unknown}")));
+        // A bound slot says it's filled per client.
+        restricted.bound_secrets = vec!["api_key".into()];
+        let bytes = serde_json::to_vec(&restricted).unwrap();
+        let (_, summary) = check_script(&bytes, script_id, 2, source, &schema, &names).unwrap();
+        assert!(summary.contains("api_key is filled on each client's devices"));
+
+        // A binding, with the server's names as reminders.
+        let binding = BindingStatement {
+            kind: "secret-binding".into(),
+            v: 1,
+            provider_org_id: Uuid::now_v7(),
+            binding_id: Uuid::now_v7(),
+            script_id,
+            slot: "api_key".into(),
+            client_org_id: Uuid::now_v7(),
+            item_id: known,
+            issued_at: 0,
+        };
+        let bytes = serde_json::to_vec(&binding).unwrap();
+        let names = json!({ "scriptName": "Drives", "orgName": "Acme", "itemName": "Acme API" });
+        let (_, summary) = check_binding(&bytes, binding.binding_id, &names).unwrap();
+        assert!(summary.contains("Secret api_key") && summary.contains("Acme API"));
+        assert!(summary.contains(&known.to_string()));
+        assert!(check_binding(&bytes, Uuid::now_v7(), &names).is_err());
+        assert!(check_binding(br#"{"kind":"script"}"#, binding.binding_id, &names).is_err());
 
         let device = Uuid::now_v7();
         let run_id = Uuid::now_v7();
