@@ -15001,7 +15001,9 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes a ticket's fields; send back the `version` you read. `null`
-		 *     clears queue, requester or assignee; leaving a field out keeps it.
+		 *     clears queue, requester, assignee or project; leaving a field out keeps
+		 *     it. Relating it to a project (one of its organization's), or
+		 *     unrelating it, also takes `project:read` there.
 		 */
 		patch: operations['update_ticket'];
 		trace?: never;
@@ -26170,6 +26172,11 @@ export interface components {
 			orgId: string;
 			/** @description `p1` to `p4`, instead of the priority matrix. */
 			priority?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The project it's about: one of the organization's projects.
+			 */
+			projectId?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			/**
@@ -33052,6 +33059,12 @@ export interface components {
 			priority: string;
 			/** @description Chosen by someone rather than following the matrix. */
 			priorityOverridden: boolean;
+			/**
+			 * Format: uuid
+			 * @description The project it's about (sc-245): one of its client's projects. Not
+			 *     set on a project's own tasks.
+			 */
+			projectId?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			queueName?: string | null;
@@ -33144,6 +33157,12 @@ export interface components {
 			impact?: number | null;
 			/** @description `p1` to `p4`, or `auto` to follow the priority matrix again. */
 			priority?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The project it's about: one of the ticket's organization's
+			 *     projects; `null` unrelates it.
+			 */
+			projectId?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			/** Format: uuid */
@@ -63914,6 +63933,8 @@ export interface operations {
 				priority?: string | null;
 				/** @description `requested`: only tickets with a pending escalation request. */
 				escalation?: string | null;
+				/** @description Only tickets related to this project (not its tasks). */
+				projectId?: string | null;
 				/** @description 1 to 200 (default 50). */
 				limit?: number | null;
 				offset?: number | null;
