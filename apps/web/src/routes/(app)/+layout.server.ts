@@ -22,12 +22,17 @@ export const load: LayoutServerLoad = async (event) => {
 		error(503, 'The Huxley API is unavailable. Try again shortly.');
 	}
 	// A new instance's first owner sets it up (ADR-119), starting with a
-	// passkey; anyone else needing a passkey (ADR-124) adds one from their
-	// profile, as the API refuses everything else until they do.
+	// passkey; anyone else needing a passkey (ADR-124) gets the passkey setup
+	// wizard, outside the app, as the API refuses everything else until they
+	// have one. It returns them here afterwards.
 	if (result.data.setupRequired) {
 		redirect(303, '/setup');
 	} else if (result.data.mfaSetupRequired) {
-		if (event.url.pathname !== '/profile') redirect(303, '/profile');
+		const next = event.url.pathname + event.url.search;
+		redirect(
+			303,
+			next === '/' ? '/passkey-setup' : `/passkey-setup?next=${encodeURIComponent(next)}`
+		);
 	}
 	event.depends('app:notifications');
 	const unread = await api(event)

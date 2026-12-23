@@ -129,20 +129,6 @@
 		</form>
 	</div>
 
-	{#if data.user.mfaSetupRequired}
-		<div
-			role="alert"
-			class="rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-fg"
-			data-testid="mfa-required"
-		>
-			<p class="font-medium">Add a passkey to continue</p>
-			<p class="mt-1 text-fg-muted">
-				Huxley asks for a passkey every time you sign in with your password: your fingerprint, face,
-				device PIN or a security key. Add one below to continue.
-			</p>
-		</div>
-	{/if}
-
 	{#if data.user.activeModules.includes('workforce')}
 		<Card
 			title="Skills and Certifications"
@@ -326,14 +312,20 @@
 					<Field label="Name" for="passkeyName">
 						<Input id="passkeyName" name="name" bind:value={passkeyName} maxlength={100} required />
 					</Field>
-					<Field label="Password" for="passkeyPassword">
+					<Field
+						label="Password"
+						for="passkeyPassword"
+						hint={data.user.passwordSession
+							? undefined
+							: 'Not needed within 15 minutes of signing in with single sign-on.'}
+					>
 						<Input
 							id="passkeyPassword"
 							name="password"
 							type="password"
 							autocomplete="current-password"
 							bind:value={passkeyPassword}
-							required
+							required={data.user.passwordSession}
 						/>
 					</Field>
 					<Button type="submit" variant="primary" disabled={addingPasskey}>
@@ -387,15 +379,13 @@
 		</Card>
 	{/if}
 
-	{#if !data.user.mfaSetupRequired}
-		<TokensCard
-			tokens={data.tokens}
-			permissions={data.permissions}
-			created={tokenForm.created ?? null}
-			error={tokenForm.error ?? null}
-			description="Personal access tokens act as you from scripts and tools, limited to what you choose. Each expires within a year."
-		/>
-	{/if}
+	<TokensCard
+		tokens={data.tokens}
+		permissions={data.permissions}
+		created={tokenForm.created ?? null}
+		error={tokenForm.error ?? null}
+		description="Personal access tokens act as you from scripts and tools, limited to what you choose. Each expires within a year."
+	/>
 
 	<Card
 		title="Connected Apps"

@@ -16,8 +16,11 @@ const DOMAIN = 'sso.example.com';
 
 const b64url = (data: Buffer | string) => Buffer.from(data).toString('base64url');
 
-/** A minimal OIDC provider that approves everyone as `user`. */
-function startMockIdp(user: { sub: string; email: string; groups: string[] }) {
+/**
+ * A minimal OIDC provider that approves everyone as `user`, reporting a
+ * multi-factor sign-in unless `mfa` is false.
+ */
+function startMockIdp(user: { sub: string; email: string; groups: string[] }, mfa = true) {
 	const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 	const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'e2e', alg: 'RS256', use: 'sig' };
 	const codes = new Map<string, { nonce: string; challenge: string }>();
@@ -81,7 +84,7 @@ function startMockIdp(user: { sub: string; email: string; groups: string[] }) {
 						email_verified: true,
 						name: 'Sam Sso',
 						groups: user.groups,
-						amr: ['pwd', 'mfa'],
+						amr: mfa ? ['pwd', 'mfa'] : ['pwd'],
 						nonce: pending.nonce,
 						iat: now,
 						exp: now + 300
@@ -168,6 +171,93 @@ test.describe('single sign-on', () => {
 			await expect(page.getByText(email)).toBeVisible();
 		} finally {
 			await api.delete(`/api/v1/security/sso/providers/${provider.id}`);
+			await api.dispose();
+			idp.close();
+		}
+	});
+
+	test('a sign-in the MFA policy covers opens the passkey setup wizard, with no password', async ({
+		page
+	}) => {
+		const suffix = Date.now().toString(36);
+		const email = `pat-${suffix}@${DOMAIN}`;
+		// The provider doesn't report MFA, and the user's role requires it.
+		const idp = await startMockIdp({ sub: `pat-${suffix}`, email, groups: ['huxley-mfa'] }, false);
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		expect((await signInApi(api, ownerEmail, ownerPassword)).ok()).toBe(true);
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const role = (await (
+			await api.post('/api/v1/roles', {
+				data: { name: `MFA ${suffix}`, description: 'sso e2e', permissions: ['org:read'] }
+			})
+		).json()) as { id: string };
+		const required = await api.put(`/api/v1/security/mfa-policy/roles/${role.id}`, {
+			data: { required: true }
+		});
+		expect(required.status()).toBe(204);
+		const created = await api.post('/api/v1/security/sso/providers', {
+			data: {
+				key: `mfa-${suffix}`,
+				name: `Mfa ${suffix}`,
+				preset: 'generic',
+				issuerUrl: idp.issuer,
+				clientId: CLIENT_ID,
+				clientSecret: CLIENT_SECRET,
+				allowedDomains: [DOMAIN],
+				jitProvisioning: true,
+				roleClaim: 'groups'
+			}
+		});
+		expect(created.status()).toBe(201);
+		const provider = (await created.json()) as { id: string };
+		const mapped = await api.put(`/api/v1/security/sso/providers/${provider.id}/role-mappings`, {
+			data: [
+				{
+					claimValue: 'huxley-mfa',
+					roleId: role.id,
+					orgId: orgs.find((o) => o.parentId === null)!.id,
+					inherit: true
+				}
+			]
+		});
+		expect(mapped.status()).toBe(204);
+
+		try {
+			const cdp = await page.context().newCDPSession(page);
+			await cdp.send('WebAuthn.enable');
+			await cdp.send('WebAuthn.addVirtualAuthenticator', {
+				options: {
+					protocol: 'ctap2',
+					transport: 'internal',
+					hasResidentKey: true,
+					hasUserVerification: true,
+					isUserVerified: true,
+					automaticPresenceSimulation: true
+				}
+			});
+			await page.goto('/login');
+			await page.getByRole('link', { name: `Sign in with Mfa ${suffix}` }).click();
+			await expect(page).toHaveURL(/\/passkey-setup$/);
+			await expect(page.getByText('your single sign-on didn’t provide one')).toBeVisible();
+			await page.getByRole('button', { name: 'Get Started' }).click();
+			// The sign-in a moment ago stands in for a password.
+			await expect(page.locator('#passkeyName')).toBeVisible();
+			await expect(page.locator('#passkeyPassword')).toHaveCount(0);
+			await page.getByRole('button', { name: 'Create Passkey' }).click();
+			await expect(page.getByRole('heading', { name: 'Your Passkey Is Ready' })).toBeVisible();
+			await page.getByRole('link', { name: /^Continue to / }).click();
+			await expect(page.getByRole('button', { name: /^Your account/ })).toBeVisible();
+		} finally {
+			await api.delete(`/api/v1/security/sso/providers/${provider.id}`);
+			await api.put(`/api/v1/security/mfa-policy/roles/${role.id}`, {
+				data: { required: false }
+			});
 			await api.dispose();
 			idp.close();
 		}

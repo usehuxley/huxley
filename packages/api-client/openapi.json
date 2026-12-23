@@ -10672,7 +10672,7 @@
 		"/api/v1/auth/passkeys/options": {
 			"post": {
 				"tags": ["auth"],
-				"summary": "Starts adding a passkey (re-checks the password).",
+				"summary": "Starts adding a passkey (re-checks the password). A single sign-on\nsession less than 15 minutes old may send an empty password instead: the\nidentity provider's sign-in stands in for it.",
 				"operationId": "begin_registration",
 				"requestBody": {
 					"content": {
@@ -10695,7 +10695,7 @@
 						}
 					},
 					"422": {
-						"description": "Wrong password",
+						"description": "Wrong password, or a single sign-on that's too old to skip it",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -66605,6 +66605,7 @@
 							"isOwner",
 							"activeModules",
 							"mfaSetupRequired",
+							"passwordSession",
 							"setupRequired"
 						],
 						"properties": {
@@ -66629,6 +66630,10 @@
 							"mfaSetupRequired": {
 								"type": "boolean",
 								"description": "Policy requires a second factor and the user has none. Until they add\none, every API call except profile and MFA setup returns\n`403 mfa-setup-required`."
+							},
+							"passwordSession": {
+								"type": "boolean",
+								"description": "This session began with a password, rather than single sign-on or a\npasskey alone. Adding a passkey re-checks the password then; after a\nrecent single sign-on it needn't."
 							},
 							"setupRequired": {
 								"type": "boolean",

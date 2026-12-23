@@ -4345,7 +4345,11 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Starts adding a passkey (re-checks the password). */
+		/**
+		 * Starts adding a passkey (re-checks the password). A single sign-on
+		 *     session less than 15 minutes old may send an empty password instead: the
+		 *     identity provider's sign-in stands in for it.
+		 */
 		post: operations['begin_registration'];
 		delete?: never;
 		options?: never;
@@ -25580,6 +25584,12 @@ export interface components {
 			 */
 			mfaSetupRequired: boolean;
 			/**
+			 * @description This session began with a password, rather than single sign-on or a
+			 *     passkey alone. Adding a passkey re-checks the password then; after a
+			 *     recent single sign-on it needn't.
+			 */
+			passwordSession: boolean;
+			/**
 			 * @description First-run setup isn't complete and this user (a root owner) is the
 			 *     one to do it: the app takes them to the setup wizard (ADR-119).
 			 */
@@ -42170,7 +42180,7 @@ export interface operations {
 					'application/json': components['schemas']['CeremonyView'];
 				};
 			};
-			/** @description Wrong password */
+			/** @description Wrong password, or a single sign-on that's too old to skip it */
 			422: {
 				headers: {
 					[name: string]: unknown;

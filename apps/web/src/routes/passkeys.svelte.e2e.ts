@@ -1,4 +1,4 @@
-import { expect, request, test, type Page } from '@playwright/test';
+import { expect, request, test, type CDPSession, type Page } from '@playwright/test';
 import { signInApi } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner, HUXLEY_API_URL, and
@@ -27,10 +27,12 @@ async function createUser(): Promise<string> {
 }
 
 /** Gives the page a device with a fingerprint reader that always matches. */
+const authenticators = new WeakMap<Page, { cdp: CDPSession; authenticatorId: string }>();
+
 async function addVirtualAuthenticator(page: Page) {
 	const cdp = await page.context().newCDPSession(page);
 	await cdp.send('WebAuthn.enable');
-	await cdp.send('WebAuthn.addVirtualAuthenticator', {
+	const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
 		options: {
 			protocol: 'ctap2',
 			transport: 'internal',
@@ -40,6 +42,13 @@ async function addVirtualAuthenticator(page: Page) {
 			automaticPresenceSimulation: true
 		}
 	});
+	authenticators.set(page, { cdp, authenticatorId });
+}
+
+/** Whether the virtual authenticator's fingerprint check passes. */
+async function setUserVerified(page: Page, isUserVerified: boolean) {
+	const { cdp, authenticatorId } = authenticators.get(page)!;
+	await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified });
 }
 
 async function signOut(page: Page) {
@@ -54,32 +63,70 @@ test.describe('passkeys', () => {
 		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL with a running API'
 	);
 
-	test('a password sign-in needs a passkey: add one, use it, then sign in with it alone', async ({
+	test('a password sign-in needs a passkey: the setup wizard adds one, then it signs in alone', async ({
 		page
 	}) => {
 		const email = await createUser();
 		await addVirtualAuthenticator(page);
 
-		// Without a passkey, the password leads straight to adding one.
-		await page.goto('/login');
+		// Without a passkey, the password leads to the passkey setup wizard,
+		// outside the app: no other page, and no app shell.
+		await page.goto('/login?next=%2Ftickets');
 		await page.getByLabel('Email').fill(email);
 		await page.getByLabel('Password').fill(PASSWORD);
 		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-		await expect(page).toHaveURL(/\/profile$/);
-		await expect(page.getByTestId('mfa-required')).toContainText('Add a passkey to continue');
-		await expect(page.getByText('Authenticator app')).toHaveCount(0);
+		await expect(page).toHaveURL(/\/passkey-setup\?next=%2Ftickets$/);
+		const wizard = page.getByTestId('passkey-setup');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set Up Your Passkey');
+		await expect(wizard.getByRole('heading', { name: 'Welcome, Pat Passkey' })).toBeVisible();
+		await expect(page.getByRole('navigation')).toHaveCount(0);
+		await expect(page.getByRole('button', { name: /^Your account/ })).toHaveCount(0);
+		for (const path of ['/', '/profile', '/settings', '/assistant', '/my-work?view=all']) {
+			await page.goto(path);
+			await expect(page).toHaveURL(/\/passkey-setup(\?next=.*)?$/);
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set Up Your Passkey');
+		}
+		// The API itself refuses this session everything else, too.
+		const session = (await page.context().cookies()).find((c) => c.name === 'hx_session');
+		const blocked = await page.request.get(`${apiUrl}/api/v1/orgs`, {
+			headers: { 'x-requested-with': 'huxley', cookie: `hx_session=${session?.value}` }
+		});
+		expect(blocked.status()).toBe(403);
+		expect(((await blocked.json()) as { type: string }).type).toMatch(/mfa-setup-required$/);
 		await page.goto('/tickets');
-		await expect(page).toHaveURL(/\/profile$/);
+		await expect(page).toHaveURL(/\/passkey-setup\?next=%2Ftickets$/);
+
+		await page.getByRole('button', { name: 'Get Started' }).click();
+		await expect(page.locator('#passkeyName')).toHaveValue(/^Chrome on /);
+		await page.locator('#passkeyName').fill('Test laptop');
+
+		// A wrong password stays on the form, by its field.
+		await page.locator('#passkeyPassword').fill('not the password');
+		await page.getByRole('button', { name: 'Create Passkey' }).click();
+		await expect(wizard.getByText('The password is incorrect.')).toBeVisible();
+
+		// A prompt that fails (here: the fingerprint doesn't match) can be retried.
+		await setUserVerified(page, false);
+		await page.locator('#passkeyPassword').fill(PASSWORD);
+		await page.getByRole('button', { name: 'Create Passkey' }).click();
+		await expect(wizard.getByRole('alert')).toContainText('The Passkey Wasn’t Created');
+		await setUserVerified(page, true);
+		await page.getByRole('button', { name: 'Try Again' }).click();
 
 		// It's the first passkey, so recovery codes come with it.
-		await page.locator('#passkeyName').fill('Test laptop');
-		await page.locator('#passkeyPassword').fill(PASSWORD);
-		await page.getByRole('button', { name: 'Add a Passkey' }).click();
-		await expect(page.getByText('Save your recovery codes')).toBeVisible();
+		await expect(wizard.getByRole('heading', { name: 'Your Passkey Is Ready' })).toBeVisible();
+		await expect(page.getByTestId('recovery-codes')).toContainText('Save your recovery codes');
+		const recoveryCode = (await page.locator('ul.font-mono li').first().innerText()).trim();
+		await page.getByRole('link', { name: /^Continue to / }).click();
+		await expect(page).toHaveURL(/\/tickets$/);
+		await expect(page.getByRole('button', { name: /^Your account/ })).toBeVisible();
+
+		// Done: the wizard sends you on, and the passkey is on your profile.
+		await page.goto('/passkey-setup');
+		await expect(page).not.toHaveURL(/passkey-setup/);
+		await page.goto('/profile');
 		await expect(page.getByText('Test laptop')).toBeVisible();
 		await expect(page.getByText('10 recovery codes left')).toBeVisible();
-		const recoveryCode = (await page.locator('ul.font-mono li').first().innerText()).trim();
-		await expect(page.getByTestId('mfa-required')).toHaveCount(0);
 
 		// The only passkey can't be removed.
 		await page.getByRole('button', { name: 'Remove Test laptop' }).click();
@@ -119,5 +166,18 @@ test.describe('passkeys', () => {
 		await page.getByRole('button', { name: 'Sign in with a Passkey' }).click();
 		await expect(page).toHaveURL(/\/profile$/);
 		await expect(page.getByText(/Last used (?!—)/)).toBeVisible();
+	});
+
+	test('the passkey setup wizard can be left by signing out', async ({ page }) => {
+		const email = await createUser();
+		await page.goto('/login');
+		await page.getByLabel('Email').fill(email);
+		await page.getByLabel('Password').fill(PASSWORD);
+		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+		await expect(page).toHaveURL(/\/passkey-setup$/);
+		await page.getByRole('button', { name: 'Sign Out' }).click();
+		await expect(page).toHaveURL(/\/login$/);
+		await page.goto('/passkey-setup');
+		await expect(page).toHaveURL(/\/login\?next=%2F$/);
 	});
 });

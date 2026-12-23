@@ -19,15 +19,18 @@ Your administrator creates your account and tells you which way to sign in. Open
 If you sign in with a password, Huxley requires a passkey as well. There's no way to turn this off.
 
 1. Sign in with the email and password your administrator gave you.
-2. Huxley takes you to your profile with the message **Add a passkey to continue**. Nothing else works until you've added one.
-3. Under **Passkeys**, give the passkey a **Name** (for example "Work laptop"), type your **Password** and click **Add a Passkey**. Follow your browser's prompt.
+2. Huxley opens **Set Up Your Passkey**, a short wizard on its own page. Nothing else in Huxley opens until you finish it, but you can **Sign Out**.
+3. Click **Get Started**, give the passkey a name (Huxley suggests one, such as "Chrome on Windows"), type your **Password** and click **Create Passkey**. Follow your browser's prompt.
 4. Huxley shows ten **recovery codes**. Save them somewhere safe, such as a password manager. Each one signs you in once if you lose your passkey.
+5. Click **Continue to Huxley**. You land on the page you were going to.
+
+If the prompt is closed, times out or your device can't make a passkey, the wizard says so: click **Try Again**, or use a security key or your phone instead. A device needs a fingerprint reader, face unlock or a PIN set up to hold a passkey.
 
 ::: tip
-Add a second passkey, for example on your phone or a security key, so losing one device doesn't lock you out.
+Add a second passkey from your profile, for example on your phone or a security key, so losing one device doesn't lock you out.
 :::
 
-If you sign in with single sign-on, your administrator may still require a passkey in Huxley. If so, Huxley asks you to add one in the same way.
+If you sign in with single sign-on, your administrator may still require a passkey in Huxley. If so, the same wizard opens after you sign in. It doesn't ask for a password: your single sign-on in the last 15 minutes confirms it's you. If it's been longer, sign out and in again.
 
 ### If you can't sign in
 
