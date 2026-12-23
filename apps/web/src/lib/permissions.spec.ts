@@ -23,6 +23,13 @@ describe('visibleSections', () => {
 			visibleSections(['servicedesk:configure'], ['crm', 'servicedesk']).map((s) => s.key)
 		).toEqual(['queues', 'tiers', 'sla', 'triage', 'work-types', 'responses', 'mailboxes']);
 	});
+
+	it('shows a section needing several modules only while all are on', () => {
+		const keys = (modules: string[]) =>
+			visibleSections(['workforce:manage'], modules).map((s) => s.key);
+		expect(keys(['workforce'])).toEqual(['calendars']);
+		expect(keys(['workforce', 'servicedesk'])).toEqual(['ticket-type-requirements', 'calendars']);
+	});
 });
 
 describe('settingsMenu', () => {
@@ -43,7 +50,7 @@ describe('settingsMenu', () => {
 
 	it('puts every section in a group', () => {
 		const all = SETTINGS_SECTIONS.map((s) => s.permission);
-		const modules = SETTINGS_SECTIONS.flatMap((s) => ('module' in s ? [s.module] : []));
+		const modules = SETTINGS_SECTIONS.flatMap((s) => ('module' in s ? [s.module].flat() : []));
 		const listed = settingsMenu(all, modules).flatMap((g) => g.items);
 		expect(listed).toHaveLength(SETTINGS_SECTIONS.length);
 	});
