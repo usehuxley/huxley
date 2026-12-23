@@ -1051,16 +1051,113 @@ pub struct Heartbeat {
     pub suites: Vec<String>,
     pub hostname: String,
     pub os_version: String,
+    /// Set when the device is a relay (ADR-138).
+    pub relay: Option<RelayReport>,
+    /// The relay the device says it connected through (its device ID, as
+    /// the relay named itself). Unparseable: treated as none.
+    pub via_relay: String,
+}
+
+/// What a relay reports about itself in its heartbeat.
+#[derive(Debug, Clone, Default)]
+pub struct RelayReport {
+    pub listen: String,
+    pub max_connections: u32,
+    pub max_per_source: u32,
+    pub idle_timeout_secs: u32,
+    pub active_connections: u32,
+    pub accepted_connections: u64,
+    pub refused_connections: u64,
+}
+
+fn int(v: u32) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
+}
+
+fn bigint(v: u64) -> i64 {
+    i64::try_from(v).unwrap_or(i64::MAX)
+}
+
+/// Records a relay's report, adding it the first time (enabled, and
+/// announced as `agent.relay_added`). Returns whether it may relay.
+async fn record_relay(
+    conn: &mut PgConnection,
+    device: &DeviceIdentity,
+    hostname: Option<&str>,
+    r: &RelayReport,
+) -> RegistryResult<bool> {
+    let listen = short("relay listen", &r.listen, 255)?
+        .ok_or_else(|| RegistryError::Invalid("relay listen is empty".into()))?;
+    let existing: Option<bool> =
+        sqlx::query_scalar("SELECT enabled FROM agent_relays WHERE device_id = $1")
+            .bind(device.id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let numbers = (
+        int(r.max_connections),
+        int(r.max_per_source),
+        int(r.idle_timeout_secs),
+        int(r.active_connections),
+        bigint(r.accepted_connections),
+        bigint(r.refused_connections),
+    );
+    if let Some(enabled) = existing {
+        sqlx::query(
+            "UPDATE agent_relays SET listen = $2, max_connections = $3, max_per_source = $4, \
+                    idle_timeout_secs = $5, active_connections = $6, accepted_connections = $7, \
+                    refused_connections = $8, last_seen_at = now() \
+              WHERE device_id = $1",
+        )
+        .bind(device.id)
+        .bind(&listen)
+        .bind(numbers.0)
+        .bind(numbers.1)
+        .bind(numbers.2)
+        .bind(numbers.3)
+        .bind(numbers.4)
+        .bind(numbers.5)
+        .execute(&mut *conn)
+        .await?;
+        return Ok(enabled);
+    }
+    sqlx::query(
+        "INSERT INTO agent_relays (device_id, org_id, listen, max_connections, max_per_source, \
+                idle_timeout_secs, active_connections, accepted_connections, refused_connections) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (device_id) DO NOTHING",
+    )
+    .bind(device.id)
+    .bind(device.org_id)
+    .bind(&listen)
+    .bind(numbers.0)
+    .bind(numbers.1)
+    .bind(numbers.2)
+    .bind(numbers.3)
+    .bind(numbers.4)
+    .bind(numbers.5)
+    .execute(&mut *conn)
+    .await?;
+    announce(
+        &mut *conn,
+        device.org_id,
+        "agent.relay_added",
+        "agent_device",
+        device.id,
+        json!({ "deviceId": device.id, "hostname": hostname, "listen": listen }),
+    )
+    .await?;
+    Ok(true)
 }
 
 /// Records that the device checked in, and what it reports about itself.
+/// Returns whether the device may relay (false unless it reported a relay).
 pub async fn heartbeat(
     conn: &mut PgConnection,
     device: &DeviceIdentity,
     beat: &Heartbeat,
     ip: Option<IpAddr>,
-) -> RegistryResult<()> {
+) -> RegistryResult<bool> {
     let hostname = short("hostname", &beat.hostname, 255)?;
+    let via_relay = Uuid::parse_str(beat.via_relay.trim()).ok();
     let was_offline: Option<OffsetDateTime> =
         sqlx::query_scalar("SELECT offline_since FROM agent_devices WHERE id = $1")
             .bind(device.id)
@@ -1072,7 +1169,8 @@ pub async fn heartbeat(
                 agent_version = COALESCE($3, agent_version), ceiling = COALESCE($4, ceiling), \
                 suites = CASE WHEN cardinality($5::text[]) > 0 THEN $5 ELSE suites END, \
                 hostname = COALESCE($6, hostname), os_version = COALESCE($7, os_version), \
-                offline_since = NULL \
+                offline_since = NULL, via_relay_id = $8, \
+                via_relay_at = CASE WHEN $8::uuid IS NULL THEN NULL ELSE now() END \
           WHERE id = $1",
     )
     .bind(device.id)
@@ -1080,10 +1178,15 @@ pub async fn heartbeat(
     .bind(short("agent_version", &beat.agent_version, 64)?)
     .bind(ceiling(&beat.ceiling))
     .bind(suites(&beat.suites))
-    .bind(hostname)
+    .bind(&hostname)
     .bind(short("os_version", &beat.os_version, 200)?)
+    .bind(via_relay)
     .execute(&mut *conn)
     .await?;
+    let relay_enabled = match &beat.relay {
+        Some(r) => record_relay(&mut *conn, device, hostname.as_deref(), r).await?,
+        None => false,
+    };
     if let Some(since) = was_offline {
         announce(
             &mut *conn,
@@ -1095,7 +1198,7 @@ pub async fn heartbeat(
         )
         .await?;
     }
-    Ok(())
+    Ok(relay_enabled)
 }
 
 /// How long an active device may go without checking in before it counts

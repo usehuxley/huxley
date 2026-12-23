@@ -73,9 +73,9 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 | A compromised net using the identity key | The key stays in core; net presents the certificate, and core signs only TLS 1.3 client `CertificateVerify` messages (64 spaces, the client context string, a SHA-256 or SHA-384 transcript hash), refusing and logging anything else |
 | A compromised net feeding core a certificate or CA | Core accepts a certificate only if it chains to a CA trusted now, carries this device's identity key, and names this device and an organization; a new CA bundle only if it shares a CA with the current one |
 
-### Agent relay (`[relay]` in the relay device's `agent.toml`, ADR-138)
+### Agent relay
 
-A relay is an enrolled agent whose network process also listens on the LAN and forwards `CONNECT` tunnels to its own configured gateway, without terminating TLS.
+A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its network process also listens on the LAN and forwards `CONNECT` tunnels to its own configured gateway, without terminating TLS.
 
 | Threat | Example | Control |
 |---|---|---|
