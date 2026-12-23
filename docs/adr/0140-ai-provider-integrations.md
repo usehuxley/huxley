@@ -41,7 +41,7 @@ ai:
 | `provider` | Chat | Embeddings | Auth (the connection's secret) | Default base URL | Model list |
 |---|---|---|---|---|---|
 | `anthropic` | yes | no | API key, `x-api-key` header | `https://api.anthropic.com` | `GET /v1/models` |
-| `openai` | yes | yes | API key, `Authorization: Bearer` | `https://api.openai.com/v1` | `GET /models` |
+| `openai` | yes | yes | API key, `Authorization: Bearer` | `https://api.openai.com` | `GET /v1/models` |
 | `azure_openai` | yes | yes | API key, `api-key` header | none (the resource's URL) | the document's `models` (deployment names) |
 | `gemini` | yes | yes | API key, `Authorization: Bearer` | `https://generativelanguage.googleapis.com/v1beta/openai` | `GET /models` |
 | `voyage` | no | yes | API key, `Authorization: Bearer` | `https://api.voyageai.com` | the document's `models` |
