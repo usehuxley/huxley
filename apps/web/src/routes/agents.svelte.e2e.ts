@@ -571,7 +571,7 @@ test.describe('Huxley Agent script secrets', () => {
 			// Listed under Settings too, for the provider and its clients.
 			await page.goto(`/settings/agents/bindings?orgId=${s.provider}`);
 			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-			await expect(page.getByRole('heading', { name: 'Secret Bindings' })).toBeVisible();
+			await expect(page.getByRole('heading', { name: 'Secret Bindings', level: 2 })).toBeVisible();
 			const row = page
 				.getByRole('list', { name: 'Bindings' })
 				.getByRole('listitem')
