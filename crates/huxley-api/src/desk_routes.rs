@@ -160,6 +160,15 @@ pub(crate) async fn allow(
     authed.require_at(state, permission, org_id).await
 }
 
+/// Relating a ticket to a project, or unrelating it (sc-245), also takes
+/// reading projects where the ticket is, with the projects module on there.
+async fn allow_project(state: &AppState, authed: &Authed, org_id: Uuid) -> ApiResult<()> {
+    require_module_at(state, crate::project_routes::MODULE, org_id).await?;
+    authed
+        .require_at(state, permissions::PROJECT_READ, org_id)
+        .await
+}
+
 /// The organization a record belongs to (404 if there's none).
 pub(crate) async fn owner(state: &AppState, table: &str, id: Uuid) -> ApiResult<Uuid> {
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
@@ -384,6 +393,9 @@ pub async fn create_ticket(
     Json(body): Json<NewTicket>,
 ) -> ApiResult<(StatusCode, Json<Ticket>)> {
     allow(&state, &authed, permissions::TICKET_WRITE, body.org_id).await?;
+    if body.project_id.is_some() {
+        allow_project(&state, &authed, body.org_id).await?;
+    }
     let prefix = scoped(&state, &OrgScope::System, async |tx| {
         tickets::prefix_for(tx, body.org_id).await
     })
@@ -475,7 +487,9 @@ pub(crate) async fn report_record(
 }
 
 /// Changes a ticket's fields; send back the `version` you read. `null`
-/// clears queue, requester or assignee; leaving a field out keeps it.
+/// clears queue, requester, assignee or project; leaving a field out keeps
+/// it. Relating it to a project (one of its organization's), or
+/// unrelating it, also takes `project:read` there.
 #[utoipa::path(patch, path = "/api/v1/tickets/{id}", tag = "servicedesk", params(("id" = Uuid, Path)),
     request_body = TicketChanges,
     responses((status = 200, body = Ticket), (status = 409, body = ApiError, content_type = "application/problem+json"),
@@ -487,6 +501,10 @@ pub async fn update_ticket(
     Json(body): Json<TicketChanges>,
 ) -> ApiResult<Json<Ticket>> {
     let scope = ticket_access(&state, &authed, id, permissions::TICKET_WRITE).await?;
+    if body.project_id.is_some() {
+        let org = owner(&state, "sd_tickets", id).await?;
+        allow_project(&state, &authed, org).await?;
+    }
     let ctx = authed.user.ctx.clone();
     Ok(Json(
         scoped(&state, &scope, async |tx| {

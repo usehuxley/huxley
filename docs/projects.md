@@ -68,6 +68,10 @@ Switch between four views:
 
 Under **Tasks**, fill in the **New task** line: its name, **Phase**, **Hours**, **Assignee**, **Starts** and **Due**, then click **Add Task**.
 
+### See related tickets
+
+**Related Tickets** lists the service tickets about this project, with their priority, status and who has them. They aren't tasks: they're support tickets someone related to the project from the ticket's **Project** section (see [Relate a ticket to a project](servicedesk.md#relate-a-ticket-to-a-project)). Time on them doesn't count against the project's budget. You see the list if you can see tickets.
+
 ### Mark a milestone reached
 
 In the **Milestones** card, tick the milestone to mark it **Reached**. **Undo** takes it back. On a project billed **Fixed fee, by milestone**, the same card sets **What each bills when reached**.

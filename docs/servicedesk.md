@@ -105,7 +105,7 @@ The page has three parts:
 
 - **The top bar:** the title, reference, status, priority and the SLA countdown, with the buttons for the whole ticket: **Assign to Me**, **Ask the Assistant**, **Escalate** (or **Request Escalation**), **Merge** and **PDF**. The two buttons at the far right are **Customize Layout** and the button that hides or shows the side panel.
 - **The main column:** the **Description**, then the **Conversation** (every reply, internal note and change, oldest first) with the reply box under it. Other cards, such as **Insight**, **Actions**, **Assets** or **Knowledge**, sit above or below the conversation.
-- **The side panel:** **Status**, **Properties**, **Who Should Take It**, **SLA**, **Details**, **Time**, **Appointments** and **Linked Tickets**.
+- **The side panel:** **Status**, **Properties**, **Who Should Take It**, **SLA**, **Project**, **Details**, **Time**, **Appointments** and **Linked Tickets**.
 
 **Who else is here.** If someone else has the ticket open, a line at the top of the conversation says so, and says when they're writing a reply. Check it before you answer, so two people don't reply to the same requester.
 
@@ -187,6 +187,19 @@ Under **Linked Tickets** in the side panel:
 3. Click **Link**.
 
 The link shows on both tickets, and either side can remove it with the **×**.
+
+### Relate a ticket to a project
+
+When a support ticket comes in about a project that's under way (a printer that stopped working after the office move, say), relate it to the project. Under **Project** in the side panel:
+
+1. Type part of the project's name.
+2. Pick it from the list. Only the client's own projects show, and only those not completed or cancelled.
+
+The project's name links to the project, and the ticket shows under **Related Tickets** on the project's page. Pick another project to change it, or click the **×** to remove it. A ticket is related to one project at most.
+
+You need to be able to change tickets and to see projects at the client, with the Projects module on. Without project access the **Project** section doesn't show. Project tasks don't have it either: they're in their project already.
+
+Workflows can set it too: `project_id` on [`core.ticket.create` and `core.ticket.update`](workflows.md), and `core.ticket.find` finds a project's related tickets. Ticket events carry `projectId`.
 
 ### Merge a duplicate
 
@@ -384,8 +397,8 @@ Several service desk features run as workflows from **built-in packs**: email, d
 
 ### Set up queues
 
-1. Go to **Settings → Service Queues**.
-2. In **New Queue**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
+1. Go to **Settings → Service Queues** and click **New Queue**.
+2. Choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
 3. Choose how new tickets are assigned under **Dispatch** (see [Dispatch](#dispatch)).
 4. Tick its **Members**: the people and teams who work it.
 5. Click **Create Queue**.
@@ -409,8 +422,8 @@ Automatic dispatch needs the built-in **Service desk dispatch** pack. Its *Dispa
 
 ### Set up support tiers
 
-1. Go to **Settings → Support Tiers**.
-2. In **New Tier**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** such as "Tier 2".
+1. Go to **Settings → Support Tiers** and click **New Tier**.
+2. Choose which organization it **Belongs to** (usually your MSP), and give it a **Name** such as "Tier 2".
 3. Choose its **Queue** (where escalated tickets go) and its **Team** (who escalated tickets are assigned to). You can choose one or both. With **No queue**, an escalated ticket keeps its queue; with **No team**, it has no team.
 4. Click **Add Tier**. A new tier goes on top of the others.
 
@@ -612,7 +625,7 @@ Ticket changes emit events that [workflows](workflows.md) can be triggered by:
 - `ticket.insight_requested` (from **Refresh** on the Insight card)
 - `email.received` in a mailbox's organization, for each email kept
 
-Ticket events carry `actorId` (who made the change; none for the system or a requester), and the assignee's `assigneeUserId` and `assigneeTeamId`.
+Ticket events carry `actorId` (who made the change; none for the system or a requester), the assignee's `assigneeUserId` and `assigneeTeamId`, and the `projectId` of the project it's related to (if any).
 
 ### In workflows
 

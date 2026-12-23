@@ -3804,7 +3804,8 @@ export interface TicketFromEmail {
  * ticket type's key, default `incident`), `impact` and `urgency` (1 high …
  * 3 low), `priority` (`p1`…`p4`, instead of the matrix), `queue_id`,
  * `requester_id` (a contact there), `assignee_user_id`,
- * `assignee_team_id` and `source` (default `workflow`). The SLA applies as
+ * `assignee_team_id`, `project_id` (a project of the same organization the
+ * ticket is about) and `source` (default `workflow`). The SLA applies as
  * usual. Output: `{ ticket }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
@@ -3817,6 +3818,7 @@ export interface TicketCreate {
 	impact?: unknown;
 	org_id?: string | null;
 	priority?: unknown;
+	project_id?: unknown;
 	queue_id?: unknown;
 	requester_id?: unknown;
 	source?: unknown;
@@ -3839,8 +3841,8 @@ export interface TicketGet {
  * Tickets to find (`core.ticket.find`) among the run's organization and
  * those below it (or `org_id`'s): by `queue_id`, `assignee` (a person's
  * id, or `none`), `state` (`open`, the default, `resolved`, `closed` or
- * `all`), `search` (title or number) and `priority` (e.g. `p1,p2`), most
- * urgent first, at most
+ * `all`), `search` (title or number), `priority` (e.g. `p1,p2`) and
+ * `project_id` (tickets related to that project), most urgent first, at most
  * `limit` (default 50). Output: `{ tickets, total }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
@@ -3854,6 +3856,10 @@ export interface TicketFind {
 	 * Only these priorities, comma-separated: e.g. `p1,p2`.
 	 */
 	priority?: unknown;
+	/**
+	 * Only tickets related to this project.
+	 */
+	project_id?: unknown;
 	queue_id?: unknown;
 	search?: unknown;
 	state?: unknown;
@@ -3861,8 +3867,8 @@ export interface TicketFind {
 /**
  * Changes to a ticket (`core.ticket.update`): any of `title`,
  * `description`, `impact`, `urgency`, `priority` (or `auto`), and
- * `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`
- * (`null` clears); then `status` (a status's key), with `resolution` where
+ * `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,
+ * `project_id` (`null` clears); then `status` (a status's key), with `resolution` where
  * the status needs one. Applied to the ticket as it is now. Output:
  * `{ ticket }`.
  *
@@ -3875,6 +3881,7 @@ export interface TicketUpdate {
 	description?: unknown;
 	impact?: unknown;
 	priority?: unknown;
+	project_id?: unknown;
 	queue_id?: unknown;
 	requester_id?: unknown;
 	resolution?: unknown;

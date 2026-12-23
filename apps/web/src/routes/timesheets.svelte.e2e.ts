@@ -126,4 +126,23 @@ test.describe('timesheets', () => {
 			tech.getByText('Approved: its time is locked. Your lead can reopen it.')
 		).toBeVisible();
 	});
+
+	test('period settings are in Settings and the payroll export is under Business', async ({
+		browser
+	}) => {
+		const owner = await signIn(browser, ownerEmail!, ownerPassword!);
+		await openFromMenu(owner, 'Timesheets');
+		await owner.getByRole('link', { name: 'Settings → Timesheets' }).click();
+		await expect(owner).toHaveURL(/\/settings\/timesheets$/);
+		// Saved as they are: other tests share the periods.
+		await expect(owner.getByLabel('Periods')).toBeVisible();
+		await owner.getByRole('button', { name: 'Save' }).click();
+		await expect(owner.getByText('Timesheet settings saved.')).toBeVisible();
+
+		await openFromMenu(owner, 'Payroll Export');
+		await expect(owner).toHaveURL(/\/billing\/payroll$/);
+		const download = owner.waitForEvent('download');
+		await owner.getByRole('link', { name: 'Download CSV' }).click();
+		expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+	});
 });

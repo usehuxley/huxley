@@ -92,6 +92,9 @@ pub struct Ticket {
     /// its queue is mapped to (none if neither).
     pub tier_id: Option<Uuid>,
     pub tier_name: Option<String>,
+    /// The project it's about (sc-245): one of its client's projects. Not
+    /// set on a project's own tasks.
+    pub project_id: Option<Uuid>,
 }
 
 pub(crate) const SELECT: &str = "SELECT t.id, t.number_prefix || '-' || t.number AS reference, t.number, t.org_id, \
@@ -106,7 +109,7 @@ pub(crate) const SELECT: &str = "SELECT t.id, t.number_prefix || '-' || t.number
     coalesce(sla.resolution_clock_at IS NULL AND sla.resolution_met IS NULL \
              AND sla.targets -> t.priority ->> 'resolution' IS NOT NULL, false) AS sla_paused, \
     t.merged_into_id, mi.number_prefix || '-' || mi.number AS merged_into_reference, \
-    tier.id AS tier_id, tier.name AS tier_name \
+    tier.id AS tier_id, tier.name AS tier_name, t.project_id \
     FROM sd_tickets t \
     JOIN organizations o ON o.id = t.org_id \
     JOIN sd_ticket_types ty ON ty.id = t.type_id \
@@ -162,6 +165,9 @@ pub struct NewTicket {
     /// Where it came from (default `web`).
     #[serde(default)]
     pub source: Option<String>,
+    /// The project it's about: one of the organization's projects.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
@@ -193,6 +199,11 @@ pub struct TicketChanges {
     #[serde(default, deserialize_with = "some")]
     #[schema(value_type = Option<Uuid>, nullable)]
     pub assignee_team_id: Option<Option<Uuid>>,
+    /// The project it's about: one of the ticket's organization's
+    /// projects; `null` unrelates it.
+    #[serde(default, deserialize_with = "some")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    pub project_id: Option<Option<Uuid>>,
 }
 
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> DeskResult<Ticket> {
@@ -219,6 +230,8 @@ pub struct TicketFilter {
     pub priority: Option<String>,
     /// `requested`: only tickets with a pending escalation request.
     pub escalation: Option<String>,
+    /// Only tickets related to this project (not its tasks).
+    pub project_id: Option<Uuid>,
     /// 1 to 200 (default 50).
     pub limit: Option<i64>,
     pub offset: Option<i64>,
@@ -297,6 +310,7 @@ pub async fn list(conn: &mut PgConnection, filter: &TicketFilter) -> DeskResult<
         pattern,
         number,
         priorities,
+        project: filter.project_id,
     };
     // Only the filters given, so every combination gets a plan of its own:
     // `($n IS NULL OR …)` filters left prepared statements' generic plans
@@ -346,6 +360,7 @@ struct Conditions {
     pattern: Option<String>,
     number: Option<i64>,
     priorities: Option<Vec<String>>,
+    project: Option<Uuid>,
 }
 
 impl Conditions {
@@ -363,6 +378,9 @@ impl Conditions {
         }
         if let Some(queue) = self.queue {
             q.push(" AND t.queue_id = ").push_bind(queue);
+        }
+        if let Some(project) = self.project {
+            q.push(" AND t.project_id = ").push_bind(project);
         }
         if self.unassigned {
             q.push(" AND t.assignee_user_id IS NULL AND t.assignee_team_id IS NULL");
@@ -472,6 +490,52 @@ async fn check_refs(
     Ok(())
 }
 
+/// Checks a project a ticket of `org_id` may be related to (sc-245): one of
+/// the organization's own projects, as the caller sees them. A project's
+/// tasks are in their project already.
+async fn check_project(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    type_key: &str,
+    project: Option<Uuid>,
+) -> DeskResult<()> {
+    let Some(project) = project else {
+        return Ok(());
+    };
+    if type_key == "project_task" {
+        return Err(DeskError::invalid(
+            "projectId",
+            "a project task belongs to its project already",
+        ));
+    }
+    let ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM prj_projects WHERE id = $1 AND org_id = $2)",
+    )
+    .bind(project)
+    .bind(org_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !ok {
+        return Err(DeskError::invalid(
+            "projectId",
+            "a project of the ticket's organization",
+        ));
+    }
+    Ok(())
+}
+
+/// A project's name, for the activity and audit log.
+async fn project_name(conn: &mut PgConnection, project: Option<Uuid>) -> DeskResult<Json> {
+    let Some(project) = project else {
+        return Ok(Json::Null);
+    };
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM prj_projects WHERE id = $1")
+        .bind(project)
+        .fetch_optional(&mut *conn)
+        .await?;
+    Ok(json!(name))
+}
+
 /// Records a change: the ticket's activity, the audit log, and an event.
 pub(crate) async fn record(
     conn: &mut PgConnection,
@@ -527,6 +591,7 @@ pub(crate) async fn record(
                 "queueId": ticket.queue_id,
                 "assigneeUserId": ticket.assignee_user_id,
                 "assigneeTeamId": ticket.assignee_team_id,
+                "projectId": ticket.project_id,
                 // Who made the change (none: the system or a requester).
                 "actorId": ctx.actor.id(),
                 "change": details,
@@ -550,8 +615,8 @@ pub async fn create(
         .ok_or_else(|| DeskError::invalid("title", "a ticket needs a title"))?;
     let description =
         text("description", input.description.as_deref(), 100_000)?.unwrap_or_default();
-    let (type_id, _) =
-        config::type_by_key(conn, input.r#type.as_deref().unwrap_or("incident")).await?;
+    let type_key = input.r#type.as_deref().unwrap_or("incident");
+    let (type_id, _) = config::type_by_key(conn, type_key).await?;
     let status: Uuid = sqlx::query_scalar(
         "SELECT id FROM sd_statuses WHERE type_id = $1 AND category = 'new' ORDER BY position LIMIT 1",
     )
@@ -578,12 +643,13 @@ pub async fn create(
         input.assignee_team_id,
     )
     .await?;
+    check_project(conn, input.org_id, type_key, input.project_id).await?;
     let id = huxley_core::new_id();
     sqlx::query(
         "INSERT INTO sd_tickets (id, org_id, number_prefix, type_id, status_id, title, description, impact, \
                                  urgency, priority, priority_overridden, queue_id, requester_id, \
-                                 assignee_user_id, assignee_team_id, source, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                                 assignee_user_id, assignee_team_id, source, created_by, project_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(id)
     .bind(input.org_id)
@@ -602,20 +668,19 @@ pub async fn create(
     .bind(input.assignee_team_id)
     .bind(source)
     .bind(ctx.actor.id())
+    .bind(input.project_id)
     .execute(&mut *conn)
     .await?;
     if let Some(plan) = sla {
         crate::sla::start(conn, id, input.org_id, plan).await?;
     }
     let ticket = get(conn, id).await?;
-    record(
-        conn,
-        ctx,
-        &ticket,
-        "created",
-        json!({ "title": ticket.title, "source": source }),
-    )
-    .await?;
+    let mut details = json!({ "title": ticket.title, "source": source });
+    if ticket.project_id.is_some() {
+        details["project"] =
+            json!({ "from": null, "to": project_name(conn, ticket.project_id).await? });
+    }
+    record(conn, ctx, &ticket, "created", details).await?;
     Ok(ticket)
 }
 
@@ -685,6 +750,10 @@ pub async fn update(
     let requester = changes.requester_id.unwrap_or(before.requester_id);
     let user = changes.assignee_user_id.unwrap_or(before.assignee_user_id);
     let team = changes.assignee_team_id.unwrap_or(before.assignee_team_id);
+    let project = changes.project_id.unwrap_or(before.project_id);
+    if project != before.project_id {
+        check_project(conn, before.org_id, &before.type_key, project).await?;
+    }
     check_refs(
         conn,
         before.org_id,
@@ -697,7 +766,7 @@ pub async fn update(
     let rows = sqlx::query(
         "UPDATE sd_tickets SET title = $3, description = $4, impact = $5, urgency = $6, priority = $7, \
                 priority_overridden = $8, queue_id = $9, requester_id = $10, assignee_user_id = $11, \
-                assignee_team_id = $12, version = version + 1, updated_at = now(), \
+                assignee_team_id = $12, project_id = $13, version = version + 1, updated_at = now(), \
                 tier_id = CASE WHEN queue_id IS DISTINCT FROM $9 THEN NULL ELSE tier_id END \
           WHERE id = $1 AND version = $2",
     )
@@ -713,6 +782,7 @@ pub async fn update(
     .bind(requester)
     .bind(user)
     .bind(team)
+    .bind(project)
     .execute(&mut *conn)
     .await?
     .rows_affected();
@@ -721,7 +791,18 @@ pub async fn update(
     }
     crate::sla::sync(conn, id).await?;
     let after = get(conn, id).await?;
-    let diff = changes_between(&before, &after);
+    let mut diff = changes_between(&before, &after);
+    if before.project_id != after.project_id {
+        diff.insert(
+            "project".into(),
+            json!({
+                "from": project_name(conn, before.project_id).await?,
+                "to": project_name(conn, after.project_id).await?,
+                "fromId": before.project_id,
+                "toId": after.project_id,
+            }),
+        );
+    }
     if !diff.is_empty() {
         let reassigned = diff.contains_key("assignee") || diff.contains_key("team");
         let kind = if reassigned && diff.len() <= 2 {

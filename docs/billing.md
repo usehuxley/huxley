@@ -142,6 +142,10 @@ To flag clients who fall behind, set either threshold in **Settings → Billing 
 
 Leave both empty for no credit holds. When a client goes on hold, Huxley sends the `company.credit_hold` event, and `company.credit_hold_released` once they're back under. Use workflows to act on it: flag the client's tickets, tell the account manager or hold new orders.
 
+## Payroll export
+
+With the [Workforce](workforce.md) module on, people with `workforce:manage` export approved timesheet time and approved time off for payroll from **Business → Finance → Payroll Export**, or the **Payroll Export** button on **Billing**. See [Timesheet settings and payroll](workforce.md#timesheet-settings-and-payroll).
+
 ## What clients see in the portal
 
 With the client portal on, client approvers and admins see **Invoices** in the [portal](portal.md): what's been sent, whether it's **Due**, **Overdue**, **Paid** or a **Credit**, and a **PDF** of each. When your accounting system provides a pay link, there's a **Pay** button.
@@ -165,7 +169,7 @@ In **Settings → Billing** (needs **keep billing settings**, `billing:configure
 - **Default hourly rate**: for time no agreement prices.
 - **Currency**.
 - **Payment terms (days)**: invoices are due this many days after they're approved.
-- **Bill only time on approved timesheets**: billing runs and [agreement usage](agreements.md) count only time on approved timesheets. This is the only place it's set; **Business → Team → Timesheets** links here.
+- **Bill only time on approved timesheets**: billing runs and [agreement usage](agreements.md) count only time on approved timesheets. This is the only place it's set; **Settings → Timesheets** links here.
 
 The same page holds **Accounting sync** (above) and **Invoice Review**.
 

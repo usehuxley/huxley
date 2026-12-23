@@ -145,7 +145,8 @@ test.describe('workforce', () => {
 
 		// A queue that requires them.
 		await page.goto('/settings/queues');
-		await page.getByLabel('Name', { exact: true }).fill(`Endpoints ${stamp}`);
+		await page.getByRole('button', { name: 'New Queue' }).click();
+		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(`Endpoints ${stamp}`);
 		await page.getByRole('button', { name: 'Create Queue' }).click();
 		const queue = page.getByRole('listitem').filter({ hasText: `Endpoints ${stamp}` });
 		await queue.getByRole('button', { name: 'Requirements' }).click();

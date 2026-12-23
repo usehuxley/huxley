@@ -13,6 +13,7 @@
 	] as const;
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import { Plus } from '@lucide/svelte';
 	import { Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
@@ -21,6 +22,8 @@
 	type Queue = (typeof data.queues)[number];
 	let editing: Queue | null = $state(null);
 	let open = $state(false);
+	let creating = $state(false);
+	let createError = $state('');
 	let owner = $state('');
 	$effect(() => {
 		if (!owner && data.providers.length > 0) owner = data.providers[0].value;
@@ -40,6 +43,25 @@
 		editing = queue;
 		open = true;
 	}
+
+	function startCreate() {
+		createError = '';
+		creating = true;
+	}
+
+	/** Creating: errors stay in the dialog; on success it closes. */
+	const created: SubmitFunction =
+		() =>
+		async ({ result, update }) => {
+			await update({ reset: false });
+			if (result.type === 'success') {
+				toast.push({ title: 'Queue created.', tone: 'success' });
+				creating = false;
+			} else if (result.type === 'failure') {
+				const failed = result.data as { message?: string } | undefined;
+				createError = failed?.message ?? 'Something went wrong.';
+			}
+		};
 
 	const done =
 		(message: string, after?: () => void): SubmitFunction =>
@@ -112,6 +134,9 @@
 		title="Service Queues"
 		description="Where tickets wait to be picked up. Members are the people and teams who work them."
 	>
+		{#snippet actions()}
+			<Button onclick={startCreate}><Plus size={16} /> New Queue</Button>
+		{/snippet}
 		{#if data.queues.length === 0}
 			<p class="text-sm text-fg-muted">No queues yet.</p>
 		{:else}
@@ -159,40 +184,6 @@
 			</ul>
 		{/if}
 	</Card>
-
-	<Card title="New Queue">
-		<form
-			method="POST"
-			action="?/create"
-			class="flex flex-col gap-4"
-			use:enhance={done('Queue created.')}
-		>
-			<div class="grid gap-4 sm:grid-cols-2">
-				<Field
-					label="Name"
-					for="queue-name"
-					class={data.providers.length > 1 ? '' : 'sm:col-span-2'}
-				>
-					<Input id="queue-name" name="name" required maxlength={100} placeholder="e.g. Helpdesk" />
-				</Field>
-				{#if data.providers.length > 1}
-					<Field label="Belongs to" for="queue-org">
-						<Select id="queue-org" name="orgId" bind:value={owner} options={data.providers} />
-					</Field>
-				{:else}
-					<input type="hidden" name="orgId" value={owner} />
-				{/if}
-				<Field label="Description" for="queue-description" class="sm:col-span-2">
-					<Input id="queue-description" name="description" maxlength={2000} />
-				</Field>
-			</div>
-			{@render dispatchField('queue-dispatch', 'manual')}
-			{@render members(null)}
-			<div class="flex justify-end">
-				<Button type="submit" variant="primary">Create Queue</Button>
-			</div>
-		</form>
-	</Card>
 </div>
 
 {#if requiringQueue}
@@ -205,6 +196,35 @@
 		certifications={data.certifications}
 	/>
 {/if}
+
+<Dialog bind:open={creating} title="New Queue">
+	<form method="POST" action="?/create" class="flex flex-col gap-4" use:enhance={created}>
+		{#if createError}
+			<p role="alert" class="text-sm text-danger">{createError}</p>
+		{/if}
+		<div class="grid gap-4 sm:grid-cols-2">
+			<Field label="Name" for="queue-name" class={data.providers.length > 1 ? '' : 'sm:col-span-2'}>
+				<Input id="queue-name" name="name" required maxlength={100} placeholder="e.g. Helpdesk" />
+			</Field>
+			{#if data.providers.length > 1}
+				<Field label="Belongs to" for="queue-org">
+					<Select id="queue-org" name="orgId" bind:value={owner} options={data.providers} />
+				</Field>
+			{:else}
+				<input type="hidden" name="orgId" value={owner} />
+			{/if}
+			<Field label="Description" for="queue-description" class="sm:col-span-2">
+				<Input id="queue-description" name="description" maxlength={2000} />
+			</Field>
+		</div>
+		{@render dispatchField('queue-dispatch', 'manual')}
+		{@render members(null)}
+		<div class="flex justify-end gap-2">
+			<Button onclick={() => (creating = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Create Queue</Button>
+		</div>
+	</form>
+</Dialog>
 
 <Dialog bind:open title="Edit Queue">
 	{#if editing}

@@ -7400,6 +7400,114 @@
 				}
 			}
 		},
+		"/api/v1/agents/relays": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Relays (ADR-138) in organizations where the caller holds `agent:read`.",
+				"operationId": "list_agent_relays",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/RelayView"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/relays/{id}/disable": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Switches a relay off: it stops forwarding (and closes its tunnels) at\nits next heartbeat. Huxley can't make a device a relay; only its local\nconfig can.",
+				"operationId": "disable_agent_relay",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The relay's device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RelayView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/relays/{id}/enable": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Switches a relay that was switched off back on.",
+				"operationId": "enable_agent_relay",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The relay's device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RelayView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/root": {
 			"get": {
 				"tags": ["agents"],
@@ -40625,6 +40733,16 @@
 						}
 					},
 					{
+						"name": "projectId",
+						"in": "query",
+						"description": "Only tickets related to this project (not its tasks).",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"description": "1 to 200 (default 50).",
@@ -40770,7 +40888,7 @@
 			},
 			"patch": {
 				"tags": ["servicedesk"],
-				"summary": "Changes a ticket's fields; send back the `version` you read. `null`\nclears queue, requester or assignee; leaving a field out keeps it.",
+				"summary": "Changes a ticket's fields; send back the `version` you read. `null`\nclears queue, requester, assignee or project; leaving a field out keeps\nit. Relating it to a project (one of its organization's), or\nunrelating it, also takes `project:read` there.",
 				"operationId": "update_ticket",
 				"parameters": [
 					{
@@ -59165,6 +59283,15 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"viaRelayHostname": {
+						"type": ["string", "null"],
+						"description": "That relay's hostname, when the caller can see it."
+					},
+					"viaRelayId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The relay its last check-in came through, as it reported it\n(ADR-138); none for a direct or proxied connection."
 					}
 				}
 			},
@@ -68309,6 +68436,11 @@
 						"type": ["string", "null"],
 						"description": "`p1` to `p4`, instead of the priority matrix."
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about: one of the organization's projects."
+					},
 					"queueId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -75519,6 +75651,95 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"RelayView": {
+				"type": "object",
+				"description": "A relay (ADR-138): an agent with `[relay]` in its local config, as it\nlast reported itself.",
+				"required": [
+					"deviceId",
+					"orgId",
+					"hostname",
+					"deviceStatus",
+					"enabled",
+					"listen",
+					"maxConnections",
+					"maxPerSource",
+					"idleTimeoutSecs",
+					"activeConnections",
+					"acceptedConnections",
+					"refusedConnections",
+					"agents",
+					"firstSeenAt",
+					"lastSeenAt"
+				],
+				"properties": {
+					"acceptedConnections": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Since the relay's network process started."
+					},
+					"activeConnections": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"agents": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Devices whose last check-in, in the last 10 minutes, came through it."
+					},
+					"changedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When someone last switched it off or on."
+					},
+					"deviceId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The relay's own device."
+					},
+					"deviceStatus": {
+						"$ref": "#/components/schemas/DeviceStatus",
+						"description": "The device's status: a relay forwards only while it's active."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Switched off in Huxley when false."
+					},
+					"firstSeenAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"hostname": {
+						"type": "string"
+					},
+					"idleTimeoutSecs": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"lastSeenAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"listen": {
+						"type": "string"
+					},
+					"maxConnections": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"maxPerSource": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"refusedConnections": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
 			},
 			"RemindInput": {
 				"type": "object",
@@ -84716,6 +84937,11 @@
 						"type": "boolean",
 						"description": "Chosen by someone rather than following the matrix."
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about (sc-245): one of its client's projects. Not\nset on a project's own tasks."
+					},
 					"queueId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -84898,6 +85124,11 @@
 					"priority": {
 						"type": ["string", "null"],
 						"description": "`p1` to `p4`, or `auto` to follow the priority matrix again."
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about: one of the ticket's organization's\nprojects; `null` unrelates it."
 					},
 					"queueId": {
 						"type": ["string", "null"],

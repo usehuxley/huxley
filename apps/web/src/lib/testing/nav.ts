@@ -38,6 +38,7 @@ const SPACE_OF: Record<string, string> = {
 	Purchasing: 'Business',
 	Vendors: 'Business',
 	Billing: 'Business',
+	'Payroll Export': 'Business',
 	Agreements: 'Business',
 	Expenses: 'Business',
 	Pipeline: 'Sales',

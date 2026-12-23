@@ -629,7 +629,8 @@ They talk over a local channel with ACLs (named pipe / Unix socket, peer credent
 
 - **Outbound only.** The endpoint has no listening ports.
 - A gRPC stream (HTTP/2 over TLS 1.3) to the agent gateway, with mTLS. The gateway CA is pinned at install. Key exchange is X25519MLKEM768 only (§6.10.3.8). Long-poll fallback for proxies that break HTTP/2.
-- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). This is how sites without direct internet access are served; relays are out of scope for now (§6.10.11).
+- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). Today the agent supports a plain `CONNECT` proxy set in its config (`proxy`); system settings, PAC and authenticated proxies are still to do.
+- **Relays** (ADR-138, 2026-12-23) for devices that can't reach the internet: an enrolled agent with `[relay]` in its local config also accepts `CONNECT` tunnels on the LAN, only to its own configured gateway, and forwards them without terminating TLS. Agents list relays in their config (`relays`), tried in order before the proxy and a direct connection, and report the relay they came through in heartbeats. Huxley shows relays under Settings → Huxley Agent and can switch one off, never on.
 - Jittered reconnect with backoff, so a gateway restart doesn't cause a thundering herd.
 
 ##### 6.10.4.4 Identity and enrolment
@@ -803,7 +804,7 @@ Decided 2026-12-02:
 - **Blast-radius guard:** §6.10.5.4.
 - **Licensing:** the agent is free, with no device limits, under the same license as Huxley. Limits are operational only: published tested capacity per gateway replica, scaled out by adding replicas.
 - **Linux without systemd:** systemd only in A1; OpenRC/Alpine in a 1.x follow-up if asked for. The core process's network isolation is done in-agent (Landlock + seccomp, §6.10.4.2), so it doesn't depend on systemd.
-- **Relays:** out of scope for A1–A4. Sites without direct internet use their existing HTTP(S) proxy (§6.10.4.3). If relays are built later, a relay only forwards the TLS connection without terminating it: mTLS stays end to end between agent and gateway, and tasks are signed, so a compromised relay can only drop traffic.
+- **Relays:** out of scope for A1–A4. Sites without direct internet use their existing HTTP(S) proxy (§6.10.4.3). If relays are built later, a relay only forwards the TLS connection without terminating it: mTLS stays end to end between agent and gateway, and tasks are signed, so a compromised relay can only drop traffic. Built on 2026-12-23 that way (ADR-138, §6.10.4.3).
 
 Recorded in ADR-117, amended by ADR-123 (2026-12-06: before 1.0, and the cryptographic suites in §6.10.3.8). Build order: plan Phase 15.
 

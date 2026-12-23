@@ -72,6 +72,10 @@ pub enum Request {
     },
 }
 
+const fn yes() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
@@ -97,6 +101,21 @@ pub enum Response {
         cert_expires_at: Option<i64>,
         /// The policy version held (none yet: 0).
         policy_version: u64,
+        /// The device's ID, once it has enrolled.
+        #[serde(default)]
+        device_id: Option<Uuid>,
+        /// Relays to try, in order (ADR-138).
+        #[serde(default)]
+        relays: Vec<String>,
+        /// An HTTP `CONNECT` proxy to try after them.
+        #[serde(default)]
+        proxy: Option<String>,
+        /// Whether to try the gateway directly last.
+        #[serde(default = "yes")]
+        direct: bool,
+        /// Set when this device relays for others.
+        #[serde(default)]
+        relay: Option<crate::config::RelaySettings>,
     },
     EnrollRequest {
         token: String,

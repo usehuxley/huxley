@@ -248,6 +248,18 @@ fn status(config: &std::path::Path) -> anyhow::Result<()> {
     let state = huxley_agent::state::Store::open(&config.state_dir)?.load()?;
     let ca = state.ca_pem.as_deref().unwrap_or(&config.ca_pem);
     println!("gateway:   {}", config.gateway);
+    let mut routes: Vec<String> = config.relays.iter().map(|r| format!("relay {r}")).collect();
+    routes.extend(config.proxy.iter().map(|p| format!("proxy {p}")));
+    if config.direct || routes.is_empty() {
+        routes.push("direct".into());
+    }
+    println!("routes:    {}", routes.join(", then "));
+    if let Some(relay) = &config.relay {
+        println!(
+            "relay:     listening on {} (forwards only while Huxley allows it)",
+            relay.listen
+        );
+    }
     println!(
         "ceiling:   {}{}",
         config.ceiling.as_str(),

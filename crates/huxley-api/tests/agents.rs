@@ -3553,3 +3553,128 @@ async fn tasks_for(pools: &TestPools, device: Uuid) -> Vec<Uuid> {
         .await
         .unwrap()
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one relay through every permission, in order
+async fn relays_are_listed_and_switched_off_with_agent_manage() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let acme = org(&pools, root, "Acme").await;
+    let globex = org(&pools, root, "Globex").await;
+    let owner = huxley_testkit::sign_in(&app, &user(&pools, "owner", None).await, PASSWORD).await;
+    let tech_acme = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "technician", Some(acme)).await,
+        PASSWORD,
+    )
+    .await;
+    let tech_globex = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "technician", Some(globex)).await,
+        PASSWORD,
+    )
+    .await;
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": acme, "name": "Acme site", "expiresInDays": 7, "maxUses": 10 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let secret = created["secret"].as_str().unwrap().to_owned();
+    let relay = enrol(&pools, &secret, "ACME-RELAY").await;
+    let agent = enrol(&pools, &secret, "ACME-PLC01").await;
+    // What the gateway records from the relay's and the agent's heartbeats.
+    sqlx::query(
+        "INSERT INTO agent_relays (device_id, org_id, listen, max_connections, max_per_source, \
+                idle_timeout_secs, active_connections, accepted_connections, refused_connections) \
+         VALUES ($1, $2, '0.0.0.0:8445', 512, 16, 300, 1, 7, 2)",
+    )
+    .bind(relay)
+    .bind(acme)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE agent_devices SET via_relay_id = $2, via_relay_at = now() WHERE id = $1")
+        .bind(agent)
+        .bind(relay)
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+
+    // Acme's technician sees the relay and the device behind it.
+    let (status, list) = call(&app, "GET", "/api/v1/agents/relays", &tech_acme, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let found = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["deviceId"] == relay.to_string())
+        .expect("the relay is listed")
+        .clone();
+    assert_eq!(found["hostname"], "ACME-RELAY");
+    assert_eq!(found["enabled"], true);
+    assert_eq!(found["listen"], "0.0.0.0:8445");
+    assert_eq!(found["agents"], 1);
+    assert_eq!(found["acceptedConnections"], 7);
+    assert_eq!(found["deviceStatus"], "pending");
+    let (_, device) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/devices/{agent}"),
+        &tech_acme,
+        None,
+    )
+    .await;
+    assert_eq!(device["viaRelayId"], relay.to_string());
+    assert_eq!(device["viaRelayHostname"], "ACME-RELAY");
+    // Globex's doesn't.
+    let (_, list) = call(&app, "GET", "/api/v1/agents/relays", &tech_globex, None).await;
+    assert!(
+        !list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["deviceId"] == relay.to_string())
+    );
+    let uri = format!("/api/v1/agents/relays/{relay}");
+    let (status, _) = call(&app, "POST", &format!("{uri}/disable"), &tech_globex, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not even its existence");
+
+    // Only agent:manage switches it off and on.
+    let (status, _) = call(&app, "POST", &format!("{uri}/disable"), &tech_acme, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, view) = call(&app, "POST", &format!("{uri}/disable"), &owner, None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["enabled"], false);
+    assert!(view["changedAt"].is_string());
+    let (status, view) = call(&app, "POST", &format!("{uri}/enable"), &owner, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["enabled"], true);
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/agents/relays/{}/disable", Uuid::now_v7()),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE target_id = $1 ORDER BY id")
+            .bind(relay)
+            .fetch_all(&pools.owner)
+            .await
+            .unwrap();
+    for expected in ["agent.relay_disabled", "agent.relay_enabled"] {
+        assert!(
+            actions.iter().any(|a| a == expected),
+            "{expected} in {actions:?}"
+        );
+    }
+}
