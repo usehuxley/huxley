@@ -42,14 +42,15 @@
 			source: a.source,
 			target: a.target,
 			label: a.label,
-			markerEnd: { type: MarkerType.ArrowClosed },
+			// The arrowhead matches the themed edge stroke.
+			markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--hx-border-strong)' },
 			class: 'map-edge'
 		}));
 	});
 </script>
 
 <div
-	class="h-[26rem] w-full overflow-hidden rounded-control border border-border"
+	class="dependency-map h-[26rem] w-full overflow-hidden rounded-control border border-border"
 	data-testid="dependency-map"
 >
 	<SvelteFlow
@@ -71,6 +72,28 @@
 </div>
 
 <style>
+	/* Like the workflow canvas and run graph: the map follows Huxley's theme.
+	   xyflow's defaults are light-only, so its edge labels were light text on
+	   a white box in dark mode. */
+	.dependency-map :global(.svelte-flow) {
+		--xy-background-color: var(--hx-surface-sunken);
+		--xy-background-pattern-color: var(--hx-border);
+		--xy-edge-stroke: var(--hx-border-strong);
+		--xy-edge-label-background-color: var(--hx-surface);
+		--xy-edge-label-color: var(--hx-fg-muted);
+		--xy-controls-button-background-color: var(--hx-surface);
+		--xy-controls-button-background-color-hover: var(--hx-surface-raised);
+		--xy-controls-button-color: var(--hx-fg);
+		--xy-controls-button-border-color: var(--hx-border);
+		--xy-attribution-background-color: transparent;
+	}
+	.dependency-map :global(.svelte-flow__edge-label) {
+		border: 1px solid var(--hx-border);
+		border-radius: 9999px;
+		padding: 1px 8px;
+		font-size: 11px;
+		font-weight: 500;
+	}
 	:global(.map-node) {
 		white-space: pre-line;
 		font-size: 0.75rem;
