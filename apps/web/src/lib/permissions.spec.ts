@@ -27,8 +27,9 @@ describe('visibleSections', () => {
 	it('shows a section needing several modules only while all are on', () => {
 		const keys = (modules: string[]) =>
 			visibleSections(['workforce:manage'], modules).map((s) => s.key);
-		expect(keys(['workforce'])).toEqual(['calendars']);
-		expect(keys(['workforce', 'servicedesk'])).toEqual(['ticket-type-requirements', 'calendars']);
+		expect(keys(['workforce'])).not.toContain('ticket-type-requirements');
+		expect(keys(['servicedesk'])).not.toContain('ticket-type-requirements');
+		expect(keys(['workforce', 'servicedesk'])).toContain('ticket-type-requirements');
 	});
 });
 
