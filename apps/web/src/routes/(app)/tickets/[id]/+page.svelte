@@ -84,7 +84,10 @@
 	import ProblemCard from '#lib/tickets/ProblemCard.svelte';
 	import SearchField from '#lib/search/SearchField.svelte';
 	import { STATUSES as PROJECT_STATUSES, label as labelOf } from '#lib/projects/labels.ts';
-	import EscalateButton from '#lib/tickets/EscalateButton.svelte';
+	import EscalateDialog from '#lib/tickets/EscalateDialog.svelte';
+	import { escalationMode } from '#lib/tickets/escalation.ts';
+	import { menuItem } from '#lib/lists/menu.ts';
+	import { DropdownMenu } from 'bits-ui';
 	import EscalationBanner from '#lib/tickets/EscalationBanner.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
 	import SectionOrder from '#lib/layout/SectionOrder.svelte';
@@ -153,6 +156,9 @@
 	}
 	let editing = $state(false);
 	let merging = $state(false);
+	let canMerge = $derived(canWrite && !ticket.mergedIntoId && ticket.statusCategory !== 'closed');
+	let escalating = $derived(escalationMode(data.escalation));
+	let escalateOpen = $state(false);
 	const today = new Date().toLocaleDateString('en-CA');
 	let workTypeId = $state('');
 	let timeSpent = $state('');
@@ -554,23 +560,44 @@
 						<Sparkles size={15} /> Ask the Assistant
 					</Button>
 				{/if}
-				{#if !ticket.mergedIntoId && ticket.statusCategory !== 'closed'}
-					<Button size="sm" variant="secondary" onclick={() => (merging = true)}>
-						<Merge size={15} /> Merge
-					</Button>
-				{/if}
 			{/if}
-			<!-- Its own permissions (ticket:escalate, or ticket:write to ask), not
-			     ticket:write alone: it shows only what the API allows. -->
-			<EscalateButton escalation={data.escalation} reference={ticket.reference} />
-			<!-- Anyone who can read the ticket may download it (ticket:read). -->
-			<Button
-				size="sm"
-				variant="secondary"
-				href="{resolve('/(app)/tickets/[id]', { id: ticket.id })}/pdf"
-			>
-				<Download size={15} /> PDF
-			</Button>
+			<!-- Actions on the whole ticket (sc-264). Escalate has its own
+			     permissions (ticket:escalate, or ticket:write to ask), not
+			     ticket:write alone: it shows only what the API allows. Anyone
+			     who can read the ticket may download it (ticket:read). -->
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger
+					class="inline-flex h-8 items-center justify-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-sm font-medium text-fg transition-colors hover:bg-surface-sunken data-[state=open]:bg-surface-sunken"
+				>
+					Actions <ChevronDown size={15} aria-hidden="true" />
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Portal>
+					<DropdownMenu.Content
+						align="end"
+						sideOffset={4}
+						class="z-50 flex min-w-48 flex-col rounded-card border border-border-strong bg-surface-raised p-1.5 shadow-overlay outline-none"
+					>
+						{#if escalating}
+							<DropdownMenu.Item class={menuItem()} onSelect={() => (escalateOpen = true)}>
+								<ChevronsUp size={15} class="text-fg-subtle" />
+								{escalating === 'escalate' ? 'Escalate' : 'Request Escalation'}
+							</DropdownMenu.Item>
+						{/if}
+						{#if canMerge}
+							<DropdownMenu.Item class={menuItem()} onSelect={() => (merging = true)}>
+								<Merge size={15} class="text-fg-subtle" /> Merge
+							</DropdownMenu.Item>
+						{/if}
+						<DropdownMenu.Item class={menuItem()}>
+							{#snippet child({ props })}
+								<a {...props} href="{resolve('/(app)/tickets/[id]', { id: ticket.id })}/pdf">
+									<Download size={15} class="text-fg-subtle" /> Download PDF
+								</a>
+							{/snippet}
+						</DropdownMenu.Item>
+					</DropdownMenu.Content>
+				</DropdownMenu.Portal>
+			</DropdownMenu.Root>
 			<button
 				type="button"
 				class="grid size-9 place-items-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg"
@@ -1548,6 +1575,12 @@
 		</div>
 	</form>
 </Dialog>
+
+<EscalateDialog
+	escalation={data.escalation}
+	reference={ticket.reference}
+	bind:open={escalateOpen}
+/>
 
 <Dialog bind:open={merging} title={`Merge ${ticket.reference} into another ticket`}>
 	<form method="POST" action="?/merge" class="flex flex-col gap-4" use:enhance={saved('Merged.')}>

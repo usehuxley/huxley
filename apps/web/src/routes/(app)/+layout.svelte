@@ -92,7 +92,6 @@
 							),
 							{ href: '/approvals', label: 'Approvals' },
 							{ href: '/notifications', label: 'Notifications' },
-							...item(can('notification:send'), '/notifications/sent', 'Sent Notifications'),
 							...item(can('ai:use'), '/assistant', 'Assistant')
 						]
 					}

@@ -99,11 +99,11 @@ The ticket gets its reference and its SLA deadlines straight away. If its queue 
 
 Click a ticket to open it. Like other records, it opens as a tab in the top bar.
 
-<Screenshot alt="A ticket page: the top bar with the reference, title, status, priority and SLA badges and the Assign to Me, Ask the Assistant, Escalate, Merge and PDF buttons; the description and the conversation in the main column; the side panel with Status, Properties, Who Should Take It, SLA and Details" />
+<Screenshot alt="A ticket page: the top bar with the reference, title, status, priority and SLA badges and the Assign to Me and Ask the Assistant buttons and the Actions menu; the description and the conversation in the main column; the side panel with Status, Properties, Who Should Take It, SLA and Details" />
 
 The page has three parts:
 
-- **The top bar:** the title, reference, status, priority and the SLA countdown, with the buttons for the whole ticket: **Assign to Me**, **Ask the Assistant**, **Escalate** (or **Request Escalation**), **Merge** and **PDF**. The two buttons at the far right are **Customize Layout** and the button that hides or shows the side panel.
+- **The top bar:** the title, reference, status, priority and the SLA countdown, with the buttons for the whole ticket: **Assign to Me**, **Ask the Assistant**, and the **Actions** menu, which holds **Escalate** (or **Request Escalation**), **Merge** and **Download PDF**. Open it with a click, or with Enter or Space when it has focus; the arrow keys move through it and Escape closes it. The two buttons at the far right are **Customize Layout** and the button that hides or shows the side panel.
 - **The main column:** the **Description**, then the **Conversation** (every reply, internal note and change; see [Read the conversation](#read-the-conversation)) with the reply box. Other cards, such as **Insight**, **Actions**, **Assets** or **Knowledge**, sit above or below the conversation.
 - **The side panel:** **Status**, **Properties**, **Who Should Take It**, **SLA**, **Project**, **Details**, **Time**, **Appointments** and **Linked Tickets**.
 
@@ -221,7 +221,7 @@ Workflows can set it too: `project_id` on [`core.ticket.create` and `core.ticket
 
 When the same request arrives twice, merge the duplicate into the ticket you're keeping:
 
-1. Open the duplicate and click **Merge** in the top bar.
+1. Open the duplicate and choose **Actions → Merge** in the top bar.
 2. Under **Merge into**, type the reference of the ticket to keep. It must be for the same client.
 3. Click **Merge**.
 
@@ -233,7 +233,7 @@ The **Actions** card lists the tasks your team has automated for tickets, such a
 
 ### Download a ticket as a PDF
 
-Click **PDF** in the top bar. Anyone who can view the ticket can download it. The PDF holds the ticket's details and its public conversation, with your brand at the top. Your administrators can change how it looks; see [Reports](reports.md#record-pdfs).
+Choose **Actions → Download PDF** in the top bar. Anyone who can view the ticket can download it. The PDF holds the ticket's details and its public conversation, with your brand at the top. Your administrators can change how it looks; see [Reports](reports.md#record-pdfs).
 
 ### Ask the assistant
 
@@ -263,19 +263,19 @@ Each tier has a queue, a team, or both. **Escalating** a ticket moves it up one 
 
 ### Escalate a ticket
 
-If you're allowed to escalate (`ticket:escalate`), you'll see **Escalate** in the ticket's top bar, even if you can't otherwise edit the ticket:
+If you're allowed to escalate (`ticket:escalate`), you'll see **Escalate** in the ticket's **Actions** menu, even if you can't otherwise edit the ticket:
 
-1. Click **Escalate**.
+1. Choose **Actions → Escalate**.
 2. Under **Reason**, say what's been tried and why the ticket needs the next tier.
 3. Click **Escalate**.
 
-The ticket moves to the next tier's queue and team, nobody is assigned, and your reason goes on its history. A ticket at no tier escalates to the second tier. The button doesn't show for a ticket at the top tier, for closed tickets, or when no tiers are set up.
+The ticket moves to the next tier's queue and team, nobody is assigned, and your reason goes on its history. A ticket at no tier escalates to the second tier. **Escalate** isn't in the menu for a ticket at the top tier, for closed tickets, or when no tiers are set up.
 
 ### Ask for escalation
 
-If you work tickets but can't escalate them yourself, you'll see **Request Escalation** instead:
+If you work tickets but can't escalate them yourself, you'll see **Request Escalation** in the **Actions** menu instead:
 
-1. Click **Request Escalation**.
+1. Choose **Actions → Request Escalation**.
 2. Under **Reason**, say what's been tried and why it needs the next tier.
 3. Click **Request Escalation**.
 
