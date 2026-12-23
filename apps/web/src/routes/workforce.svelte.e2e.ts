@@ -202,7 +202,7 @@ test.describe('workforce', () => {
 
 		// A ticket type: a skill only (weighed, not required), cleared again
 		// after, since other tests share the types.
-		await openFromMenu(page, 'Skills');
+		await page.goto('/settings/ticket-type-requirements');
 		const types = page.getByRole('list', { name: 'Ticket types' });
 		const type = types.getByRole('listitem').first();
 		const typeName = (await type.locator('p').first().textContent())!.trim();

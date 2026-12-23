@@ -13,18 +13,21 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use huxley_agent_proto::client::Route;
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
     EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, GetUpdateChunkRequest,
-    GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest, RenewRequest,
-    ReportTaskRequest,
+    GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest, RelayStatus,
+    RenewRequest, ReportTaskRequest,
 };
 use huxley_agent_proto::{client, tls};
 use tokio_util::sync::CancellationToken;
 use tonic::Code;
 use tonic::transport::Channel;
 
+use crate::config::RelaySettings;
 use crate::ipc::{CoreClient, Phase, Request, Response};
+use crate::relay::RelayState;
 use crate::signer::CoreCertResolver;
 
 /// How often the agent does things. Shorter in tests.
@@ -94,6 +97,20 @@ struct Hello {
     cert_pem: Option<String>,
     cert_expires_at: Option<i64>,
     policy_version: u64,
+    device_id: Option<uuid::Uuid>,
+    /// How to reach the gateway, in order (ADR-138).
+    routes: Vec<Route>,
+    relay: Option<RelaySettings>,
+}
+
+/// Relays first, then the proxy, then direct (unless switched off).
+fn routes(relays: Vec<String>, proxy: Option<String>, direct: bool) -> Vec<Route> {
+    let mut routes: Vec<Route> = relays.into_iter().map(Route::Relay).collect();
+    routes.extend(proxy.map(Route::Proxy));
+    if direct || routes.is_empty() {
+        routes.push(Route::Direct);
+    }
+    routes
 }
 
 async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
@@ -106,6 +123,11 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             cert_pem,
             cert_expires_at,
             policy_version,
+            device_id,
+            relays,
+            proxy,
+            direct,
+            relay,
         } => Ok(Hello {
             phase,
             gateway,
@@ -114,18 +136,23 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             cert_pem,
             cert_expires_at,
             policy_version,
+            device_id,
+            routes: routes(relays, proxy, direct),
+            relay,
         }),
         other => anyhow::bail!("unexpected answer from the core: {other:?}"),
     }
 }
 
 async fn anonymous(h: &Hello) -> anyhow::Result<AgentGatewayClient<Channel>> {
-    Ok(client::connect(
+    Ok(client::connect_via(
         &h.gateway,
         &h.server_name,
         tls::client_config(&h.ca_pem, None)?,
+        &h.routes,
     )
-    .await?)
+    .await?
+    .client)
 }
 
 async fn enrol(core: &mut CoreClient, h: &Hello) -> anyhow::Result<()> {
@@ -215,14 +242,24 @@ async fn poll(core: &mut CoreClient, h: &Hello) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn device_client(
-    h: &Hello,
-    socket: &std::path::Path,
-) -> anyhow::Result<AgentGatewayClient<Channel>> {
+async fn device_client(h: &Hello, socket: &std::path::Path) -> anyhow::Result<client::Connection> {
     let chain = tls::certs(h.cert_pem.as_deref().unwrap_or_default())?;
     let resolver = Arc::new(CoreCertResolver::new(chain, socket.to_owned()));
     let config = tls::client_config_with_resolver(&h.ca_pem, resolver)?;
-    Ok(client::connect(&h.gateway, &h.server_name, config).await?)
+    Ok(client::connect_via(&h.gateway, &h.server_name, config, &h.routes).await?)
+}
+
+fn relay_status(relay: &RelayState) -> RelayStatus {
+    let r = relay.report();
+    RelayStatus {
+        listen: r.listen,
+        max_connections: r.max_connections,
+        max_per_source: r.max_per_source,
+        idle_timeout_secs: r.idle_timeout_secs,
+        active_connections: r.active,
+        accepted_connections: r.accepted,
+        refused_connections: r.refused,
+    }
 }
 
 /// What was last sent, kept for the life of the network process.
@@ -368,9 +405,11 @@ async fn check_in(
     h: &Hello,
     socket: &std::path::Path,
     timing: Timing,
+    relay: Option<&RelayState>,
     stop: &CancellationToken,
 ) -> anyhow::Result<()> {
-    let mut gateway = device_client(h, socket).await?;
+    let connection = device_client(h, socket).await?;
+    let mut gateway = connection.client.clone();
     let mut sent = InventoryState::default();
     let mut policy_version = h.policy_version;
     let mut policy_checked: Option<std::time::Instant> = None;
@@ -418,11 +457,20 @@ async fn check_in(
                 suites,
                 hostname,
                 os_version,
+                relay: relay.map(relay_status),
+                via_relay: connection.relay().unwrap_or_default(),
             })
             .await
         {
-            Ok(_) => {}
+            Ok(reply) => {
+                if let Some(relay) = relay {
+                    relay.set_enabled(reply.into_inner().relay_enabled);
+                }
+            }
             Err(status) if status.code() == Code::PermissionDenied => {
+                if let Some(relay) = relay {
+                    relay.set_enabled(false);
+                }
                 tracing::warn!("the gateway refused this device: revoked or quarantined");
                 return expect_ok(
                     core.call(&Request::StatusChanged {
@@ -532,14 +580,24 @@ async fn update(
 /// Runs the network process until `stop`.
 pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> anyhow::Result<()> {
     let mut backoff = timing.backoff_min;
+    let mut relay: Option<Arc<RelayState>> = None;
     while !stop.is_cancelled() {
         let outcome = async {
             let mut core = CoreClient::connect(&socket).await?;
             let h = hello(&mut core).await?;
+            if relay.is_none() {
+                relay = start_relay(&h, &stop).await;
+            }
+            if let Some(relay) = &relay {
+                relay.set_device(h.device_id);
+                if h.phase != Phase::Active {
+                    relay.set_enabled(false);
+                }
+            }
             match h.phase {
                 Phase::NeedsEnrolment => enrol(&mut core, &h).await.map(|()| Duration::ZERO),
                 Phase::Pending => poll(&mut core, &h).await.map(|()| timing.poll),
-                Phase::Active => check_in(&mut core, &h, &socket, timing, &stop)
+                Phase::Active => check_in(&mut core, &h, &socket, timing, relay.as_deref(), &stop)
                     .await
                     .map(|()| Duration::ZERO),
                 // An administrator has to act; look again now and then.
@@ -564,4 +622,26 @@ pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> an
         }
     }
     Ok(())
+}
+
+/// Starts the relay listener when the config asks for one (ADR-138). It
+/// forwards nothing until the gateway says it may. A port that can't be
+/// bound is tried again on the next round.
+async fn start_relay(h: &Hello, stop: &CancellationToken) -> Option<Arc<RelayState>> {
+    let settings = h.relay.clone()?;
+    let listener = match tokio::net::TcpListener::bind(&settings.listen).await {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::error!(listen = %settings.listen, error = %e, "the relay can't listen");
+            return None;
+        }
+    };
+    let state = RelayState::new(settings);
+    tokio::spawn(crate::relay::serve(
+        listener,
+        h.gateway.clone(),
+        state.clone(),
+        stop.clone(),
+    ));
+    Some(state)
 }

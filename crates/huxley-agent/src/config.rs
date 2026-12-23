@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// What the agent may do on this device (§6.10.3.6). Set at install; only a
 /// local administrator (or a root-signed policy, later) can raise it.
@@ -59,6 +59,75 @@ struct Raw {
     net_uid: Option<u32>,
     #[serde(default)]
     net_user: Option<String>,
+    #[serde(default)]
+    relays: Vec<String>,
+    #[serde(default)]
+    proxy: Option<String>,
+    #[serde(default)]
+    direct: Option<bool>,
+    #[serde(default)]
+    relay: Option<RelaySettings>,
+}
+
+/// `[relay]`: this device also forwards other agents' connections to the
+/// gateway (ADR-138). Only the local config can switch it on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelaySettings {
+    /// Where to listen, e.g. `0.0.0.0:8445`.
+    pub listen: String,
+    /// Tunnels open at once.
+    #[serde(default = "RelaySettings::default_max_connections")]
+    pub max_connections: u32,
+    /// Tunnels open at once from one source address.
+    #[serde(default = "RelaySettings::default_max_per_source")]
+    pub max_per_source: u32,
+    /// A tunnel with no traffic either way for this long is closed.
+    #[serde(default = "RelaySettings::default_idle_timeout")]
+    pub idle_timeout_secs: u32,
+    /// Source networks (CIDR, e.g. `10.0.0.0/8`) allowed to connect. Empty:
+    /// any.
+    #[serde(default)]
+    pub allow: Vec<String>,
+}
+
+impl RelaySettings {
+    const fn default_max_connections() -> u32 {
+        512
+    }
+    const fn default_max_per_source() -> u32 {
+        16
+    }
+    const fn default_idle_timeout() -> u32 {
+        300
+    }
+
+    fn check(&self) -> Result<(), ConfigError> {
+        let bad = |m: &str| Err(ConfigError::Invalid(format!("relay: {m}")));
+        if self.listen.parse::<std::net::SocketAddr>().is_err() {
+            return bad("listen must be an IP address and port, e.g. 0.0.0.0:8445");
+        }
+        if self.max_connections == 0 || self.max_per_source == 0 {
+            return bad("max_connections and max_per_source must be at least 1");
+        }
+        if self.idle_timeout_secs < 10 {
+            return bad("idle_timeout_secs must be at least 10");
+        }
+        if let Some(c) = self
+            .allow
+            .iter()
+            .find(|c| crate::relay::Cidr::parse(c).is_none())
+        {
+            return bad(&format!("{c:?} in allow isn't a network like 10.0.0.0/8"));
+        }
+        Ok(())
+    }
+}
+
+fn host_port(value: &str) -> bool {
+    value
+        .rsplit_once(':')
+        .is_some_and(|(h, p)| !h.is_empty() && p.parse::<u16>().is_ok())
 }
 
 /// The network process's user by default (`_huxleyagent` on macOS, as
@@ -103,6 +172,15 @@ pub struct AgentConfig {
     /// The user the network process runs as (default `huxley-agent`), used
     /// when `net_uid` isn't set and the user exists.
     pub net_user: String,
+    /// Relays to reach the gateway through (`host:port`), tried in order
+    /// (ADR-138).
+    pub relays: Vec<String>,
+    /// An HTTP proxy that accepts `CONNECT`, tried after the relays.
+    pub proxy: Option<String>,
+    /// Whether to try the gateway directly after the relays and proxy.
+    pub direct: bool,
+    /// Set when this device is a relay for others.
+    pub relay: Option<RelaySettings>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -158,12 +236,25 @@ impl AgentConfig {
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
         let raw: Raw =
             toml::from_str(text).map_err(|e| ConfigError::Parse(PathBuf::new(), e.to_string()))?;
-        if raw
-            .gateway
-            .rsplit_once(':')
-            .is_none_or(|(h, p)| h.is_empty() || p.parse::<u16>().is_err())
-        {
+        if !host_port(&raw.gateway) {
             return Err(ConfigError::Invalid("gateway must be host:port".into()));
+        }
+        if let Some(r) = raw.relays.iter().find(|r| !host_port(r)) {
+            return Err(ConfigError::Invalid(format!(
+                "relays: {r:?} must be host:port"
+            )));
+        }
+        if raw.proxy.as_deref().is_some_and(|p| !host_port(p)) {
+            return Err(ConfigError::Invalid("proxy must be host:port".into()));
+        }
+        let direct = raw.direct.unwrap_or(true);
+        if !direct && raw.relays.is_empty() && raw.proxy.is_none() {
+            return Err(ConfigError::Invalid(
+                "direct = false needs relays or a proxy to reach the gateway".into(),
+            ));
+        }
+        if let Some(relay) = &raw.relay {
+            relay.check()?;
         }
         if huxley_agent_proto::tls::certs(&raw.ca_pem).map_or(true, |c| c.is_empty()) {
             return Err(ConfigError::Invalid(
@@ -198,6 +289,10 @@ impl AgentConfig {
             socket: raw.socket.unwrap_or_else(|| PathBuf::from(DEFAULT_SOCKET)),
             net_uid: raw.net_uid,
             net_user: raw.net_user.unwrap_or_else(|| DEFAULT_NET_USER.into()),
+            relays: raw.relays,
+            proxy: raw.proxy,
+            direct,
+            relay: raw.relay,
         })
     }
 }
@@ -287,6 +382,56 @@ pub(crate) mod tests {
         let good = config("");
         assert!(AgentConfig::parse(&good.replace("agents.example.com:8444", "nohost")).is_err());
         assert!(AgentConfig::parse(&format!("{good}\nsurprise = 1\n")).is_err());
+        for (extra, ok) in [
+            ("relays = [\"10.0.0.5:8445\"]", true),
+            ("relays = [\"10.0.0.5\"]", false),
+            ("proxy = \"proxy:3128\"", true),
+            ("proxy = \"proxy\"", false),
+            ("direct = false", false),
+            ("direct = false\nrelays = [\"r:1\"]", true),
+            ("[relay]\nlisten = \"0.0.0.0:8445\"", true),
+            ("[relay]\nlisten = \"relay.lan:8445\"", false),
+            (
+                "[relay]\nlisten = \"0.0.0.0:8445\"\nmax_connections = 0",
+                false,
+            ),
+            (
+                "[relay]\nlisten = \"0.0.0.0:8445\"\nidle_timeout_secs = 1",
+                false,
+            ),
+            (
+                "[relay]\nlisten = \"0.0.0.0:8445\"\nallow = [\"10.0.0.0/8\", \"fd00::/8\"]",
+                true,
+            ),
+            (
+                "[relay]\nlisten = \"0.0.0.0:8445\"\nallow = [\"10.0.0.0/33\"]",
+                false,
+            ),
+            ("[relay]\nlisten = \"0.0.0.0:8445\"\nsurprise = 1", false),
+        ] {
+            assert_eq!(
+                AgentConfig::parse(&format!("{good}\n{extra}\n")).is_ok(),
+                ok,
+                "{extra}"
+            );
+        }
+        let relayed =
+            AgentConfig::parse(&format!("{good}\nrelays = [\"a:1\", \"b:2\"]\n")).unwrap();
+        assert_eq!(relayed.relays, ["a:1", "b:2"]);
+        assert!(relayed.direct);
+        assert!(relayed.relay.is_none());
+        let relay = AgentConfig::parse(&format!("{good}\n[relay]\nlisten = \"0.0.0.0:8445\"\n"))
+            .unwrap()
+            .relay
+            .unwrap();
+        assert_eq!(
+            (
+                relay.max_connections,
+                relay.max_per_source,
+                relay.idle_timeout_secs
+            ),
+            (512, 16, 300)
+        );
         let no_ca = "gateway = \"a:1\"\nserver_name = \"a\"\nca_pem = \"nope\"\n";
         assert!(AgentConfig::parse(no_ca).is_err());
     }

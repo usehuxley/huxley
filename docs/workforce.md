@@ -154,7 +154,7 @@ A queue, a ticket type or a single ticket can require:
 - **Skills at a minimum level.** These are weighed: someone at *working* level in a skill that needs *proficient* meets two-thirds of that requirement.
 - **Certifications.** These are hard requirements: only people holding the certification, unexpired, get the work.
 
-To set a queue's requirements: go to **Settings → Service Queues**, click **Requirements** on the queue, choose skills and levels under **Skills, at least at a level** and certifications under **Certifications**, and click **Save**. Set the queue's assignment to **By skills** so dispatch picks whoever fits best. For a kind of ticket, go to **Business → Team → Skills**: under **Ticket Type Requirements**, click **Requirements** on the type. For a single ticket, open it and click **Requirements** in its **Who Should Take It** section (needs `ticket:write` there and `workforce:read`); it shows what the ticket requires on top of its queue and type. A ticket's work needs what its queue, its type and the ticket itself require together.
+To set a queue's requirements: go to **Settings → Service Queues**, click **Requirements** on the queue, choose skills and levels under **Skills, at least at a level** and certifications under **Certifications**, and click **Save**. Set the queue's assignment to **By skills** so dispatch picks whoever fits best. For a kind of ticket, go to **Settings → Ticket Type Requirements** (in the **Service desk** group, with the Service desk module on; needs `workforce:manage`) and click **Requirements** on the type. For a single ticket, open it and click **Requirements** in its **Who Should Take It** section (needs `ticket:write` there and `workforce:read`); it shows what the ticket requires on top of its queue and type. A ticket's work needs what its queue, its type and the ticket itself require together.
 
 When Huxley ranks people for work it puts, in order: people holding every required certification; then people who are available (not on approved time off, and within their working hours, and not busy in their calendar); then people whose skills best meet the levels. [Recommendations](servicedesk.md#who-should-take-it) use the same ranking.
 
@@ -164,10 +164,10 @@ Team leads review their team's timesheets. Go to **Settings → Teams**, open th
 
 ### Timesheet settings and payroll
 
-On **Business → Team → Timesheets**, people with `workforce:manage` also see:
+Both need `workforce:manage`. **Business → Team → Timesheets** links to them.
 
-- **Settings**: **Periods** (**Weekly** or **Every two weeks**) and **A period starts on** (the first day of a period). Click **Save**. Whether only approved time is billed is set in **Settings → Billing** (**Bill only time on approved timesheets**), which the card links to; it applies to billing runs and [agreement usage](agreements.md) alike. See [Billing settings](billing.md#billing-settings).
-- **Payroll Export**: pick **From** and **To** and click **Download CSV**. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays for someone without working hours).
+- **Settings → Timesheets** (in the **Workforce** group): **Periods** (**Weekly** or **Every two weeks**) and **A period starts on** (the first day of a period). Click **Save**. Whether only approved time is billed is set in **Settings → Billing** (**Bill only time on approved timesheets**), which the page links to; it applies to billing runs and [agreement usage](agreements.md) alike. See [Billing settings](billing.md#billing-settings).
+- **Business → Finance → Payroll Export** (also a button on **Billing**): pick **From** and **To** and click **Download CSV**. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays for someone without working hours).
 
 The built-in **Timesheet reminders** pack (`huxley/timesheet-reminders`) adds three workflows. Install it and switch on their triggers; you can change their schedules and wording like any workflow:
 
@@ -201,7 +201,7 @@ Huxley can read people's work calendars so dispatch, the dispatch board and capa
 |---|---|---|
 | `workforce:read` | See people's skills, certifications and availability. Must be granted at the root or at a provider; a grant at a client organization isn't enough | Technician, Read-only |
 | `time_off_reason:read` | See the kind of others' time off (for example sick) and its notes. Without it, others' time off shows as private, here and on the dispatch board | Owner, Admin |
-| `workforce:manage` | Keep the skills and certifications lists, verify skills, keep anyone's record, decide time off, set requirements, review timesheets of people nobody leads, timesheet settings, payroll export, **Settings → Calendars** | Owner, Admin |
+| `workforce:manage` | Keep the skills and certifications lists, verify skills, keep anyone's record, decide time off, set requirements, review timesheets of people nobody leads, **Settings → Timesheets**, **Payroll Export**, **Settings → Calendars** | Owner, Admin |
 | `timesheet:submit` | See and submit your own timesheets | Technician |
 | `timesheet:approve` | Review the timesheets of people in teams you lead | Owner, Admin |
 

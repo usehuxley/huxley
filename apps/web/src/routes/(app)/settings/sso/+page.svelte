@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card } from '@usehuxley/ui';
+	import MfaRequirements from './MfaRequirements.svelte';
 	import ProviderFields from './ProviderFields.svelte';
 	import type { PageProps } from './$types';
 
@@ -66,4 +67,6 @@
 			</form>
 		</Card>
 	{/if}
+
+	<MfaRequirements {data} />
 </div>

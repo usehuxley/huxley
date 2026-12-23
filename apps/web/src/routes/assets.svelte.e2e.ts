@@ -15,6 +15,25 @@ async function signIn(page: Page) {
 	);
 }
 
+/** The WCAG contrast ratio of an element's text on its own background. Runs in the page. */
+function labelContrast(el: Element): number {
+	const style = getComputedStyle(el);
+	// Resolve any colour syntax to rgb through a canvas.
+	const ctx = document.createElement('canvas').getContext('2d')!;
+	const luminance = (colour: string) => {
+		ctx.clearRect(0, 0, 1, 1);
+		ctx.fillStyle = colour;
+		ctx.fillRect(0, 0, 1, 1);
+		const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)).map((v) => {
+			const c = v / 255;
+			return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		});
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	};
+	const [hi, lo] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+	return (hi + 0.05) / (lo + 0.05);
+}
+
 /** A client with one asset, a VM: their ids. */
 async function setUp(stamp: string) {
 	const api = await request.newContext({
@@ -94,6 +113,14 @@ test.describe('assets', () => {
 		const map = page.getByTestId('dependency-map');
 		await expect(map).toContainText(`VM ${stamp}`);
 		await expect(map).toContainText(`Host ${stamp}`);
+		// Its connector labels stay readable in dark mode (sc-240).
+		await page.emulateMedia({ colorScheme: 'dark' });
+		const label = map.locator('.svelte-flow__edge-label').first();
+		await expect(label).toBeVisible();
+		await expect.poll(() => label.evaluate(labelContrast)).toBeGreaterThan(4.5);
+		await page.emulateMedia({ colorScheme: 'light' });
+		await expect.poll(() => label.evaluate(labelContrast)).toBeGreaterThan(4.5);
+		await page.emulateMedia({ colorScheme: null });
 
 		// Retired.
 		await page.getByRole('link', { name: 'Edit' }).click();

@@ -16,7 +16,6 @@ export const SETTINGS_SECTIONS = [
 		permission: 'custom_field:manage',
 		group: 'Organization'
 	},
-	{ key: 'security', label: 'Security', permission: 'security:policy:manage', group: 'Security' },
 	{ key: 'sso', label: 'Single Sign-On', permission: 'security:policy:manage', group: 'Security' },
 	{ key: 'audit', label: 'Audit Log', permission: 'audit:read', group: 'Security' },
 	{
@@ -94,6 +93,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Service desk'
 	},
 	{
+		key: 'ticket-type-requirements',
+		label: 'Ticket Type Requirements',
+		permission: 'workforce:manage',
+		module: ['workforce', 'servicedesk'],
+		group: 'Service desk'
+	},
+	{
 		key: 'development',
 		label: 'Development',
 		permission: 'dev:configure',
@@ -103,6 +109,13 @@ export const SETTINGS_SECTIONS = [
 	{
 		key: 'calendars',
 		label: 'Calendars',
+		permission: 'workforce:manage',
+		module: 'workforce',
+		group: 'Workforce'
+	},
+	{
+		key: 'timesheets',
+		label: 'Timesheets',
 		permission: 'workforce:manage',
 		module: 'workforce',
 		group: 'Workforce'
@@ -186,13 +199,15 @@ export const SETTINGS_GROUPS = [
 	'Platform'
 ] as const;
 
-/** Sections the user may see; a module's sections only while it's on. */
+/** Sections the user may see; a module's sections only while it's on (all of them, for a list). */
 export function visibleSections(
 	granted: readonly string[],
 	modules: readonly string[] = []
 ): SettingsSection[] {
 	return SETTINGS_SECTIONS.filter(
-		(s) => granted.includes(s.permission) && (!('module' in s) || modules.includes(s.module))
+		(s) =>
+			granted.includes(s.permission) &&
+			(!('module' in s) || [s.module].flat().every((m) => modules.includes(m)))
 	);
 }
 

@@ -1,8 +1,6 @@
-import { error, fail } from '@sveltejs/kit';
-import { formString } from '#lib/forms.ts';
+import { error } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
-import { problemMessage } from '#lib/server/problems.ts';
-import type { Actions, PageServerLoad } from './$types';
+import type { PageServerLoad } from './$types';
 
 const STATUSES = ['submitted', 'approved', 'rejected', 'open'];
 
@@ -16,23 +14,7 @@ export const load: PageServerLoad = async (event) => {
 	if (response.status === 403) error(403, 'You don’t review timesheets.');
 	if (!data) error(503, 'Could not load the timesheets.');
 	const { user } = await event.parent();
+	// Period settings and the payroll export are elsewhere: a pointer to them.
 	const manages = user.grantedPermissions.includes('workforce:manage');
-	const settings = manages ? (await api(event).GET('/api/v1/timesheets/settings')).data : undefined;
-	return { timesheets: data, status, settings: settings ?? null };
-};
-
-export const actions: Actions = {
-	settings: async (event) => {
-		const form = await event.request.formData();
-		const { error: problem, response } = await api(event).PUT('/api/v1/timesheets/settings', {
-			body: {
-				periodDays: Number(formString(form, 'periodDays')) || 7,
-				anchor: formString(form, 'anchor')
-			}
-		});
-		if (response.status !== 200) {
-			return fail(response.status, { message: problemMessage(problem, 'Could not save them.') });
-		}
-		return { done: 'Timesheet settings saved.' };
-	}
+	return { timesheets: data, status, manages };
 };

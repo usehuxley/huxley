@@ -8,6 +8,7 @@ pub mod inventory;
 pub mod policy;
 pub mod task;
 pub mod tls;
+pub mod tunnel;
 pub mod update;
 
 /// The largest message either side accepts (an inventory with installed
