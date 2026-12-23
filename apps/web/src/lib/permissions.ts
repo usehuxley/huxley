@@ -16,7 +16,6 @@ export const SETTINGS_SECTIONS = [
 		permission: 'custom_field:manage',
 		group: 'Organization'
 	},
-	{ key: 'security', label: 'Security', permission: 'security:policy:manage', group: 'Security' },
 	{ key: 'sso', label: 'Single Sign-On', permission: 'security:policy:manage', group: 'Security' },
 	{ key: 'audit', label: 'Audit Log', permission: 'audit:read', group: 'Security' },
 	{
