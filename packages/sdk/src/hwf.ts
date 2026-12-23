@@ -237,6 +237,54 @@ export type Step =
 			with?: unknown;
 	  }
 	| {
+			/**
+			 * A connection key. Default: the nearest connection to the server
+			 * that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * The MCP server's integration key, e.g. `vendor-docs` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			server: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * The tool's name, as the server lists it.
+			 */
+			tool: string;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'mcp.call';
+			/**
+			 * The tool's arguments: an object (values may be expressions).
+			 */
+			with?: unknown;
+	  }
+	| {
 			condition: string;
 			/**
 			 * Record the error as the step's output and carry on.

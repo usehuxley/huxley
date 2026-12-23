@@ -64,6 +64,23 @@ For a system with no pack, import its OpenAPI spec yourself. Most vendors publis
 
 Huxley opens the new integration's page. If the spec had small mistakes that Huxley worked around, they're listed under **Import Notes**; the actions still work. See [What gets imported](#what-gets-imported) for the details.
 
+## Add an MCP server
+
+An MCP server offers tools that AI clients and workflows can call. Many vendors publish one next to their API. Huxley adds an MCP server as an integration: it gets connections for its credentials like any API, and workflows call its tools with the **Call an MCP tool** step (`mcp.call`). Only servers reached over HTTP ("Streamable HTTP") can be added; servers run as a local program (`stdio`) can't.
+
+You can import an MCP server like a spec (**Import your own API**), with a short document:
+
+```yaml
+mcp:
+  url: https://mcp.example.com/mcp      # the server's address
+  title: Vendor Docs
+  description: Search the vendor's documentation
+  auth:                                 # optional: how connections sign in
+    token: { type: http, scheme: bearer }
+```
+
+`auth` takes the same security schemes an OpenAPI spec does: `{ type: http, scheme: bearer }` for a token, `{ type: apiKey, in: header, name: X-API-Key }` for a key in a header, or `oauth2` with an `authorizationCode` flow for OAuth sign-in. Leave it out for a server that needs no credentials. Then [connect it](#connect-an-integration) as you would an API.
+
 ## Connect an integration
 
 An integration does nothing until it has a connection.
@@ -298,6 +315,10 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 - **Inputs** are checked against the action's schema before anything is sent; a mismatch fails with `kind: inputs`.
 - The request is sent like an `http.request` step: the same outbound rules, response size limit, error kinds and retries apply. The output is the response body. JSON, form-encoded and text bodies are supported; multipart isn't yet.
 
+### Calling MCP servers
+
+An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. Each `mcp.call` step is a session of its own (ADR-137): Huxley sends `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`), then `notifications/initialized`, then `tools/call`, and ends the session if the server gave it an id. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
+
 ### Paging styles
 
 Set in an action's **Pagination** (the overlay's `pagination`). Paths are dot-separated paths in the response body; `items` is where each page's list is (the body itself if left out).
@@ -342,6 +363,9 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `POST /api/v1/integrations` | Import a spec (`{ "orgId", "key"?, "spec" }`) |
 | `PUT /api/v1/integrations/{id}/overlay` | Save the overlay (names, groups, hidden, pagination, rate limit, events) |
 | `POST /api/v1/integrations/{id}/actions/{key}/detect-pagination` | Guess an action's paging |
+| `POST /api/v1/integrations/mcp` | Add an MCP server (`{ "orgId", "key"?, "name", "description"?, "url", "auth" }`, `auth` being `{ "type": "none" }`, `bearer`, `header` with `name`, or `oauth2` with `authorizationUrl`, `tokenUrl` and `scopes`) |
+| `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
+| `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |
 | `PUT /api/v1/integrations/{id}/current` | Make an earlier version current (`{ "version" }`) |
 | `GET`, `POST /api/v1/connections`; `GET`, `PUT`, `DELETE /api/v1/connections/{id}` | Connections (each with `status`, `statusMessage`, `lastUsedAt`) |

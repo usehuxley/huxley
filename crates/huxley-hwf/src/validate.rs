@@ -325,6 +325,45 @@ fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionS
     }
 }
 
+/// Longest MCP tool name accepted.
+pub const MAX_TOOL_NAME: usize = 128;
+
+/// `server`, `connection` and `tool` are fixed, so publishing can check
+/// the server and the editor can show the tool's inputs (ADR-137).
+fn mcp_call(c: &mut Checker, path: &str, s: &crate::McpCallStep) {
+    if !is_valid_key(&s.server) {
+        c.error(
+            format!("{path}.server"),
+            "an MCP server's integration key, e.g. vendor-docs (not an expression)",
+        );
+    }
+    if s.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.connection"),
+            "a connection key (not an expression)",
+        );
+    }
+    let tool = s.tool.as_str();
+    if tool.is_empty()
+        || tool.len() > MAX_TOOL_NAME
+        || tool.contains("{{")
+        || tool.chars().any(char::is_whitespace)
+    {
+        c.error(
+            format!("{path}.tool"),
+            format!("the tool's name, as the server lists it: 1 to {MAX_TOOL_NAME} characters, no spaces (not an expression)"),
+        );
+    }
+    match &s.arguments {
+        None | Some(Value::Object(_)) => {}
+        Some(Value::String(e)) if e.contains("{{") => {}
+        Some(_) => c.error(
+            format!("{path}.with"),
+            "the tool's arguments: an object, or an expression that gives one",
+        ),
+    }
+}
+
 /// Most pages a step follows: collecting them all, or one at a time
 /// (`each_page`, where only one page is in memory at once).
 pub const MAX_PAGES: u32 = 100;
@@ -518,6 +557,7 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
             _ => c.error(path, "set exactly one of duration or until"),
         },
         Step::IntegrationAction(s) => integration_action(c, path, s),
+        Step::McpCall(s) => mcp_call(c, path, s),
         Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),

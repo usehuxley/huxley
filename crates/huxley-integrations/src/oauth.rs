@@ -94,6 +94,12 @@ pub async fn begin_sign_in(
         url.query_pairs_mut()
             .append_pair("scope", &chosen.join(" "));
     }
+    // MCP servers want the resource indicator (RFC 8707, ADR-137).
+    if crate::mcp::is_mcp(&integration.definition)
+        && let Some(resource) = connections::base_url(&integration.definition, &view)
+    {
+        url.query_pairs_mut().append_pair("resource", &resource);
+    }
     // Old attempts that were never finished.
     sqlx::query("DELETE FROM connection_sign_ins WHERE expires_at < now()")
         .execute(&mut *conn)

@@ -209,6 +209,7 @@ fn step(kind: &str, step: &Json, refs: &mut Refs) {
         "core.agent.run_script" => refs.add(Kind::Scripts, &with["script"]),
         "subworkflow" => refs.add(Kind::Workflows, &step["workflow"]),
         "integration.action" => refs.add_integration(&step["action"]),
+        "mcp.call" => refs.add_integration(&step["server"]),
         "wait_for_callback" => refs.add_integration(&step["send"]["action"]),
         "dataset.query" | "dataset.upsert" => refs.add(Kind::Datasets, &with["dataset"]),
         "core.kb.template" | "core.kb.draft" => refs.add(Kind::KbTemplates, &with["template"]),
@@ -445,6 +446,7 @@ mod tests {
                         { "id": "agent", "type": "core.agent.run_script",
                           "with": { "script": "inventory", "devices": "{{ [] }}" } }
                     ] },
+                    { "id": "ask", "type": "mcp.call", "server": "docs", "tool": "search" },
                     { "id": "cb", "type": "wait_for_callback",
                       "send": { "action": "vendor/register", "with": {} } },
                     { "id": "mail", "type": "core.email", "with": {
@@ -474,6 +476,7 @@ mod tests {
                 r(Kind::Snippets, "welcome"),
                 r(Kind::Datasets, "devices"),
                 r(Kind::Datasets, "sites"),
+                r(Kind::Integrations, "docs"),
                 r(Kind::Integrations, "graph"),
                 r(Kind::Integrations, "ninja"),
                 r(Kind::Integrations, "psa"),

@@ -1665,6 +1665,34 @@ export const STEPS: StepSpec[] = [
 		blocks: [EACH_PAGE]
 	},
 	{
+		type: 'mcp.call',
+		label: 'Call an MCP tool',
+		description: 'Call a tool on an MCP server added under Integrations.',
+		group: 'Actions',
+		template: { server: '', tool: '', with: {} },
+		fields: [
+			{ path: 'server', label: 'MCP server', kind: 'text', hint: 'The server’s integration key' },
+			{
+				path: 'connection',
+				label: 'Connection key',
+				kind: 'text',
+				hint: 'Optional; by default the nearest connection to the server'
+			},
+			{
+				path: 'tool',
+				label: 'Tool',
+				kind: 'text',
+				hint: 'The tool’s name, as the server lists it'
+			},
+			{
+				path: 'with',
+				label: 'Arguments',
+				kind: 'json',
+				hint: 'An object; values may be expressions'
+			}
+		]
+	},
+	{
 		type: 'approval',
 		label: 'Approval',
 		description: 'Pause until someone approves, rejects or (if allowed) asks for changes.',
@@ -1977,6 +2005,8 @@ export function summary(step: Step): string {
 			return text(step.workflow);
 		case 'integration.action':
 			return text(step.action);
+		case 'mcp.call':
+			return [text(step.server), text(step.tool)].filter(Boolean).join(' · ');
 		case 'approval':
 			return text(step.title);
 		case 'script':
