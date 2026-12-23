@@ -87,7 +87,8 @@ async fn current(
 
 /// Problems with a workflow's action steps, as seen from `org_id`: an
 /// integration that doesn't exist there, or an action it doesn't have
-/// (under its own key or a renamed one's).
+/// (under its own key or a renamed one's); and with its `mcp.call` steps
+/// (see [`crate::mcp::check_servers`]).
 pub async fn check_actions(
     conn: &mut PgConnection,
     org_id: Uuid,
@@ -125,6 +126,8 @@ pub async fn check_actions(
     }
     // And the AI providers its AI steps name (ADR-140).
     problems.extend(crate::ai::check_steps(conn, org_id, workflow).await?);
+    // And the MCP servers its mcp.call steps name (ADR-137).
+    problems.extend(crate::mcp::check_servers(conn, org_id, workflow).await?);
     Ok(problems)
 }
 

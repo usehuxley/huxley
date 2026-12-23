@@ -3,6 +3,7 @@ import type { components } from '@usehuxley/api-client';
 
 export type Outcome = components['schemas']['CoverageOutcome'];
 export type AgreementKind = components['schemas']['AgreementKind'];
+export type AgreementStatus = components['schemas']['AgreementStatus'];
 
 /** How each outcome reads, and its badge. */
 export const OUTCOME: Record<Outcome, { label: string; tone: BadgeTone }> = {
@@ -19,6 +20,12 @@ export const KINDS: { value: AgreementKind; label: string }[] = [
 	{ value: 'block_hours', label: 'Block hours' },
 	{ value: 'time_materials', label: 'Time and materials' },
 	{ value: 'project', label: 'Project' }
+];
+
+export const AGREEMENT_STATUSES: { value: AgreementStatus; label: string }[] = [
+	{ value: 'draft', label: 'Draft' },
+	{ value: 'active', label: 'Active' },
+	{ value: 'cancelled', label: 'Cancelled' }
 ];
 
 export const kindLabel = (k: AgreementKind) => KINDS.find((x) => x.value === k)?.label ?? k;

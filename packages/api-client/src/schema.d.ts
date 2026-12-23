@@ -8808,6 +8808,70 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/mcp': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds an MCP server as an integration. Its connections then hold the
+		 *     credentials, as for any integration.
+		 */
+		post: operations['create_mcp_server'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/mcp/servers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The MCP servers workflows in an organization can call (the nearest
+		 *     integration with each key, when it's an MCP server), with the
+		 *     connections it can use. For the workflow editor.
+		 */
+		get: operations['list_available_mcp_servers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/mcp/tools': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An MCP server's tools, through the connection a workflow in the
+		 *     organization would use: as last listed, or listed now with `refresh`
+		 *     (or when they never were, for those who may). Listing calls the server
+		 *     with the connection's credentials, so it needs `workflow:write` there,
+		 *     as a test run would.
+		 */
+		get: operations['list_mcp_tools'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/overview': {
 		parameters: {
 			query?: never;
@@ -24651,7 +24715,10 @@ export interface components {
 			 *     `oAuth2ClientCredentials`, … (none: the API needs no credentials).
 			 */
 			authKinds: string[];
-			/** @description `api` (from an OpenAPI spec) or `ai` (an AI provider, ADR-140). */
+			/**
+			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137) or
+			 *     `ai` (an AI provider, ADR-140).
+			 */
 			kind: string;
 		};
 		IntegrationSummary: {
@@ -25902,6 +25969,95 @@ export interface components {
 			responsibility: components['schemas']['Responsibility'];
 			status: components['schemas']['ImplementationStatus'];
 			thirdParty?: string | null;
+		};
+		/** @description How a new MCP server's connections authenticate (Add MCP Server). */
+		McpAuth:
+			| {
+					/** @enum {string} */
+					type: 'none';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'bearer';
+			  }
+			| {
+					name: string;
+					/** @enum {string} */
+					type: 'header';
+			  }
+			| {
+					authorizationUrl: string;
+					scopes?: string[];
+					tokenUrl: string;
+					/** @enum {string} */
+					type: 'oauth2';
+			  };
+		McpConnectionOption: {
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			status: components['schemas']['ConnectionStatus'];
+		};
+		/** @description An MCP server a workflow in some organization can call: for pickers. */
+		McpServerOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a step without `connection` uses.
+			 */
+			connections: components['schemas']['McpConnectionOption'][];
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** @description What a step's `server` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description Its endpoint (connections may use another). */
+			url?: string | null;
+		};
+		/**
+		 * @description A new MCP server (ADR-137): written as an MCP server document and
+		 *     imported like a spec.
+		 */
+		McpServerRequest: {
+			/** @description How its connections authenticate. */
+			auth: components['schemas']['McpAuth'];
+			description?: string | null;
+			/** @description Defaults to one made from the name. */
+			key?: string | null;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description The server's Streamable HTTP endpoint, e.g. `https://mcp.example.com/mcp`. */
+			url: string;
+		};
+		/** @description An MCP server's tools through a connection, as cached. */
+		McpTools: {
+			/**
+			 * Format: uuid
+			 * @description The connection they were listed through.
+			 */
+			connectionId: string;
+			connectionKey: string;
+			/**
+			 * Format: date-time
+			 * @description When they were listed; none when they never were (and weren't
+			 *     fetched now).
+			 */
+			fetchedAt?: string | null;
+			protocolVersion?: string | null;
+			/** @description The server's `serverInfo` (`name`, `version`). */
+			serverInfo: Record<string, never>;
+			/**
+			 * @description Each tool: `name`, and `title`, `description`, `inputSchema`,
+			 *     `outputSchema` and `annotations` when the server gives them.
+			 */
+			tools: Record<string, never>[];
 		};
 		/** @description The signed-in user plus permission hints for the UI. */
 		MeView: components['schemas']['UserView'] & {
@@ -51639,6 +51795,108 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AiProviderOption'][];
+				};
+			};
+		};
+	};
+	create_mcp_server: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['McpServerRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_available_mcp_servers: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['McpServerOption'][];
+				};
+			};
+		};
+	};
+	list_mcp_tools: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+				/** @description The MCP server's integration key. */
+				server: string;
+				/** @description A connection key; default the nearest the organization can use. */
+				connection?: string;
+				/** @description List them from the server now (needs `workflow:write` there). */
+				refresh?: boolean;
+				/**
+				 * @description Only what was last listed: never call the server (an empty list
+				 *     when it never was).
+				 */
+				cachedOnly?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['McpTools'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

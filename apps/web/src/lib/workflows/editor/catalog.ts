@@ -18,7 +18,13 @@ export type FieldKind =
 	| 'list'
 	/** An AI step's provider, connection and model (`with.integration`,
 	 * `with.connection`, `with.model`), together (ADR-140). */
-	| 'aiModel';
+	| 'aiModel'
+	/** Call an MCP tool: the server, its connection, the tool, and the
+	 * tool's arguments as fields from its input schema. */
+	| 'mcpServer'
+	| 'mcpConnection'
+	| 'mcpTool'
+	| 'mcpArguments';
 
 export interface FieldSpec {
 	/** Dotted path within the step, e.g. `with.url`. */
@@ -1681,6 +1687,24 @@ export const STEPS: StepSpec[] = [
 		blocks: [EACH_PAGE]
 	},
 	{
+		type: 'mcp.call',
+		label: 'Call an MCP tool',
+		description: 'Call a tool on an MCP server added under Integrations.',
+		group: 'Actions',
+		template: { server: '', tool: '', with: {} },
+		fields: [
+			{ path: 'server', label: 'MCP server', kind: 'mcpServer' },
+			{ path: 'connection', label: 'Connection', kind: 'mcpConnection' },
+			{ path: 'tool', label: 'Tool', kind: 'mcpTool' },
+			{
+				path: 'with',
+				label: 'Arguments',
+				kind: 'mcpArguments',
+				hint: 'An object; values may be expressions'
+			}
+		]
+	},
+	{
 		type: 'approval',
 		label: 'Approval',
 		description: 'Pause until someone approves, rejects or (if allowed) asks for changes.',
@@ -1993,6 +2017,8 @@ export function summary(step: Step): string {
 			return text(step.workflow);
 		case 'integration.action':
 			return text(step.action);
+		case 'mcp.call':
+			return [text(step.server), text(step.tool)].filter(Boolean).join(' · ');
 		case 'approval':
 			return text(step.title);
 		case 'script':

@@ -3,8 +3,19 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
+		AlarmClock,
+		ArrowDownNarrowWide,
+		ArrowRightLeft,
+		ArrowUpNarrowWide,
 		CalendarPlus,
 		ChevronDown,
+		ChevronsUp,
+		CircleCheck,
+		CirclePlus,
+		Headset,
+		Pencil,
+		UserRound,
+		Zap,
 		Clock,
 		Download,
 		LayoutPanelLeft,
@@ -35,6 +46,17 @@
 		tray
 	} from '@usehuxley/ui';
 	import { describe } from '#lib/tickets/activity.ts';
+	import {
+		CONVERSATION_KEY,
+		ORDERS,
+		SHOWS,
+		arrange,
+		normalizePrefs,
+		voiceOf,
+		type Order,
+		type Show,
+		type Voice
+	} from '#lib/tickets/conversation.ts';
 	import { clockLines } from '#lib/tickets/sla.ts';
 	import {
 		LEVELS,
@@ -62,7 +84,10 @@
 	import ProblemCard from '#lib/tickets/ProblemCard.svelte';
 	import SearchField from '#lib/search/SearchField.svelte';
 	import { STATUSES as PROJECT_STATUSES, label as labelOf } from '#lib/projects/labels.ts';
-	import EscalateButton from '#lib/tickets/EscalateButton.svelte';
+	import EscalateDialog from '#lib/tickets/EscalateDialog.svelte';
+	import { escalationMode } from '#lib/tickets/escalation.ts';
+	import { menuItem } from '#lib/lists/menu.ts';
+	import { DropdownMenu } from 'bits-ui';
 	import EscalationBanner from '#lib/tickets/EscalationBanner.svelte';
 	import EditorHeader from '#lib/library/EditorHeader.svelte';
 	import SectionOrder from '#lib/layout/SectionOrder.svelte';
@@ -131,6 +156,9 @@
 	}
 	let editing = $state(false);
 	let merging = $state(false);
+	let canMerge = $derived(canWrite && !ticket.mergedIntoId && ticket.statusCategory !== 'closed');
+	let escalating = $derived(escalationMode(data.escalation));
+	let escalateOpen = $state(false);
 	const today = new Date().toLocaleDateString('en-CA');
 	let workTypeId = $state('');
 	let timeSpent = $state('');
@@ -230,17 +258,107 @@
 		...data.teams.map((t) => ({ value: `team:${t.value}`, label: `Team: ${t.label}` }))
 	]);
 
-	// Notes and changes, oldest first. Note entries in the activity are the
-	// notes themselves, so they're shown once, as notes.
+	// Notes and changes (sc-265, sc-266): messages (client replies,
+	// technician replies, internal notes, resolutions) and what was done to
+	// the ticket, in your order. Note entries in the activity are the notes
+	// themselves, so they're shown once, as messages.
+	type Note = (typeof data.notes)[number];
+	type Change = (typeof data.activity)[number];
 	type Entry =
-		| { at: string; note: (typeof data.notes)[number] }
-		| { at: string; change: (typeof data.activity)[number] };
-	let timeline: Entry[] = $derived(
-		[
-			...data.notes.map((note) => ({ at: note.createdAt, note })),
-			...data.activity.filter((a) => a.kind !== 'note').map((change) => ({ at: change.at, change }))
-		].sort((a, b) => a.at.localeCompare(b.at))
-	);
+		{ at: string; message: true; note: Note } | { at: string; message: false; change: Change };
+	let entries: Entry[] = $derived([
+		...data.notes.map((note) => ({ at: note.createdAt, message: true as const, note })),
+		...data.activity
+			.filter((a) => a.kind !== 'note')
+			.map((change) => ({ at: change.at, message: false as const, change }))
+	]);
+	// Your order is kept for every ticket (read once, as navigating between
+	// tickets keeps this page); what's shown is for this visit.
+	let order: Order = $state(normalizePrefs(untrack(() => data.conversation)).order);
+	let show: Show = $state('all');
+	let shown = $derived(arrange(entries, order, show));
+	let savingOrder: Promise<void> = Promise.resolve();
+	function setOrder(next: Order) {
+		if (next === order) return;
+		// The reply box moves (re-made): what's written in it goes along.
+		const draft = noteBox?.value ?? '';
+		order = next;
+		if (draft) {
+			void tick().then(() => {
+				if (noteBox) noteBox.value = draft;
+			});
+		}
+		savingOrder = savingOrder.then(async () => {
+			try {
+				const res = await fetch(`/profile/ui-preferences/${CONVERSATION_KEY}`, {
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ value: { order: next } })
+				});
+				if (!res.ok) throw new Error(String(res.status));
+			} catch {
+				toast.push({ title: 'Couldn’t save your order.', tone: 'danger' });
+			}
+		});
+	}
+	// Who a message is from, by colour, icon and label (never colour alone).
+	const VOICES: Record<Voice, { label: string; icon: typeof Lock; card: string; badge: string }> = {
+		client: {
+			label: 'Client',
+			icon: UserRound,
+			card: 'border-l-cat-teal bg-surface',
+			badge: 'bg-surface-sunken text-cat-teal'
+		},
+		technician: {
+			label: 'Technician',
+			icon: Headset,
+			card: 'border-l-accent bg-surface',
+			badge: 'bg-accent-soft text-accent'
+		},
+		internal: {
+			label: 'Internal Note',
+			icon: Lock,
+			card: 'border-l-warning bg-warning-soft',
+			badge: 'bg-surface text-warning'
+		},
+		resolution: {
+			label: 'Resolution',
+			icon: CircleCheck,
+			card: 'border-l-success bg-success-soft',
+			badge: 'bg-surface text-success'
+		}
+	};
+	/** An activity entry's icon. */
+	function changeIcon(change: Change): typeof Lock {
+		const details = change.details as Record<string, unknown>;
+		switch (change.kind) {
+			case 'created':
+				return CirclePlus;
+			case 'status':
+				return details.mergedInto ? Merge : ArrowRightLeft;
+			case 'sla':
+				return AlarmClock;
+			case 'link':
+				return Link2;
+			case 'action':
+				return Zap;
+			case 'merge':
+				return Merge;
+			case 'escalated':
+			case 'escalation_requested':
+			case 'escalation_declined':
+			case 'escalation_withdrawn':
+				return ChevronsUp;
+			default:
+				return 'assignee' in details || 'team' in details ? UserRound : Pencil;
+		}
+	}
+	const SEGMENTS =
+		'inline-flex items-center gap-0.5 rounded-control border border-border-strong bg-surface p-0.5';
+	const SEGMENT =
+		'inline-flex h-7 items-center gap-1 rounded-sm px-2.5 text-xs font-medium transition-colors';
+	const SEGMENT_ON = 'bg-surface-sunken text-fg shadow-[inset_0_0_0_1px_var(--color-border)]';
+	const SEGMENT_OFF = 'text-fg-muted hover:text-fg';
 
 	function errorsOf(
 		key: 'properties' | 'status' | 'note' | 'edit' | 'link' | 'merge' | 'time' | 'appointment'
@@ -442,23 +560,44 @@
 						<Sparkles size={15} /> Ask the Assistant
 					</Button>
 				{/if}
-				{#if !ticket.mergedIntoId && ticket.statusCategory !== 'closed'}
-					<Button size="sm" variant="secondary" onclick={() => (merging = true)}>
-						<Merge size={15} /> Merge
-					</Button>
-				{/if}
 			{/if}
-			<!-- Its own permissions (ticket:escalate, or ticket:write to ask), not
-			     ticket:write alone: it shows only what the API allows. -->
-			<EscalateButton escalation={data.escalation} reference={ticket.reference} />
-			<!-- Anyone who can read the ticket may download it (ticket:read). -->
-			<Button
-				size="sm"
-				variant="secondary"
-				href="{resolve('/(app)/tickets/[id]', { id: ticket.id })}/pdf"
-			>
-				<Download size={15} /> PDF
-			</Button>
+			<!-- Actions on the whole ticket (sc-264). Escalate has its own
+			     permissions (ticket:escalate, or ticket:write to ask), not
+			     ticket:write alone: it shows only what the API allows. Anyone
+			     who can read the ticket may download it (ticket:read). -->
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger
+					class="inline-flex h-8 items-center justify-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-sm font-medium text-fg transition-colors hover:bg-surface-sunken data-[state=open]:bg-surface-sunken"
+				>
+					Actions <ChevronDown size={15} aria-hidden="true" />
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Portal>
+					<DropdownMenu.Content
+						align="end"
+						sideOffset={4}
+						class="z-50 flex min-w-48 flex-col rounded-card border border-border-strong bg-surface-raised p-1.5 shadow-overlay outline-none"
+					>
+						{#if escalating}
+							<DropdownMenu.Item class={menuItem()} onSelect={() => (escalateOpen = true)}>
+								<ChevronsUp size={15} class="text-fg-subtle" />
+								{escalating === 'escalate' ? 'Escalate' : 'Request Escalation'}
+							</DropdownMenu.Item>
+						{/if}
+						{#if canMerge}
+							<DropdownMenu.Item class={menuItem()} onSelect={() => (merging = true)}>
+								<Merge size={15} class="text-fg-subtle" /> Merge
+							</DropdownMenu.Item>
+						{/if}
+						<DropdownMenu.Item class={menuItem()}>
+							{#snippet child({ props })}
+								<a {...props} href="{resolve('/(app)/tickets/[id]', { id: ticket.id })}/pdf">
+									<Download size={15} class="text-fg-subtle" /> Download PDF
+								</a>
+							{/snippet}
+						</DropdownMenu.Item>
+					</DropdownMenu.Content>
+				</DropdownMenu.Portal>
+			</DropdownMenu.Root>
 			<button
 				type="button"
 				class="grid size-9 place-items-center rounded-control text-fg-muted hover:bg-surface-sunken hover:text-fg"
@@ -540,151 +679,58 @@
 			{/each}
 
 			<section aria-label="Conversation" class="flex flex-col gap-3">
-				<h2 class="text-sm font-semibold text-fg">Conversation</h2>
-				<ol class="flex flex-col gap-3">
-					{#each timeline as entry ('note' in entry ? entry.note.id : entry.change.id)}
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h2 class="text-sm font-semibold text-fg">Conversation</h2>
+					<div class="flex flex-wrap items-center gap-2">
+						<div role="group" aria-label="Show" class={SEGMENTS}>
+							{#each SHOWS as s (s.value)}
+								<button
+									type="button"
+									class="{SEGMENT} {show === s.value ? SEGMENT_ON : SEGMENT_OFF}"
+									aria-pressed={show === s.value}
+									onclick={() => (show = s.value)}
+								>
+									{s.label}
+								</button>
+							{/each}
+						</div>
+						<div role="group" aria-label="Order" class={SEGMENTS}>
+							{#each ORDERS as o (o.value)}
+								<button
+									type="button"
+									class="{SEGMENT} {order === o.value ? SEGMENT_ON : SEGMENT_OFF}"
+									aria-pressed={order === o.value}
+									onclick={() => setOrder(o.value)}
+								>
+									{#if o.value === 'oldest'}<ArrowDownNarrowWide
+											size={13}
+											aria-hidden="true"
+										/>{:else}<ArrowUpNarrowWide size={13} aria-hidden="true" />{/if}
+									{o.label}
+								</button>
+							{/each}
+						</div>
+					</div>
+				</div>
+
+				<!-- Newest first, the reply box leads: it's where the next entry goes. -->
+				{#if order === 'newest'}{@render composer()}{/if}
+
+				<ol class="flex flex-col gap-2" aria-label="Conversation entries" data-order={order}>
+					{#each shown as entry ('note' in entry ? entry.note.id : entry.change.id)}
 						{#if 'note' in entry}
-							{@const note = entry.note}
-							{@const who =
-								note.authorName ?? note.authorContactName ?? note.authorEmail ?? 'Someone'}
-							<li class="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 border-t border-border pt-4">
-								<span
-									class="grid size-8 place-items-center rounded-full text-xs font-bold text-white {note.authorName
-										? 'bg-[#2f6db3]'
-										: 'bg-[#0f7c8a]'}"
-									aria-hidden="true"
-								>
-									{initials(who)}
-								</span>
-								<div
-									class="min-w-0 {note.kind === 'internal'
-										? 'rounded-card bg-warning-soft px-3 py-2'
-										: note.kind === 'resolution'
-											? 'rounded-card bg-success-soft px-3 py-2'
-											: ''}"
-								>
-									<div class="flex flex-wrap items-center gap-2 text-[13px] text-fg-subtle">
-										<span class="font-bold text-fg">{who}</span>
-										{#if note.emailId}<Badge tone="info"><Mail size={12} /> By email</Badge>{/if}
-										{#if note.kind === 'internal'}
-											<Badge tone="warning"><Lock size={12} /> Internal</Badge>
-										{:else if note.kind === 'resolution'}
-											<Badge tone="success">Resolution</Badge>
-										{/if}
-										<time datetime={note.createdAt} title={when(note.createdAt)}>
-											{ago(note.createdAt)}
-										</time>
-									</div>
-									<p
-										class="mt-1 max-w-[66ch] text-sm/relaxed break-words whitespace-pre-wrap text-fg"
-									>
-										{note.body}
-									</p>
-									{#if note.emailedAt}
-										<p class="mt-2 text-xs text-fg-muted">
-											Emailed to {note.emailedTo} · {ago(note.emailedAt)}
-										</p>
-									{:else if note.emailError}
-										<p class="mt-2 text-xs text-danger">
-											Couldn’t email {note.emailedTo}: {note.emailError}
-										</p>
-									{/if}
-								</div>
-							</li>
+							{@render messageCard(entry.note)}
 						{:else}
-							{@const change = entry.change}
-							{#if change.actorName}
-								<li class="flex flex-wrap gap-x-1 pl-11 text-xs text-fg-muted">
-									<span class="font-medium text-fg">{change.actorName}</span>
-									<span>{describe(change.kind, change.details, statusName)}</span>
-									<span>·</span>
-									<time datetime={change.at} title={when(change.at)}>{ago(change.at)}</time>
-								</li>
-							{:else}
-								<!-- Done by the engine: a workflow, a schedule or an integration. -->
-								<li
-									class="flex items-center gap-3 border-t border-border pt-3 text-[13px] text-fg-muted"
-								>
-									<HuxleyMark size={32} />
-									<span class="min-w-0 flex-1">
-										<span class="font-bold text-fg">Huxley</span>
-										{describe(change.kind, change.details, statusName)}
-									</span>
-									<time
-										class="font-mono text-xs text-fg-subtle"
-										datetime={change.at}
-										title={when(change.at)}
-									>
-										{ago(change.at)}
-									</time>
-								</li>
-							{/if}
+							{@render activityRow(entry.change)}
 						{/if}
+					{:else}
+						<li class="px-1 py-2 text-sm text-fg-muted">
+							{show === 'messages' ? 'No messages yet.' : 'Nothing has happened yet.'}
+						</li>
 					{/each}
 				</ol>
 
-				{#if canWrite}
-					<form
-						method="POST"
-						action="?/note"
-						class="flex flex-col gap-3 rounded-card border border-border bg-surface p-4"
-						data-reset
-						use:enhance={saved(() => (noteKind === 'internal' ? 'Note added.' : 'Reply added.'))}
-					>
-						<fieldset class="flex gap-4">
-							<legend class="sr-only">Kind of note</legend>
-							{#each NOTE_KINDS as kind (kind.value)}
-								<label class="flex items-center gap-2 text-sm font-medium text-fg">
-									<input type="radio" name="kind" value={kind.value} bind:group={noteKind} />
-									{kind.label}
-								</label>
-							{/each}
-						</fieldset>
-						{#if data.responses.length > 0}
-							<div class="flex items-center gap-2 text-sm text-fg-muted">
-								<label for="insert-response">Insert a response</label>
-								<select
-									id="insert-response"
-									class="h-8 rounded-control border border-border-strong bg-surface px-2 text-sm text-fg"
-									value=""
-									onchange={(e) => {
-										insert(e.currentTarget.value);
-										e.currentTarget.value = '';
-									}}
-								>
-									<option value="">Choose…</option>
-									{#each data.responses as r (r.id)}
-										<option value={r.id}>
-											{r.category ? `${r.category} · ${r.name}` : r.name}
-										</option>
-									{/each}
-								</select>
-							</div>
-						{/if}
-						<label for="note-body" class="sr-only">
-							{noteKind === 'internal' ? 'Internal note' : 'Reply'}
-						</label>
-						<textarea
-							oninput={noteTyped}
-							bind:this={noteBox}
-							id="note-body"
-							name="body"
-							rows="4"
-							required
-							class={textarea}
-							placeholder={NOTE_KINDS.find((k) => k.value === noteKind)?.hint}></textarea>
-						{#if errorsOf('note').body}
-							<p class="text-sm text-danger">{errorsOf('note').body}</p>
-						{/if}
-						<div class="flex justify-end">
-							<Button type="submit" variant="primary">
-								{#if noteKind === 'internal'}<Lock size={16} /> Add Note{:else}<MessageSquare
-										size={16}
-									/> Reply{/if}
-							</Button>
-						</div>
-					</form>
-				{/if}
+				{#if order === 'oldest'}{@render composer()}{/if}
 			</section>
 
 			<div class="grid gap-6 xl:grid-cols-2">
@@ -738,6 +784,136 @@
 		</aside>
 	</div>
 </div>
+
+{#snippet composer()}
+	{#if canWrite}
+		<form
+			method="POST"
+			action="?/note"
+			class="flex flex-col gap-3 rounded-card border border-border bg-surface p-4"
+			data-reset
+			use:enhance={saved(() => (noteKind === 'internal' ? 'Note added.' : 'Reply added.'))}
+		>
+			<fieldset class="flex gap-4">
+				<legend class="sr-only">Kind of note</legend>
+				{#each NOTE_KINDS as kind (kind.value)}
+					<label class="flex items-center gap-2 text-sm font-medium text-fg">
+						<input type="radio" name="kind" value={kind.value} bind:group={noteKind} />
+						{kind.label}
+					</label>
+				{/each}
+			</fieldset>
+			{#if data.responses.length > 0}
+				<div class="flex items-center gap-2 text-sm text-fg-muted">
+					<label for="insert-response">Insert a response</label>
+					<select
+						id="insert-response"
+						class="h-8 rounded-control border border-border-strong bg-surface px-2 text-sm text-fg"
+						value=""
+						onchange={(e) => {
+							insert(e.currentTarget.value);
+							e.currentTarget.value = '';
+						}}
+					>
+						<option value="">Choose…</option>
+						{#each data.responses as r (r.id)}
+							<option value={r.id}>
+								{r.category ? `${r.category} · ${r.name}` : r.name}
+							</option>
+						{/each}
+					</select>
+				</div>
+			{/if}
+			<label for="note-body" class="sr-only">
+				{noteKind === 'internal' ? 'Internal note' : 'Reply'}
+			</label>
+			<textarea
+				oninput={noteTyped}
+				bind:this={noteBox}
+				id="note-body"
+				name="body"
+				rows="4"
+				required
+				class={textarea}
+				placeholder={NOTE_KINDS.find((k) => k.value === noteKind)?.hint}></textarea>
+			{#if errorsOf('note').body}
+				<p class="text-sm text-danger">{errorsOf('note').body}</p>
+			{/if}
+			<div class="flex justify-end">
+				<Button type="submit" variant="primary">
+					{#if noteKind === 'internal'}<Lock size={16} /> Add Note{:else}<MessageSquare size={16} /> Reply{/if}
+				</Button>
+			</div>
+		</form>
+	{/if}
+{/snippet}
+
+{#snippet messageCard(note: Note)}
+	{@const voice = voiceOf(note)}
+	{@const v = VOICES[voice]}
+	{@const who = note.authorName ?? note.authorContactName ?? note.authorEmail ?? 'Someone'}
+	<li class="rounded-card border border-l-4 border-border px-4 py-3 {v.card}" data-voice={voice}>
+		<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-fg-subtle">
+			<span
+				class="grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-bold {voice ===
+				'client'
+					? 'bg-cat-teal text-surface'
+					: 'bg-accent text-accent-fg'}"
+				aria-hidden="true"
+			>
+				{initials(who)}
+			</span>
+			<span class="font-bold text-fg">{who}</span>
+			<span
+				class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {v.badge}"
+			>
+				<v.icon size={12} aria-hidden="true" />
+				{v.label}
+			</span>
+			{#if note.emailId}<Badge tone="neutral"><Mail size={12} /> By email</Badge>{/if}
+			<time class="ml-auto text-xs" datetime={note.createdAt} title={when(note.createdAt)}>
+				{ago(note.createdAt)}
+			</time>
+		</div>
+		<p class="mt-2 max-w-[70ch] text-sm/relaxed break-words whitespace-pre-wrap text-fg">
+			{note.body}
+		</p>
+		{#if note.emailedAt}
+			<p class="mt-2 text-xs text-fg-muted">
+				Emailed to {note.emailedTo} · {ago(note.emailedAt)}
+			</p>
+		{:else if note.emailError}
+			<p class="mt-2 text-xs text-danger">
+				Couldn’t email {note.emailedTo}: {note.emailError}
+			</p>
+		{/if}
+	</li>
+{/snippet}
+
+{#snippet activityRow(change: Change)}
+	{@const Icon = changeIcon(change)}
+	<!-- Something done to the ticket: one compact line. Without an actor it
+	     was the engine: a workflow, a schedule or an integration. -->
+	<li class="flex items-start gap-2.5 px-1 py-0.5 text-xs text-fg-muted" data-kind="activity">
+		{#if change.actorName}
+			<span
+				class="grid size-6 shrink-0 place-items-center rounded-full border border-border bg-surface-sunken text-fg-subtle"
+				aria-hidden="true"
+			>
+				<Icon size={13} />
+			</span>
+		{:else}
+			<span class="grid size-6 shrink-0 place-items-center"><HuxleyMark size={22} /></span>
+		{/if}
+		<span class="min-w-0 flex-1 pt-1">
+			<span class="font-semibold text-fg">{change.actorName ?? 'Huxley'}</span>
+			{describe(change.kind, change.details, statusName)}
+		</span>
+		<time class="shrink-0 pt-1 text-xs text-fg-subtle" datetime={change.at} title={when(change.at)}>
+			{ago(change.at)}
+		</time>
+	</li>
+{/snippet}
 
 {#snippet sidebarBody(id: string)}
 	{#if id === 'status'}
@@ -1399,6 +1575,12 @@
 		</div>
 	</form>
 </Dialog>
+
+<EscalateDialog
+	escalation={data.escalation}
+	reference={ticket.reference}
+	bind:open={escalateOpen}
+/>
 
 <Dialog bind:open={merging} title={`Merge ${ticket.reference} into another ticket`}>
 	<form method="POST" action="?/merge" class="flex flex-col gap-4" use:enhance={saved('Merged.')}>
