@@ -1,8 +1,8 @@
 # Dashboards and reporting data
 
-Dashboards show your numbers on screen: open tickets by queue, billable hours this month, what's overdue. This page shows you how to read and download dashboards, build your own, share them, and put numbers on the Home page and client pages. The last part describes the data behind them, for people who query it directly.
+Dashboards show your numbers on screen: open tickets by queue, billable hours this month, what's overdue. This page shows you how to read and download dashboards, build your own, share them, choose each person's Home dashboard, and put numbers on client pages. The last part describes the data behind them, for people who query it directly.
 
-**Who this is for:** anyone who reads dashboards; team leads and managers who build them; administrators who set up the Home page and shared dashboards. For PDF reports, see [Reports](reports.md).
+**Who this is for:** anyone who reads dashboards; team leads and managers who build them; administrators who choose Home dashboards and set up shared dashboards. For PDF reports, see [Reports](reports.md).
 
 **Before you start:**
 
@@ -153,17 +153,56 @@ For a chart Huxley doesn't have, choose **Code** under **Show As** and write a m
 
 It's drawn on the server and cleaned: only shapes, paths, text and groups survive (`svg`, `g`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `tspan`, `title`), with their geometry, colours, strokes, transforms and text placement. Scripts, links, images, styles, `url(…)` references and event handlers are refused, and the designer says what and where. Pages show the drawing as an image; downloads and emails show the query's rows.
 
+### Panels
+
+Besides widgets and text, a dashboard can hold **panels**: live parts of a page that show each person's own work rather than numbers from a query. In the designer, click **Add a Panel**:
+
+| Panel | Shows | Who sees it |
+|---|---|---|
+| **Work Summary** | Four counters: tickets that need you, assigned to you, unassigned in your queues and teams, and approvals waiting on you | People who work tickets |
+| **Needs You Now** | Your open tickets, the ones that need you first | People who work tickets |
+| **Waiting on Your Approval** | Workflow approvals waiting on you | Everyone |
+| **Runs You Started** | Your recent workflow runs | People who can see workflows |
+| **Get Started** | Where to go first | People who don't work tickets |
+| **Links** | The [links](links.md) meant for your teams | People who can see links |
+
+A panel someone can't use isn't shown to them, and the cells below it move up into the space. Panels show on staff pages only: not in the client portal, on client pages, or in downloads and emailed dashboards.
+
+### Home dashboards
+
+The Home page keeps its greeting, and below it shows a **Home dashboard**. Administrators who manage dashboards choose which one, for everyone at an organization (and the organizations below it), for a role, for a team, or for one person.
+
+To set one, either:
+
+- Open the dashboard and click **Set as Home for…**. Pick the organization, then who it's for: **Everyone (the organization's default)**, **A role**, **A team** or **A person**. The dialog lists who the dashboard is already Home for, with **Remove**.
+- Or go to **Settings → Home Dashboards**, pick the organization, and click **Set a Home Dashboard**. The table lists what's set at the organization and above it.
+
+What a person sees is the first that applies, in this order:
+
+1. Their own (**A person**).
+2. One of their teams'.
+3. One of their roles' (held directly or through a team).
+4. Their organization's default.
+5. The built-in **Home** dashboard.
+
+Each kind is looked up from the person's organization upward: the deepest organization above every one where they hold a role. For someone in several teams (or with several roles) that each have one, the one set nearest their organization wins; at the same organization, the lowest **Priority** (0 to 1000) wins, then the one set first. Setting another dashboard for the same person, team, role or organization replaces the one there.
+
+Only shared dashboards of the organization or above it can be a Home dashboard (share a personal one first). A built-in dashboard shows each person their organization's version of it, if it has one. To change the built-in Home dashboard itself, open it (**Reports & Dashboards → Home**) and edit it at the top organization, or click **Customize for an Organization**. Deleting a dashboard removes it as anyone's Home dashboard.
+
+Home dashboards are this installation's settings: packs and Git sync don't carry them (the dashboards themselves travel as usual).
+
+When the Home page became a dashboard, each organization's old Home page widgets were moved into a shared dashboard there called **Home Page**: the built-in panels with the widgets in between, set as that organization's default.
+
+<Screenshot alt="The Home page: the greeting, then a Home dashboard with the Work Summary counters, Needs You Now, Runs You Started and two widgets" />
+
 ### Widgets on other pages
 
-You can also place widgets on the Home page, on client pages and on the client portal's home page. Each layout is set at an organization by people who manage dashboards there, and applies to it and the organizations below it that haven't set their own. Saving makes it live at once; **Use the One Above** goes back to the layout of the organization above.
+You can also place widgets on client pages and on the client portal's home page. Each layout is set at an organization by people who manage dashboards there, and applies to it and the organizations below it that haven't set their own. Saving makes it live at once; **Use the One Above** goes back to the layout of the organization above.
 
-- **Home page:** click **Add Widgets to the Home Page** (or **Edit Home Widgets**) on the Home page. Everyone whose home organization is there or below sees them, each widget with their own numbers. There's one layout per organization, not one per person.
-- **Client pages:** click **Add Widgets to Client Pages** (or **Edit Client Widgets**) on a client's **Overview**. Each client's page shows the layout, each widget limited to that client and to what the viewer may see.
+- **Client pages:** a **Widgets** section on each client's page, each widget limited to that client and to what the viewer may see.
 - **The client portal:** a layout for the portal's home page, shown to client admins with their own company's numbers. Only library widgets marked **May show in the client portal** can be placed, plus text. Open it from **Engine → Widgets → Portal Home Widgets**, or for one organization from **Settings → Organizations**, opening the organization and clicking **Edit Portal Home Widgets** in the **Portal Home Page** card. See [Client portal](portal.md#reports).
 
-**Engine → Widgets** also has **Home Page Widgets**, which opens the Home page layout of your top organization.
-
-<Screenshot alt="The Home page with three widgets placed above the ticket counters, and the Edit Home Widgets button" />
+**Engine → Widgets** also has **Home Dashboards**, which opens **Settings → Home Dashboards**.
 
 ## For administrators
 
@@ -268,7 +307,7 @@ The answer has `columns` (key, label, kind) and `rows` (arrays in column order).
 
 - `/api/v1/widgets` works like report blocks: list, create (`{ orgId, key, name, description?, spec, publish? }`), get, `PATCH` (name, description), `DELETE`, `PUT …/draft`, `POST …/publish`, `…/versions`, `…/archive`, `…/restore`.
 - `POST /api/v1/widgets/run` `{ spec, title?, range?, orgId? }`: the widget's `answer`, a code visual's `svg`, or a `problem`, with your own access (a source you can't read is a problem, not an error).
-- Widget layouts on pages: `GET`/`PUT`/`DELETE /api/v1/widget-layouts/{home|company|portal}` (`?orgId=`; `PUT` takes `{ orgId, spec }`), `GET /api/v1/widget-layouts/{place}/view?orgId=…&range=…` (rendered for you), and in the portal `GET /api/portal/v1/widgets`.
+- Widget layouts on pages: `GET`/`PUT`/`DELETE /api/v1/widget-layouts/{company|portal}` (`?orgId=`; `PUT` takes `{ orgId, spec }`), `GET /api/v1/widget-layouts/{place}/view?orgId=…&range=…` (rendered for you), and in the portal `GET /api/portal/v1/widgets`.
 
 ### Dashboard API
 
@@ -277,7 +316,9 @@ The answer has `columns` (key, label, kind) and `rows` (arrays in column order).
 - `GET /api/v1/dashboards/{id}/view?range=…&orgId=…`: the published grid with each widget's result. `POST /api/v1/dashboards/preview` `{ orgId, spec, range?, numbersFor? }` renders a grid that isn't published.
 - `GET /api/v1/dashboards/{id}/export?format=pdf|xlsx|csv&range=…&orgId=…&paper=a4|letter`: a download.
 - `POST /api/v1/dashboards/{id}/copy` `{ orgId, name? }`.
-- A spec is `{ range, cells: [{ id, x, y, w, h, widget | inline | text, title? }] }` (ADR-134). Widgets store query specs, never SQL.
+- A spec is `{ range, cells: [{ id, x, y, w, h, widget | inline | text | panel, title? }] }` (ADR-134). Widgets store query specs, never SQL. A `panel` is one of `work-summary`, `needs-you`, `approvals`, `my-runs`, `get-started`, `links`; it carries no result (the page draws it).
+- `GET /api/v1/home?range=…`: your Home dashboard rendered for you, with `from` (who it's assigned to: `user`, `team`, `role`, `org`, or none for the built-in) and `canEdit`.
+- `GET /api/v1/home-dashboards?orgId=…` (what applies there: its own and those above, nearest first) or `?dashboardId=…`; `POST /api/v1/home-dashboards` `{ orgId, target: org|role|team|user, targetId?, dashboardId, priority? }` (replaces the one for the same target there); `DELETE /api/v1/home-dashboards/{id}`. `dashboard:manage` at the organization.
 - Workflows send dashboards with the `core.report.send` step (`dashboard_id`, `range`, `format`, `paper`): see [Reports](reports.md#delivery).
 
 Sharing (ADR-045):

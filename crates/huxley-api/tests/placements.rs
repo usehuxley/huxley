@@ -1,6 +1,6 @@
-//! Widgets on other pages (ADR-134), against a real PostgreSQL: the staff
-//! home page and client pages run each widget with the viewer's own access
-//! (a client's page limited to that client); the portal's home page shows
+//! Widgets on other pages (ADR-134), against a real PostgreSQL: client
+//! pages run each widget with the viewer's own access, limited to that
+//! client; the portal's home page shows
 //! only library widgets published for the portal, with the portal account's
 //! own company's numbers, whatever a widget's query asks for.
 
@@ -364,7 +364,7 @@ async fn the_portal_shows_only_published_widgets_with_the_companys_own_numbers()
 }
 
 #[tokio::test]
-#[allow(clippy::too_many_lines)] // home, then client pages, then who may change them
+#[allow(clippy::too_many_lines)] // client pages, then who may change them
 async fn staff_pages_run_widgets_with_the_viewers_own_access() {
     let Some(db) = isolated("placements_staff").await else {
         return;
@@ -375,36 +375,45 @@ async fn staff_pages_run_widgets_with_the_viewers_own_access() {
         cell("open", 0, "open"),
         { "id": "one-off", "x": 3, "y": 0, "w": 3, "h": 2, "title": "Raised", "inline": count("tickets", false) }
     ] });
-    for place in ["home", "company"] {
-        let (status, set) = s
-            .call(
-                &s.staff,
-                "PUT",
-                &format!("/api/v1/widget-layouts/{place}"),
-                json!({ "orgId": s.root, "spec": layout }),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{set}");
-    }
-
-    // The home page: what each viewer can see.
-    let (status, home) = s
+    let (status, set) = s
         .call(
             &s.staff,
-            "GET",
-            &format!("/api/v1/widget-layouts/home/view?orgId={}", s.root),
-            Value::Null,
+            "PUT",
+            "/api/v1/widget-layouts/company",
+            json!({ "orgId": s.root, "spec": layout }),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{home}");
-    assert_eq!(results(&home)[0].1, json!([[7]]), "{home}");
-    assert_eq!(home["cells"][0]["title"], "open");
+    assert_eq!(status, StatusCode::OK, "{set}");
+    // The home page is a Home dashboard now (sc-263), and panels go on
+    // dashboards, not page layouts.
+    let (status, _) = s
+        .call(
+            &s.staff,
+            "PUT",
+            "/api/v1/widget-layouts/home",
+            json!({ "orgId": s.root, "spec": layout }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, problem) = s
+        .call(
+            &s.staff,
+            "PUT",
+            "/api/v1/widget-layouts/company",
+            json!({ "orgId": s.root, "spec": { "cells": [
+                { "id": "p", "x": 0, "y": 0, "w": 6, "h": 4, "panel": "needs-you" }
+            ] } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+
+    // Acme's page, for someone at Acme: the root's layout, Acme's numbers.
     let reader = s.staff_user("read_only", s.acme).await;
     let (status, theirs) = s
         .call(
             &reader,
             "GET",
-            &format!("/api/v1/widget-layouts/home/view?orgId={}", s.acme),
+            &format!("/api/v1/widget-layouts/company/view?orgId={}", s.acme),
             Value::Null,
         )
         .await;
@@ -471,22 +480,20 @@ async fn staff_pages_run_widgets_with_the_viewers_own_access() {
     assert_eq!(problem["usedBy"][0]["kind"], "page", "{problem}");
 
     // Cleared at the root: no layout anywhere.
-    for place in ["home", "company"] {
-        let (status, _) = s
-            .call(
-                &s.staff,
-                "DELETE",
-                &format!("/api/v1/widget-layouts/{place}?orgId={}", s.root),
-                Value::Null,
-            )
-            .await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-    }
+    let (status, _) = s
+        .call(
+            &s.staff,
+            "DELETE",
+            &format!("/api/v1/widget-layouts/company?orgId={}", s.root),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, none) = s
         .call(
             &s.staff,
             "GET",
-            &format!("/api/v1/widget-layouts/home?orgId={}", s.acme),
+            &format!("/api/v1/widget-layouts/company?orgId={}", s.acme),
             Value::Null,
         )
         .await;

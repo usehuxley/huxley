@@ -1,10 +1,9 @@
-//! Widgets on other pages (ADR-134): the staff home page, client pages and
-//! the client portal each show a page layout found from an organization up.
-//! `dashboard:read` there to see one, `dashboard:manage` to set one. Staff
-//! run each widget with their own access: on the home page as on a
-//! dashboard, on a client's page limited to that client. The portal's
-//! layout renders for the portal account's company only
-//! (`portal_routes`).
+//! Widgets on other pages (ADR-134): client pages and the client portal
+//! each show a page layout found from an organization up. `dashboard:read`
+//! there to see one, `dashboard:manage` to set one. Staff run each widget
+//! with their own access, limited to that client. The portal's layout
+//! renders for the portal account's company only (`portal_routes`). The
+//! staff home page shows a Home dashboard instead (sc-263, `home_routes`).
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -87,7 +86,7 @@ async fn found(state: &AppState, org: Uuid, place: Place) -> ApiResult<LayoutFou
     })
 }
 
-/// A place's layout (`home`, `company` or `portal`) for an organization:
+/// A place's layout (`company` or `portal`) for an organization:
 /// its own, or the nearest above it.
 #[utoipa::path(get, path = "/api/v1/widget-layouts/{place}", operation_id = "get_widget_layout", tag = "analytics",
     params(("place" = String, Path), LayoutParams), responses((status = 200, body = LayoutFound)))]
@@ -140,14 +139,21 @@ pub async fn view_layout(
         .range
         .filter(|r| huxley_analytics::query::ranges().any(|k| k == r))
         .unwrap_or_else(|| layout.spec.range.clone());
-    // The home page shows what you can see; a company's page, that company.
-    let narrowed = (place != Place::Home).then_some(params.org_id);
+    // A company's page shows that company's numbers. Panels are for
+    // dashboards (and the home page), not page layouts.
+    let cells: Vec<_> = layout
+        .spec
+        .cells
+        .iter()
+        .filter(|c| c.panel.is_none())
+        .cloned()
+        .collect();
     let cells = render_cells(
         &state,
-        &layout.spec.cells,
+        &cells,
         &f.library,
         &range,
-        RunAs::Staff(&authed, narrowed),
+        RunAs::Staff(&authed, Some(params.org_id)),
     )
     .await;
     Ok(Json(LayoutView {

@@ -212,6 +212,9 @@ pub struct RenderedCell {
     /// How the widget looks (a code visual's template left out).
     pub visual: Option<huxley_analytics::widgets::Visual>,
     pub text: Option<huxley_analytics::dashboards::TextCell>,
+    /// A live panel the page draws with the viewer's own work (staff pages
+    /// only; never sent to the portal).
+    pub panel: Option<huxley_analytics::dashboards::Panel>,
     pub result: Option<WidgetResult>,
 }
 
@@ -235,7 +238,11 @@ pub(crate) async fn render_cells(
     range: &str,
     run_as: RunAs<'_>,
 ) -> Vec<RenderedCell> {
-    let mut sorted: Vec<&huxley_analytics::dashboards::Cell> = cells.iter().collect();
+    let portal = matches!(run_as, RunAs::Portal(_));
+    let mut sorted: Vec<&huxley_analytics::dashboards::Cell> = cells
+        .iter()
+        .filter(|c| !(portal && c.panel.is_some()))
+        .collect();
     sorted.sort_by_key(|c| (c.y, c.x));
     let jobs = sorted.into_iter().map(|c| async move {
         let mut out = RenderedCell {
@@ -247,6 +254,7 @@ pub(crate) async fn render_cells(
             title: c.title.clone(),
             visual: None,
             text: c.text.clone(),
+            panel: c.panel,
             result: None,
         };
         let (spec, library_widget) = match (&c.widget, &c.inline) {

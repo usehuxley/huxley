@@ -14,6 +14,7 @@
 		ChartColumn,
 		Eye,
 		History,
+		LayoutDashboard,
 		Plus,
 		RefreshCw,
 		RotateCcw,
@@ -43,6 +44,7 @@
 		type RenderedCell
 	} from '../grid.ts';
 	import CellPanel from './CellPanel.svelte';
+	import { PANELS, panelInfo, type PanelInfo } from '#lib/home/panels.ts';
 	import GridCanvas from './GridCanvas.svelte';
 
 	type Dashboard = components['schemas']['Dashboard'];
@@ -123,6 +125,7 @@
 	const titleOf = (c: Cell) =>
 		c.title ||
 		(c.widget ? (library.find((w) => w.key === c.widget)?.name ?? c.widget) : '') ||
+		(c.panel ? (panelInfo(c.panel)?.title ?? 'Panel') : '') ||
 		(c.text ? (c.text.heading ?? 'Text') : 'Widget');
 
 	// The live preview: the whole grid, a moment after each change.
@@ -194,6 +197,11 @@
 		const first = sources.find((s) => s.key === 'tickets') ?? sources[0];
 		add({ title: 'New widget', inline: newSpec(first?.key ?? 'runs') }, { w: 3, h: 2 });
 	}
+	function addPanel(p: PanelInfo) {
+		add({ panel: p.value }, p.size);
+		pickingPanel = false;
+	}
+	let pickingPanel = $state(false);
 	function addText() {
 		add({ text: { heading: 'A heading', body: null } }, { w: 12, h: 1 });
 	}
@@ -400,6 +408,9 @@
 							</Button>
 							<Button onclick={addOneOff}><Plus size={15} /> Add a One-Off Widget</Button>
 							<Button onclick={addText}><Type size={15} /> Add Text</Button>
+							<Button onclick={() => (pickingPanel = true)}>
+								<LayoutDashboard size={15} /> Add a Panel
+							</Button>
 							<p class="text-[12.5px] text-fg-muted">
 								Drag a cell by its handle to move it and by its corner to resize it, or focus it and
 								use the arrow keys (Shift to resize).
@@ -473,6 +484,29 @@
 				{/each}
 			</ul>
 		{/if}
+	</div>
+</Dialog>
+
+<Dialog bind:open={pickingPanel} title="Add a Panel">
+	<div class="flex flex-col gap-3">
+		<p class="text-sm text-fg-muted">
+			Panels show each person’s own work, as the home page does. They show on staff pages only, not
+			in the client portal or downloads.
+		</p>
+		<ul class="flex flex-col gap-1" aria-label="Panels">
+			{#each PANELS as p (p.value)}
+				<li>
+					<button
+						type="button"
+						class="flex w-full flex-col rounded-control px-2 py-1.5 text-left hover:bg-surface-sunken"
+						onclick={() => addPanel(p)}
+					>
+						<span class="font-medium text-fg">{p.title}</span>
+						<span class="text-xs text-fg-muted">{p.description}</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
 	</div>
 </Dialog>
 

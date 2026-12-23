@@ -36,7 +36,27 @@ export interface GridCell {
 		thresholds?: Threshold[] | null;
 	} | null;
 	text?: { heading?: string | null; body?: string | null } | null;
+	/** A live panel the page draws itself (sc-263), e.g. `needs-you`. */
+	panel?: string | null;
 	result?: { answer?: unknown; svg?: string | null; problem?: string | null } | null;
+}
+
+/**
+ * Moves cells up into the rows left empty when others are left out (e.g.
+ * panels a viewer can't use): in reading order, each cell rises as far as
+ * it can without overlapping one already placed. Columns never change; the result is in reading order.
+ */
+export function compact<T extends { x: number; y: number; w: number; h: number }>(cells: T[]): T[] {
+	const sorted = [...cells].sort((a, b) => a.y - b.y || a.x - b.x);
+	const placed: T[] = [];
+	for (const c of sorted) {
+		let y = c.y;
+		const clashes = (at: number) =>
+			placed.some((o) => c.x < o.x + o.w && o.x < c.x + c.w && at < o.y + o.h && o.y < at + c.h);
+		while (y > 0 && !clashes(y - 1)) y--;
+		placed.push({ ...c, y });
+	}
+	return placed.sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 /** A number written with a widget's format (default: grouped, up to two decimals). */

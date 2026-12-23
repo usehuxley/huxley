@@ -1,7 +1,8 @@
 //! Widgets on other pages (ADR-134): a page layout is a grid like a
-//! dashboard's, set for a place (the staff home page, client pages, the
-//! client portal) at an organization, and found from an organization up.
-//! A portal layout places only library widgets published for the portal.
+//! dashboard's, set for a place (client pages, the client portal) at an
+//! organization, and found from an organization up. A portal layout places
+//! only library widgets published for the portal. The staff home page
+//! shows a Home dashboard instead (sc-263, [`crate::home`]).
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
@@ -20,8 +21,6 @@ use crate::{AnalyticsError, AnalyticsResult};
 #[serde(rename_all = "lowercase")]
 #[schema(as = WidgetPlace)]
 pub enum Place {
-    /// The staff home page.
-    Home,
     /// A client's (company's) page, its widgets limited to that company.
     Company,
     /// The client portal's home page, for the portal account's company.
@@ -31,7 +30,6 @@ pub enum Place {
 impl Place {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Home => "home",
             Self::Company => "company",
             Self::Portal => "portal",
         }
@@ -39,7 +37,6 @@ impl Place {
 
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "home" => Some(Self::Home),
             "company" => Some(Self::Company),
             "portal" => Some(Self::Portal),
             _ => None,
@@ -116,6 +113,12 @@ pub async fn check(
     spec: &DashboardSpec,
 ) -> AnalyticsResult<()> {
     dashboards::check(spec)?;
+    if let Some(i) = spec.cells.iter().position(|c| c.panel.is_some()) {
+        return Err(bad(
+            format!("cells/{i}/panel"),
+            "panels go on dashboards (and Home dashboards), not page layouts",
+        ));
+    }
     if place == Place::Portal {
         for (i, c) in spec.cells.iter().enumerate() {
             if c.inline.is_some() {

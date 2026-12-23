@@ -87,7 +87,7 @@ spec:
 
 A **page layout** is the same grid as a dashboard's, set for a place at an organization (`widget_layouts`: organization, place, cells), and found from an organization up (the nearest one set wins), like report defaults:
 
-- **Home page:** one layout per organization, edited by those with `dashboard:manage` there, shown to everyone whose home organization (the top one they can see) is there or below. Each widget runs with the viewer's own access, as on a dashboard. Personal home layouts aren't offered yet: one shared layout is simpler to manage and to support, and it can grow a per-person override later.
+- **Home page:** *(replaced by Home dashboards, sc-263, below.)* One layout per organization, shown to everyone whose home organization was there or below.
 - **Client pages:** a Widgets section on a company's page shows the company-page layout set at it or above (usually at the provider), with each widget limited to that company and below (`orgId` = the company) and to what the viewer may see there.
 - **Client portal:** a portal home layout, set at the company or above. Only **library widgets published with `portal: true`** can be placed there (and only over the portal's sources: tickets, time entries and assets; no datasets), and the layout is checked when it's saved and again when it renders. The portal never sends a spec or a key: it asks for its layout, and the server resolves each cell, checks it's still a portal widget, and runs it **with the portal account's company only** (`PortalAuthed::scope()`), ignoring any organization a query names. Its module must be on there.
 
@@ -145,6 +145,21 @@ The product owner asked for dashboards to take tags, like the other library item
 - **Personal dashboards take none**, consistent with folders and projects: they're their owner's alone, and shared tags are for finding and grouping what a team works on. Tagging one is refused (`409` from `/folders/tags`, and `/entities/dashboard/{id}/tags` doesn't find it); the list hides tagging for them, and tagging several at once tags only the shared ones. Sharing is one-way (a shared dashboard never becomes personal again), so no tags need dropping on the way.
 - **Built-in dashboards can be tagged**, as built-in widgets and pack items can: tags aren't part of what Huxley ships, so Reset to Built-In and Huxley's updates leave them alone.
 - **Tags travel by name** like the other items: a pack's `dashboards/<key>.yaml` carries `metadata.tags` (installing adds them, an upgrade takes off those the previous version gave), Git sync writes them (and the dashboard's project, which the file was missing) and commits the file again when they change, and `huxley sync push` sets them from the files.
+
+### Home dashboards (sc-263)
+
+The home page's layout was one per organization, and the rest of the home page (what needs you, approvals, runs) was fixed. The product owner asked to keep the greeting and show an **assignable dashboard** beneath it.
+
+**Decision: the home page shows a dashboard, assigned to people, teams, roles or an organization, and the home page layout is gone.**
+
+- **Panels.** A dashboard cell can hold a `panel` (`huxley_analytics::dashboards::Panel`): `work-summary`, `needs-you`, `approvals`, `my-runs`, `get-started` or `links`. They're live parts of the web app drawn with the viewer's own work (the old fixed home page, cut into pieces), not analytics queries, so the API sends them without a result and the page loads what they need. A panel a viewer can't use (no service desk, no workflows, no links; Get Started only *without* the service desk) is left out and the cells below move up (`compact`). Panels are refused in the portal (`check_portal`) and in page layouts, dropped when rendering for the portal, and left out of downloads and emails.
+- **The built-in Home dashboard** (`home`, `dashboards::HOME`) is the old home page made of panels. It's a built-in like the others (ADR-134, sc-165), so it opens in the designer, resets, and can be customized per organization (sc-170).
+- **Assignments** (`home_dashboards`, migration 370; `huxley_analytics::home`): set at an organization (for it and below) with `dashboard:manage` there, for `org` (the default), a `role`, a `team` or a `user`; one per target and organization (setting again replaces it). They name a shared dashboard of the organization or above; a built-in one, or an organization's version of it, is stored as the built-in, so each person sees their organization's version and resetting a version doesn't remove the assignment.
+- **Resolution** (`GET /api/v1/home`): the person's own, then their teams', then their roles' (directly or through a team), then the organization default, each found from the person's organization up, then the built-in. **Tie-break** within a kind: the assignment set nearest the person's organization (an organization's own choice over one above it, as page layouts are found), then the lower `priority` (0–1000, set by the admin), then the older one. The person's organization is the deepest one at or above every organization where they hold a role (the root without one). We chose an explicit priority over "first assigned" alone so an admin can order teams without re-creating assignments.
+- **Who sees it:** everyone signed in has a home page, so it doesn't need `dashboard:read` or the dashboard's audience: an admin chose it for them, and its widgets run with their own access (a source they can't read shows "Not available to you"), as on any dashboard.
+- **Replacing the home layout:** migration 371 turns each organization's home layout into a shared **Home Page** dashboard there (the built-in panels with the layout's widgets between the summary and the lists) assigned as its default, and removes the `home` place. Page layouts keep client pages and the portal.
+- **Packs and Git sync don't carry assignments.** They're this installation's settings, naming its roles, teams and people; dashboards travel as before.
+- **Not yet:** letting people pick their own Home dashboard among those they can see, and a "who sees what" preview for a person in Settings.
 
 ## Consequences
 
