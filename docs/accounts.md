@@ -22,11 +22,11 @@ Someone with no roles can sign in but sees nothing. What a person sees also depe
 
 ## Organizations
 
-**Settings → Organizations** shows your whole organization tree. Use it to add clients and divisions, rename them, move them, and open each one's settings.
+**Settings → Organizations** shows your whole organization tree. Use it to add clients and divisions, rename them, move them, and open each one's settings. Each organization has a badge: **Parent Provider** on the organization at the top (your MSP), **Provider** on your own brands or divisions, and **Client** on customers.
 
 **Before you start:** you need **View organizations** (`org:read`) to see the tree. Adding, renaming, moving and archiving each need their own permission: `org:create`, `org:update`, `org:move` and `org:archive`.
 
-<Screenshot alt="Settings → Organizations: the Organization Tree with the MSP at the top, client organizations indented below it with guide lines, a Client badge beside each, and the ⋮ actions menu open on one client showing Open, Open in New Tab, Copy Link, Add Sub-Organization…, Rename…, Move… and Archive…" />
+<Screenshot alt="Settings → Organizations: the Organization Tree with the MSP at the top marked Parent Provider, client organizations indented below it with guide lines, a Client badge beside each, and the ⋮ actions menu open on one client showing Open, Open in New Tab, Copy Link, Add Sub-Organization…, Rename…, Move… and Archive…" />
 
 ### Find an organization
 
@@ -277,9 +277,9 @@ A **service account** is an identity for an integration or script rather than a 
 
 **Before you start:** you need **Create service accounts and manage their API tokens** (`service_account:manage`).
 
-1. Go to **Settings → Service Accounts**.
-2. Under **New Service Account**, type a **Name** (for example "RMM sync") and a **Description**, and click **Create**.
-3. Open it and click **Manage Roles** to give it roles, just as for a person.
+1. Go to **Settings → Service Accounts** and click **New Service Account**.
+2. Type a **Name** (for example "RMM sync") and a **Description**, and click **Create Service Account**. Huxley opens the new service account.
+3. Click **Manage Roles** to give it roles, just as for a person.
 4. Back on the service account, under **API Tokens**, create a token as above. Service account tokens can also be set to **Never** expire.
 
 To make a token for a service account, you need every permission the token would carry: narrow it with **Only selected permissions** to what you hold. **Disable** stops all its tokens working.
@@ -337,7 +337,7 @@ You can send an announcement by hand to staff or to clients, for example about p
 
 Staff see it in the bell. Client contacts see it as a banner in the portal until they read or dismiss it (or it ends), and under **Notifications** there. It's emailed when you ask, unless the person turned announcement emails off; **critical** ones always arrive and are always emailed when you ask.
 
-**Sent Notifications** lists what's been sent, how many it reached and how many have read it. On an announcement's page, **End Banner Now** ends its portal banner early.
+**Sent Notifications** (click the bell, then **Sent Notifications**) lists what's been sent, how many it reached and how many have read it. On an announcement's page, **End Banner Now** ends its portal banner early.
 
 Workflows can send announcements too, with the [`core.announce`](workflows.md#steps) step. The history shows those as from the workflow.
 

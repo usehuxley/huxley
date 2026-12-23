@@ -61,8 +61,10 @@ test.describe('sending notifications', () => {
 		await expect(remy.getByText('Delivery')).toHaveCount(0);
 		await expect(remy.getByTestId('unread-count')).toHaveCount(0, { timeout: 10000 });
 
-		// The owner's sent list counts the read.
-		await owner.goto('/notifications/sent');
+		// The owner's sent list counts the read. It's reached from Notifications, not the Home menu.
+		await owner.goto('/notifications');
+		await owner.getByRole('link', { name: 'Sent Notifications' }).click();
+		await expect(owner).toHaveURL(/\/notifications\/sent$/);
 		const row = owner
 			.getByRole('list', { name: 'Sent notifications' })
 			.getByRole('listitem')
