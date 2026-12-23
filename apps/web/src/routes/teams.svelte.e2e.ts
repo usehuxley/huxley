@@ -45,7 +45,8 @@ test.describe('teams', () => {
 		const owner = await signIn(browser, ownerEmail!, ownerPassword!);
 		await owner.goto('/settings/teams');
 		const teamName = `Auditors ${suffix}`;
-		await owner.getByLabel('Team name').fill(teamName);
+		await owner.getByRole('button', { name: 'New Team' }).click();
+		await owner.getByRole('dialog').getByLabel('Name', { exact: true }).fill(teamName);
 		await owner.getByRole('button', { name: 'Create Team' }).click();
 		await expect(owner.getByRole('heading', { name: teamName })).toBeVisible();
 		await owner.getByLabel('Add member').selectOption({ label: `${memberName} (${memberEmail})` });

@@ -384,7 +384,7 @@ impl AgentGateway for Gateway {
         let ip = ip(&request);
         let r = request.into_inner();
         let mut tx = self.scoped(&device).await?;
-        registry::heartbeat(
+        let relay_enabled = registry::heartbeat(
             &mut tx,
             &device,
             &registry::Heartbeat {
@@ -393,6 +393,16 @@ impl AgentGateway for Gateway {
                 suites: r.suites,
                 hostname: r.hostname,
                 os_version: r.os_version,
+                relay: r.relay.map(|r| registry::RelayReport {
+                    listen: r.listen,
+                    max_connections: r.max_connections,
+                    max_per_source: r.max_per_source,
+                    idle_timeout_secs: r.idle_timeout_secs,
+                    active_connections: r.active_connections,
+                    accepted_connections: r.accepted_connections,
+                    refused_connections: r.refused_connections,
+                }),
+                via_relay: r.via_relay,
             },
             ip,
         )
@@ -405,6 +415,7 @@ impl AgentGateway for Gateway {
             certificate_expires_at: device
                 .cert_expires_at
                 .map_or(0, time::OffsetDateTime::unix_timestamp),
+            relay_enabled,
         }))
     }
 }

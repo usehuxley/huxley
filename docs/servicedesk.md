@@ -384,8 +384,8 @@ Several service desk features run as workflows from **built-in packs**: email, d
 
 ### Set up queues
 
-1. Go to **Settings → Service Queues**.
-2. In **New Queue**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
+1. Go to **Settings → Service Queues** and click **New Queue**.
+2. Choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
 3. Choose how new tickets are assigned under **Dispatch** (see [Dispatch](#dispatch)).
 4. Tick its **Members**: the people and teams who work it.
 5. Click **Create Queue**.
@@ -409,8 +409,8 @@ Automatic dispatch needs the built-in **Service desk dispatch** pack. Its *Dispa
 
 ### Set up support tiers
 
-1. Go to **Settings → Support Tiers**.
-2. In **New Tier**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** such as "Tier 2".
+1. Go to **Settings → Support Tiers** and click **New Tier**.
+2. Choose which organization it **Belongs to** (usually your MSP), and give it a **Name** such as "Tier 2".
 3. Choose its **Queue** (where escalated tickets go) and its **Team** (who escalated tickets are assigned to). You can choose one or both. With **No queue**, an escalated ticket keeps its queue; with **No team**, it has no team.
 4. Click **Add Tier**. A new tier goes on top of the others.
 

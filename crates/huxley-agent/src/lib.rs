@@ -22,6 +22,7 @@ pub mod identity;
 pub mod inventory;
 pub mod ipc;
 pub mod net;
+pub mod relay;
 pub mod sandbox;
 pub mod signer;
 pub mod state;

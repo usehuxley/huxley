@@ -1,31 +1,12 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
-	import type { SubmitFunction } from '$app/forms';
-	import { enhance } from '#lib/lists/enhance.ts';
-	import { Badge, Button, Card, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import { Badge, Card, EmptyState } from '@usehuxley/ui';
 	import { formatDuration } from '#lib/tickets/duration.ts';
 	import { STATUS } from '#lib/timesheets/status.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	const today = new Date().toISOString().slice(0, 10);
-	let payFrom = $state(`${today.slice(0, 8)}01`);
-	let payTo = $state(today);
-	const saved: SubmitFunction =
-		() =>
-		async ({ result, update }) => {
-			await update({ reset: false });
-			if (result.type === 'success') {
-				toast.push({
-					title: (result.data as { done?: string } | undefined)?.done ?? 'Saved.',
-					tone: 'success'
-				});
-			} else if (result.type === 'failure') {
-				const failed = result.data as { message?: string } | undefined;
-				toast.push({ title: failed?.message ?? 'Something went wrong.', tone: 'danger' });
-			}
-		};
 	const FILTERS = [
 		{ value: 'submitted', label: 'To Review' },
 		{ value: 'rejected', label: 'Rejected' },
@@ -88,61 +69,18 @@
 			</ul>
 		{/if}
 	</Card>
-	{#if data.settings}
-		<Card title="Settings" description="How periods are cut.">
-			<form
-				method="POST"
-				action="?/settings"
-				class="flex flex-wrap items-end gap-3"
-				use:enhance={saved}
+	{#if data.manages}
+		<p class="text-sm text-fg-muted">
+			Periods are set in
+			<a
+				href={resolve('/(app)/settings/timesheets')}
+				class="font-semibold text-accent hover:underline"
 			>
-				<div class="w-44">
-					<Field label="Periods" for="ts-period">
-						<Select
-							id="ts-period"
-							name="periodDays"
-							value={String(data.settings.periodDays)}
-							options={[
-								{ value: '7', label: 'Weekly' },
-								{ value: '14', label: 'Every two weeks' }
-							]}
-						/>
-					</Field>
-				</div>
-				<div class="w-48">
-					<Field label="A period starts on" for="ts-anchor">
-						<Input id="ts-anchor" name="anchor" type="date" value={data.settings.anchor} />
-					</Field>
-				</div>
-				<Button type="submit">Save</Button>
-			</form>
-			{#if data.user.activeModules.includes('billing')}
-				<p class="mt-3 text-sm text-fg-muted">
-					Whether only time on approved timesheets is billed is set in
-					<a
-						href={resolve('/(app)/settings/billing')}
-						class="font-semibold text-accent hover:underline"
-					>
-						Settings → Billing
-					</a>.
-				</p>
-			{/if}
-		</Card>
-		<Card title="Payroll Export" description="Approved time and approved time off, as CSV.">
-			<div class="flex flex-wrap items-end gap-3">
-				<Field label="From" for="pay-from">
-					<Input id="pay-from" type="date" bind:value={payFrom} />
-				</Field>
-				<Field label="To" for="pay-to"><Input id="pay-to" type="date" bind:value={payTo} /></Field>
-				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolve() plus a query string -->
-				<Button
-					href="{resolve('/(app)/timesheets')}/payroll.csv?from={payFrom}&to={payTo}"
-					download
-				>
-					Download CSV
-				</Button>
-				<!-- eslint-enable svelte/no-navigation-without-resolve -->
-			</div>
-		</Card>
+				Settings → Timesheets
+			</a>. Approved time is exported for payroll from
+			<a href={resolve('/(app)/billing/payroll')} class="font-semibold text-accent hover:underline">
+				Payroll Export
+			</a>.
+		</p>
 	{/if}
 </div>

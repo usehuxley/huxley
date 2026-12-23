@@ -132,9 +132,9 @@ You can't do these to yourself: change your own details from your profile. Only 
 
 ### Create a team and add people
 
-1. Go to **Settings → Teams**.
-2. Under **New Team**, type a **Team name** (for example "Service desk") and an optional **Description**, then click **Create Team**.
-3. Open the team. Under **Members**, pick someone in **Add member** and click **Add**. Repeat for each person.
+1. Go to **Settings → Teams** and click **New Team**.
+2. Type a **Name** (for example "Service desk") and an optional **Description**, then click **Create Team**. Huxley opens the new team.
+3. Under **Members**, pick someone in **Add member** and click **Add**. Repeat for each person.
 4. Under **Roles**, choose a **Role** and where it applies (**At**), leave **And below** ticked to include sub-organizations, and click **Assign Role**.
 
 A team member marked **Lead** reviews the other members' timesheets (see [Workforce](workforce.md)).
@@ -192,11 +192,11 @@ Passkeys only work at the address they were created for. If you move Huxley to a
 
 ### Require multi-factor sign-in for single sign-on
 
-People who sign in with single sign-on use their identity provider's checks instead of a Huxley passkey. **Settings → Security** lets you require a second factor for them anyway, when their provider doesn't report one.
+People who sign in with single sign-on use their identity provider's checks instead of a Huxley passkey. The **MFA Requirements** section of **Settings → Single Sign-On** lets you require a second factor for them anyway, when their provider doesn't report one.
 
 **Before you start:** you need **Set sign-in security policy** (`security:policy:manage`).
 
-1. Go to **Settings → Security**.
+1. Go to **Settings → Single Sign-On** and scroll to **MFA Requirements**.
 2. Choose who it covers:
    - **Require for Everyone** covers every user.
    - Under **By Role**, click **Require** beside a role to cover everyone holding it, at any organization.
@@ -205,7 +205,7 @@ People who sign in with single sign-on use their identity provider's checks inst
 
 Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
 
-<Screenshot alt="Settings → Security: the 'Require multi-factor sign-in for everyone' card with its Require for Everyone button, the By role list with a Required badge on Administrator, and the By organization card with an organization picker and Require button" />
+<Screenshot alt="Settings → Single Sign-On, MFA Requirements: the 'Require multi-factor sign-in for everyone' card with its Require for Everyone button, the By role list with a Required badge on Administrator, and the By organization card with an organization picker and Require button" />
 
 ### Set up single sign-on
 

@@ -729,6 +729,8 @@ async fn quiet_devices_are_announced_offline_once_and_online_again() {
             suites: Vec::new(),
             hostname: "quiet-pc".into(),
             os_version: String::new(),
+            relay: None,
+            via_relay: String::new(),
         },
         None,
     )

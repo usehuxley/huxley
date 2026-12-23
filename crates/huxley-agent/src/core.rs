@@ -342,6 +342,11 @@ impl Core {
                     cert_pem: state.cert_pem.clone(),
                     cert_expires_at: state.cert_expires_at,
                     policy_version: state.policy_version.unwrap_or(0),
+                    device_id: state.device_id,
+                    relays: self.config.relays.clone(),
+                    proxy: self.config.proxy.clone(),
+                    direct: self.config.direct,
+                    relay: self.config.relay.clone(),
                 }
             }
             Request::EnrollRequest => {

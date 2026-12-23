@@ -521,3 +521,64 @@ test.describe('Huxley Agent script secrets', () => {
 		await expect(picker.locator('option', { hasText: `A admin ${stamp}` })).toHaveCount(0);
 	});
 });
+
+// Relays (ADR-138). No gateway runs here, so the relay and the device
+// behind it are written straight into the database (a relay reports itself
+// in its heartbeats), and removed again afterwards.
+test.describe('Huxley Agent relays', () => {
+	test.skip(!email || !password || !dbUrl, 'set E2E_EMAIL, E2E_PASSWORD and HUXLEY_DATABASE__URL');
+
+	test('relays are listed, and an administrator can switch one off', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const relayHost = `relay-${stamp}`;
+		const agentHost = `plc-${stamp}`;
+		const provider = sql(
+			`SELECT id FROM organizations WHERE kind = 'provider' ORDER BY created_at LIMIT 1`
+		);
+		const cleanup = () =>
+			sql(
+				`DELETE FROM agent_devices WHERE hostname IN (${literal(agentHost)}, ${literal(relayHost)})`
+			);
+		try {
+			const relay = sql(`
+				INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint,
+				                           identity_key_hash, ceiling, last_seen_at)
+				VALUES (gen_random_uuid(), ${literal(provider)}, 'active', ${literal(relayHost)}, 'linux',
+				        '\\x00', 'seeded', '\\x00', 'inventory', now())
+				RETURNING id`);
+			const agent = sql(`
+				INSERT INTO agent_relays (device_id, org_id, listen, max_connections, max_per_source,
+				                          idle_timeout_secs, active_connections, accepted_connections,
+				                          refused_connections)
+				VALUES (${literal(relay)}, ${literal(provider)}, '0.0.0.0:8445', 512, 16, 300, 1, 5, 0);
+				INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint,
+				                           identity_key_hash, ceiling, last_seen_at, via_relay_id, via_relay_at)
+				VALUES (gen_random_uuid(), ${literal(provider)}, 'active', ${literal(agentHost)}, 'windows',
+				        '\\x00', 'seeded', '\\x00', 'inventory', now(), ${literal(relay)}, now())
+				RETURNING id`);
+
+			await signInPage(page, email, password);
+			await page.goto('/settings/agents');
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			const row = page.getByRole('list', { name: 'Relays' }).locator('li', { hasText: relayHost });
+			await expect(row).toContainText('Forwarding');
+			await expect(row).toContainText('0.0.0.0:8445');
+			await expect(row).toContainText('1 device through it');
+			await expect(row).toContainText('5 accepted, 0 refused');
+
+			await row.getByRole('button', { name: 'Switch Off' }).click();
+			await expect(page.getByText(`Switched off the relay on ${relayHost}.`)).toBeVisible();
+			await expect(row).toContainText('Switched Off');
+			await row.getByRole('button', { name: 'Switch On' }).click();
+			await expect(page.getByText(`Switched the relay on ${relayHost} back on.`)).toBeVisible();
+			await expect(row).toContainText('Forwarding');
+
+			// The device behind it says how it connects.
+			await page.goto(`/endpoints/${agent}`);
+			await expect(page.getByText('Connected via')).toBeVisible();
+			await expect(page.getByText(`The relay ${relayHost}`)).toBeVisible();
+		} finally {
+			cleanup();
+		}
+	});
+});

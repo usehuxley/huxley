@@ -82,6 +82,12 @@
 				'Last seen',
 				device.lastSeenAt ? `${ago(device.lastSeenAt)} (${when(device.lastSeenAt)})` : 'Never'
 			],
+			[
+				'Connected via',
+				device.viaRelayId
+					? `The relay ${device.viaRelayHostname ?? 'in another organization'}`
+					: null
+			],
 			['Enrolled', when(device.createdAt)],
 			['Approved', when(device.approvedAt)],
 			['Certificate expires', when(device.certExpiresAt)]

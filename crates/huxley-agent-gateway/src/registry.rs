@@ -471,11 +471,115 @@ pub struct DeviceView {
     pub approved_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The relay its last check-in came through, as it reported it
+    /// (ADR-138); none for a direct or proxied connection.
+    pub via_relay_id: Option<Uuid>,
+    /// That relay's hostname, when the caller can see it.
+    pub via_relay_hostname: Option<String>,
 }
 
 const DEVICE_VIEW: &str = "id, org_id, status, status_reason, hostname, os, os_version, arch, \
                            serial, kem_fingerprint, agent_version, ceiling, suites, asset_id, \
-                           cert_expires_at, last_seen_at, approved_at, created_at";
+                           cert_expires_at, last_seen_at, approved_at, created_at, via_relay_id, \
+                           (SELECT r.hostname FROM agent_devices r \
+                             WHERE r.id = agent_devices.via_relay_id) AS via_relay_hostname";
+
+/// A relay (ADR-138): an agent with `[relay]` in its local config, as it
+/// last reported itself.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayView {
+    /// The relay's own device.
+    pub device_id: Uuid,
+    pub org_id: Uuid,
+    pub hostname: String,
+    /// The device's status: a relay forwards only while it's active.
+    pub device_status: DeviceStatus,
+    /// Switched off in Huxley when false.
+    pub enabled: bool,
+    pub listen: String,
+    pub max_connections: i32,
+    pub max_per_source: i32,
+    pub idle_timeout_secs: i32,
+    pub active_connections: i32,
+    /// Since the relay's network process started.
+    pub accepted_connections: i64,
+    pub refused_connections: i64,
+    /// Devices whose last check-in, in the last 10 minutes, came through it.
+    pub agents: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub first_seen_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_seen_at: OffsetDateTime,
+    /// When someone last switched it off or on.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub changed_at: Option<OffsetDateTime>,
+}
+
+const RELAY_VIEW: &str = "SELECT r.device_id, r.org_id, d.hostname, d.status AS device_status, \
+        r.enabled, r.listen, r.max_connections, r.max_per_source, r.idle_timeout_secs, \
+        r.active_connections, r.accepted_connections, r.refused_connections, \
+        (SELECT count(*) FROM agent_devices a WHERE a.via_relay_id = r.device_id \
+            AND a.via_relay_at > now() - interval '10 minutes') AS agents, \
+        r.first_seen_at, r.last_seen_at, r.changed_at \
+   FROM agent_relays r JOIN agent_devices d ON d.id = r.device_id";
+
+/// Relays in the caller's scope.
+pub async fn list_relays(conn: &mut PgConnection) -> RegistryResult<Vec<RelayView>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{RELAY_VIEW} ORDER BY d.hostname, r.device_id"
+    )))
+    .fetch_all(conn)
+    .await?)
+}
+
+pub async fn get_relay(conn: &mut PgConnection, device_id: Uuid) -> RegistryResult<RelayView> {
+    let found: Option<RelayView> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{RELAY_VIEW} WHERE r.device_id = $1"
+    )))
+    .bind(device_id)
+    .fetch_optional(conn)
+    .await?;
+    found.ok_or(RegistryError::NotFound)
+}
+
+/// Switches a relay off (it stops forwarding at its next heartbeat) or back
+/// on. Audited as `agent.relay_disabled` or `agent.relay_enabled`.
+pub async fn set_relay_enabled(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    device_id: Uuid,
+    enabled: bool,
+) -> RegistryResult<RelayView> {
+    let relay = get_relay(&mut *conn, device_id).await?;
+    if relay.enabled == enabled {
+        return Ok(relay);
+    }
+    sqlx::query(
+        "UPDATE agent_relays SET enabled = $2, changed_by = $3, changed_at = now() \
+          WHERE device_id = $1",
+    )
+    .bind(device_id)
+    .bind(enabled)
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new(if enabled {
+            "agent.relay_enabled"
+        } else {
+            "agent.relay_disabled"
+        })
+        .org(relay.org_id)
+        .target("agent_device", device_id)
+        .details(json!({ "hostname": relay.hostname, "listen": relay.listen })),
+    )
+    .await
+    .map_err(db)?;
+    get_relay(conn, device_id).await
+}
 
 pub async fn list_devices(conn: &mut PgConnection) -> RegistryResult<Vec<DeviceView>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -1051,16 +1155,113 @@ pub struct Heartbeat {
     pub suites: Vec<String>,
     pub hostname: String,
     pub os_version: String,
+    /// Set when the device is a relay (ADR-138).
+    pub relay: Option<RelayReport>,
+    /// The relay the device says it connected through (its device ID, as
+    /// the relay named itself). Unparseable: treated as none.
+    pub via_relay: String,
+}
+
+/// What a relay reports about itself in its heartbeat.
+#[derive(Debug, Clone, Default)]
+pub struct RelayReport {
+    pub listen: String,
+    pub max_connections: u32,
+    pub max_per_source: u32,
+    pub idle_timeout_secs: u32,
+    pub active_connections: u32,
+    pub accepted_connections: u64,
+    pub refused_connections: u64,
+}
+
+fn int(v: u32) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
+}
+
+fn bigint(v: u64) -> i64 {
+    i64::try_from(v).unwrap_or(i64::MAX)
+}
+
+/// Records a relay's report, adding it the first time (enabled, and
+/// announced as `agent.relay_added`). Returns whether it may relay.
+async fn record_relay(
+    conn: &mut PgConnection,
+    device: &DeviceIdentity,
+    hostname: Option<&str>,
+    r: &RelayReport,
+) -> RegistryResult<bool> {
+    let listen = short("relay listen", &r.listen, 255)?
+        .ok_or_else(|| RegistryError::Invalid("relay listen is empty".into()))?;
+    let existing: Option<bool> =
+        sqlx::query_scalar("SELECT enabled FROM agent_relays WHERE device_id = $1")
+            .bind(device.id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let numbers = (
+        int(r.max_connections),
+        int(r.max_per_source),
+        int(r.idle_timeout_secs),
+        int(r.active_connections),
+        bigint(r.accepted_connections),
+        bigint(r.refused_connections),
+    );
+    if let Some(enabled) = existing {
+        sqlx::query(
+            "UPDATE agent_relays SET listen = $2, max_connections = $3, max_per_source = $4, \
+                    idle_timeout_secs = $5, active_connections = $6, accepted_connections = $7, \
+                    refused_connections = $8, last_seen_at = now() \
+              WHERE device_id = $1",
+        )
+        .bind(device.id)
+        .bind(&listen)
+        .bind(numbers.0)
+        .bind(numbers.1)
+        .bind(numbers.2)
+        .bind(numbers.3)
+        .bind(numbers.4)
+        .bind(numbers.5)
+        .execute(&mut *conn)
+        .await?;
+        return Ok(enabled);
+    }
+    sqlx::query(
+        "INSERT INTO agent_relays (device_id, org_id, listen, max_connections, max_per_source, \
+                idle_timeout_secs, active_connections, accepted_connections, refused_connections) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (device_id) DO NOTHING",
+    )
+    .bind(device.id)
+    .bind(device.org_id)
+    .bind(&listen)
+    .bind(numbers.0)
+    .bind(numbers.1)
+    .bind(numbers.2)
+    .bind(numbers.3)
+    .bind(numbers.4)
+    .bind(numbers.5)
+    .execute(&mut *conn)
+    .await?;
+    announce(
+        &mut *conn,
+        device.org_id,
+        "agent.relay_added",
+        "agent_device",
+        device.id,
+        json!({ "deviceId": device.id, "hostname": hostname, "listen": listen }),
+    )
+    .await?;
+    Ok(true)
 }
 
 /// Records that the device checked in, and what it reports about itself.
+/// Returns whether the device may relay (false unless it reported a relay).
 pub async fn heartbeat(
     conn: &mut PgConnection,
     device: &DeviceIdentity,
     beat: &Heartbeat,
     ip: Option<IpAddr>,
-) -> RegistryResult<()> {
+) -> RegistryResult<bool> {
     let hostname = short("hostname", &beat.hostname, 255)?;
+    let via_relay = Uuid::parse_str(beat.via_relay.trim()).ok();
     let was_offline: Option<OffsetDateTime> =
         sqlx::query_scalar("SELECT offline_since FROM agent_devices WHERE id = $1")
             .bind(device.id)
@@ -1072,7 +1273,8 @@ pub async fn heartbeat(
                 agent_version = COALESCE($3, agent_version), ceiling = COALESCE($4, ceiling), \
                 suites = CASE WHEN cardinality($5::text[]) > 0 THEN $5 ELSE suites END, \
                 hostname = COALESCE($6, hostname), os_version = COALESCE($7, os_version), \
-                offline_since = NULL \
+                offline_since = NULL, via_relay_id = $8, \
+                via_relay_at = CASE WHEN $8::uuid IS NULL THEN NULL ELSE now() END \
           WHERE id = $1",
     )
     .bind(device.id)
@@ -1080,10 +1282,15 @@ pub async fn heartbeat(
     .bind(short("agent_version", &beat.agent_version, 64)?)
     .bind(ceiling(&beat.ceiling))
     .bind(suites(&beat.suites))
-    .bind(hostname)
+    .bind(&hostname)
     .bind(short("os_version", &beat.os_version, 200)?)
+    .bind(via_relay)
     .execute(&mut *conn)
     .await?;
+    let relay_enabled = match &beat.relay {
+        Some(r) => record_relay(&mut *conn, device, hostname.as_deref(), r).await?,
+        None => false,
+    };
     if let Some(since) = was_offline {
         announce(
             &mut *conn,
@@ -1095,7 +1302,7 @@ pub async fn heartbeat(
         )
         .await?;
     }
-    Ok(())
+    Ok(relay_enabled)
 }
 
 /// How long an active device may go without checking in before it counts

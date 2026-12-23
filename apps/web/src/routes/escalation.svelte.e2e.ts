@@ -156,6 +156,26 @@ test.describe('ticket escalation', () => {
 		await expect(owner.getByText(s.tier1)).toBeVisible();
 		await expect(owner.getByText(s.tier2)).toBeVisible();
 
+		// New tiers are added from a dialog (sc-244); a third goes on top.
+		const tier3 = `Tier 3 ${stamp}`;
+		await owner.getByRole('button', { name: 'New Tier' }).click();
+		const adding = owner.getByRole('dialog');
+		await adding.getByLabel('Belongs to').selectOption({ label: `Tier MSP ${stamp}` });
+		await adding.getByLabel('Name', { exact: true }).fill(tier3);
+		// Problems are shown in the dialog.
+		await adding.getByRole('button', { name: 'Add Tier' }).click();
+		await expect(adding.getByRole('alert')).toContainText('needs a queue, a team or both');
+		await adding.getByLabel('Queue').selectOption({ label: `Helpdesk ${stamp}` });
+		await adding.getByRole('button', { name: 'Add Tier' }).click();
+		await expect(owner.getByText('Tier added.')).toBeVisible();
+		await expect(adding).toBeHidden();
+		const tiers = owner.getByRole('list', { name: `Tiers of Tier MSP ${stamp}` });
+		await expect(tiers.getByRole('listitem')).toHaveText([
+			new RegExp(s.tier1),
+			new RegExp(s.tier2),
+			new RegExp(tier3)
+		]);
+
 		await owner.goto(`/tickets/${s.direct}`);
 		await expect(tierOf(owner)).toHaveText(s.tier1);
 		await owner.getByRole('button', { name: 'Escalate', exact: true }).click();
