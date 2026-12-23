@@ -79529,6 +79529,13 @@
 					"parametersSha384"
 				],
 				"properties": {
+					"boundSecrets": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The slots each client's approvers fill with a signed binding\n([`BindingStatement`]): on a device, the item must be one a valid\nbinding for the device's own organization names (or, if the slot is\nalso in `secretItems`, one of those). Sorted. Left out when no slot\nis bound, so older statements keep their bytes."
+					},
 					"key": {
 						"type": "string"
 					},

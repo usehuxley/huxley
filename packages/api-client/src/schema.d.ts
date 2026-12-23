@@ -30953,6 +30953,14 @@ export interface components {
 		 *     these parameters, this script, run as this account.
 		 */
 		ScriptStatement: {
+			/**
+			 * @description The slots each client's approvers fill with a signed binding
+			 *     ([`BindingStatement`]): on a device, the item must be one a valid
+			 *     binding for the device's own organization names (or, if the slot is
+			 *     also in `secretItems`, one of those). Sorted. Left out when no slot
+			 *     is bound, so older statements keep their bytes.
+			 */
+			boundSecrets?: string[];
 			key: string;
 			/** @description `script`. */
 			kind: string;
