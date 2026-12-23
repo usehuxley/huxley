@@ -1,13 +1,15 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
-	import { CircleDot } from '@lucide/svelte';
-	import { Badge, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
+	import { CircleDot, Plus } from '@lucide/svelte';
+	import { Badge, Button, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
+	import AgreementDialog from '#lib/agreements/AgreementDialog.svelte';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { kindLabel } from '#lib/agreements/coverage.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+	let dialog: { start: (a: null) => void } | undefined = $state();
 
 	// svelte-ignore state_referenced_locally
 	let query = $state(data.filters.q);
@@ -37,12 +39,19 @@
 <PageTitle title="Agreements" />
 
 <div class="flex flex-col gap-5">
-	<div>
-		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Agreements</h1>
-		<p class="mt-1 text-sm text-fg-subtle">
-			Every agreement you can see, across your clients and providers. Open one on its organization's
-			page to change it.
-		</p>
+	<div class="flex flex-wrap items-start justify-between gap-4">
+		<div>
+			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Agreements</h1>
+			<p class="mt-1 text-sm text-fg-subtle">
+				Every agreement you can see, across your clients and providers. Open one on its
+				organization's page to change it.
+			</p>
+		</div>
+		{#if data.canManage}
+			<Button variant="primary" onclick={() => dialog?.start(null)}>
+				<Plus size={16} /> New Agreement
+			</Button>
+		{/if}
 	</div>
 
 	<div class="flex flex-wrap items-center gap-2" role="search">
@@ -78,7 +87,9 @@
 				title={filtering ? 'No Agreements Match' : 'No Agreements'}
 				description={filtering
 					? 'Try another search, or clear the filters.'
-					: 'Add agreements on a client’s or provider’s page, under Agreements.'}
+					: data.canManage
+						? 'Add one with New Agreement, or on a client’s or provider’s page, under Agreements.'
+						: 'Agreements are added on a client’s or provider’s page, under Agreements.'}
 			/>
 		{:else}
 			<ul class="divide-y divide-border" aria-label="Agreements">
@@ -113,3 +124,16 @@
 		{/if}
 	</Card>
 </div>
+
+{#if data.canManage}
+	<AgreementDialog
+		bind:this={dialog}
+		workTypes={data.workTypes}
+		assetTypes={data.assetTypes}
+		products={data.products}
+		slaPolicies={data.slaPolicies}
+		orgs={data.orgs}
+		action="?/create"
+		errors={form?.agreement && 'errors' in form.agreement ? (form.agreement.errors ?? {}) : {}}
+	/>
+{/if}
