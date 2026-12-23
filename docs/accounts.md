@@ -132,9 +132,9 @@ You can't do these to yourself: change your own details from your profile. Only 
 
 ### Create a team and add people
 
-1. Go to **Settings → Teams**.
-2. Under **New Team**, type a **Team name** (for example "Service desk") and an optional **Description**, then click **Create Team**.
-3. Open the team. Under **Members**, pick someone in **Add member** and click **Add**. Repeat for each person.
+1. Go to **Settings → Teams** and click **New Team**.
+2. Type a **Name** (for example "Service desk") and an optional **Description**, then click **Create Team**. Huxley opens the new team.
+3. Under **Members**, pick someone in **Add member** and click **Add**. Repeat for each person.
 4. Under **Roles**, choose a **Role** and where it applies (**At**), leave **And below** ticked to include sub-organizations, and click **Assign Role**.
 
 A team member marked **Lead** reviews the other members' timesheets (see [Workforce](workforce.md)).
