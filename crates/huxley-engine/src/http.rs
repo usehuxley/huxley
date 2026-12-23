@@ -191,7 +191,7 @@ fn text_or_base64(bytes: Vec<u8>) -> Json {
     }
 }
 
-fn classify(e: reqwest::Error) -> Json {
+pub(crate) fn classify(e: reqwest::Error) -> Json {
     if let Some(reason) = blocked_reason(&e) {
         return error("egress", reason);
     }

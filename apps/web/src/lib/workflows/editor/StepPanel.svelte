@@ -13,6 +13,7 @@
 	} from './catalog.ts';
 	import type { EditorContext } from './context.ts';
 	import ExpressionInput from './ExpressionInput.svelte';
+	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
 	import SidePanel from './SidePanel.svelte';
 	import { namesFor } from './suggest.ts';
@@ -311,7 +312,12 @@
 {/snippet}
 
 {#snippet fieldRow(field: FieldSpec)}
-	{#if isStep(step)}
+	{#if isStep(step) && field.kind === 'mcpServer'}
+		<!-- Server, connection, tool and arguments, together. -->
+		<McpCallFields {editor} {step} {names} {set} check={checkField} preview={editor.preview} />
+	{:else if isStep(step) && ['mcpConnection', 'mcpTool', 'mcpArguments'].includes(field.kind)}
+		<!-- Shown with the server, above. -->
+	{:else if isStep(step)}
 		{@const value = getField(step, field.path)}
 		<div class="flex flex-col gap-1">
 			{#if field.kind === 'boolean'}

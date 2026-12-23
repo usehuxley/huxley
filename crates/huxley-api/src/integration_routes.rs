@@ -27,6 +27,9 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/actions", get(actions))
+        .route("/mcp", post(create_mcp))
+        .route("/mcp/servers", get(mcp_servers))
+        .route("/mcp/tools", get(mcp_tools))
         .route("/overview", get(overview))
         .route("/{id}", get(detail))
         .route("/{id}/spec", put(update))
@@ -552,4 +555,208 @@ pub async fn detect_pagination(
         .as_u64()
         .and_then(|s| u16::try_from(s).ok());
     Ok(Json(PaginationDetection::new(guess, "response", status)))
+}
+
+// ------------------------------------------------------------ MCP servers
+
+/// A new MCP server (ADR-137): written as an MCP server document and
+/// imported like a spec.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpServerRequest {
+    pub org_id: Uuid,
+    /// Defaults to one made from the name.
+    pub key: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    /// The server's Streamable HTTP endpoint, e.g. `https://mcp.example.com/mcp`.
+    pub url: String,
+    /// How its connections authenticate.
+    pub auth: huxley_integrations::mcp::McpAuth,
+}
+
+fn check_mcp_request(body: &McpServerRequest) -> ApiResult<()> {
+    use huxley_integrations::mcp::McpAuth;
+    let name = body.name.trim();
+    if name.is_empty() || name.chars().count() > 200 {
+        return Err(
+            ApiError::validation().with_field_error("name", "a name of 1 to 200 characters")
+        );
+    }
+    let https = |field: &str, url: &str| -> ApiResult<()> {
+        match url::Url::parse(url.trim()) {
+            Ok(u) if matches!(u.scheme(), "https" | "http") => Ok(()),
+            _ => Err(ApiError::validation().with_field_error(field, "an http or https URL")),
+        }
+    };
+    https("url", &body.url)?;
+    match &body.auth {
+        McpAuth::None | McpAuth::Bearer => {}
+        McpAuth::Header { name } => {
+            let name = name.trim();
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return Err(ApiError::validation()
+                    .with_field_error("auth.name", "a header name, e.g. X-API-Key"));
+            }
+        }
+        McpAuth::OAuth2 {
+            authorization_url,
+            token_url,
+            ..
+        } => {
+            https("auth.authorizationUrl", authorization_url)?;
+            https("auth.tokenUrl", token_url)?;
+        }
+    }
+    Ok(())
+}
+
+/// Adds an MCP server as an integration. Its connections then hold the
+/// credentials, as for any integration.
+#[utoipa::path(post, path = "/api/v1/integrations/mcp", operation_id = "create_mcp_server", tag = "integrations",
+    request_body = McpServerRequest,
+    responses((status = 201, body = IntegrationDetail),
+              (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn create_mcp(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<McpServerRequest>,
+) -> ApiResult<(StatusCode, Json<IntegrationDetail>)> {
+    authed
+        .require_at(&state, permissions::INTEGRATION_MANAGE, body.org_id)
+        .await?;
+    check_mcp_request(&body)?;
+    let document = huxley_integrations::mcp::document(
+        &body.url,
+        &body.name,
+        body.description.as_deref(),
+        &body.auth,
+    );
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let key = body
+        .key
+        .clone()
+        .filter(|k| !k.trim().is_empty())
+        .unwrap_or_else(|| store::key_from(&body.name));
+    let detail = store::create(
+        &mut tx,
+        &authed.user.ctx,
+        body.org_id,
+        Some(&key),
+        &document.to_string(),
+    )
+    .await
+    .map_err(map_store)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(detail)))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct McpServersQuery {
+    /// The organization a workflow belongs to.
+    pub org_id: Uuid,
+}
+
+/// The MCP servers workflows in an organization can call (the nearest
+/// integration with each key, when it's an MCP server), with the
+/// connections it can use. For the workflow editor.
+#[utoipa::path(get, path = "/api/v1/integrations/mcp/servers", operation_id = "list_available_mcp_servers", tag = "integrations",
+    params(McpServersQuery),
+    responses((status = 200, body = Vec<huxley_integrations::mcp::McpServerOption>)))]
+pub async fn mcp_servers(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<McpServersQuery>,
+) -> ApiResult<Json<Vec<huxley_integrations::mcp::McpServerOption>>> {
+    authed
+        .require_at(&state, permissions::WORKFLOW_READ, query.org_id)
+        .await?;
+    // MCP servers usually live above the workflow's organization.
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let servers = huxley_integrations::mcp::available_servers(&mut tx, query.org_id)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(servers))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct McpToolsQuery {
+    /// The organization a workflow belongs to.
+    pub org_id: Uuid,
+    /// The MCP server's integration key.
+    pub server: String,
+    /// A connection key; default the nearest the organization can use.
+    pub connection: Option<String>,
+    /// List them from the server now (needs `workflow:write` there).
+    #[serde(default)]
+    pub refresh: bool,
+    /// Only what was last listed: never call the server (an empty list
+    /// when it never was).
+    #[serde(default)]
+    pub cached_only: bool,
+}
+
+/// An MCP server's tools, through the connection a workflow in the
+/// organization would use: as last listed, or listed now with `refresh`
+/// (or when they never were, for those who may). Listing calls the server
+/// with the connection's credentials, so it needs `workflow:write` there,
+/// as a test run would.
+#[utoipa::path(get, path = "/api/v1/integrations/mcp/tools", operation_id = "list_mcp_tools", tag = "integrations",
+    params(McpToolsQuery),
+    responses((status = 200, body = huxley_engine::McpTools),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn mcp_tools(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<McpToolsQuery>,
+) -> ApiResult<Json<huxley_engine::McpTools>> {
+    use huxley_engine::ToolsFetch;
+    authed
+        .require_at(&state, permissions::WORKFLOW_READ, query.org_id)
+        .await?;
+    let may_fetch = authed
+        .require_at(&state, permissions::WORKFLOW_WRITE, query.org_id)
+        .await
+        .is_ok();
+    let fetch = match (query.refresh, may_fetch) {
+        (true, false) => return Err(ApiError::forbidden()),
+        (true, true) => ToolsFetch::Always,
+        _ if query.cached_only => ToolsFetch::Never,
+        (false, true) => ToolsFetch::IfMissing,
+        (false, false) => ToolsFetch::Never,
+    };
+    let connection = query.connection.as_deref().filter(|c| !c.is_empty());
+    let tools = state
+        .engine
+        .mcp_tools(query.org_id, &query.server, connection, fetch)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(|failure| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "mcp-failed",
+                "Couldn't list the MCP server's tools",
+            )
+            .with_detail(
+                failure["message"]
+                    .as_str()
+                    .unwrap_or("the server couldn't be reached")
+                    .to_owned(),
+            )
+        })?;
+    Ok(Json(tools))
 }

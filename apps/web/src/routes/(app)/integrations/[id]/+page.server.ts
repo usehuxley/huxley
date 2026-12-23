@@ -44,7 +44,22 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	if (integration.response.status === 404) error(404, 'Integration not found.');
 	if (!integration.data) error(503, 'Could not load the integration.');
+	// An MCP server's tools, as last listed (never calls the server here).
+	const mcp =
+		integration.data.definition.sourceFormat === 'mcp'
+			? await client.GET('/api/v1/integrations/mcp/tools', {
+					params: {
+						query: {
+							orgId: integration.data.orgId,
+							server: integration.data.key,
+							cachedOnly: true
+						}
+					}
+				})
+			: null;
 	return {
+		mcpTools: mcp?.data ?? null,
+		mcpError: mcp && !mcp.data ? problemMessage(mcp.error, 'Could not read its tools.') : null,
 		signedIn: event.url.searchParams.get('signedIn'),
 		integration: integration.data,
 		versions: versions.data ?? [],
@@ -56,6 +71,33 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	/** Lists an MCP server's tools again, through the connection workflows here use. */
+	listTools: async (event) => {
+		const client = api(event);
+		const integration = await client.GET('/api/v1/integrations/{id}', {
+			params: { path: { id: event.params.id } }
+		});
+		if (!integration.data) return fail(404, { mcpError: 'Integration not found.' });
+		const {
+			data,
+			error: problem,
+			response
+		} = await client.GET('/api/v1/integrations/mcp/tools', {
+			params: {
+				query: {
+					orgId: integration.data.orgId,
+					server: integration.data.key,
+					refresh: true
+				}
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				mcpError: problemMessage(problem, 'Could not list the tools.')
+			});
+		}
+		return { mcpTools: data };
+	},
 	/** Shows what a newer spec would change; nothing is saved yet. */
 	preview: async (event) => {
 		const spec = await specFrom(await event.request.formData());
