@@ -642,6 +642,7 @@ mod tests {
             parameters_sha384: sha384_b64(&serde_json::to_vec(&schema).unwrap()),
             secrets: vec![],
             secret_items: std::collections::BTreeMap::new(),
+            bound_secrets: Vec::new(),
         };
         let none = std::collections::BTreeMap::new();
         let bytes = serde_json::to_vec(&statement).unwrap();

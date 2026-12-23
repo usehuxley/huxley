@@ -530,7 +530,7 @@ The server checks an uploaded policy as devices do, and devices check it again: 
 
 ### What a device checks before running anything
 
-A device runs a script only from a **task** that passes every check in its core. A task carries the **envelope** (signed by a dispatch key the policy lists, naming this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account and the limits), the approved **statement** (which names the script's secrets, if it has any) and its **approvals**, the **source** and **parameter schema**, and optional **secrets** sealed to the device's `x25519+ml-kem-1024` key for this task.
+A device runs a script only from a **task** that passes every check in its core. A task carries the **envelope** (signed by a dispatch key the policy lists, naming this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account and the limits), the approved **statement** (which names the script's secrets, if it has any) and its **approvals**, the **source** and **parameter schema**, optional **secrets** sealed to the device's `x25519+ml-kem-1024` key for this task, and the signed **bindings** for any secrets bound per client.
 
 The core refuses the task unless:
 
@@ -542,7 +542,7 @@ The core refuses the task unless:
 6. Enough distinct approvers in the policy approved it: revoked approvals don't count, both halves are needed unless the policy says otherwise, approvals must come from an origin the policy lists, and CLI-only scripts need CLI approvals. A client's co-approvals are counted separately.
 7. The parameters fit the approved schema (for ad-hoc runs, they're exactly the approved ones, and this device is listed).
 8. The secrets are exactly the ones the envelope names (by their SHA-384), or there are none; and only a statement that declares secrets gets any.
-9. When the statement limits a secret to some vault items, the envelope names one of them as the item that filled it.
+9. When the statement limits a secret to some vault items, the envelope names one of them as the item that filled it. When the statement **binds** a secret per client, the task carries a signed **binding** for this device's organization that names that item (or, if the secret is limited too, the item is on the list). Each binding must be for this script, a secret it binds and this organization, and approved by enough approvers the policy allows for that organization (the provider's or its own), none of them revoked.
 10. Once the secrets are opened, just before the run, each one's name is one the statement declares. Otherwise the task is reported as `rejected` and nothing runs.
 
 Every verdict goes in the device's local audit log, with the reason when a task is refused, and is reported back to Huxley.

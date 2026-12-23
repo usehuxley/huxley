@@ -796,6 +796,7 @@ pub async fn create_tasks(
             source: source.clone(),
             parameters_schema: parameters_schema.clone(),
             secrets: sealed,
+            bindings: Vec::new(),
         };
         // Exactly the device's checks (its installed ceiling was checked
         // above from what it reports).
