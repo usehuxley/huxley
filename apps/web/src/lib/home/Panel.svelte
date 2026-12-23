@@ -83,7 +83,7 @@
 		</p>
 	</div>
 {:else if panel === 'work-summary'}
-	<div class="grid h-full grid-cols-2 gap-3 lg:grid-cols-4" data-panel={panel}>
+	<div class="grid grid-cols-2 items-start gap-3 lg:grid-cols-4" data-panel={panel}>
 		{#each [{ label: 'Need attention', value: needing.length, hot: needing.length > 0, note: 'missed SLAs, replies, due soon' }, { label: 'Assigned to you', value: mine.length, hot: false, note: 'open tickets' }, { label: 'Unassigned', value: unassigned, hot: false, note: 'in your queues and teams' }, { label: 'Waiting on your approval', value: data.approvals.length, hot: false, note: 'workflow approvals' }] as stat (stat.label)}
 			<div class="rounded-card border border-border bg-surface px-4 py-3">
 				<p class="text-[12.5px] font-semibold text-fg-subtle">{stat.label}</p>
