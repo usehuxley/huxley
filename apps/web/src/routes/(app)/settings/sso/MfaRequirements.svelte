@@ -1,10 +1,10 @@
+<!-- Settings → Single Sign-On: who must add a Huxley passkey when their identity provider doesn't report multi-factor sign-in (ADR-124). -->
 <script lang="ts">
-	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Badge, Button, Card, Field, Select, toast } from '@usehuxley/ui';
-	import type { PageProps } from './$types';
+	import type { PageData } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data }: { data: Pick<PageData, 'policy' | 'roles' | 'orgs'> } = $props();
 
 	let root = $derived(data.orgs.find((o) => o.parentId === null));
 	let requiredRoles = $derived(new Set(data.policy.roleIds));
@@ -19,8 +19,8 @@
 			await update();
 			orgToAdd = '';
 			const message = String(
-				(result.type === 'success' || result.type === 'failure') && result.data?.message
-					? result.data.message
+				(result.type === 'success' || result.type === 'failure') && result.data?.policyMessage
+					? result.data.policyMessage
 					: 'Saved'
 			);
 			toast.push({ title: message, tone: result.type === 'success' ? 'success' : 'danger' });
@@ -28,15 +28,16 @@
 	};
 </script>
 
-<PageTitle title="Security · Settings" />
-
-<div class="flex flex-col gap-6">
-	<p class="text-sm text-fg-muted">
-		Signing in with a password always needs a passkey. These requirements are for people who sign in
-		with single sign-on: when their identity provider doesn't report multi-factor sign-in, they must
-		add a passkey in Huxley, and can only do that until they have. That includes you, if you turn on
-		a requirement that covers you.
-	</p>
+<section class="flex flex-col gap-6" aria-labelledby="mfa-requirements">
+	<div class="flex flex-col gap-1">
+		<h2 id="mfa-requirements" class="text-base font-semibold text-fg">MFA Requirements</h2>
+		<p class="text-sm text-fg-muted">
+			Signing in with a password always needs a passkey. These requirements are for people who sign
+			in with single sign-on: when their identity provider doesn't report multi-factor sign-in, they
+			must add a passkey in Huxley, and can only do that until they have. That includes you, if you
+			turn on a requirement that covers you.
+		</p>
+	</div>
 
 	<Card
 		title="Require Multi-Factor Sign-In for Everyone"
@@ -127,4 +128,4 @@
 			{/if}
 		</div>
 	</Card>
-</div>
+</section>

@@ -17,7 +17,7 @@ test.describe('MFA policy', () => {
 		const readOnly = roles.find((r) => r.key === 'read_only')!;
 		try {
 			await signInPage(page);
-			await page.goto('/settings/security');
+			await page.goto('/settings/sso');
 			await expect(
 				page.getByText('Signing in with a password always needs a passkey.')
 			).toBeVisible();
