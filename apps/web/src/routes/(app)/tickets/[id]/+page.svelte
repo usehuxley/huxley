@@ -274,7 +274,14 @@
 	let savingOrder: Promise<void> = Promise.resolve();
 	function setOrder(next: Order) {
 		if (next === order) return;
+		// The reply box moves (re-made): what's written in it goes along.
+		const draft = noteBox?.value ?? '';
 		order = next;
+		if (draft) {
+			void tick().then(() => {
+				if (noteBox) noteBox.value = draft;
+			});
+		}
 		savingOrder = savingOrder.then(async () => {
 			try {
 				const res = await fetch(`/profile/ui-preferences/${CONVERSATION_KEY}`, {

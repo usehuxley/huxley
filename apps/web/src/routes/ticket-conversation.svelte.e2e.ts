@@ -114,8 +114,11 @@ test.describe('ticket conversation', () => {
 		const saved = page.waitForResponse(
 			(r) => r.url().includes('/profile/ui-preferences/ticket.conversation') && r.status() === 204
 		);
+		await box.fill('Half-written');
 		await newest.click();
 		await saved;
+		// What's written moves with the box.
+		await expect(box).toHaveValue('Half-written');
 		await expect(newest).toHaveAttribute('aria-pressed', 'true');
 		await expect
 			.poll(() => entries(page))
