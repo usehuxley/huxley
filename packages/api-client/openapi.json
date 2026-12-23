@@ -22953,6 +22953,160 @@
 				}
 			}
 		},
+		"/api/v1/integrations/mcp": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Adds an MCP server as an integration. Its connections then hold the\ncredentials, as for any integration.",
+				"operationId": "create_mcp_server",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/McpServerRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/IntegrationDetail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/mcp/servers": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The MCP servers workflows in an organization can call (the nearest\nintegration with each key, when it's an MCP server), with the\nconnections it can use. For the workflow editor.",
+				"operationId": "list_available_mcp_servers",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a workflow belongs to.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/McpServerOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/mcp/tools": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "An MCP server's tools, through the connection a workflow in the\norganization would use: as last listed, or listed now with `refresh`\n(or when they never were, for those who may). Listing calls the server\nwith the connection's credentials, so it needs `workflow:write` there,\nas a test run would.",
+				"operationId": "list_mcp_tools",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a workflow belongs to.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "server",
+						"in": "query",
+						"description": "The MCP server's integration key.",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "connection",
+						"in": "query",
+						"description": "A connection key; default the nearest the organization can use.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "refresh",
+						"in": "query",
+						"description": "List them from the server now (needs `workflow:write` there).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "cachedOnly",
+						"in": "query",
+						"description": "Only what was last listed: never call the server (an empty list\nwhen it never was).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/McpTools"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/integrations/overview": {
 			"get": {
 				"tags": ["integrations"],
@@ -63573,7 +63727,7 @@
 					},
 					{
 						"type": "object",
-						"required": ["actionCount", "authKinds"],
+						"required": ["actionCount", "authKinds", "kind"],
 						"properties": {
 							"actionCount": {
 								"type": "integer",
@@ -63586,6 +63740,10 @@
 									"type": "string"
 								},
 								"description": "How connections can authenticate: `apiKey`, `basic`, `bearer`,\n`oAuth2ClientCredentials`, … (none: the API needs no credentials)."
+							},
+							"kind": {
+								"type": "string",
+								"description": "`api` (from an OpenAPI spec) or `mcp` (an MCP server, ADR-137)."
 							}
 						}
 					}
@@ -66717,6 +66875,196 @@
 					},
 					"thirdParty": {
 						"type": ["string", "null"]
+					}
+				}
+			},
+			"McpAuth": {
+				"oneOf": [
+					{
+						"type": "object",
+						"description": "No credentials.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["none"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "`Authorization: Bearer <token>`.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["bearer"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A key in a header, e.g. `X-API-Key`.",
+						"required": ["name", "type"],
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["header"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "OAuth 2.0 authorization code with PKCE: someone signs in.",
+						"required": ["authorizationUrl", "tokenUrl", "type"],
+						"properties": {
+							"authorizationUrl": {
+								"type": "string"
+							},
+							"scopes": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"tokenUrl": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["oauth2"]
+							}
+						}
+					}
+				],
+				"description": "How a new MCP server's connections authenticate (Add MCP Server)."
+			},
+			"McpConnectionOption": {
+				"type": "object",
+				"required": ["id", "key", "name", "orgId", "shared", "status"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ConnectionStatus"
+					}
+				}
+			},
+			"McpServerOption": {
+				"type": "object",
+				"description": "An MCP server a workflow in some organization can call: for pickers.",
+				"required": ["id", "orgId", "key", "name", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/McpConnectionOption"
+						},
+						"description": "The connections the organization can use: its own, then shared\nones above it. The first is what a step without `connection` uses."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "What a step's `server` says."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "Its endpoint (connections may use another)."
+					}
+				}
+			},
+			"McpServerRequest": {
+				"type": "object",
+				"description": "A new MCP server (ADR-137): written as an MCP server document and\nimported like a spec.",
+				"required": ["orgId", "name", "url", "auth"],
+				"properties": {
+					"auth": {
+						"$ref": "#/components/schemas/McpAuth",
+						"description": "How its connections authenticate."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "Defaults to one made from the name."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"url": {
+						"type": "string",
+						"description": "The server's Streamable HTTP endpoint, e.g. `https://mcp.example.com/mcp`."
+					}
+				},
+				"additionalProperties": false
+			},
+			"McpTools": {
+				"type": "object",
+				"description": "An MCP server's tools through a connection, as cached.",
+				"required": ["connectionId", "connectionKey", "tools", "serverInfo"],
+				"properties": {
+					"connectionId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The connection they were listed through."
+					},
+					"connectionKey": {
+						"type": "string"
+					},
+					"fetchedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When they were listed; none when they never were (and weren't\nfetched now)."
+					},
+					"protocolVersion": {
+						"type": ["string", "null"]
+					},
+					"serverInfo": {
+						"type": "object",
+						"description": "The server's `serverInfo` (`name`, `version`)."
+					},
+					"tools": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "Each tool: `name`, and `title`, `description`, `inputSchema`,\n`outputSchema` and `annotations` when the server gives them."
 					}
 				}
 			},
