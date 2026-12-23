@@ -29,6 +29,7 @@ mod dispatch;
 mod egress;
 mod email;
 mod expenses;
+mod feed;
 pub mod git_sync;
 mod graphql;
 mod grc;

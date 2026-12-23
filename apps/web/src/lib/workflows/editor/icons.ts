@@ -24,6 +24,7 @@ import {
 	OctagonX,
 	Plug,
 	Repeat,
+	Rss,
 	Reply,
 	ScanText,
 	ShieldAlert,
@@ -54,6 +55,7 @@ import {
 const ICONS: Record<string, typeof Globe> = {
 	'http.request': Globe,
 	'graphql.request': Waypoints,
+	'feed.read': Rss,
 	'integration.action': Plug,
 	'core.email': Mail,
 	'core.notify': Bell,

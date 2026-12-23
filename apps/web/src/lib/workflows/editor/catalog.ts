@@ -99,6 +99,36 @@ export const STEPS: StepSpec[] = [
 		blocks: [EACH_PAGE]
 	},
 	{
+		type: 'feed.read',
+		label: 'Read a feed',
+		description: 'Get the items of an RSS, Atom or JSON feed.',
+		group: 'Actions',
+		template: { with: { url: 'https://' } },
+		fields: [
+			{ path: 'with.url', label: 'Feed URL', kind: 'expression' },
+			{
+				path: 'with.since',
+				label: 'Only items after',
+				kind: 'expression',
+				hint: 'An RFC 3339 time, e.g. the latest of the last run'
+			},
+			{
+				path: 'with.limit',
+				label: 'At most this many items',
+				kind: 'number',
+				hint: '1 to 1000, default 100'
+			},
+			{
+				path: 'with.etag',
+				label: 'ETag of the last read',
+				kind: 'expression',
+				hint: 'An unchanged feed then returns no items'
+			},
+			{ path: 'with.last_modified', label: 'Last modified of the last read', kind: 'expression' },
+			{ path: 'with.headers', label: 'Headers', kind: 'json', hint: 'An object' }
+		]
+	},
+	{
 		type: 'graphql.request',
 		label: 'GraphQL request',
 		description: 'Query or change data through a GraphQL API.',
@@ -1986,6 +2016,7 @@ export function summary(step: Step): string {
 		case 'http.request':
 			return `${text(getField(step, 'with.method') ?? 'GET')} ${text(getField(step, 'with.url'))}`;
 		case 'graphql.request':
+		case 'feed.read':
 			return text(getField(step, 'with.url'));
 		case 'core.notify':
 			return `${text(getField(step, 'with.to'))}: ${text(getField(step, 'with.title'))}`;

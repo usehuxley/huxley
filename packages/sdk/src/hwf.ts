@@ -179,6 +179,37 @@ export type Step =
 	  }
 	| {
 			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'feed.read';
+			with: FeedRead;
+	  }
+	| {
+			/**
 			 * `<integration key>/<action key>`, e.g. `tickets-api/createTicket`.
 			 */
 			action: string;
@@ -3492,6 +3523,45 @@ export interface GraphqlRequest {
 	 * Its variables: an object (values may be expressions).
 	 */
 	variables?: unknown;
+}
+/**
+ * A feed to read (`feed.read`): RSS 2.0, RSS 1.0 (RDF), Atom or JSON
+ * Feed, fetched with a GET like `http.request` (same egress policy and
+ * size limit). Output: `{ feed, items, total, truncated, latest,
+ * not_modified, status, etag, last_modified }`; each item has `id`,
+ * `title`, `link`, `published`, `updated` (RFC 3339), `summary`,
+ * `content`, `authors`, `categories` and `enclosures`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "FeedRead".
+ */
+export interface FeedRead {
+	/**
+	 * The `etag` of the last read: an unchanged feed answers
+	 * `not_modified: true` with no items.
+	 */
+	etag?: unknown;
+	headers?: {
+		[k: string]: string;
+	};
+	/**
+	 * The `last_modified` of the last read, like `etag`.
+	 */
+	last_modified?: unknown;
+	/**
+	 * At most this many items, in the feed's order (default 100, at most
+	 * 1000).
+	 */
+	limit?: unknown;
+	/**
+	 * Only items published (or updated) after this time (RFC 3339), e.g.
+	 * the `latest` of the last run. Items without a date are kept.
+	 */
+	since?: unknown;
+	/**
+	 * The feed's address, e.g. `https://example.com/feed.xml`.
+	 */
+	url: string;
 }
 /**
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema

@@ -445,6 +445,9 @@ pub enum Step {
     /// Send a GraphQL query or mutation.
     #[serde(rename = "graphql.request")]
     GraphqlRequest(GraphqlRequestStep),
+    /// Read an RSS, Atom or JSON feed into a list of items.
+    #[serde(rename = "feed.read")]
+    FeedRead(FeedReadStep),
     /// Call an action of an imported integration through a connection.
     #[serde(rename = "integration.action")]
     IntegrationAction(IntegrationActionStep),
@@ -779,6 +782,11 @@ step!(HttpRequestStep {
     /// pages aren't kept. Needs `paginate`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub each_page: Vec<Step>,
+});
+
+step!(FeedReadStep {
+    #[serde(rename = "with")]
+    pub feed: FeedRead,
 });
 
 step!(GraphqlRequestStep {
@@ -1377,6 +1385,7 @@ impl Step {
             SetVar,
             HttpRequest,
             GraphqlRequest,
+            FeedRead,
             IntegrationAction,
             If,
             Switch,
@@ -1478,6 +1487,7 @@ impl Step {
             Self::SetVar(_) => "set_var",
             Self::HttpRequest(_) => "http.request",
             Self::GraphqlRequest(_) => "graphql.request",
+            Self::FeedRead(_) => "feed.read",
             Self::IntegrationAction(_) => "integration.action",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
@@ -1738,6 +1748,36 @@ pub struct GraphqlRequest {
     /// Treat a response with `errors` as success (the output keeps them).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_errors: bool,
+}
+
+/// A feed to read (`feed.read`): RSS 2.0, RSS 1.0 (RDF), Atom or JSON
+/// Feed, fetched with a GET like `http.request` (same egress policy and
+/// size limit). Output: `{ feed, items, total, truncated, latest,
+/// not_modified, status, etag, last_modified }`; each item has `id`,
+/// `title`, `link`, `published`, `updated` (RFC 3339), `summary`,
+/// `content`, `authors`, `categories` and `enclosures`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FeedRead {
+    /// The feed's address, e.g. `https://example.com/feed.xml`.
+    pub url: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
+    /// Only items published (or updated) after this time (RFC 3339), e.g.
+    /// the `latest` of the last run. Items without a date are kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Value>,
+    /// At most this many items, in the feed's order (default 100, at most
+    /// 1000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Value>,
+    /// The `etag` of the last read: an unchanged feed answers
+    /// `not_modified: true` with no items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<Value>,
+    /// The `last_modified` of the last read, like `etag`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

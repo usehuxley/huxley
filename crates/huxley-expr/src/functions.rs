@@ -27,6 +27,7 @@ pub(crate) fn register(env: &mut Environment<'static>) {
     env.add_filter("regex_replace", regex_replace);
     env.add_filter("regex_findall", regex_findall);
     env.add_filter("default_if_none", default_if_none);
+    env.add_filter("parse_feed", parse_feed);
     env.add_function("uuid", uuid);
     env.add_function("lookup", crate::lookup::unavailable);
     env.add_function("snippet", crate::lookup::snippet_unavailable);
@@ -39,6 +40,14 @@ fn invalid(message: impl Into<std::borrow::Cow<'static, str>>) -> Error {
 fn from_json(text: &str) -> Result<Value, Error> {
     let parsed: serde_json::Value =
         serde_json::from_str(text).map_err(|e| invalid(format!("from_json: {e}")))?;
+    Ok(Value::from(minijinja::value::Serde(&parsed)))
+}
+
+/// An RSS, Atom or JSON feed's text as `{ feed, items }` (see
+/// [`crate::feed::parse`]). No network: the text must already be in hand.
+fn parse_feed(text: &str) -> Result<Value, Error> {
+    let parsed = crate::feed::parse(text.as_bytes(), None)
+        .map_err(|e| invalid(format!("parse_feed: {e}")))?;
     Ok(Value::from(minijinja::value::Serde(&parsed)))
 }
 

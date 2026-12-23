@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 base64.workspace = true
+feed-rs.workspace = true
 getrandom.workspace = true
 huxley-hwf.workspace = true
 minijinja.workspace = true

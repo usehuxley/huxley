@@ -1,5 +1,5 @@
-//! `http.request`, `graphql.request` and `core.notify` against a mock HTTP
-//! server and a real PostgreSQL.
+//! `http.request`, `graphql.request`, `feed.read` and `core.notify` against
+//! a mock HTTP server and a real PostgreSQL.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -66,6 +66,26 @@ async fn graphql(headers: HeaderMap, AxumJson(request): AxumJson<Json>) -> AxumJ
     }))
 }
 
+/// An Atom feed with an `ETag`: a matching `If-None-Match` answers 304.
+async fn atom(headers: HeaderMap) -> axum::response::Response {
+    if headers.get("if-none-match").and_then(|v| v.to_str().ok()) == Some("\"v1\"") {
+        return (StatusCode::NOT_MODIFIED, [("etag", "\"v1\"")]).into_response();
+    }
+    let body = r#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Status</title><id>urn:status</id><updated>2026-12-22T10:00:00Z</updated>
+  <entry><title>Second</title><id>urn:2</id><link href="/incidents/2"/>
+    <updated>2026-12-22T10:00:00Z</updated></entry>
+  <entry><title>First</title><id>urn:1</id><link href="/incidents/1"/>
+    <updated>2026-12-20T10:00:00Z</updated></entry>
+</feed>"#;
+    (
+        [("content-type", "application/atom+xml"), ("etag", "\"v1\"")],
+        body,
+    )
+        .into_response()
+}
+
 async fn slow() -> &'static str {
     tokio::time::sleep(Duration::from_secs(3)).await;
     "late"
@@ -87,6 +107,7 @@ async fn mock_server() -> (u16, Arc<Mock>) {
         .route("/flaky", get(flaky))
         .route("/missing", get(missing))
         .route("/graphql", post(graphql))
+        .route("/feed.atom", get(atom))
         .route("/slow", get(slow))
         .route("/big", get(big))
         .route("/redirect", get(to_metadata))
@@ -314,6 +335,59 @@ async fn graphql_requests() {
     let error = error.unwrap();
     assert_eq!(error["kind"], "graphql");
     assert_eq!(error["errors"][0]["path"][0], "secret");
+}
+
+#[tokio::test]
+async fn feeds_are_read() {
+    let Some(h) = harness(1 << 20).await else {
+        return;
+    };
+    let (port, _) = mock_server().await;
+    let (_, status, outputs, error) = h
+        .run(&format!(
+            r#"  steps:
+    - id: news
+      type: feed.read
+      with:
+        url: http://localhost:{port}/feed.atom
+        since: "2026-12-21T00:00:00Z"
+    - id: again
+      type: feed.read
+      with:
+        url: http://localhost:{port}/feed.atom
+        etag: "{{{{ steps.news.output.etag }}}}"
+  outputs:
+    count: "{{{{ steps.news.output.items | length }}}}"
+    title: "{{{{ steps.news.output.items[0].title }}}}"
+    link: "{{{{ steps.news.output.items[0].link }}}}"
+    latest: "{{{{ steps.news.output.latest }}}}"
+    unchanged: "{{{{ steps.again.output.not_modified }}}}"
+"#
+        ))
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let outputs = outputs.unwrap();
+    assert_eq!(outputs["count"], 1);
+    assert_eq!(outputs["title"], "Second");
+    assert_eq!(
+        outputs["link"],
+        format!("http://localhost:{port}/incidents/2")
+    );
+    assert_eq!(outputs["latest"], "2026-12-22T10:00:00Z");
+    assert_eq!(outputs["unchanged"], true);
+
+    // A page that isn't a feed fails the step.
+    let (_, status, _, error) = h
+        .run(&format!(
+            r#"  steps:
+    - id: news
+      type: feed.read
+      with: {{ url: "http://localhost:{port}/echo" }}
+"#
+        ))
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(error.unwrap()["kind"], "feed");
 }
 
 #[tokio::test]

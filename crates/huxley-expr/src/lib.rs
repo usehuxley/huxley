@@ -13,6 +13,7 @@
 
 mod ai_guard;
 mod check;
+pub mod feed;
 mod functions;
 mod lookup;
 mod secrets;
