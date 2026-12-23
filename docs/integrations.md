@@ -68,7 +68,18 @@ Huxley opens the new integration's page. If the spec had small mistakes that Hux
 
 An MCP server offers tools that AI clients and workflows can call. Many vendors publish one next to their API. Huxley adds an MCP server as an integration: it gets connections for its credentials like any API, and workflows call its tools with the **Call an MCP tool** step (`mcp.call`). Only servers reached over HTTP ("Streamable HTTP") can be added; servers run as a local program (`stdio`) can't.
 
-You can import an MCP server like a spec (**Import your own API**), with a short document:
+1. Go to **Engine → Integrations** and click **Add Integration**.
+2. Under **Add an MCP Server**, click **Add**.
+3. Fill in:
+   - **Name**, and optionally a **Key** (made from the name otherwise). Workflows refer to the server by its key.
+   - **Server URL:** the server's MCP endpoint, such as `https://mcp.example.com/mcp`.
+   - **Authentication:** **None**, **Bearer token**, **API key in a header** (give the **Header name**), or **OAuth sign-in** (give the vendor's **Authorization URL** and **Token URL**, and any **Scopes**).
+4. Click **Add MCP Server**. Its page opens: [add a connection](#connect-an-integration) with the token, key, or client ID and secret.
+5. Under **Tools**, click **List Tools** to see what the server offers. **Refresh Tools** lists them again after the vendor changes them.
+
+For OAuth sign-in, register Huxley as an app with the vendor first, as for any API; Huxley tells the server which resource the sign-in is for.
+
+You can also import an MCP server like a spec (**Import your own API**), with a short document:
 
 ```yaml
 mcp:
@@ -80,6 +91,15 @@ mcp:
 ```
 
 `auth` takes the same security schemes an OpenAPI spec does: `{ type: http, scheme: bearer }` for a token, `{ type: apiKey, in: header, name: X-API-Key }` for a key in a header, or `oauth2` with an `authorizationCode` flow for OAuth sign-in. Leave it out for a server that needs no credentials. Then [connect it](#connect-an-integration) as you would an API.
+
+### Use an MCP server in a workflow
+
+1. In the workflow editor, add a **Call an MCP tool** step.
+2. Pick the **MCP server**, and the **Connection** if it has more than one (the nearest one is used otherwise).
+3. Pick the **Tool**. Its arguments show as fields: type values or expressions such as `{{ inputs.name }}`. **All arguments (JSON)** shows the same arguments as one object, for anything the fields don't cover.
+4. Use the result in later steps: `{{ steps.<id>.output.text }}` is the tool's text, `{{ steps.<id>.output.structured }}` its structured result.
+
+When the tool reports an error, the step fails like any other: tick **Continue if it fails** to carry on. Test runs can mock the step like any other.
 
 ## Connect an integration
 

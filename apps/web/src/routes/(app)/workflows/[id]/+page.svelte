@@ -42,6 +42,7 @@
 	import RunStatusBadge from '#lib/workflows/RunStatusBadge.svelte';
 	import type { Path } from '#lib/workflows/editor/catalog.ts';
 	import type { Insert } from '#lib/workflows/editor/layout.ts';
+	import type { McpToolList } from '#lib/workflows/editor/context.ts';
 	import VisualEditor from '#lib/workflows/editor/VisualEditor.svelte';
 	import StandingApprovals from '#lib/agents/StandingApprovals.svelte';
 	import { keepUnsaved } from '#lib/library/unsaved.svelte.ts';
@@ -92,6 +93,18 @@
 			body: JSON.stringify({ expression })
 		});
 		return (await response.json()) as { value?: unknown; error?: string | null };
+	}
+	async function listMcpTools(server: string, connection: string | undefined, refresh: boolean) {
+		const query = new URLSearchParams({
+			orgId: workflow.orgId,
+			server,
+			...(connection ? { connection } : {}),
+			...(refresh ? { refresh: 'true' } : {})
+		});
+		const response = await fetch(
+			`${resolve('/(app)/workflows/[id]/mcp-tools', { id: workflow.id })}?${query}`
+		);
+		return (await response.json()) as McpToolList;
 	}
 	async function checkDocument(document: unknown) {
 		const response = await fetch(resolve('/(app)/workflows/[id]/check', { id: workflow.id }), {
@@ -440,6 +453,8 @@
 					actions={data.actions}
 					agentScripts={data.agentScripts}
 					vaultItems={data.vaultItems}
+					mcpServers={data.mcpServers}
+					mcpTools={canWrite ? listMcpTools : undefined}
 					modules={data.user.activeModules}
 					{overview}
 					corner={modes}
