@@ -130,6 +130,11 @@ fn approval_input(s: &huxley_hwf::ApprovalStep, now: OffsetDateTime) -> Json {
     })
 }
 
+/// An `mcp.call` step's input, before expressions.
+fn mcp_input(s: &huxley_hwf::McpCallStep) -> Json {
+    json!({ "server": s.server, "connection": s.connection, "tool": s.tool, "with": s.arguments })
+}
+
 /// An `integration.action` step's input, before expressions.
 fn action_input(s: &huxley_hwf::IntegrationActionStep) -> Json {
     let mut value = json!({ "action": s.action, "connection": s.connection, "inputs": s.inputs });
@@ -537,6 +542,7 @@ impl<'a> Walker<'a> {
                 self.external(step, &value, frame)
             }
             Step::IntegrationAction(s) => self.external(step, &action_input(s), frame),
+            Step::McpCall(s) => self.external(step, &mcp_input(s), frame),
             Step::If(s) => self.if_step(step, s, frame),
             Step::Switch(s) => self.switch_step(step, s, frame),
             Step::Foreach(s) => self.foreach_step(step, s, frame),

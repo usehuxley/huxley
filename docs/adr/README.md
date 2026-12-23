@@ -140,4 +140,5 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [134](0134-widgets-and-dashboard-designer.md) | Widgets as library items, a dashboard designer, and widgets on other pages | Accepted |
 | [135](0135-announcements.md) | Announcements: notifications staff send to staff and to clients | Accepted |
 | [136](0136-document-signing.md) | Document signing: envelopes, signers, sealed PDFs | Accepted |
+| [137](0137-mcp-call-step.md) | Calling external MCP servers from workflows (`mcp.call`) | Accepted |
 | [138](0138-agent-relays.md) | Agent relays: a CONNECT forwarder on an enrolled agent, TLS end to end | Accepted |

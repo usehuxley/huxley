@@ -13,7 +13,16 @@
 		Select,
 		type FilterOption
 	} from '@usehuxley/ui';
-	import { Building2, CircleDot, FileCode, Plus, Search, Workflow, Zap } from '@lucide/svelte';
+	import {
+		Building2,
+		Cable,
+		CircleDot,
+		FileCode,
+		Plus,
+		Search,
+		Workflow,
+		Zap
+	} from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -158,8 +167,22 @@
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 	$effect(() => {
-		if (form?.message) importOpen = true;
+		if (form && 'message' in form && form.message) importOpen = true;
 	});
+
+	// Adding an MCP server.
+	let mcpOpen = $state(false);
+	let addingMcp = $state(false);
+	let mcpAuth = $state('none');
+	$effect(() => {
+		if (form && 'mcpMessage' in form && form.mcpMessage) mcpOpen = true;
+	});
+	const MCP_AUTH = [
+		{ value: 'none', label: 'None' },
+		{ value: 'bearer', label: 'Bearer token' },
+		{ value: 'header', label: 'API key in a header' },
+		{ value: 'oauth2', label: 'OAuth sign-in' }
+	];
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
 </script>
 
@@ -352,10 +375,16 @@
 								{/if}
 							</td>
 							<td class="px-2.5 whitespace-nowrap">
-								<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
-									<Zap size={14} />{i.actionCount}
-									{i.actionCount === 1 ? 'step' : 'steps'}
-								</span>
+								{#if i.kind === 'mcp'}
+									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+										<Cable size={14} />MCP tools
+									</span>
+								{:else}
+									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+										<Zap size={14} />{i.actionCount}
+										{i.actionCount === 1 ? 'step' : 'steps'}
+									</span>
+								{/if}
 							</td>
 							<td
 								class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted"
@@ -427,11 +456,20 @@
 		<p class="text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">
 			Adds to workflows
 		</p>
-		<p class="text-[13.5px]">
-			{current.actionCount}
-			{current.actionCount === 1 ? 'step' : 'steps'}, one per operation. Workflows call them as
-			<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">{current.key}/…</code>.
-		</p>
+		{#if current.kind === 'mcp'}
+			<p class="text-[13.5px]">
+				An MCP server: workflows call its tools with <b>Call an MCP tool</b> steps, as
+				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
+					server: {current.key}
+				</code>.
+			</p>
+		{:else}
+			<p class="text-[13.5px]">
+				{current.actionCount}
+				{current.actionCount === 1 ? 'step' : 'steps'}, one per operation. Workflows call them as
+				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">{current.key}/…</code>.
+			</p>
+		{/if}
 		<p class="text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">Used by</p>
 		{#if current.usedBy.length}
 			<div class="flex flex-col">
@@ -471,7 +509,7 @@
 	bind:open={adding}
 	size="wide"
 	title="Add Integration"
-	description="Integration packs from your registries, or import any API with an OpenAPI spec."
+	description="Integration packs from your registries, any API with an OpenAPI spec, or an MCP server."
 >
 	<div class="flex flex-col gap-3">
 		{#if catalog.length}
@@ -549,6 +587,37 @@
 					</Button>
 				</div>
 			</div>
+			<div
+				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
+					>
+						<Cable size={18} />
+					</span>
+					<div>
+						<b class="font-bold">Add an MCP Server</b>
+						<div class="text-xs text-fg-subtle">Tools for workflows</div>
+					</div>
+				</div>
+				<p class="flex-1 text-[13.5px] text-fg-muted">
+					Any MCP server reached over HTTP: workflows call its tools with Call an MCP tool steps.
+				</p>
+				<div class="flex">
+					<Button
+						size="sm"
+						class="ml-auto"
+						aria-label="Add an MCP Server"
+						onclick={() => {
+							adding = false;
+							mcpOpen = true;
+						}}
+					>
+						Add
+					</Button>
+				</div>
+			</div>
 		</div>
 		{#if !data.registriesConfigured}
 			<p class="text-[13px] text-fg-subtle">
@@ -609,11 +678,92 @@
 		</Field>
 		<!-- JSON is YAML too, so one mode suits both. -->
 		<CodeEditor id="spec" name="spec" label="Or paste the spec" language="yaml" lines={10} />
-		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
+		{#if form && 'message' in form && form.message}
+			<p class="text-sm text-danger" role="alert">{form.message}</p>
+		{/if}
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (importOpen = false)}>Cancel</Button>
 			<Button type="submit" variant="primary" disabled={importing}>
 				{importing ? 'Importing…' : 'Import'}
+			</Button>
+		</div>
+	</form>
+</Dialog>
+
+<Dialog
+	bind:open={mcpOpen}
+	title="Add MCP Server"
+	description="A server that speaks MCP over HTTP (Streamable HTTP). Its connections hold the credentials."
+>
+	<form
+		method="POST"
+		action="?/addMcp"
+		class="flex flex-col gap-3"
+		use:enhance={() => {
+			addingMcp = true;
+			return async ({ update }) => {
+				await update({ reset: false });
+				addingMcp = false;
+			};
+		}}
+	>
+		<div class="flex flex-wrap items-end gap-3">
+			{#if data.orgs.length > 1}
+				<Field label="Organization" for="mcp-org">
+					<Select id="mcp-org" name="orgId" options={orgOptions} bind:value={orgId} />
+				</Field>
+			{:else}
+				<input type="hidden" name="orgId" value={orgId} />
+			{/if}
+			<Field label="Name" for="mcp-name">
+				<Input id="mcp-name" name="name" required maxlength={200} />
+			</Field>
+			<Field label="Key" for="mcp-key" hint="Optional; made from the name">
+				<Input id="mcp-key" name="key" pattern="[a-z][a-z0-9\-]*" maxlength={64} />
+			</Field>
+		</div>
+		<Field
+			label="Server URL"
+			for="mcp-url"
+			hint="Its MCP endpoint, e.g. https://mcp.example.com/mcp"
+		>
+			<Input id="mcp-url" name="url" type="url" required />
+		</Field>
+		<Field label="Description" for="mcp-description" hint="Optional">
+			<Input id="mcp-description" name="description" maxlength={500} />
+		</Field>
+		<Field label="Authentication" for="mcp-auth">
+			<Select id="mcp-auth" name="auth" options={MCP_AUTH} bind:value={mcpAuth} />
+		</Field>
+		{#if mcpAuth === 'header'}
+			<Field label="Header name" for="mcp-header" hint="The header that carries the key">
+				<Input id="mcp-header" name="headerName" required placeholder="X-API-Key" />
+			</Field>
+		{:else if mcpAuth === 'oauth2'}
+			<Field label="Authorization URL" for="mcp-authorize">
+				<Input id="mcp-authorize" name="authorizationUrl" type="url" required />
+			</Field>
+			<Field label="Token URL" for="mcp-token">
+				<Input id="mcp-token" name="tokenUrl" type="url" required />
+			</Field>
+			<Field label="Scopes" for="mcp-scopes" hint="Optional; separated by spaces">
+				<Input id="mcp-scopes" name="scopes" />
+			</Field>
+			<p class="text-[13px] text-fg-muted">
+				Register Huxley as an app with the server's sign-in provider first; its connection takes the
+				client ID and secret.
+			</p>
+		{/if}
+		<p class="text-[13px] text-fg-muted">
+			Next, add a connection on its page{mcpAuth === 'none' ? '' : ' with the credentials'}.
+		</p>
+		{#if form && 'mcpMessage' in form && form.mcpMessage}
+			<p class="text-sm text-danger" role="alert">{form.mcpMessage}</p>
+		{/if}
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => (mcpOpen = false)}>Cancel</Button>
+			<Button type="submit" variant="primary" disabled={addingMcp}>
+				{addingMcp ? 'Adding…' : 'Add MCP Server'}
 			</Button>
 		</div>
 	</form>

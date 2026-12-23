@@ -1933,6 +1933,89 @@
         },
         {
           "additionalProperties": false,
+          "description": "Call a tool on an external MCP server (an integration of kind MCP\nserver) through a connection (ADR-137).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the server\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "server": {
+              "description": "The MCP server's integration key, e.g. `vendor-docs` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tool": {
+              "description": "The tool's name, as the server lists it.",
+              "type": "string"
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "mcp.call",
+              "type": "string"
+            },
+            "with": {
+              "description": "The tool's arguments: an object (values may be expressions)."
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "server",
+            "tool"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Run `then` or `else` depending on a condition.",
           "properties": {
             "condition": {

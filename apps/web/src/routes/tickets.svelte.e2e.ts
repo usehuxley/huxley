@@ -95,7 +95,7 @@ test.describe('service desk', () => {
 		await page.getByRole('textbox', { name: 'Internal note' }).fill('Check the basement.');
 		await page.getByRole('button', { name: 'Add Note' }).click();
 		await expect(page.getByText('Check the basement.')).toBeVisible();
-		await expect(page.getByText('Internal', { exact: true })).toBeVisible();
+		await expect(page.getByText('Internal Note', { exact: true })).toBeVisible();
 
 		// PDF, Escalate and Merge are in the Actions menu (sc-264), which
 		// the keyboard opens and closes too.

@@ -366,3 +366,24 @@ fn integration_event_triggers() {
         assert!(found.contains(expected), "{expected} not in {found}");
     }
 }
+
+#[test]
+fn mcp_call_steps_are_checked() {
+    let ok = with_steps(
+        "    - { id: a, type: mcp.call, server: vendor-docs, tool: search_docs, with: { query: \"{{ trigger.q }}\" } }\n    - { id: b, type: mcp.call, server: vendor-docs, connection: acme, tool: tickets.list, with: \"{{ trigger.args }}\" }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    assert_eq!(workflow.spec.steps[0].type_name(), "mcp.call");
+    let bad = with_steps(
+        "    - { id: a, type: mcp.call, server: \"{{ x }}\", connection: Bad, tool: \"two words\", with: [1] }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in [
+        "steps[0].server",
+        "steps[0].connection",
+        "steps[0].tool",
+        "steps[0].with",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}

@@ -49,7 +49,8 @@ import {
 	MonitorSmartphone,
 	ListTree,
 	ShieldCheck,
-	Waypoints
+	Waypoints,
+	Cable
 } from '@lucide/svelte';
 
 const ICONS: Record<string, typeof Globe> = {
@@ -57,6 +58,7 @@ const ICONS: Record<string, typeof Globe> = {
 	'graphql.request': Waypoints,
 	'feed.read': Rss,
 	'integration.action': Plug,
+	'mcp.call': Cable,
 	'core.email': Mail,
 	'core.notify': Bell,
 	'core.announce': Megaphone,
