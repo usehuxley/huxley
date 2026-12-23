@@ -803,6 +803,9 @@ pub struct Resolved {
     pub auth: ResolvedAuth,
     /// Sent with every call, from the scheme's `x-huxley-headers`.
     pub headers: Vec<(String, String)>,
+    /// The OAuth 2.0 resource indicator (RFC 8707) token requests send:
+    /// an MCP server's URL (ADR-137), none for APIs.
+    pub resource: Option<String>,
 }
 
 /// The base URL: the connection's own, or the integration's first server
@@ -1142,6 +1145,7 @@ pub async fn resolve_for(
     };
     Ok(Resolved {
         connection_id: id,
+        resource: crate::mcp::is_mcp(definition).then(|| base_url.clone()),
         base_url,
         auth,
         headers,

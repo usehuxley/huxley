@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { McpTool } from '#lib/workflows/editor/context.ts';
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
@@ -68,6 +69,13 @@
 	const statusLabel = (status: string) =>
 		status === 'ready' ? 'Ready' : status === 'needs_auth' ? 'Needs sign-in' : 'Error';
 
+	// An MCP server (ADR-137): tools instead of actions.
+	let isMcp = $derived(definition.sourceFormat === 'mcp');
+	let listed = $derived(form && 'mcpTools' in form ? form.mcpTools : data.mcpTools);
+	let mcpTools = $derived((listed?.tools ?? []) as McpTool[]);
+	let mcpListedAt = $derived(listed?.fetchedAt ?? null);
+	let mcpError = $derived(form && 'mcpError' in form ? form.mcpError : data.mcpError);
+
 	type Action = (typeof definition.actions)[number];
 	// Actions grouped by their first tag, groups in spec order.
 	let groups = $derived.by(() => {
@@ -110,11 +118,13 @@
 			<span class="font-mono">{integration.key}</span>
 			· version {integration.currentVersion}
 			{#if definition.version}· API {definition.version}{/if}
-			· {definition.ai
-				? 'AI provider'
-				: definition.sourceFormat === '2.0'
-					? 'from Swagger 2.0'
-					: `from OpenAPI ${definition.sourceFormat}`}
+			· {definition.sourceFormat === 'mcp'
+				? 'MCP server'
+				: definition.ai
+					? 'AI provider'
+					: definition.sourceFormat === '2.0'
+						? 'from Swagger 2.0'
+						: `from OpenAPI ${definition.sourceFormat}`}
 		</p>
 		{#if definition.description}
 			<p class="mt-2 text-sm text-fg">{definition.description}</p>
@@ -137,7 +147,62 @@
 		</Card>
 	{/if}
 
-	{#if definition.ai}
+	{#if isMcp}
+		<Card
+			title="Tools"
+			description="What the server offers, as last listed through {data.mcpTools?.connectionKey
+				? `the ${data.mcpTools.connectionKey} connection`
+				: 'a connection'}. Workflows call them with Call an MCP tool steps."
+		>
+			{#if mcpError}
+				<p class="mb-2 text-sm text-danger" role="alert">{mcpError}</p>
+			{/if}
+			{#if mcpTools.length}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Tools">
+					{#each mcpTools as tool (tool.name)}
+						{@const required = Array.isArray(tool.inputSchema?.required)
+							? (tool.inputSchema.required as string[])
+							: []}
+						<li class="flex flex-col gap-0.5 py-2">
+							<span class="text-sm font-medium text-fg">
+								{tool.title ?? tool.name}
+								{#if tool.title}<span class="font-mono text-xs text-fg-muted">
+										{tool.name}
+									</span>{/if}
+							</span>
+							{#if tool.description}<span class="text-sm text-fg-muted">
+									{tool.description}
+								</span>{/if}
+							{#if required.length}
+								<span class="text-xs text-fg-muted">Needs: {required.join(', ')}</span>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{:else if !mcpError}
+				<p class="text-sm text-fg-muted">
+					{mcpListedAt ? 'The server lists no tools.' : 'Not listed yet.'}
+				</p>
+			{/if}
+			<form
+				method="POST"
+				action="?/listTools"
+				class="mt-3 flex items-center gap-3"
+				use:enhance={() =>
+					async ({ update }) =>
+						update({ reset: false })}
+			>
+				<Button type="submit" variant="secondary" disabled={data.connections.length === 0}>
+					{mcpListedAt ? 'Refresh Tools' : 'List Tools'}
+				</Button>
+				{#if mcpListedAt}
+					<span class="text-xs text-fg-muted">Listed {when(mcpListedAt)}</span>
+				{:else if data.connections.length === 0}
+					<span class="text-xs text-fg-muted">Add a connection first.</span>
+				{/if}
+			</form>
+		</Card>
+	{:else if definition.ai}
 		<AiModels
 			orgId={integration.orgId}
 			integration={integration.key}
@@ -243,44 +308,44 @@
 				</section>
 			{/each}
 		</Card>
-	{/if}
 
-	{#if canManage && !definition.ai}
-		<Card
-			title="Rate Limit"
-			description="At most this many calls per connection in each window, shared by every worker. Calls over it wait for the next window. Leave empty for none."
-		>
-			<form
-				method="POST"
-				action="?/rateLimit"
-				use:enhance={() =>
-					({ update }) =>
-						update({ reset: false })}
-				class="flex flex-wrap items-end gap-3"
+		{#if canManage}
+			<Card
+				title="Rate Limit"
+				description="At most this many calls per connection in each window, shared by every worker. Calls over it wait for the next window. Leave empty for none."
 			>
-				<Field label="Calls" for="rate-requests">
-					<Input
-						id="rate-requests"
-						name="requests"
-						type="number"
-						min={1}
-						max={100000}
-						value={integration.overlay.rateLimit?.requests ?? ''}
-					/>
-				</Field>
-				<Field label="Per seconds" for="rate-per">
-					<Input
-						id="rate-per"
-						name="perSeconds"
-						type="number"
-						min={1}
-						max={86400}
-						value={integration.overlay.rateLimit?.perSeconds ?? ''}
-					/>
-				</Field>
-				<Button type="submit" variant="secondary">Save</Button>
-			</form>
-		</Card>
+				<form
+					method="POST"
+					action="?/rateLimit"
+					use:enhance={() =>
+						({ update }) =>
+							update({ reset: false })}
+					class="flex flex-wrap items-end gap-3"
+				>
+					<Field label="Calls" for="rate-requests">
+						<Input
+							id="rate-requests"
+							name="requests"
+							type="number"
+							min={1}
+							max={100000}
+							value={integration.overlay.rateLimit?.requests ?? ''}
+						/>
+					</Field>
+					<Field label="Per seconds" for="rate-per">
+						<Input
+							id="rate-per"
+							name="perSeconds"
+							type="number"
+							min={1}
+							max={86400}
+							value={integration.overlay.rateLimit?.perSeconds ?? ''}
+						/>
+					</Field>
+					<Button type="submit" variant="secondary">Save</Button>
+				</form>
+			</Card>
+		{/if}
 	{/if}
 
 	<div class="grid gap-6 md:grid-cols-2">
