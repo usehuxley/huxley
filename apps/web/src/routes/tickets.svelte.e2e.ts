@@ -97,6 +97,19 @@ test.describe('service desk', () => {
 		await expect(page.getByText('Check the basement.')).toBeVisible();
 		await expect(page.getByText('Internal', { exact: true })).toBeVisible();
 
+		// PDF, Escalate and Merge are in the Actions menu (sc-264), which
+		// the keyboard opens and closes too.
+		const actions = page.getByRole('button', { name: 'Actions', exact: true });
+		await actions.focus();
+		await page.keyboard.press('Enter');
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('menuitem', { name: 'Merge' })).toBeVisible();
+		const pdf = menu.getByRole('menuitem', { name: 'Download PDF' });
+		await expect(pdf).toHaveAttribute('href', /\/tickets\/[^/]+\/pdf$/);
+		await page.keyboard.press('Escape');
+		await expect(menu).toBeHidden();
+		await expect(actions).toBeFocused();
+
 		// Resolving needs a resolution.
 		await page.getByLabel('Status').selectOption({ label: 'Resolved' });
 		await page.getByLabel('Resolution').fill('Found it in the basement.');

@@ -76,14 +76,17 @@ test.describe('linked and merged tickets', () => {
 
 		// The duplicate is merged into the symptom: we land there.
 		await page.goto(`/tickets/${dup.id}`);
-		await page.getByRole('button', { name: 'Merge' }).click();
+		await page.getByRole('button', { name: 'Actions', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Merge' }).click();
 		await page.getByRole('dialog').getByLabel('Merge into').fill(symptom.reference);
 		await page.getByRole('dialog').getByRole('button', { name: 'Merge' }).click();
 		await expect(page).toHaveURL(new RegExp(`/tickets/${symptom.id}$`));
 		await expect(page.getByText(`merged ${dup.reference} into this ticket`)).toBeVisible();
 		await page.goto(`/tickets/${dup.id}`);
 		await expect(page.getByText(`Merged into ${symptom.reference}.`)).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Merge' })).toBeHidden();
+		await page.getByRole('button', { name: 'Actions', exact: true }).click();
+		await expect(page.getByRole('menuitem', { name: 'Download PDF' })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Merge' })).toHaveCount(0);
 	});
 
 	test('time is logged on a ticket and deleted', async ({ page }) => {
