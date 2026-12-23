@@ -95,7 +95,7 @@ test.describe('service desk', () => {
 		await page.getByRole('textbox', { name: 'Internal note' }).fill('Check the basement.');
 		await page.getByRole('button', { name: 'Add Note' }).click();
 		await expect(page.getByText('Check the basement.')).toBeVisible();
-		await expect(page.getByText('Internal', { exact: true })).toBeVisible();
+		await expect(page.getByText('Internal Note', { exact: true })).toBeVisible();
 
 		// Resolving needs a resolution.
 		await page.getByLabel('Status').selectOption({ label: 'Resolved' });

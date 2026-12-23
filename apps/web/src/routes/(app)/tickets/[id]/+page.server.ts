@@ -6,6 +6,7 @@ import { actionsFor } from '#lib/forms/actions.server.ts';
 import { parseDuration } from '#lib/tickets/duration.ts';
 import { assignees, fieldErrors } from '#lib/tickets/server.ts';
 import { LAYOUT_KEY } from '#lib/tickets/layout.ts';
+import { CONVERSATION_KEY } from '#lib/tickets/conversation.ts';
 import {
 	applyReading,
 	deleteExpense,
@@ -100,11 +101,15 @@ export const load: PageServerLoad = async (event) => {
 		user.activeModules.includes('workforce') &&
 		user.grantedPermissions.includes('workforce:read') &&
 		user.grantedPermissions.includes('ticket:write');
-	const [parts, expenses, layout, requirements] = await Promise.all([
+	const [parts, expenses, layout, conversation, requirements] = await Promise.all([
 		partsFor(event, 'ticket', event.params.id, user),
 		expensesFor(event, 'ticket', event.params.id, user),
 		// How you lay out ticket pages (sc-184).
 		client.GET('/api/v1/me/ui-preferences/{key}', { params: { path: { key: LAYOUT_KEY } } }),
+		// The conversation's order (sc-265).
+		client.GET('/api/v1/me/ui-preferences/{key}', {
+			params: { path: { key: CONVERSATION_KEY } }
+		}),
 		requiring
 			? Promise.all([
 					requirementOptions(event),
@@ -181,7 +186,8 @@ export const load: PageServerLoad = async (event) => {
 				}
 			: null,
 		escalation: await escalationFor(event, event.params.id),
-		layout: layout.data?.value ?? null
+		layout: layout.data?.value ?? null,
+		conversation: conversation.data?.value ?? null
 	};
 };
 
