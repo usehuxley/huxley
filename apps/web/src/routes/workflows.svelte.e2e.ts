@@ -654,8 +654,9 @@ spec:
 		const suffix = Date.now().toString(36);
 		const bot = `Runner ${suffix}`;
 		await page.goto('/settings/service-accounts');
-		await page.getByLabel('Name').fill(bot);
-		await page.getByRole('button', { name: 'Create' }).click();
+		await page.getByRole('button', { name: 'New Service Account' }).click();
+		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(bot);
+		await page.getByRole('button', { name: 'Create Service Account' }).click();
 		await expect(page.getByRole('heading', { name: bot })).toBeVisible();
 
 		await page.goto('/workflows');

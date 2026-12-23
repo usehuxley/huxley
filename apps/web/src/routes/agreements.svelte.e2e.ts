@@ -156,4 +156,29 @@ test.describe('agreements', () => {
 		);
 		await expect(tabs.getByRole('tab', { name: 'Agreements (1)' })).toBeVisible();
 	});
+
+	test('New Agreement on the Agreements list adds one for the chosen client', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		await setUp(stamp);
+		await signIn(page);
+		await page.goto('/agreements');
+		await expect(async () => {
+			await page.getByRole('button', { name: 'New Agreement' }).click();
+			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
+		}).toPass({ timeout: 15_000 });
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Organization').selectOption({ label: `Covered ${stamp}` });
+		await dialog.locator('#ag-name').fill(`Listed ${stamp}`);
+		await dialog.locator('#ag-kind').selectOption('time_materials');
+		await dialog.locator('#ag-rate').fill('90');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Agreement added.')).toBeVisible();
+		await expect(dialog).toBeHidden();
+		const row = page
+			.getByRole('list', { name: 'Agreements' })
+			.getByRole('listitem')
+			.filter({ hasText: `Listed ${stamp}` });
+		await expect(row).toContainText(`Covered ${stamp}`);
+		await expect(row).toContainText('Draft');
+	});
 });
