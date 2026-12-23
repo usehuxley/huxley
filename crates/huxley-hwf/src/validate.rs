@@ -345,6 +345,45 @@ fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionS
     }
 }
 
+/// Longest MCP tool name accepted.
+pub const MAX_TOOL_NAME: usize = 128;
+
+/// `server`, `connection` and `tool` are fixed, so publishing can check
+/// the server and the editor can show the tool's inputs (ADR-137).
+fn mcp_call(c: &mut Checker, path: &str, s: &crate::McpCallStep) {
+    if !is_valid_key(&s.server) {
+        c.error(
+            format!("{path}.server"),
+            "an MCP server's integration key, e.g. vendor-docs (not an expression)",
+        );
+    }
+    if s.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.connection"),
+            "a connection key (not an expression)",
+        );
+    }
+    let tool = s.tool.as_str();
+    if tool.is_empty()
+        || tool.len() > MAX_TOOL_NAME
+        || tool.contains("{{")
+        || tool.chars().any(char::is_whitespace)
+    {
+        c.error(
+            format!("{path}.tool"),
+            format!("the tool's name, as the server lists it: 1 to {MAX_TOOL_NAME} characters, no spaces (not an expression)"),
+        );
+    }
+    match &s.arguments {
+        None | Some(Value::Object(_)) => {}
+        Some(Value::String(e)) if e.contains("{{") => {}
+        Some(_) => c.error(
+            format!("{path}.with"),
+            "the tool's arguments: an object, or an expression that gives one",
+        ),
+    }
+}
+
 /// Most pages a step follows: collecting them all, or one at a time
 /// (`each_page`, where only one page is in memory at once).
 pub const MAX_PAGES: u32 = 100;
@@ -458,23 +497,25 @@ fn wait_for_callback(c: &mut Checker, path: &str, s: &crate::WaitForCallbackStep
     }
 }
 
-fn one(c: &mut Checker, path: &str, step: &Step) {
-    c.steps += 1;
-    let common = step.common();
-    if !is_valid_step_id(common.id) {
+/// A step's id: well formed, and unique in the workflow.
+fn step_id(c: &mut Checker, path: &str, id: &str) {
+    if !is_valid_step_id(id) {
         c.error(
             format!("{path}.id"),
             "use lowercase letters, digits and underscores, starting with a letter (at most 64)",
         );
-    } else if !c.step_ids.insert(common.id.to_owned()) {
+    } else if !c.step_ids.insert(id.to_owned()) {
         c.error(
             format!("{path}.id"),
-            format!(
-                "another step is already {:?}: step ids are unique in a workflow",
-                common.id
-            ),
+            format!("another step is already {id:?}: step ids are unique in a workflow"),
         );
     }
+}
+
+fn one(c: &mut Checker, path: &str, step: &Step) {
+    c.steps += 1;
+    let common = step.common();
+    step_id(c, path, common.id);
     c.duration(&format!("{path}.timeout"), common.timeout);
     if let Some(retry) = common.retry {
         retry_policy(c, &format!("{path}.retry"), retry);
@@ -539,6 +580,7 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
             _ => c.error(path, "set exactly one of duration or until"),
         },
         Step::IntegrationAction(s) => integration_action(c, path, s),
+        Step::McpCall(s) => mcp_call(c, path, s),
         Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),

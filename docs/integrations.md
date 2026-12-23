@@ -64,9 +64,46 @@ For a system with no pack, import its OpenAPI spec yourself. Most vendors publis
 
 Huxley opens the new integration's page. If the spec had small mistakes that Huxley worked around, they're listed under **Import Notes**; the actions still work. See [What gets imported](#what-gets-imported) for the details.
 
+## Add an MCP server
+
+An MCP server offers tools that AI clients and workflows can call. Many vendors publish one next to their API. Huxley adds an MCP server as an integration: it gets connections for its credentials like any API, and workflows call its tools with the **Call an MCP tool** step (`mcp.call`). Only servers reached over HTTP ("Streamable HTTP") can be added; servers run as a local program (`stdio`) can't.
+
+1. Go to **Engine → Integrations** and click **Add Integration**.
+2. Under **Add an MCP Server**, click **Add**.
+3. Fill in:
+   - **Name**, and optionally a **Key** (made from the name otherwise). Workflows refer to the server by its key.
+   - **Server URL:** the server's MCP endpoint, such as `https://mcp.example.com/mcp`.
+   - **Authentication:** **None**, **Bearer token**, **API key in a header** (give the **Header name**), or **OAuth sign-in** (give the vendor's **Authorization URL** and **Token URL**, and any **Scopes**).
+4. Click **Add MCP Server**. Its page opens: [add a connection](#connect-an-integration) with the token, key, or client ID and secret.
+5. Under **Tools**, click **List Tools** to see what the server offers. **Refresh Tools** lists them again after the vendor changes them.
+
+For OAuth sign-in, register Huxley as an app with the vendor first, as for any API; Huxley tells the server which resource the sign-in is for.
+
+You can also import an MCP server like a spec (**Import your own API**), with a short document:
+
+```yaml
+mcp:
+  url: https://mcp.example.com/mcp      # the server's address
+  title: Vendor Docs
+  description: Search the vendor's documentation
+  auth:                                 # optional: how connections sign in
+    token: { type: http, scheme: bearer }
+```
+
+`auth` takes the same security schemes an OpenAPI spec does: `{ type: http, scheme: bearer }` for a token, `{ type: apiKey, in: header, name: X-API-Key }` for a key in a header, or `oauth2` with an `authorizationCode` flow for OAuth sign-in. Leave it out for a server that needs no credentials. Then [connect it](#connect-an-integration) as you would an API.
+
+### Use an MCP server in a workflow
+
+1. In the workflow editor, add a **Call an MCP tool** step.
+2. Pick the **MCP server**, and the **Connection** if it has more than one (the nearest one is used otherwise).
+3. Pick the **Tool**. Its arguments show as fields: type values or expressions such as `{{ inputs.name }}`. **All arguments (JSON)** shows the same arguments as one object, for anything the fields don't cover.
+4. Use the result in later steps: `{{ steps.<id>.output.text }}` is the tool's text, `{{ steps.<id>.output.structured }}` its structured result.
+
+When the tool reports an error, the step fails like any other: tick **Continue if it fails** to carry on. Test runs can mock the step like any other.
+
 ## Add an AI provider
 
-AI providers (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, or an OpenAI-compatible server) are integrations too. Click **Add Integration**, then **Add an AI Provider**, pick the provider and paste its API key. The key goes in a connection, like any other integration's credentials; add more connections for clients with keys of their own. An AI provider has no actions: AI steps and the features in **Settings → AI** use it. See [Add an AI provider](ai.md#add-an-ai-provider).
+AI providers (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, or an OpenAI-compatible server) are integrations too. Click **Add Integration**, then **Add** under **Add an AI Provider**, pick the provider and paste its API key. The key goes in a connection, like any other integration's credentials; add more connections for clients with keys of their own. An AI provider has no actions: AI steps and the features in **Settings → AI** use it. See [Add an AI provider](ai.md#add-an-ai-provider).
 
 ## Connect an integration
 
@@ -302,6 +339,10 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 - **Inputs** are checked against the action's schema before anything is sent; a mismatch fails with `kind: inputs`.
 - The request is sent like an `http.request` step: the same outbound rules, response size limit, error kinds and retries apply. The output is the response body. JSON, form-encoded and text bodies are supported; multipart isn't yet.
 
+### Calling MCP servers
+
+An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. Each `mcp.call` step is a session of its own (ADR-137): Huxley sends `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`), then `notifications/initialized`, then `tools/call`, and ends the session if the server gave it an id. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
+
 ### Paging styles
 
 Set in an action's **Pagination** (the overlay's `pagination`). Paths are dot-separated paths in the response body; `items` is where each page's list is (the body itself if left out).
@@ -346,6 +387,9 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `POST /api/v1/integrations` | Import a spec (`{ "orgId", "key"?, "spec" }`) |
 | `PUT /api/v1/integrations/{id}/overlay` | Save the overlay (names, groups, hidden, pagination, rate limit, events) |
 | `POST /api/v1/integrations/{id}/actions/{key}/detect-pagination` | Guess an action's paging |
+| `POST /api/v1/integrations/mcp` | Add an MCP server (`{ "orgId", "key"?, "name", "description"?, "url", "auth" }`, `auth` being `{ "type": "none" }`, `bearer`, `header` with `name`, or `oauth2` with `authorizationUrl`, `tokenUrl` and `scopes`) |
+| `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
+| `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |
 | `PUT /api/v1/integrations/{id}/current` | Make an earlier version current (`{ "version" }`) |
 | `GET`, `POST /api/v1/connections`; `GET`, `PUT`, `DELETE /api/v1/connections/{id}` | Connections (each with `status`, `statusMessage`, `lastUsedAt`) |

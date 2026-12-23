@@ -42,7 +42,7 @@ Searching or filtering lists every match in the folder you're in and below it, e
 
 ## Tags
 
-Tags are shared across Huxley: the same tags as organizations use, managed under **Settings → Fields & Tags**. Tags aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too.
+Tags are shared across Huxley: the same tags as organizations use, managed under **Settings → Tags**. Tags aren't part of an item's versions, so tagging a workflow needs no draft or publish. Built-in items can be tagged too.
 
 - **One item from its list:** point at the row and click **+ Tag**, then tick or untick tags.
 - **Several items:** tick them and click **Tags…** in the bar that appears.

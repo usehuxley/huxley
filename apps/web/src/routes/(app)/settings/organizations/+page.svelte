@@ -276,7 +276,7 @@
 	// ---------------------------------------------------------------- display
 
 	const kindLabel = (org: Org) =>
-		!org.parentId ? 'MSP' : org.kind === 'provider' ? 'Provider' : 'Client';
+		!org.parentId ? 'Parent Provider' : org.kind === 'provider' ? 'Provider' : 'Client';
 	const kindTone = (org: Org) =>
 		!org.parentId ? 'accent' : org.kind === 'provider' ? 'info' : 'neutral';
 	const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -448,6 +448,10 @@ pub enum Step {
     /// Call an action of an imported integration through a connection.
     #[serde(rename = "integration.action")]
     IntegrationAction(IntegrationActionStep),
+    /// Call a tool on an external MCP server (an integration of kind MCP
+    /// server) through a connection (ADR-137).
+    #[serde(rename = "mcp.call")]
+    McpCall(McpCallStep),
     /// Run `then` or `else` depending on a condition.
     #[serde(rename = "if")]
     If(IfStep),
@@ -875,6 +879,21 @@ step!(IntegrationActionStep {
     /// `{pages, items_seen, truncated}` (ADR-128).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub each_page: Vec<Step>,
+});
+
+step!(McpCallStep {
+    /// The MCP server's integration key, e.g. `vendor-docs` (this
+    /// organization's or the nearest one above that has it).
+    pub server: String,
+    /// A connection key. Default: the nearest connection to the server
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The tool's name, as the server lists it.
+    pub tool: String,
+    /// The tool's arguments: an object (values may be expressions).
+    #[serde(default, rename = "with", skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<Value>,
 });
 
 step!(WaitForCallbackStep {
@@ -1391,6 +1410,7 @@ impl Step {
             HttpRequest,
             GraphqlRequest,
             IntegrationAction,
+            McpCall,
             If,
             Switch,
             Foreach,
@@ -1492,6 +1512,7 @@ impl Step {
             Self::HttpRequest(_) => "http.request",
             Self::GraphqlRequest(_) => "graphql.request",
             Self::IntegrationAction(_) => "integration.action",
+            Self::McpCall(_) => "mcp.call",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
             Self::Foreach(_) => "foreach",

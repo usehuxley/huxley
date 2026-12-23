@@ -1,28 +1,23 @@
 <!-- The ticket page's Escalate (with ticket:escalate) or Request Escalation
-     button and its dialog asking why (sc-183). Nothing when there's no tier
-     above, or when a request is already waiting for someone who can only ask. -->
+     dialog asking why (sc-183), opened from the page's Actions menu. Nothing
+     when escalationMode() offers neither. -->
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { ChevronsUp } from '@lucide/svelte';
 	import { Button, Dialog, Field, toast } from '@usehuxley/ui';
-	import type { components } from '@usehuxley/api-client';
+	import { escalationMode, type EscalationState } from './escalation.ts';
 
 	let {
 		escalation,
-		reference
+		reference,
+		open = $bindable(false)
 	}: {
-		escalation: components['schemas']['EscalationState'] | null;
+		escalation: EscalationState | null;
 		reference: string;
+		open?: boolean;
 	} = $props();
 
-	let open = $state(false);
 	let next = $derived(escalation?.next ?? null);
-	let mode = $derived.by(() => {
-		if (!escalation || !next) return null;
-		if (escalation.canEscalate) return 'escalate' as const;
-		if (escalation.canRequest && !escalation.pending) return 'request' as const;
-		return null;
-	});
+	let mode = $derived(escalationMode(escalation));
 	/** Where the ticket goes: the next tier's queue and team. */
 	let where = $derived(
 		[
@@ -56,11 +51,6 @@
 </script>
 
 {#if mode && next}
-	<Button size="sm" variant="secondary" onclick={() => (open = true)}>
-		<ChevronsUp size={15} />
-		{mode === 'escalate' ? 'Escalate' : 'Request Escalation'}
-	</Button>
-
 	<Dialog
 		bind:open
 		title={mode === 'escalate'

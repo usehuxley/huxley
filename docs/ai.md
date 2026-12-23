@@ -38,7 +38,7 @@ Change the workflow default when a new model comes out, and every workflow that 
 ### Add an AI provider
 
 1. Go to **Engine → Integrations** and click **Add Integration**.
-2. Click **Add an AI Provider**.
+2. Under **Add an AI Provider**, click **Add**.
 3. Fill in:
    - **Provider**: **Anthropic**, **OpenAI**, **Azure OpenAI**, **Google Gemini**, **Voyage AI** or **OpenAI-compatible**.
    - **Name** (optional): how it shows in pickers, for example "Anthropic (Contoso's key)".

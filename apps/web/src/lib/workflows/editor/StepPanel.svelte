@@ -14,6 +14,7 @@
 	import type { EditorContext } from './context.ts';
 	import AiModelFields from './AiModelFields.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
+	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
 	import SidePanel from './SidePanel.svelte';
 	import { namesFor } from './suggest.ts';
@@ -312,7 +313,12 @@
 {/snippet}
 
 {#snippet fieldRow(field: FieldSpec)}
-	{#if isStep(step) && field.kind === 'aiModel'}
+	{#if isStep(step) && field.kind === 'mcpServer'}
+		<!-- Server, connection, tool and arguments, together. -->
+		<McpCallFields {editor} {step} {names} {set} check={checkField} preview={editor.preview} />
+	{:else if isStep(step) && ['mcpConnection', 'mcpTool', 'mcpArguments'].includes(field.kind)}
+		<!-- Shown with the server, above. -->
+	{:else if isStep(step) && field.kind === 'aiModel'}
 		<!-- Provider, connection and model, together. -->
 		<AiModelFields {editor} {step} {set} />
 	{:else if isStep(step)}

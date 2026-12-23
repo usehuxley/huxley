@@ -17,6 +17,7 @@ pub mod detect;
 pub mod diff;
 pub mod events;
 mod import;
+pub mod mcp;
 pub mod oauth;
 pub mod overlay;
 mod refs;
@@ -50,6 +51,8 @@ pub enum ImportError {
     TooManyActions,
     #[error("not a valid AI provider document: {0}")]
     NotAi(String),
+    #[error("not a valid MCP server document: {0}")]
+    NotMcp(String),
 }
 
 /// An API, as Huxley uses it.

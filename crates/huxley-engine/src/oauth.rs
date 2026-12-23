@@ -253,10 +253,13 @@ impl Engine {
                         .await?;
                     return Err(TokenError::NeedsSignIn(message.into()));
                 };
-                let form = vec![
+                let mut form = vec![
                     ("grant_type", "refresh_token".to_owned()),
                     ("refresh_token", refresh),
                 ];
+                if let Some(resource) = &resolved.resource {
+                    form.push(("resource", resource.clone()));
+                }
                 match self
                     .token_request(token_url, client_id, client_secret, form)
                     .await
@@ -348,12 +351,15 @@ impl Engine {
                 "the connection no longer signs in with OAuth 2.0".into(),
             ));
         };
-        let form = vec![
+        let mut form = vec![
             ("grant_type", "authorization_code".to_owned()),
             ("code", code.to_owned()),
             ("redirect_uri", pending.redirect_uri.clone()),
             ("code_verifier", pending.code_verifier.clone()),
         ];
+        if let Some(resource) = &resolved.resource {
+            form.push(("resource", resource.clone()));
+        }
         let issued = self
             .token_request(token_url, client_id, client_secret, form)
             .await
