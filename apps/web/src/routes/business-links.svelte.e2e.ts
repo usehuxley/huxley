@@ -32,7 +32,9 @@ test.describe('settings and pages that were hard to find (sc-202)', () => {
 	);
 	test.skip(preset === 'automation', 'the modules are off in this run');
 
-	test('timesheets point to the one billing setting for approved time', async ({ page }) => {
+	test('timesheet settings point to the one billing setting for approved time', async ({
+		page
+	}) => {
 		const api = await ownerApi();
 		for (const key of ['contracts', 'billing']) {
 			const on = await api.put(`/api/v1/modules/${key}`, { data: { enabled: true } });
@@ -40,7 +42,7 @@ test.describe('settings and pages that were hard to find (sc-202)', () => {
 		}
 		await api.dispose();
 		await signIn(page);
-		await page.goto('/timesheets');
+		await page.goto('/settings/timesheets');
 		await expect(page.getByLabel('Bill only approved time')).toHaveCount(0);
 		await page.getByRole('link', { name: 'Settings → Billing' }).click();
 		await expect(page).toHaveURL(/\/settings\/billing$/);
