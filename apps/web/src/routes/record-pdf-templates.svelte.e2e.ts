@@ -74,11 +74,12 @@ test.describe('invoice and quote PDF templates', () => {
 		!ownerEmail || !ownerPassword || !apiUrl,
 		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
 	);
+	// The modules-off run checks that nothing turned a module on.
+	test.skip(preset === 'automation', 'modules are off in this run');
 
 	test('an invoice template is customized in Settings and the invoice PDF changes', async ({
 		page
 	}) => {
-		test.skip(preset === 'automation', 'tickets (to bill) are off in this run');
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const today = new Date().toISOString().slice(0, 10);
 		const { api, provider, client } = await setUp(stamp, ['contracts', 'billing']);
@@ -154,7 +155,7 @@ test.describe('invoice and quote PDF templates', () => {
 
 	test('a quote template is customized in Settings and the quote PDF changes', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-		const { api, client } = await setUp(stamp, ['crm', 'sales']);
+		const { api, client } = await setUp(stamp, ['crm', 'contracts', 'sales']);
 		const quote = await ok<{ id: string }>(
 			api.post('/api/v1/quotes', {
 				data: {
