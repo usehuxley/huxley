@@ -3,7 +3,6 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors } from '#lib/tickets/server.ts';
-import { requirementsOf, saveRequirements } from '#lib/workforce/requirements.server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The skills catalog: kept by those with workforce:manage. */
@@ -13,26 +12,11 @@ export const load: PageServerLoad = async (event) => {
 	if (!user.grantedPermissions.includes('workforce:manage'))
 		error(403, 'You can’t keep the skills catalog.');
 	const client = api(event);
-	const desk = user.activeModules.includes('servicedesk');
-	const [{ data, response }, certifications, types] = await Promise.all([
-		client.GET('/api/v1/workforce/skills'),
-		client.GET('/api/v1/workforce/certifications'),
-		desk ? client.GET('/api/v1/servicedesk/types') : Promise.resolve({ data: undefined })
-	]);
+	const { data, response } = await client.GET('/api/v1/workforce/skills');
 	if (response.status === 404) error(404, 'Workforce is turned off.');
 	if (!data) error(503, 'Could not load the skills.');
-	// What each ticket type requires (queues' are under Settings → Queues).
-	const ticketTypes = (types.data ?? []).map((t) => ({ id: t.id, name: t.name }));
-	return {
-		skills: data,
-		certifications: certifications.data ?? [],
-		ticketTypes,
-		requirements: await requirementsOf(
-			event,
-			'ticket_type',
-			ticketTypes.map((t) => t.id)
-		)
-	};
+	// What queues and ticket types require is under Settings.
+	return { skills: data };
 };
 
 const failed = (status: number, problem: unknown, fallback: string) =>
@@ -44,7 +28,6 @@ const version = (form: FormData) => {
 };
 
 export const actions: Actions = {
-	requirements: (event) => saveRequirements(event, 'ticket_type'),
 	skill: async (event) => {
 		const form = await event.request.formData();
 		const id = formString(form, 'id');

@@ -4,7 +4,6 @@
 	import { Plus } from '@lucide/svelte';
 	import { Button, Card, Dialog, Field, Input, toast } from '@usehuxley/ui';
 	import { byCategory } from '#lib/workforce/labels.ts';
-	import RequirementsDialog from '#lib/workforce/RequirementsDialog.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -14,12 +13,6 @@
 	let skill: Skill | null = $state(null);
 	let errors: Record<string, string> = $derived(form?.errors ?? {});
 	let groups = $derived(byCategory(data.skills));
-	let requiring = $state(false);
-	let requiringType: { id: string; name: string } | null = $state(null);
-	const summary = (id: string) =>
-		(data.requirements[id] ?? [])
-			.map((r) => (r.certificationId ? r.name : `${r.name} (level ${r.minLevel})`))
-			.join(', ');
 	let categories = $derived([...new Set(data.skills.map((s) => s.category).filter(Boolean))]);
 
 	const done =
@@ -107,48 +100,7 @@
 			</div>
 		{/if}
 	</Card>
-
-	{#if data.ticketTypes.length > 0}
-		<Card
-			title="Ticket Type Requirements"
-			description="Skills and certifications a kind of ticket needs, on top of its queue's. Weighed when recommending and assigning people."
-		>
-			<ul class="flex flex-col divide-y divide-border" aria-label="Ticket types">
-				{#each data.ticketTypes as t (t.id)}
-					<li class="flex items-center justify-between gap-3 py-2">
-						<div class="min-w-0">
-							<p class="text-sm text-fg">{t.name}</p>
-							<p class="text-xs text-fg-muted">
-								{summary(t.id) ? `Requires ${summary(t.id)}` : 'No requirements'}
-							</p>
-						</div>
-						<Button
-							size="sm"
-							aria-label="Requirements for {t.name}"
-							onclick={() => {
-								requiringType = t;
-								requiring = true;
-							}}
-						>
-							Requirements
-						</Button>
-					</li>
-				{/each}
-			</ul>
-		</Card>
-	{/if}
 </div>
-
-{#if requiringType}
-	<RequirementsDialog
-		bind:open={requiring}
-		title="What {requiringType.name} Tickets Require"
-		targetId={requiringType.id}
-		current={data.requirements[requiringType.id] ?? []}
-		skills={data.skills}
-		certifications={data.certifications}
-	/>
-{/if}
 
 <Dialog bind:open={skillOpen} title={skill ? `Edit ${skill.name}` : 'New Skill'}>
 	<form
