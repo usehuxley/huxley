@@ -484,6 +484,7 @@
 						Script
 						<select
 							bind:value={bindScript}
+							aria-label="Script"
 							class="rounded border border-border-strong bg-surface px-2 py-1"
 						>
 							{#each data.bindings.scripts as s (s.scriptId)}
@@ -495,6 +496,7 @@
 						Secret
 						<select
 							bind:value={bindSlot}
+							aria-label="Secret"
 							class="rounded border border-border-strong bg-surface px-2 py-1 font-mono"
 						>
 							{#each chosenScript?.slots ?? [] as name (name)}
@@ -506,6 +508,7 @@
 						Your vault item
 						<select
 							bind:value={bindItem}
+							aria-label="Your vault item"
 							required
 							class="rounded border border-border-strong bg-surface px-2 py-1"
 						>
