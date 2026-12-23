@@ -128,7 +128,7 @@ The [Advisory](advisory.md#client-profiles) module reads a client's vCIOs, vCISO
 
 ### Custom fields and tags
 
-Contacts, sites and companies take custom fields and tags, set up under **Settings → Fields & Tags**.
+Contacts, sites and companies take custom fields and tags, set up under **Settings → Fields** and **Settings → Tags**.
 
 ## Technical details
 

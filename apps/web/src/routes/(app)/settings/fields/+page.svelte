@@ -6,9 +6,7 @@
 
 	let { data }: PageProps = $props();
 	let fieldType = $state('text');
-	let canTags = $derived(data.user.grantedPermissions.includes('tag:manage'));
 	let orgName = (id: string | null | undefined) => data.orgs.find((o) => o.id === id)?.name;
-	type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'info';
 
 	const types = [
 		{ value: 'text', label: 'Text' },
@@ -22,10 +20,6 @@
 		{ value: 'email', label: 'Email address' }
 	];
 	const typeLabel = (t: string) => types.find((x) => x.value === t)?.label ?? t;
-	const colors = ['neutral', 'accent', 'success', 'warning', 'danger', 'info'].map((c) => ({
-		value: c,
-		label: c[0].toUpperCase() + c.slice(1)
-	}));
 
 	const notify: SubmitFunction = () => {
 		return async ({ result, update }) => {
@@ -40,7 +34,7 @@
 	};
 </script>
 
-<PageTitle title="Fields & Tags · Settings" />
+<PageTitle title="Fields · Settings" />
 
 <div class="flex flex-col gap-6">
 	<Card title="Organization Fields" description="Extra details you track for each organization.">
@@ -127,47 +121,5 @@
 			</label>
 			<div><Button type="submit" variant="primary">Add Field</Button></div>
 		</form>
-	</Card>
-
-	<Card
-		title="Tags"
-		description="Labels you can put on organizations, and on workflows, forms, scripts, snippets and datasets."
-	>
-		{#if data.tags.length === 0}
-			<p class="text-sm text-fg-muted">No tags yet.</p>
-		{:else}
-			<ul class="flex flex-col divide-y divide-border">
-				{#each data.tags as tag (tag.id)}
-					<li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-						<p class="flex items-center gap-2 text-sm text-fg">
-							<Badge tone={tag.color as Tone}>{tag.name}</Badge>
-							<span class="text-fg-muted">{tag.usage} record{tag.usage === 1 ? '' : 's'}</span>
-						</p>
-						{#if canTags}
-							<form method="POST" action="?/deleteTag" use:enhance={notify}>
-								<input type="hidden" name="id" value={tag.id} />
-								<Button type="submit" size="sm" aria-label="Delete tag {tag.name}">Delete</Button>
-							</form>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		{#if canTags}
-			<form
-				method="POST"
-				action="?/createTag"
-				class="mt-6 flex flex-wrap items-end gap-2 border-t border-border pt-4"
-				use:enhance={notify}
-			>
-				<Field label="Tag name" for="tagName">
-					<Input id="tagName" name="name" required maxlength={50} />
-				</Field>
-				<Field label="Color" for="tagColor">
-					<Select id="tagColor" name="color" value="neutral" options={colors} />
-				</Field>
-				<Button type="submit" variant="primary">Add Tag</Button>
-			</form>
-		{/if}
 	</Card>
 </div>
