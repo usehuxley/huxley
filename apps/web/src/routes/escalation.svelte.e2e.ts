@@ -109,8 +109,10 @@ test.describe('ticket escalation', () => {
 		const tech = await signIn(browser, s.techEmail, PASSWORD);
 		await tech.goto(`/tickets/${s.asked}`);
 		await expect(tierOf(tech)).toHaveText(s.tier1);
-		await expect(tech.getByRole('button', { name: 'Escalate', exact: true })).toHaveCount(0);
-		await tech.getByRole('button', { name: 'Request Escalation' }).click();
+		// It's in the Actions menu (sc-264).
+		await tech.getByRole('button', { name: 'Actions', exact: true }).click();
+		await expect(tech.getByRole('menuitem', { name: 'Escalate', exact: true })).toHaveCount(0);
+		await tech.getByRole('menuitem', { name: 'Request Escalation' }).click();
 		const ask = tech.getByRole('dialog');
 		await expect(ask).toContainText(`to ${s.tier2}`);
 		await ask.getByLabel('Reason').fill('Compressor failed; needs facilities engineers.');
@@ -120,7 +122,10 @@ test.describe('ticket escalation', () => {
 		await expect(waiting).toContainText('Compressor failed');
 		await expect(waiting.getByRole('button', { name: 'Withdraw' })).toBeVisible();
 		await expect(waiting.getByRole('button', { name: 'Approve' })).toHaveCount(0);
-		await expect(tech.getByRole('button', { name: 'Request Escalation' })).toHaveCount(0);
+		await tech.getByRole('button', { name: 'Actions', exact: true }).click();
+		await expect(tech.getByRole('menuitem', { name: 'Download PDF' })).toBeVisible();
+		await expect(tech.getByRole('menuitem', { name: 'Request Escalation' })).toHaveCount(0);
+		await tech.keyboard.press('Escape');
 
 		// The owner finds it among the requests, and approves it.
 		const owner = await signIn(browser, ownerEmail!, ownerPassword!);
@@ -178,7 +183,8 @@ test.describe('ticket escalation', () => {
 
 		await owner.goto(`/tickets/${s.direct}`);
 		await expect(tierOf(owner)).toHaveText(s.tier1);
-		await owner.getByRole('button', { name: 'Escalate', exact: true }).click();
+		await owner.getByRole('button', { name: 'Actions', exact: true }).click();
+		await owner.getByRole('menuitem', { name: 'Escalate', exact: true }).click();
 		const dialog = owner.getByRole('dialog');
 		await expect(dialog).toContainText(`Escalate`);
 		await expect(dialog).toContainText(s.tier2);
