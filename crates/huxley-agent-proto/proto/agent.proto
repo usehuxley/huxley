@@ -98,12 +98,32 @@ message HeartbeatRequest {
   repeated string suites = 3;
   string hostname = 4;
   string os_version = 5;
+  // Set when this device is a relay (ADR-138): what it's doing.
+  RelayStatus relay = 6;
+  // The relay this connection came through, as it named itself (its device
+  // ID); empty for a direct or proxied connection. Attribution only.
+  string via_relay = 7;
+}
+
+message RelayStatus {
+  // The address it listens on, as configured.
+  string listen = 1;
+  uint32 max_connections = 2;
+  uint32 max_per_source = 3;
+  uint32 idle_timeout_secs = 4;
+  uint32 active_connections = 5;
+  // Since the network process started.
+  uint64 accepted_connections = 6;
+  uint64 refused_connections = 7;
 }
 
 message HeartbeatResponse {
   string device_id = 1;
   string org_id = 2;
   int64 certificate_expires_at = 3;
+  // Whether this device may relay (it reported a relay, and an
+  // administrator hasn't switched it off).
+  bool relay_enabled = 4;
 }
 
 message InventoryRequest {

@@ -298,6 +298,61 @@ The command fetches the statement, source and parameter schema (or, for an ad-ho
 
 The `huxley` command needs to be built with security-key support (`cargo build -p huxley-server --features fido2`, which needs hidapi). The server's container image leaves it out.
 
+## Devices without internet access: relays
+
+A device that can't reach the internet can reach the gateway through a **relay**: another device with the agent, on the same network, that can. The relay passes the connection on without opening it: the device's encrypted connection runs all the way to the gateway, so the relay can't read or change anything, and can't run anything on the device. A relay forwards only to your gateway, never anywhere else.
+
+Everything works through a relay: enrolment, approval, inventory, scripts and updates.
+
+### Make a device a relay
+
+Pick a device that's always on and can reach the gateway, enrol it like any other, and add a `[relay]` section to its config file (it must be the last section):
+
+```toml
+[relay]
+listen = "0.0.0.0:8445"           # the address and port other devices connect to
+# max_connections = 512           # tunnels open at once
+# max_per_source = 16             # tunnels open at once from one address
+# idle_timeout_secs = 300         # closes a tunnel with no traffic for this long
+# allow = ["10.20.0.0/16"]        # only these networks may connect (default: any)
+```
+
+Restart the agent. Then let the other devices in through the device's firewall on that port:
+
+- **Windows:** `New-NetFirewallRule -DisplayName "Huxley agent relay" -Direction Inbound -Service HuxleyAgentNet -Protocol TCP -LocalPort 8445 -Action Allow`
+- **Linux:** open the port in your firewall (`firewalld`, `ufw` or `nftables`), if one is on.
+- **macOS:** allow incoming connections for `huxley-agent` if the application firewall is on.
+
+The relay starts forwarding once the device is approved. Only the device's own config can make it a relay: Huxley can't turn a device into one.
+
+### Point devices at a relay
+
+In each device's config file, list the relays with the other top-level keys (above any `[relay]` section):
+
+```toml
+relays = ["10.20.0.5:8445", "10.20.0.6:8445"]
+direct = false   # optional: never try the gateway directly
+```
+
+The device tries each relay in turn, then the `proxy` if there is one, then the gateway directly unless `direct = false`. Each try gets 10 seconds. Leave `direct` on for laptops that move between networks.
+
+When you create an enrolment token under **Settings → Huxley Agent**, fill in **Relays (optional)** and the install config it shows includes the `relays` line.
+
+### See and switch off relays
+
+**Settings → Huxley Agent → Relays** lists every relay: its status (**Forwarding**, **Switched Off**, **Offline** after 10 minutes without a check-in, or **Device Not Active**), the address it listens on, how many devices checked in through it in the last 10 minutes, and its connection counts. A device's page under **Engine → Endpoints** shows **Connected via** with the relay its last check-in came through.
+
+With *Create enrolment tokens, and approve and revoke Huxley Agent devices* (`agent:manage`), **Switch Off** stops a relay within a minute: it closes its open connections and refuses new ones. **Switch On** undoes it. Both are in the audit log (`agent.relay_disabled`, `agent.relay_enabled`). Revoking the relay's device also stops the relay. Huxley can't make a device a relay; that takes the device's own config. The trigger event `agent.relay_added` fires when a device first reports itself as a relay.
+
+### What a relay can and can't do
+
+- It sees which devices connect, when, and how much they send. It can't see what they send: not tokens, inventory, scripts or results.
+- If it changes a byte, the connection fails, and the device moves on to its next relay or route.
+- If it stops forwarding, devices behind it go offline until it's back or they reach another route.
+- It logs each connection (the source address, the bytes each way and how long it lasted) and each refusal, never what was sent.
+
+The details are in the [threat model](agent-threat-model.md#agent-relay) and ADR-138.
+
 ## What clients see and control
 
 In the client portal, under **Huxley Agent**, a client's administrators (`portal.agent:read`) see:
@@ -326,7 +381,7 @@ The workflow editor has these steps, under **Actions** and **Data**:
 - A waiting step checks its tasks every 10 seconds. By default it waits as long as an offline device may still pick the task up, plus the script's timeout. The step's `timeout` overrides that.
 - Script output (`stdout`, `stderr`) comes from the device: don't use it to decide anything sensitive without checking it.
 
-Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`) and `agent.device_online` (with `offlineSince`).
+Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`), `agent.device_online` (with `offlineSince`) and `agent.relay_added` (a device reported itself as a relay; with `deviceId`, `hostname` and `listen`).
 
 ### Evidence for audits and GRC
 
@@ -455,6 +510,10 @@ The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dum
 | `ca_pem` | The agent CA certificates the gateway must chain to |
 | `state_dir` | Keys, state and the local audit log. Default `/var/lib/huxley-agent`, `/Library/Application Support/Huxley Agent` or `C:\ProgramData\Huxley\Agent`. |
 | `update_root` | The pinned update root. Default `/etc/huxley-agent/update-root.json`, `/Library/Application Support/Huxley Agent/update-root.json` or `C:\ProgramData\Huxley\Agent\update-root.json`. Without it the agent never updates itself. |
+| `relays` | Relays to reach the gateway through, as `host:port`, tried in order. See [Devices without internet access: relays](#devices-without-internet-access-relays). |
+| `proxy` | An HTTP proxy (`host:port`) that accepts `CONNECT`, tried after the relays. Proxies that need a password, PAC files and the system proxy settings aren't supported yet. |
+| `direct` | `true` (the default) to try the gateway directly after the relays and the proxy; `false` to never connect directly. |
+| `[relay]` | Makes this device a relay for others: see [Make a device a relay](#make-a-device-a-relay). |
 | `socket`, `exec_socket`, `net_user`, `net_uid` | The local sockets and the network process's account. Leave them at their defaults. |
 
 ```toml
@@ -492,7 +551,7 @@ A device keeps the backing it enrolled with, since its certificate is bound to t
 
 On the device:
 
-- `huxley-agent status` shows the gateway, ceiling, enrolment status, device ID, key backing, organization, certificate expiry, the pinned signing root's fingerprint, the policy version and the pinned CAs' SHA-384 fingerprints.
+- `huxley-agent status` shows the gateway, the routes to it (relays, proxy, direct), whether the device is a relay, the ceiling, enrolment status, device ID, key backing, organization, certificate expiry, the pinned signing root's fingerprint, the policy version and the pinned CAs' SHA-384 fingerprints.
 - `huxley-agent verify-log` checks the local audit log's hash chain. The log records the core starting, enrolment, certificates, status changes, every policy and task accepted or refused, updates, and any signing request it refused.
 
 #### What a script sees

@@ -2941,6 +2941,61 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/relays': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Relays (ADR-138) in organizations where the caller holds `agent:read`. */
+		get: operations['list_agent_relays'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/relays/{id}/disable': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Switches a relay off: it stops forwarding (and closes its tunnels) at
+		 *     its next heartbeat. Huxley can't make a device a relay; only its local
+		 *     config can.
+		 */
+		post: operations['disable_agent_relay'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/relays/{id}/enable': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Switches a relay that was switched off back on. */
+		post: operations['enable_agent_relay'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/root': {
 		parameters: {
 			query?: never;
@@ -22243,6 +22298,14 @@ export interface components {
 			status: components['schemas']['DeviceStatus'];
 			statusReason?: string | null;
 			suites: string[];
+			/** @description That relay's hostname, when the caller can see it. */
+			viaRelayHostname?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The relay its last check-in came through, as it reported it
+			 *     (ADR-138); none for a direct or proxied connection.
+			 */
+			viaRelayId?: string | null;
 		};
 		/** @description A problem with a workflow document, and where it is. */
 		DiagnosticView: {
@@ -29093,6 +29156,54 @@ export interface components {
 			key: string;
 			registry: number;
 			version: string;
+		};
+		/**
+		 * @description A relay (ADR-138): an agent with `[relay]` in its local config, as it
+		 *     last reported itself.
+		 */
+		RelayView: {
+			/**
+			 * Format: int64
+			 * @description Since the relay's network process started.
+			 */
+			acceptedConnections: number;
+			/** Format: int32 */
+			activeConnections: number;
+			/**
+			 * Format: int64
+			 * @description Devices whose last check-in, in the last 10 minutes, came through it.
+			 */
+			agents: number;
+			/**
+			 * Format: date-time
+			 * @description When someone last switched it off or on.
+			 */
+			changedAt?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The relay's own device.
+			 */
+			deviceId: string;
+			/** @description The device's status: a relay forwards only while it's active. */
+			deviceStatus: components['schemas']['DeviceStatus'];
+			/** @description Switched off in Huxley when false. */
+			enabled: boolean;
+			/** Format: date-time */
+			firstSeenAt: string;
+			hostname: string;
+			/** Format: int32 */
+			idleTimeoutSecs: number;
+			/** Format: date-time */
+			lastSeenAt: string;
+			listen: string;
+			/** Format: int32 */
+			maxConnections: number;
+			/** Format: int32 */
+			maxPerSource: number;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: int64 */
+			refusedConnections: number;
 		};
 		RemindInput: {
 			/**
@@ -39339,6 +39450,93 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AgentPolicyRules'];
+				};
+			};
+		};
+	};
+	list_agent_relays: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RelayView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	disable_agent_relay: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The relay's device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RelayView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	enable_agent_relay: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The relay's device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RelayView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
