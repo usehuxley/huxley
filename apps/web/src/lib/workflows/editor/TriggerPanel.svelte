@@ -16,6 +16,7 @@
 	} from './catalog.ts';
 	import type { EditorContext } from './context.ts';
 	import { Play } from '@lucide/svelte';
+	import ActionPicker from './ActionPicker.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import InputsEditor from './InputsEditor.svelte';
 	import SidePanel from './SidePanel.svelte';
@@ -34,16 +35,6 @@
 	const INTEGRATION_EVENT_NAMES = [
 		{ label: 'event', detail: 'The event: type, payload, connection, received_at' }
 	];
-
-	let actionGroups = $derived.by(() => {
-		const groups: [string, typeof editor.actions][] = [];
-		for (const choice of editor.actions) {
-			const found = groups.find(([name]) => name === choice.integrationName);
-			if (found) found[1].push(choice);
-			else groups.push([choice.integrationName, [choice]]);
-		}
-		return groups;
-	});
 
 	const fieldId = (i: number, f: FieldSpec) => `trigger-${i}-${f.path.replaceAll('.', '-')}`;
 
@@ -172,9 +163,11 @@
 					{#each tspec?.fields ?? [] as field (field.path)}
 						{@const value = getField(trigger, field.path)}
 						<div class="flex flex-col gap-1">
-							<label for={fieldId(i, field)} class="text-sm font-medium text-fg">
-								{field.label}
-							</label>
+							{#if field.kind !== 'action'}
+								<label for={fieldId(i, field)} class="text-sm font-medium text-fg">
+									{field.label}
+								</label>
+							{/if}
 							{#if field.kind === 'select'}
 								<select
 									id={fieldId(i, field)}
@@ -210,25 +203,16 @@
 									</p>
 								{/if}
 							{:else if field.kind === 'action'}
-								<select
-									id={fieldId(i, field)}
-									class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-									value={text(value)}
-									disabled={editor.readonly}
-									onchange={(e) => set(trigger, field.path, e.currentTarget.value)}
-								>
-									<option value="">Choose an action…</option>
-									{#each actionGroups as [integration, choices] (integration)}
-										<optgroup label={integration}>
-											{#each choices as choice (choice.action)}
-												<option value={choice.action}>{choice.name}</option>
-											{/each}
-										</optgroup>
-									{/each}
-									{#if value && !editor.actions.some((a) => a.action === value)}
-										<option value={text(value)}>{text(value)}</option>
-									{/if}
-								</select>
+								{#key triggerId(trigger)}
+									<ActionPicker
+										id={fieldId(i, field)}
+										label={field.label}
+										actions={editor.actions}
+										{value}
+										readonly={editor.readonly}
+										onchange={(action) => set(trigger, field.path, action)}
+									/>
+								{/key}
 							{:else if field.kind === 'list'}
 								<input
 									id={fieldId(i, field)}
