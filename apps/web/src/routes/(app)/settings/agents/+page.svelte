@@ -66,6 +66,13 @@
 				>
 					Ad-Hoc Scripts
 				</a>
+				·
+				<a
+					class="font-semibold text-accent hover:underline"
+					href={resolve('/(app)/settings/agents/bindings')}
+				>
+					Secret Bindings
+				</a>
 			</p>
 		{/if}
 	</header>

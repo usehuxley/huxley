@@ -36,6 +36,8 @@ export interface EditorContext {
 		secrets: string[];
 		/** The vault items the published version limits a slot to. */
 		secretItems?: Record<string, string[]>;
+		/** Slots filled per client from signed bindings. */
+		boundSecrets?: string[];
 	}[];
 	/** Vault items (with a secret) to fill those slots with. */
 	vaultItems?: { id: string; name: string; orgName: string }[];
