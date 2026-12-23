@@ -146,10 +146,10 @@ test.describe('engine dashboard', () => {
 			2
 		);
 
-		// Explaining needs an AI provider; without one it says so.
+		// Explaining needs an AI model; without one it says so.
 		await details.getByRole('button', { name: 'Explain with AI' }).click();
 		await expect(details.getByRole('region', { name: 'AI explanation' })).toContainText(
-			/no AI provider|AI provider/
+			/no AI model is chosen/
 		);
 
 		// Searching by workflow name narrows the groups to this workflow's.

@@ -93,6 +93,8 @@ test.describe('MCP servers', () => {
 		url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
 	});
 	test.afterAll(async () => {
+		// Huxley may still hold a stream open: end it, or close never returns.
+		server.closeAllConnections();
 		await new Promise((done) => server.close(done));
 	});
 
