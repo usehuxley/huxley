@@ -1461,18 +1461,21 @@ async fn ai_steps_call_the_organizations_provider() {
         .await
         .unwrap();
     let ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
-    let input: huxley_ai::store::ProviderInput = serde_json::from_value(json!({
-        "kind": "anthropic", "baseUrl": format!("http://localhost:{port}"), "apiKey": "sk-ant-test"
-    }))
-    .unwrap();
     let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
-    huxley_ai::store::set(
+    huxley_ai::settings::provision(
         &mut tx,
-        &ctx,
         &crypto,
+        &ctx,
         h.org,
-        huxley_ai::store::Use::Chat,
-        &input,
+        &huxley_ai::settings::Provision {
+            provider: huxley_ai::ProviderKind::Anthropic,
+            key: "anthropic",
+            url: Some(&format!("http://localhost:{port}")),
+            api_key: Some("sk-ant-test"),
+            model: None,
+            monthly_token_budget: None,
+            uses: &[huxley_ai::Use::Chat],
+        },
     )
     .await
     .unwrap();
@@ -1690,5 +1693,5 @@ async fn ai_steps_fail_clearly_without_a_provider() {
         .await;
     assert_eq!(status, RunStatus::Failed);
     let error = error.unwrap().to_string();
-    assert!(error.contains("no AI provider"), "{error}");
+    assert!(error.contains("no AI model is chosen"), "{error}");
 }

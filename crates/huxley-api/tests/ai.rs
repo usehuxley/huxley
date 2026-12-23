@@ -147,48 +147,67 @@ async fn mock_anthropic() -> String {
 }
 
 #[tokio::test]
-async fn an_organizations_ai_provider_is_set_tested_and_inherited() {
+#[allow(clippy::too_many_lines)]
+async fn settings_choose_the_platforms_ai_and_are_inherited() {
     let Some(s) = setup().await else { return };
     let url = mock_anthropic().await;
-    let uri = format!("/api/v1/ai/provider?orgId={}", s.org);
+    let uri = format!("/api/v1/ai/settings?orgId={}", s.org);
     let (status, none) = s.call(&s.owner, "GET", &uri, None).await;
     assert_eq!(status, StatusCode::OK, "{none}");
-    assert_eq!(none["effective"], Value::Null);
+    assert_eq!(none["chat"]["effective"], Value::Null);
+    assert_eq!(none["workflowDefault"], Value::Null);
 
-    // A key is needed the first time.
-    let provider = json!({ "kind": "anthropic", "baseUrl": url, "monthlyTokenBudget": 100_000 });
+    // Only a configured AI provider can be chosen.
+    let choose = |choice: Value| json!({ "orgId": s.org, "use": "chat", "choice": choice });
     let (status, problem) = s
         .call(
             &s.owner,
             "PUT",
-            "/api/v1/ai/provider",
-            Some(json!({ "orgId": s.org, "provider": provider })),
+            "/api/v1/ai/settings",
+            Some(choose(json!({ "integration": "anthropic" }))),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-    let mut with_key = provider.clone();
-    with_key["apiKey"] = json!("sk-ant-api-test");
+    let (status, created) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(json!({ "orgId": s.org, "provider": "anthropic", "url": url,
+                         "apiKey": "sk-ant-api-test" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
     let (status, set) = s
         .call(
             &s.owner,
             "PUT",
-            "/api/v1/ai/provider",
-            Some(json!({ "orgId": s.org, "provider": with_key })),
+            "/api/v1/ai/settings",
+            Some(choose(json!({ "integration": "anthropic" }))),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{set}");
-    assert_eq!(set["own"]["model"], "claude-opus-5-5");
-    assert!(
-        !set.to_string().contains("sk-ant"),
-        "the key is never shown"
-    );
+    // The default model is kept as chosen.
+    assert_eq!(set["chat"]["own"]["choice"]["model"], "claude-opus-5-5");
+    assert_eq!(set["chat"]["effective"]["source"], "settings");
+    // Anthropic has no embeddings.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/ai/settings",
+            Some(json!({ "orgId": s.org, "use": "embeddings",
+                         "choice": { "integration": "anthropic" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let (status, tested) = s
         .call(
             &s.owner,
             "POST",
-            &format!("/api/v1/ai/provider/test?orgId={}", s.org),
-            None,
+            "/api/v1/ai/test",
+            Some(json!({ "orgId": s.org, "choice": { "integration": "anthropic" } })),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -206,8 +225,8 @@ async fn an_organizations_ai_provider_is_set_tested_and_inherited() {
         .await;
     assert_eq!(calls[0]["feature"], "provider_test");
     assert_eq!(calls[0]["inputTokens"], 9);
-    let (_, after) = s.call(&s.owner, "GET", &uri, None).await;
-    assert_eq!(after["usedThisMonth"], 10);
+    assert_eq!(calls[0]["integration"], "anthropic");
+    assert_eq!(calls[0]["connection"], "anthropic");
 
     // A client below uses it.
     let ctx = RequestContext::system(Via::System);
@@ -227,12 +246,12 @@ async fn an_organizations_ai_provider_is_set_tested_and_inherited() {
         .call(
             &s.owner,
             "GET",
-            &format!("/api/v1/ai/provider?orgId={client}"),
+            &format!("/api/v1/ai/settings?orgId={client}"),
             None,
         )
         .await;
-    assert_eq!(inherited["own"], Value::Null);
-    assert_eq!(inherited["effective"]["orgId"], json!(s.org));
+    assert_eq!(inherited["chat"]["own"], Value::Null);
+    assert_eq!(inherited["chat"]["effective"]["orgId"], json!(s.org));
 
     // Others can't see or change it.
     let stranger = login(&s.app, &user(&s.pools, false).await).await;
@@ -242,13 +261,37 @@ async fn an_organizations_ai_provider_is_set_tested_and_inherited() {
         "{status}"
     );
 
-    let (status, _) = s.call(&s.owner, "DELETE", &uri, None).await;
+    // Without a chat choice, the platform uses the workflow default.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/ai/settings?orgId={}&use=chat", s.org),
+            None,
+        )
+        .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, gone) = s.call(&s.owner, "GET", &uri, None).await;
-    assert_eq!(gone["effective"], Value::Null);
+    assert_eq!(gone["chat"]["effective"], Value::Null);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &format!("/api/v1/orgs/{}/variables/ai_model", s.org),
+            Some(json!({ "type": "ai_model", "value": { "integration": "anthropic", "model": "claude-haiku-5-5" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, fallback) = s.call(&s.owner, "GET", &uri, None).await;
+    assert_eq!(fallback["chat"]["effective"]["source"], "variable");
+    assert_eq!(
+        fallback["workflowDefault"]["choice"]["model"],
+        "claude-haiku-5-5"
+    );
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn a_failed_run_is_explained_from_its_failed_step() {
     let Some(s) = setup().await else { return };
     // The mock answers with an explanation and keeps the prompt it got.
@@ -328,13 +371,24 @@ async fn a_failed_run_is_explained_from_its_failed_step() {
     let (status, problem) = s.call(&s.owner, "POST", &explain, None).await;
     assert_eq!(status, StatusCode::CONFLICT, "{problem}");
 
-    let provider = json!({ "kind": "anthropic", "baseUrl": url, "apiKey": "sk-ant-api-test" });
+    let (status, set) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(json!({ "orgId": s.org, "provider": "anthropic", "url": url,
+                         "apiKey": "sk-ant-api-test" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{set}");
     let (status, set) = s
         .call(
             &s.owner,
             "PUT",
-            "/api/v1/ai/provider",
-            Some(json!({ "orgId": s.org, "provider": provider })),
+            "/api/v1/ai/settings",
+            Some(
+                json!({ "orgId": s.org, "use": "chat", "choice": { "integration": "anthropic" } }),
+            ),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{set}");
@@ -554,4 +608,176 @@ async fn ai_model_variables_name_ai_providers() {
             .await;
         assert_eq!(status, expected, "{value}: {body}");
     }
+}
+
+/// ADR-140: providers set up before AI provider integrations are converted
+/// once: integration, shared connection with the key, budget, Settings →
+/// AI's choice and the `ai_model` variable; and the call log follows.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn old_ai_providers_are_converted_once() {
+    let Some(s) = setup().await else { return };
+    let url = mock_anthropic().await;
+    let crypto = crypto(&s.pools);
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let client = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        s.org,
+        huxley_orgs::OrgKind::Client,
+        &unique("AI old client"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let mut legacy = Vec::new();
+    for (org, kind, purpose, key) in [
+        (s.org, "anthropic", "chat", "sk-ant-api-test"),
+        (s.org, "voyage", "embeddings", "pa-old"),
+        (client, "anthropic", "chat", "sk-ant-client"),
+    ] {
+        let id = Uuid::now_v7();
+        let sealed = crypto
+            .encrypt(
+                org,
+                huxley_crypto::Binding {
+                    purpose: huxley_ai::store::LEGACY_KEY_PURPOSE,
+                    record: id,
+                },
+                key.as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        sqlx::query(
+            "INSERT INTO ai_providers (id, org_id, kind, model, base_url, key_sealed, monthly_token_budget, purpose) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(id)
+        .bind(org)
+        .bind(kind)
+        .bind(if kind == "voyage" { "voyage-3.5" } else { "claude-opus-5-5" })
+        .bind((kind == "anthropic").then(|| url.clone()))
+        .bind(sealed)
+        .bind((purpose == "chat" && org == s.org).then_some(500_000_i64))
+        .bind(purpose)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO ai_calls (id, org_id, provider_id, feature, model, input_tokens, output_tokens, outcome) \
+             VALUES ($1, $2, $3, 'old', 'm', 5, 5, 'ok')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(org)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        legacy.push(id);
+    }
+    // Other tests' rows may be converted too: count only ours.
+    huxley_api::ai_upgrade::convert(&s.pools.app, &crypto).await;
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_providers WHERE id = ANY($1)")
+        .bind(&legacy)
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+
+    // The MSP: Anthropic for chat (and the workflow default), Voyage for embeddings.
+    let (_, at_msp) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/ai/settings?orgId={}", s.org),
+            None,
+        )
+        .await;
+    assert_eq!(
+        at_msp["chat"]["own"]["choice"],
+        json!({ "integration": "anthropic", "connection": "anthropic", "model": "claude-opus-5-5" })
+    );
+    assert_eq!(
+        at_msp["embeddings"]["own"]["choice"]["integration"],
+        "voyage"
+    );
+    assert_eq!(
+        at_msp["workflowDefault"]["choice"]["connection"],
+        "anthropic"
+    );
+    let (_, budgets) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/ai/budgets?orgId={}", s.org),
+            None,
+        )
+        .await;
+    let anthropic = budgets
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["integration"] == "anthropic")
+        .unwrap();
+    assert_eq!(anthropic["monthlyTokenBudget"], 500_000);
+    assert_eq!(anthropic["shared"], true);
+    assert_eq!(anthropic["usedThisMonth"], 10, "old calls still count");
+
+    // The client keeps its own key: the same integration, its own connection.
+    let (_, at_client) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/ai/settings?orgId={client}"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        at_client["chat"]["own"]["choice"]["integration"],
+        "anthropic"
+    );
+    assert_eq!(
+        at_client["chat"]["own"]["choice"]["connection"],
+        "anthropic"
+    );
+    assert_eq!(at_client["embeddings"]["effective"]["orgId"], json!(s.org));
+    let (_, test) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/ai/test",
+            Some(json!({ "orgId": s.org, "choice": { "integration": "anthropic" } })),
+        )
+        .await;
+    assert_eq!(test["ok"], true, "{test}");
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let integrations: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM integrations WHERE org_id IN ($1, $2) AND key = 'anthropic'",
+    )
+    .bind(s.org)
+    .bind(client)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(integrations, 1, "the client reuses the MSP's integration");
+    drop(tx);
+
+    // Again: nothing more happens.
+    huxley_api::ai_upgrade::convert(&s.pools.app, &crypto).await;
+    let (_, again) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/ai/budgets?orgId={}", s.org),
+            None,
+        )
+        .await;
+    assert_eq!(
+        again.as_array().unwrap().len(),
+        budgets.as_array().unwrap().len()
+    );
 }

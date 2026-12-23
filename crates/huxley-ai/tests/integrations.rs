@@ -536,3 +536,195 @@ async fn model_lists_are_fetched_and_cached() {
         ]
     );
 }
+
+/// Settings → AI's choices serve the organization and those below; chat
+/// falls back to the `ai_model` variable, embeddings to nothing.
+#[tokio::test]
+async fn the_platform_uses_settings_then_the_workflow_default() {
+    let Some(pools) = pools().await else { return };
+    let s = setup(&pools).await;
+    let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
+    let e = ai
+        .complete(s.client, PURPOSE, None, &request("x"))
+        .await
+        .unwrap_err();
+    assert_eq!(e, AiError::NotConfigured);
+    let e = ai
+        .embed(s.client, PURPOSE, &["x".into()], InputType::Query)
+        .await
+        .unwrap_err();
+    assert_eq!(e, AiError::NoEmbeddings);
+
+    // The workflow default serves chat when Settings has nothing.
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_variables::set(
+        &mut tx,
+        &ctx,
+        &s.crypto,
+        s.msp,
+        "ai_model",
+        &huxley_variables::VariableInput {
+            kind: huxley_variables::VariableType::AiModel,
+            value: json!({ "integration": "anthropic", "model": "claude-haiku-5-5" }),
+            description: None,
+            locked: false,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let done = ai
+        .complete(s.client, PURPOSE, None, &request("x"))
+        .await
+        .unwrap();
+    assert_eq!(done.model, "claude-haiku-5-5");
+
+    // Settings at the MSP win, with the default model filled in.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let set = huxley_ai::settings::set(
+        &mut tx,
+        &ctx,
+        s.msp,
+        huxley_ai::Use::Chat,
+        &choice("anthropic", None, None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(set.choice.model.as_deref(), Some("claude-opus-5-5"));
+    // A choice that can't work isn't saved.
+    let e = huxley_ai::settings::set(
+        &mut tx,
+        &ctx,
+        s.msp,
+        huxley_ai::Use::Embeddings,
+        &choice("anthropic", None, None),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, AiError::Choice(_)));
+    tx.commit().await.unwrap();
+    let done = ai
+        .complete(s.client, PURPOSE, None, &request("x"))
+        .await
+        .unwrap();
+    assert_eq!(done.model, "claude-opus-5-5");
+    // One call can ask for another model.
+    let done = ai
+        .complete(s.client, PURPOSE, Some("claude-sonnet-5-5"), &request("x"))
+        .await
+        .unwrap();
+    assert_eq!(done.model, "claude-sonnet-5-5");
+}
+
+async fn azure(
+    State(seen): State<Seen>,
+    axum::extract::Path(deployment): axum::extract::Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    seen.lock()
+        .unwrap()
+        .push((format!("azure:{deployment}"), headers, body.clone()));
+    Json(
+        json!({ "model": "gpt-4o", "choices": [{ "finish_reason": "stop", "message": { "content": "hi from azure" } }],
+                 "usage": { "prompt_tokens": 7, "completion_tokens": 3 } }),
+    )
+}
+
+async fn voyage(
+    State(seen): State<Seen>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    seen.lock()
+        .unwrap()
+        .push(("voyage".into(), headers, body.clone()));
+    Json(
+        json!({ "model": body["model"], "data": [{ "index": 0, "embedding": [1.0, 0.5] }],
+                 "usage": { "total_tokens": 3 } }),
+    )
+}
+
+/// Azure routes by deployment (the model), with its `api-key` header;
+/// Voyage embeds with an input type; both come from provisioning.
+#[tokio::test]
+async fn azure_and_voyage_through_provisioned_integrations() {
+    let Some(pools) = pools().await else { return };
+    let seen: Seen = Arc::default();
+    let app = axum::Router::new()
+        .route("/openai/deployments/{d}/chat/completions", post(azure))
+        .route("/v1/embeddings", post(voyage))
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let root = ensure_root(&pools).await;
+    let msp = org(&pools, root, huxley_orgs::OrgKind::Provider, "AI az MSP").await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    crypto
+        .encrypt(
+            msp,
+            huxley_crypto::Binding {
+                purpose: "test",
+                record: msp,
+            },
+            b"x",
+        )
+        .await
+        .unwrap();
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let az = huxley_ai::settings::provision(
+        &mut tx,
+        &crypto,
+        &ctx,
+        msp,
+        &huxley_ai::settings::Provision {
+            provider: huxley_ai::ProviderKind::AzureOpenai,
+            key: "azure-openai",
+            url: Some(&url),
+            api_key: Some("az-key"),
+            model: Some("prod-gpt"),
+            monthly_token_budget: None,
+            uses: &[huxley_ai::Use::Chat],
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(az.integration, "azure-openai");
+    huxley_ai::settings::provision(
+        &mut tx,
+        &crypto,
+        &ctx,
+        msp,
+        &huxley_ai::settings::Provision {
+            provider: huxley_ai::ProviderKind::Voyage,
+            key: "voyage",
+            url: Some(&url),
+            api_key: Some("pa-key"),
+            model: None,
+            monthly_token_budget: None,
+            uses: &[huxley_ai::Use::Embeddings],
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let ai = Ai::new(pools.app.clone(), crypto.clone(), reqwest::Client::new());
+    let done = ai
+        .complete(msp, PURPOSE, None, &request("x"))
+        .await
+        .unwrap();
+    assert_eq!(done.text, "hi from azure");
+    let embedded = ai
+        .embed(msp, PURPOSE, &["printer".into()], InputType::Document)
+        .await
+        .unwrap();
+    assert_eq!(embedded.model, "voyage-3.5");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0].0, "azure:prod-gpt");
+    assert_eq!(seen[0].1["api-key"], "az-key");
+    assert_eq!(seen[1].1["authorization"], "Bearer pa-key");
+    assert_eq!(seen[1].2["input_type"], "document");
+}

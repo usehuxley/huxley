@@ -174,7 +174,7 @@ fn merged(profile: &Profile, listed: Vec<Model>) -> Vec<Model> {
 impl Ai {
     /// The choice's endpoint and key from `org_id`, or why it can't be
     /// called now (its connection's budget is spent).
-    async fn target(
+    pub(crate) async fn target(
         &self,
         org_id: Uuid,
         choice: &Choice,
@@ -186,9 +186,8 @@ impl Ai {
             .map_err(|e| internal(&e))?;
         let resolved = resolve(&mut tx, org_id, choice, purpose).await?;
         let billing = Billing {
-            provider_id: None,
-            integration_id: Some(resolved.integration_id),
-            connection_id: Some(resolved.connection_id),
+            integration_id: resolved.integration_id,
+            connection_id: resolved.connection_id,
             model: resolved.model.clone(),
         };
         let connection =

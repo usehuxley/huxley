@@ -111,9 +111,13 @@ pub enum AiError {
     Network(String),
     #[error("{0}")]
     Invalid(String),
-    #[error("no AI provider is set up for this organization (or above it)")]
+    #[error(
+        "no AI model is chosen for this organization (or above it): choose one in Settings → AI"
+    )]
     NotConfigured,
-    #[error("no embeddings provider is set up for this organization (or above it)")]
+    #[error(
+        "no embeddings model is chosen for this organization (or above it): choose one in Settings → AI"
+    )]
     NoEmbeddings,
     #[error("the AI provider's monthly budget is used up ({used} of {budget} tokens)")]
     OverBudget { used: i64, budget: i64 },

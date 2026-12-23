@@ -1,6 +1,6 @@
 [package]
 name = "huxley-ai"
-description = "AI providers (bring your own key): Anthropic, OpenAI, Azure OpenAI, OpenAI-compatible; chat, embeddings, per-organization settings, budgets and call logs"
+description = "AI providers (bring your own key) as integrations: Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, OpenAI-compatible; chat, embeddings, model choices, budgets and call logs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ huxley-core.workspace = true
 huxley-crypto.workspace = true
 huxley-db.workspace = true
 huxley-integrations.workspace = true
+huxley-variables.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

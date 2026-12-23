@@ -1,17 +1,17 @@
 # AI providers and steps
 
-Huxley's AI features run on **your own AI provider and key**: you choose the vendor, Huxley sends the requests, and the vendor bills you. This page covers setting a provider up, the AI steps you can use in workflows, and the AI features built into Huxley.
+Huxley's AI features run on **your own AI provider and key**: you choose the vendor, Huxley sends the requests, and the vendor bills you. Each AI provider is an **integration**, with its keys as connections. This page covers adding a provider, choosing which provider and model each feature uses, the AI steps you can use in workflows, and the AI features built into Huxley.
 
 **Who this is for:** administrators who set up AI (first part), and automation builders who use AI in workflows (second part). Staff who want to chat with the AI should read [The assistant](assistant.md).
 
 ## What uses AI
 
-Nothing in Huxley uses AI until an administrator sets up a provider. After that:
+Nothing in Huxley uses AI until an administrator adds a provider and chooses a model. After that:
 
 - **The [assistant](assistant.md)** answers questions and builds workflows in a chat.
 - **AI steps in workflows** (**Ask AI**, **Classify with AI** and **Extract with AI**) let your own workflows summarise, sort and read text.
 - **Built-In Packs** use those steps for triage, ticket summaries, sentiment, documentation, receipts, scoping and status reports. See [Built-in AI features](#built-in-ai-features).
-- **Search by meaning** for tickets and knowledge articles needs a separate **embeddings provider** (below).
+- **Search by meaning** for tickets and knowledge articles needs an **embeddings** model (below).
 
 Anything AI writes for people to read, such as a ticket summary, a receipt reading or a drafted status report, carries an **AI** label in the app. It's a reminder to check it.
 
@@ -21,50 +21,60 @@ Anything AI writes for people to read, such as a ticket summary, a receipt readi
 
 **Before you start:**
 
-- You need permission to set up the AI provider and see AI usage (`ai:manage`) at the organization. Owners and Administrators have it.
-- An account and API key with one of the supported vendors: **Anthropic**, **OpenAI**, **Azure OpenAI**, or any **OpenAI-compatible** server (for example one you host yourself).
+- To add a provider you need permission to manage integrations (`integration:manage`) and connections (`connection:manage`). To choose models in **Settings → AI** you need `ai:manage`. Owners and Administrators have all three.
+- An account and API key with one of the supported vendors: **Anthropic**, **OpenAI**, **Azure OpenAI**, **Google Gemini**, **Voyage AI** (embeddings only), or any **OpenAI-compatible** server (for example Ollama, vLLM or LiteLLM that you host yourself).
 
-### How providers are shared
+### How it fits together
 
-A provider set on your MSP's organization serves it and every client below it that has no provider of its own. Set a provider on a client when that client should use its own key (and pay its own bill). Each provider has its own key and, if you like, its own monthly budget.
+- **An AI provider** is an integration: which vendor, and its address. Add it once, usually on your MSP's organization.
+- **Its connections** hold the API keys. A connection marked **Shared** serves the organizations below it too. Give a client its own connection when it should use its own key (and pay its own bill).
+- **A choice** says which provider, optionally which connection, and which model to use. Choices are made in three places:
+  - **Settings → AI → Workflow Default**: the `ai_model` variable, used by every AI step that doesn't choose its own.
+  - **On an AI step**, to use another provider or model for that step.
+  - **Settings → AI → Chat** and **Embeddings**: what features without a workflow use (the assistant, Explain with AI, search by meaning).
 
-There are two providers to set, each on its own card:
+Change the workflow default when a new model comes out, and every workflow that uses it moves at once.
 
-- **AI Provider**: answers prompts. Used by the assistant, AI steps and the built-in AI packs.
-- **Embeddings Provider**: turns text into numbers for search by meaning. See [Embeddings provider](#embeddings-provider).
+### Add an AI provider
 
-### Set the AI provider
+1. Go to **Engine → Integrations** and click **Add Integration**.
+2. Click **Add an AI Provider**.
+3. Fill in:
+   - **Provider**: **Anthropic**, **OpenAI**, **Azure OpenAI**, **Google Gemini**, **Voyage AI** or **OpenAI-compatible**.
+   - **Name** (optional): how it shows in pickers, for example "Anthropic (Contoso's key)".
+   - **Base URL**: required for Azure OpenAI (`https://your-resource.openai.azure.com`) and OpenAI-compatible servers; for the others, leave it empty for the vendor's own.
+   - **API key**: your key from the vendor. It's stored encrypted in the provider's first connection, shared with the organizations below, and never shown again. An OpenAI-compatible server without a key can leave it empty.
+4. Click **Add AI Provider**. The provider's page opens, with its connection.
+
+<Screenshot alt="The Add an AI Provider dialog: Provider set to Anthropic, Name, Base URL empty with the hint 'Default: https://api.anthropic.com', API key, and the Add AI Provider button" />
+
+On the provider's page, **Models** lists the models you can choose. Click **Refresh Models** to ask the vendor for its current list (Azure OpenAI and Voyage AI don't list theirs: type the model or deployment name when you choose it). To add another key, add a connection as for any [integration](integrations.md#connect-an-integration).
+
+### Choose the models
 
 1. Click the **Settings** gear at the bottom of the rail and choose **AI** (in the **Platform** group).
-2. If you look after more than one organization, pick it in **Organization** at the top right. Leave it on your MSP to set the provider for everyone.
-3. On the **AI Provider** card, under **Set an AI provider for this organization**, fill in:
-   - **Provider**: **Anthropic**, **OpenAI**, **Azure OpenAI** or **OpenAI-compatible**.
-   - **Model**: leave it empty to use the default (for Anthropic, `claude-opus-5-5`), or type the model to use. For OpenAI and OpenAI-compatible servers, a model is required.
-   - **Base URL**: only for Azure OpenAI (`https://your-resource.openai.azure.com`) and OpenAI-compatible servers.
-   - **Deployment**: only for Azure OpenAI. Leave it empty if the deployment has the model's name.
-   - **API key**: your key from the vendor. It's stored encrypted and never shown again.
-   - **Monthly token budget** (optional): the most tokens (sent plus received) this provider may use in a calendar month.
-4. Click **Save**.
-5. Click **Test**. Huxley sends a tiny request and shows **Working:** with the model's reply, or the error the vendor returned.
+2. If you look after more than one organization, pick it in **Organization** at the top right. Leave it on your MSP to choose for everyone.
+3. On each card, pick an **AI Provider**, optionally a **Connection** (default: the nearest one this organization can use), and a **Model**. The model's hint shows the provider's default; the list offers the models the vendor listed.
+4. Click **Save**, then **Test**. Huxley sends a tiny request and shows **Working:** with the model's reply, or the error the vendor returned.
 
-<Screenshot alt="Settings → AI with the AI provider card filled in: Provider Anthropic, Model empty with the hint 'Default: claude-opus-5-5', API key, Monthly token budget, the Save button, and the Test result 'Working: claude-opus-5-5 said …' below" />
+The cards:
 
-Once a provider is set, the top of the card shows its vendor, model, where it comes from (for example "from Contoso MSP" when it's inherited) and the tokens used this month.
+- **Workflow Default**: the `ai_model` variable. AI steps that don't choose a model use it, including those in the built-in AI packs.
+- **Chat**: the assistant, Explain with AI and other features without a workflow. With nothing chosen here, they use the workflow default.
+- **Embeddings**: search by meaning. See [Embeddings](#embeddings).
 
-- **Change the key or model:** fill in the form again and click **Save**. Leave **API key** empty to keep the current key.
-- **Give one client its own provider:** pick the client in **Organization** and set a provider there.
-- **Stop using a client's own provider:** pick the client and click **Remove**. It falls back to the provider above it.
+<Screenshot alt="Settings → AI with three cards: Workflow Default set to Anthropic · claude-opus-5-5, Chat showing 'from the workflow default', and Embeddings set to Voyage AI · voyage-3.5, each with AI Provider, Connection and Model pickers and Save and Test buttons" />
 
-### Embeddings provider
+The top of each card shows the choice in effect and where it's set (for example "set at Contoso MSP" when it's inherited).
 
-Search by meaning finds tickets and knowledge articles about the same thing even when they use different words. It works by turning text into *embeddings*: lists of numbers that are close together for texts with similar meaning. Anthropic doesn't offer embeddings, so this has its own provider, often a different vendor from the one that answers prompts.
+- **Give one client its own model:** pick the client in **Organization** and choose there.
+- **Stop using a client's own choice:** pick the client and click **Remove**. It uses the one above it again.
 
-1. In **Settings → AI**, go to the **Embeddings Provider** card.
-2. Pick a **Provider**: **OpenAI** (default model `text-embedding-3-small`), **Voyage AI** (default `voyage-3.5`), **Azure OpenAI** or **OpenAI-compatible** (type the model).
-3. Fill in the **API key** and, for Azure or a compatible server, the **Base URL**. Add a **Monthly token budget** if you want one.
-4. Click **Save**, then **Test**. The test embeds one word and shows how many dimensions the model returns.
+### Embeddings
 
-It's shared down the organization tree like the AI provider.
+Search by meaning finds tickets and knowledge articles about the same thing even when they use different words. It works by turning text into *embeddings*: lists of numbers that are close together for texts with similar meaning. Anthropic doesn't offer embeddings, so this is often a different provider from the one that answers prompts: **OpenAI** (default model `text-embedding-3-small`), **Voyage AI** (default `voyage-3.5`), **Google Gemini** (default `gemini-embedding-001`), **Azure OpenAI** or an **OpenAI-compatible** server.
+
+Choose it on the **Embeddings** card in **Settings → AI**. **Test** embeds one word and shows how many dimensions the model returns. It's shared down the organization tree like the other choices.
 
 ::: warning
 Changing the embeddings model re-embeds every ticket and article it serves, because numbers from different models can't be compared. On a large Huxley this takes a while and uses tokens.
@@ -74,11 +84,13 @@ Search by meaning also needs the **Service desk search by meaning** and **Knowle
 
 ### Budgets and usage
 
-- **Recent AI Calls**, at the bottom of **Settings → AI**, lists the latest calls: whether each worked (**ok**, **refused** or an error), the feature that made it (such as `assistant` or a workflow step), the model, the tokens and when. A call made by a workflow run has a **View Run** link to that run.
-- When a provider's **Monthly token budget** runs out, further calls fail straight away, without reaching the vendor, until the month ends or you raise the budget. Workflow AI steps fail, and the assistant can't answer.
+- **Budgets**, in **Settings → AI**, lists the AI provider connections the organization owns, the tokens each used this month (by every organization calling through it), and its **Monthly Tokens** budget. Leave the budget empty for no limit.
+- When a connection's budget runs out, further calls through it fail straight away, without reaching the vendor, until the month ends or you raise the budget. Workflow AI steps fail, and the assistant can't answer.
+- **Recent AI Calls**, at the bottom of **Settings → AI**, lists the latest calls: whether each worked (**ok**, **refused** or an error), the feature that made it (such as `assistant` or a workflow step), the provider, the model, the tokens and when. A call made by a workflow run has a **View Run** link to that run.
 
 ### Good to know
 
+- **Providers set up before AI provider integrations** were converted when Huxley was upgraded: each became an integration with a shared connection holding its key, its budget moved to the connection, and its model became the organization's **Chat** or **Embeddings** choice (and, for chat, the workflow default).
 - **Refusals.** Anthropic requests have server-side refusal fallback on: a request the model declines is retried on a fallback model in the same call. A request that's still declined is an error.
 - **Private servers.** AI calls go through Huxley's egress policy, like HTTP steps. A self-hosted OpenAI-compatible server on a private address must be allowed there; see [Security](security.md).
 - **Secrets stay out.** AI steps refuse input that contains secrets, or values made from them, so secrets are never sent to a provider.
@@ -89,7 +101,7 @@ Search by meaning also needs the **Service desk search by meaning** and **Knowle
 
 **Before you start:**
 
-- An AI provider set up at the workflow's organization or above (see above).
+- An AI provider added at the workflow's organization or above, and a workflow default chosen in **Settings → AI** (or a model chosen on each step).
 - Permission to edit workflows (`workflow:write`). See [Workflows](workflows.md) for the editor.
 
 ### The three AI steps
@@ -98,9 +110,9 @@ In the workflow editor, add a step and look in the **Actions** group:
 
 | Step | What it does | Fields | Output |
 |---|---|---|---|
-| **Ask AI** (`ai.prompt`) | Sends a prompt and gets text back. | **Prompt**, **Outside text (optional)**, **Instructions (optional)**, **Model (optional)**, **Longest answer in tokens (optional)** | `text` and `model` |
-| **Classify with AI** (`ai.classify`) | Picks one of your labels for some text. | **Text**, **Labels** (a list such as `["billing", "outage", "other"]`), **How to choose (optional)**, **Model (optional)** | `label` (always one of your labels) and `model` |
-| **Extract with AI** (`ai.extract`) | Pulls structured data out of text. | **Text**, **What to extract (JSON Schema)**, **Instructions (optional)**, **Model (optional)** | The data, shaped as your schema says |
+| **Ask AI** (`ai.prompt`) | Sends a prompt and gets text back. | **Prompt**, **Outside text (optional)**, **Instructions (optional)**, **AI Model**, **Longest answer in tokens (optional)** | `text`, `model` and `integration` |
+| **Classify with AI** (`ai.classify`) | Picks one of your labels for some text. | **Text**, **Labels** (a list such as `["billing", "outage", "other"]`), **How to choose (optional)**, **AI Model** | `label` (always one of your labels), `model` and `integration` |
+| **Extract with AI** (`ai.extract`) | Pulls structured data out of text. | **Text**, **What to extract (JSON Schema)**, **Instructions (optional)**, **AI Model** | The data, shaped as your schema says |
 
 For example, to sort incoming email:
 
@@ -110,13 +122,21 @@ For example, to sort incoming email:
 4. Optionally, in **How to choose**, explain what each label means.
 5. Use the result in a later step, for example a **Switch** on `{{ steps.kind.output.label }}`.
 
-<Screenshot alt="The workflow editor with a Classify with AI step selected: its panel shows Text set to the email body, Labels set to billing, onboarding, outage, other, and How to choose filled in" />
+<Screenshot alt="The workflow editor with a Classify with AI step selected: its panel shows Text set to the email body, Labels set to billing, onboarding, outage, other, How to choose filled in, and AI Model on Workflow Default" />
+
+### Choose the AI model for a step
+
+Every AI step has an **AI Model** section with three choices:
+
+- **Workflow Default** (the usual choice): the `ai_model` variable from **Settings → AI**. Optionally type **Another model** of the same provider for this step.
+- **Choose Here**: pick an **AI Provider**, optionally a **Connection**, and a **Model**. Click the refresh button by **Model** to ask the vendor for its current list.
+- **From a Variable**: an **AI Model** variable, for example `{{ vars.ai_fast }}`. Add one in **Variables** with the type **AI Model** (say, a fast, cheap model for simple sorting) and point steps at it; change the variable to move them all.
 
 How the steps behave:
 
-- **Which provider:** the run's organization's own provider, or the nearest one above. **Model** picks another model of that provider for one step (for example a faster, cheaper one).
+- **Which key:** the connection the choice names, or the nearest one the run's organization can use: its own, or a shared one above it.
 - **Logged:** every call is in **Recent AI Calls**, and the log records which run made it.
-- **Failures:** a refusal, a used-up budget or a vendor error fails the step with the error kind `ai`. Vendor errors also say whether they're worth retrying (`retryable`) and the HTTP `status`, so a step's **Retry** setting can handle them.
+- **Failures:** no model chosen, a refusal, a used-up budget or a vendor error fails the step with the error kind `ai`. Vendor errors also say whether they're worth retrying (`retryable`) and the HTTP `status`, so a step's **Retry** setting can handle them.
 - **Extract** makes the schema strict: every field is present in the answer, with `null` for anything the text doesn't say.
 
 <Video title="Classifying email with AI" summary="45–60s: open a workflow started by email, add a Classify with AI step, set Text and Labels, add a Switch on the label, test-run it with a sample email and show the label in the run" />
@@ -195,51 +215,81 @@ To change one:
     prompt: "Summarize the email in one line."
     context: "{{ trigger.body.text }}"   # outside text, fenced off
     system: "You write for MSP technicians."   # optional
-    model: claude-haiku-5-5   # optional
     max_tokens: 300   # optional
+    # No model: the ai_model variable's provider and model.
 - id: kind
   type: ai.classify
-  with: { text: "{{ trigger.body.text }}", labels: [billing, onboarding, outage, other] }
+  with:
+    text: "{{ trigger.body.text }}"
+    labels: [billing, onboarding, outage, other]
+    integration: openai     # an AI provider integration's key
+    connection: contoso     # optional: one of its connections
+    model: gpt-5-mini       # optional: the provider's default
 - id: who
   type: ai.extract
   with:
     text: "{{ trigger.body.text }}"
     schema: { type: object, properties: { name: { type: string }, start: { type: string, format: date } } }
+    model: "{{ vars.ai_fast }}"   # an AI Model variable: provider, connection and model
 ```
+
+Which provider and model a step uses, first match wins:
+
+1. `model` that works out to an object (an **AI Model** variable): its `integration`, `connection` and `model`.
+2. `integration`: that provider, with `connection` (default: the nearest one the run's organization can use) and `model` (default: the provider's).
+3. Otherwise the `ai_model` variable, with the step's `connection` or `model`, if set, in its place.
+
+`integration` and `connection` are keys, not expressions. Publishing checks that the integration is an AI provider that can chat and that the organization can use the connection.
+
+An **AI Model** variable (type `ai_model`) holds `{ "integration": "anthropic", "connection": null, "model": "claude-opus-5-5" }`; `connection` and `model` are optional. Saving one checks that the integration is an AI provider that can chat.
 
 | Step | Output |
 |---|---|
-| `ai.prompt` | `{ text, model }` |
-| `ai.classify` | `{ label, model }`, using the provider's structured output |
+| `ai.prompt` | `{ text, model, integration }` |
+| `ai.classify` | `{ label, model, integration }`, using the provider's structured output |
 | `ai.extract` | the data, as `schema` describes it |
+
+### AI provider integrations
+
+An AI provider is an integration made from a short document (ADR-140), not an OpenAPI spec. Huxley turns it into an integration with the vendor's server, an API key scheme and no actions; its connections hold the key.
+
+```yaml
+ai:
+  provider: anthropic            # anthropic, openai, azure_openai, gemini, voyage or openai_compatible
+  title: Anthropic               # optional
+  url: https://api.anthropic.com # optional where the provider has a default
+  models:                        # optional: offered besides those the vendor lists
+    - { id: claude-haiku-5-5, use: chat, label: Haiku (fast) }
+  default_model: claude-opus-5-5 # optional
+  default_embedding_model: null  # optional
+```
+
+| `provider` | Chat | Embeddings | Default base URL | Lists its models |
+|---|---|---|---|---|
+| `anthropic` | Yes | No | `https://api.anthropic.com` | Yes |
+| `openai` | Yes | Yes | `https://api.openai.com` | Yes |
+| `azure_openai` | Yes | Yes | None: your resource's URL; the model is the deployment's name | No |
+| `gemini` | Yes | Yes | `https://generativelanguage.googleapis.com/v1beta/openai` | Yes |
+| `voyage` | No | Yes | `https://api.voyageai.com` | No |
+| `openai_compatible` | Yes | Yes | None: your server's URL, with `/v1` if it uses it | Yes |
+
+Paste one under **Import an API** to make the same thing as **Add an AI Provider**. Such integrations travel in packs and Git sync like others; their keys never do.
 
 ### API
 
-All need `ai:manage` at the organization. Add `use=embeddings` (in the body for `PUT`, in the query otherwise) for the embeddings provider.
-
 | | |
 |---|---|
-| `GET /api/v1/ai/provider?orgId=` | The organization's own and effective provider, and this month's usage |
-| `PUT /api/v1/ai/provider` | Set the organization's provider (body below) |
-| `POST /api/v1/ai/provider/test?orgId=` | Send a test request |
-| `DELETE /api/v1/ai/provider?orgId=` | Remove the organization's own provider |
-| `GET /api/v1/ai/calls?orgId=` | The AI call log: organization, feature, run, model, tokens and outcome |
+| `POST /api/v1/integrations/ai` | Add an AI provider: `{ orgId, provider, title?, url?, key?, apiKey?, connection? }`. Needs `integration:manage` (and `connection:manage` with a key) |
+| `GET /api/v1/integrations/ai/providers?orgId=&use=` | The AI providers an organization can use, with their connections. `workflow:read` or `ai:manage` |
+| `GET /api/v1/integrations/ai/models?orgId=&integration=&connection=&refresh=` | A provider's models; `refresh=true` asks the vendor now (`workflow:write` or `ai:manage`) |
+| `GET /api/v1/ai/settings?orgId=` | Settings → AI: own and effective chat and embeddings choices, and the workflow default |
+| `PUT /api/v1/ai/settings` | Choose for chat or embeddings: `{ orgId, use, choice: { integration, connection?, model? } }` |
+| `DELETE /api/v1/ai/settings?orgId=&use=` | Remove the organization's own choice |
+| `POST /api/v1/ai/test` | Send a test request through a choice: `{ orgId, use?, choice }` |
+| `GET /api/v1/ai/budgets?orgId=` | The organization's AI provider connections, budgets and use this month |
+| `PUT /api/v1/ai/budgets` | Set a connection's budget: `{ connectionId, monthlyTokenBudget }` (none: no limit) |
+| `GET /api/v1/ai/calls?orgId=` | The AI call log: organization, feature, run, provider, connection, model, tokens and outcome |
 
-```json
-{ "orgId": "…", "provider": {
-    "kind": "anthropic",
-    "apiKey": "sk-ant-…",
-    "monthlyTokenBudget": 5000000
-} }
-```
-
-| Field | |
-|---|---|
-| `kind` | `anthropic`, `openai`, `azure_openai` or `openai_compatible`; for embeddings also `voyage`, and not `anthropic` |
-| `model` | The model. For Azure, the deployment's model. |
-| `baseUrl` | Required for Azure (`https://your-resource.openai.azure.com`) and OpenAI-compatible servers |
-| `deployment` | Azure: the deployment's name (default: the model) |
-| `apiKey` | Required when first set; leave it out to keep the current key |
-| `monthlyTokenBudget` | Optional: tokens (in plus out) per calendar month |
+`/api/v1/ai/*` needs `ai:manage` at the organization. The workflow default is the `ai_model` variable: set it like any other variable (see [Workflows](workflows.md#use-variables-and-secrets)).
 
 See the [API reference](https://docs.usehuxley.io/api/reference/) for the full schemas.

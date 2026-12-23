@@ -1,6 +1,6 @@
 //! The `ai.prompt`, `ai.classify` and `ai.extract` steps (design doc
-//! §10.1): they call the run's organization's AI provider (its own or the
-//! nearest above), and every call is logged against the run. Input that
+//! §10.1, ADR-140): they call the AI provider integration the step names,
+//! or the `ai_model` variable's, and every call is logged against the run. Input that
 //! carries secrets is never sent to a provider.
 
 use huxley_ai::{AiError, Choice, Completion, Purpose, Request};
@@ -186,8 +186,8 @@ impl Engine {
     }
 
     /// Asks the AI provider an AI step's input chooses (see
-    /// [`Self::ai_choice`]), or the organization's AI provider when it
-    /// chooses none. The integration's key comes back with the answer.
+    /// [`Self::ai_choice`]). The integration's key comes back with the
+    /// answer.
     pub(crate) async fn ai_complete(
         &self,
         org_id: Uuid,
@@ -203,17 +203,14 @@ impl Engine {
                 .map(|done| (done, Some(choice.integration)))
                 .map_err(|e| failure(&e));
         }
-        if field(input, "connection").is_some() {
-            return Err(error(
-                "ai",
-                "connection needs an integration (or the ai_model variable)",
-            ));
-        }
-        self.ai()
-            .complete(org_id, purpose, field(input, "model"), request)
-            .await
-            .map(|done| (done, None))
-            .map_err(|e| failure(&e))
+        Err(error(
+            "ai",
+            format!(
+                "no AI model is chosen for this organization: set the {} variable \
+                 (Settings → AI → Workflow Default) or pick an integration on the step",
+                huxley_variables::DEFAULT_AI_MODEL
+            ),
+        ))
     }
 
     /// Runs an AI step (`kind` is its type) for run `run_id` of `org_id`.

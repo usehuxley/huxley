@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test } from '@playwright/test';
 
@@ -76,18 +76,14 @@ test.describe('assistant context', () => {
 					}
 				})
 			).json()) as { id: string };
-			const set = await api.put('/api/v1/ai/provider', {
-				data: {
-					orgId: client.id,
-					provider: {
-						kind: 'openai_compatible',
-						model: 'mock',
-						baseUrl: `http://127.0.0.1:${port}/v1`,
-						apiKey: 'sk-e2e-mock'
-					}
-				}
+			await useAi(api, {
+				orgId: client.id,
+				provider: 'openai_compatible',
+				model: 'mock',
+				url: `http://127.0.0.1:${port}/v1`,
+				apiKey: 'sk-e2e-mock',
+				uses: ['chat']
 			});
-			expect(set.status(), await set.text()).toBe(200);
 			const ticket = (await (
 				await api.post('/api/v1/tickets', {
 					data: { orgId: client.id, title: `Printer jams ${stamp}` }
