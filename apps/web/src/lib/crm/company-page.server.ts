@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { isApiProblem } from '@usehuxley/api-client';
 import { hoursFromForm } from '#lib/crm/hours.ts';
+import { companyViewKey, type CompanyView } from '#lib/crm/view.ts';
 import { actionsFor } from '#lib/forms/actions.server.ts';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
@@ -31,16 +32,22 @@ export async function loadCompanies(
 	// Adding one makes an organization: `org:create` where it goes (the API
 	// checks it there too).
 	const canCreate = user.grantedPermissions.includes('org:create');
-	const [list, orgs] = await Promise.all([
+	const [list, orgs, view] = await Promise.all([
 		client.GET('/api/v1/companies', { params: { query: { search: search || undefined, kind } } }),
-		canCreate ? client.GET('/api/v1/orgs') : Promise.resolve({ data: undefined })
+		canCreate ? client.GET('/api/v1/orgs') : Promise.resolve({ data: undefined }),
+		client.GET('/api/v1/me/ui-preferences/{key}', {
+			params: { path: { key: companyViewKey(kind) } }
+		})
 	]);
 	if (list.response.status === 404) error(404, 'Clients and contacts are turned off.');
 	if (!list.data) error(503, `Could not load ${kind}s.`);
+	// List or cards: kept for you on the server (sc-260). List by default.
+	const shown: CompanyView = view.data?.value === 'cards' ? 'cards' : 'list';
 	return {
 		companies: list.data,
 		search,
-		parents: canCreate ? parentOptions(orgs.data ?? [], kind) : []
+		parents: canCreate ? parentOptions(orgs.data ?? [], kind) : [],
+		view: shown
 	};
 }
 
