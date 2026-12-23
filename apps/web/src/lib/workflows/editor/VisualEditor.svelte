@@ -21,6 +21,8 @@
 		actions = [],
 		agentScripts = [],
 		vaultItems = [],
+		mcpServers = [],
+		mcpTools,
 		modules = [],
 		preview,
 		check,
@@ -36,6 +38,9 @@
 		/** Scripts with secret slots, and vault items to fill them. */
 		agentScripts?: EditorContext['agentScripts'];
 		vaultItems?: EditorContext['vaultItems'];
+		/** MCP servers the workflow can call, and how to list their tools. */
+		mcpServers?: EditorContext['mcpServers'];
+		mcpTools?: EditorContext['mcpTools'];
 		/** Active feature modules (their steps are offered). */
 		modules?: string[];
 		preview?: (expression: unknown) => Promise<PreviewResult>;
@@ -130,6 +135,12 @@
 		},
 		get vaultItems() {
 			return vaultItems;
+		},
+		get mcpServers() {
+			return mcpServers;
+		},
+		get mcpTools() {
+			return mcpTools;
 		}
 	};
 </script>

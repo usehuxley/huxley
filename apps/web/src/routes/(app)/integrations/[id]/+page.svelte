@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { McpTool } from '#lib/workflows/editor/context.ts';
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { fromPack } from '#lib/packs/origin.ts';
 	import { enhance } from '$app/forms';
@@ -67,6 +68,13 @@
 	const statusLabel = (status: string) =>
 		status === 'ready' ? 'Ready' : status === 'needs_auth' ? 'Needs sign-in' : 'Error';
 
+	// An MCP server (ADR-137): tools instead of actions.
+	let isMcp = $derived(definition.sourceFormat === 'mcp');
+	let listed = $derived(form && 'mcpTools' in form ? form.mcpTools : data.mcpTools);
+	let mcpTools = $derived((listed?.tools ?? []) as McpTool[]);
+	let mcpListedAt = $derived(listed?.fetchedAt ?? null);
+	let mcpError = $derived(form && 'mcpError' in form ? form.mcpError : data.mcpError);
+
 	type Action = (typeof definition.actions)[number];
 	// Actions grouped by their first tag, groups in spec order.
 	let groups = $derived.by(() => {
@@ -109,9 +117,11 @@
 			<span class="font-mono">{integration.key}</span>
 			· version {integration.currentVersion}
 			{#if definition.version}· API {definition.version}{/if}
-			· from {definition.sourceFormat === '2.0'
-				? 'Swagger 2.0'
-				: `OpenAPI ${definition.sourceFormat}`}
+			· {definition.sourceFormat === 'mcp'
+				? 'MCP server'
+				: definition.sourceFormat === '2.0'
+					? 'from Swagger 2.0'
+					: `from OpenAPI ${definition.sourceFormat}`}
 		</p>
 		{#if definition.description}
 			<p class="mt-2 text-sm text-fg">{definition.description}</p>
@@ -134,140 +144,199 @@
 		</Card>
 	{/if}
 
-	<Card
-		title="Actions"
-		description="{definition.actions
-			.length} operations workflows can call. Your edits to names, groups and visibility are kept when the spec is updated."
-	>
-		{#each groups as [group, actions] (group)}
-			<section class="mb-4 last:mb-0">
-				<h2 class="mb-2 text-sm font-semibold text-fg">{group}</h2>
-				<ul class="flex flex-col divide-y divide-border" aria-label="{group} actions">
-					{#each actions as action (action.key)}
-						<li class="flex items-start justify-between gap-4 py-2">
-							<div class="min-w-0 flex-1">
-								<p class="text-sm text-fg">
-									{action.name}
-									{#if action.deprecated}<Badge tone="warning">Deprecated</Badge>{/if}
-									{#if action.hidden}<Badge tone="neutral">Hidden</Badge>{/if}
-								</p>
-								<p class="mt-0.5 font-mono text-xs break-all text-fg-muted">
-									{action.key} · {action.path}
-								</p>
-								{#if action.pagination}
-									<p class="mt-0.5 text-xs text-fg-muted">
-										Pages: {describePagination(action.pagination)}
-									</p>
-								{/if}
-								{#if canManage}
-									{@const edit = integration.overlay.actions?.[action.key]}
-									{@const guess = detected?.key === action.key ? detected : null}
-									<details
-										class="mt-1"
-										open={guess || detectError?.key === action.key ? true : undefined}
-									>
-										<summary class="cursor-pointer text-xs text-accent">Edit</summary>
-										<form
-											method="POST"
-											action="?/editAction"
-											use:enhance={() =>
-												({ update }) =>
-													update({ reset: false })}
-											class="mt-2 flex flex-col gap-2"
-										>
-											<input type="hidden" name="key" value={action.key} />
-											<Field label="Name" for="name-{action.key}">
-												<Input
-													id="name-{action.key}"
-													name="name"
-													value={edit?.name ?? ''}
-													placeholder={action.name}
-													maxlength={200}
-												/>
-											</Field>
-											<Field label="Group" for="group-{action.key}">
-												<Input
-													id="group-{action.key}"
-													name="group"
-													value={edit?.group ?? ''}
-													placeholder={action.group ?? ''}
-													maxlength={100}
-												/>
-											</Field>
-											<Field label="Description" for="description-{action.key}">
-												<Input
-													id="description-{action.key}"
-													name="description"
-													value={edit?.description ?? ''}
-												/>
-											</Field>
-											<label class="flex items-center gap-2 text-sm text-fg">
-												<input type="checkbox" name="hidden" checked={edit?.hidden ?? false} />
-												Hide it from the action picker (workflows using it keep working)
-											</label>
-											{#key guess}
-												<PaginationFields
-													actionKey={action.key}
-													initial={guess?.pagination ??
-														edit?.pagination ??
-														action.pagination ??
-														null}
-													origin={!guess && !edit?.pagination && action.pagination ? 'spec' : null}
-													detection={guess}
-													connections={connectionOptions}
-													canTry={action.method === 'GET'}
-													message={detectError?.key === action.key ? detectError.message : null}
-												/>
-											{/key}
-											<div><Button type="submit" size="sm">Save</Button></div>
-										</form>
-									</details>
-								{/if}
-							</div>
-							<Badge tone={methodTone(action.method)}>{action.method}</Badge>
+	{#if isMcp}
+		<Card
+			title="Tools"
+			description="What the server offers, as last listed through {data.mcpTools?.connectionKey
+				? `the ${data.mcpTools.connectionKey} connection`
+				: 'a connection'}. Workflows call them with Call an MCP tool steps."
+		>
+			{#if mcpError}
+				<p class="mb-2 text-sm text-danger" role="alert">{mcpError}</p>
+			{/if}
+			{#if mcpTools.length}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Tools">
+					{#each mcpTools as tool (tool.name)}
+						{@const required = Array.isArray(tool.inputSchema?.required)
+							? (tool.inputSchema.required as string[])
+							: []}
+						<li class="flex flex-col gap-0.5 py-2">
+							<span class="text-sm font-medium text-fg">
+								{tool.title ?? tool.name}
+								{#if tool.title}<span class="font-mono text-xs text-fg-muted">
+										{tool.name}
+									</span>{/if}
+							</span>
+							{#if tool.description}<span class="text-sm text-fg-muted">
+									{tool.description}
+								</span>{/if}
+							{#if required.length}
+								<span class="text-xs text-fg-muted">Needs: {required.join(', ')}</span>
+							{/if}
 						</li>
 					{/each}
 				</ul>
-			</section>
-		{/each}
-	</Card>
-
-	{#if canManage}
-		<Card
-			title="Rate Limit"
-			description="At most this many calls per connection in each window, shared by every worker. Calls over it wait for the next window. Leave empty for none."
-		>
+			{:else if !mcpError}
+				<p class="text-sm text-fg-muted">
+					{mcpListedAt ? 'The server lists no tools.' : 'Not listed yet.'}
+				</p>
+			{/if}
 			<form
 				method="POST"
-				action="?/rateLimit"
+				action="?/listTools"
+				class="mt-3 flex items-center gap-3"
 				use:enhance={() =>
-					({ update }) =>
+					async ({ update }) =>
 						update({ reset: false })}
-				class="flex flex-wrap items-end gap-3"
 			>
-				<Field label="Calls" for="rate-requests">
-					<Input
-						id="rate-requests"
-						name="requests"
-						type="number"
-						min={1}
-						max={100000}
-						value={integration.overlay.rateLimit?.requests ?? ''}
-					/>
-				</Field>
-				<Field label="Per seconds" for="rate-per">
-					<Input
-						id="rate-per"
-						name="perSeconds"
-						type="number"
-						min={1}
-						max={86400}
-						value={integration.overlay.rateLimit?.perSeconds ?? ''}
-					/>
-				</Field>
-				<Button type="submit" variant="secondary">Save</Button>
+				<Button type="submit" variant="secondary" disabled={data.connections.length === 0}>
+					{mcpListedAt ? 'Refresh Tools' : 'List Tools'}
+				</Button>
+				{#if mcpListedAt}
+					<span class="text-xs text-fg-muted">Listed {when(mcpListedAt)}</span>
+				{:else if data.connections.length === 0}
+					<span class="text-xs text-fg-muted">Add a connection first.</span>
+				{/if}
 			</form>
 		</Card>
+	{:else}
+		<Card
+			title="Actions"
+			description="{definition.actions
+				.length} operations workflows can call. Your edits to names, groups and visibility are kept when the spec is updated."
+		>
+			{#each groups as [group, actions] (group)}
+				<section class="mb-4 last:mb-0">
+					<h2 class="mb-2 text-sm font-semibold text-fg">{group}</h2>
+					<ul class="flex flex-col divide-y divide-border" aria-label="{group} actions">
+						{#each actions as action (action.key)}
+							<li class="flex items-start justify-between gap-4 py-2">
+								<div class="min-w-0 flex-1">
+									<p class="text-sm text-fg">
+										{action.name}
+										{#if action.deprecated}<Badge tone="warning">Deprecated</Badge>{/if}
+										{#if action.hidden}<Badge tone="neutral">Hidden</Badge>{/if}
+									</p>
+									<p class="mt-0.5 font-mono text-xs break-all text-fg-muted">
+										{action.key} · {action.path}
+									</p>
+									{#if action.pagination}
+										<p class="mt-0.5 text-xs text-fg-muted">
+											Pages: {describePagination(action.pagination)}
+										</p>
+									{/if}
+									{#if canManage}
+										{@const edit = integration.overlay.actions?.[action.key]}
+										{@const guess = detected?.key === action.key ? detected : null}
+										<details
+											class="mt-1"
+											open={guess || detectError?.key === action.key ? true : undefined}
+										>
+											<summary class="cursor-pointer text-xs text-accent">Edit</summary>
+											<form
+												method="POST"
+												action="?/editAction"
+												use:enhance={() =>
+													({ update }) =>
+														update({ reset: false })}
+												class="mt-2 flex flex-col gap-2"
+											>
+												<input type="hidden" name="key" value={action.key} />
+												<Field label="Name" for="name-{action.key}">
+													<Input
+														id="name-{action.key}"
+														name="name"
+														value={edit?.name ?? ''}
+														placeholder={action.name}
+														maxlength={200}
+													/>
+												</Field>
+												<Field label="Group" for="group-{action.key}">
+													<Input
+														id="group-{action.key}"
+														name="group"
+														value={edit?.group ?? ''}
+														placeholder={action.group ?? ''}
+														maxlength={100}
+													/>
+												</Field>
+												<Field label="Description" for="description-{action.key}">
+													<Input
+														id="description-{action.key}"
+														name="description"
+														value={edit?.description ?? ''}
+													/>
+												</Field>
+												<label class="flex items-center gap-2 text-sm text-fg">
+													<input type="checkbox" name="hidden" checked={edit?.hidden ?? false} />
+													Hide it from the action picker (workflows using it keep working)
+												</label>
+												{#key guess}
+													<PaginationFields
+														actionKey={action.key}
+														initial={guess?.pagination ??
+															edit?.pagination ??
+															action.pagination ??
+															null}
+														origin={!guess && !edit?.pagination && action.pagination
+															? 'spec'
+															: null}
+														detection={guess}
+														connections={connectionOptions}
+														canTry={action.method === 'GET'}
+														message={detectError?.key === action.key ? detectError.message : null}
+													/>
+												{/key}
+												<div><Button type="submit" size="sm">Save</Button></div>
+											</form>
+										</details>
+									{/if}
+								</div>
+								<Badge tone={methodTone(action.method)}>{action.method}</Badge>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/each}
+		</Card>
+
+		{#if canManage}
+			<Card
+				title="Rate Limit"
+				description="At most this many calls per connection in each window, shared by every worker. Calls over it wait for the next window. Leave empty for none."
+			>
+				<form
+					method="POST"
+					action="?/rateLimit"
+					use:enhance={() =>
+						({ update }) =>
+							update({ reset: false })}
+					class="flex flex-wrap items-end gap-3"
+				>
+					<Field label="Calls" for="rate-requests">
+						<Input
+							id="rate-requests"
+							name="requests"
+							type="number"
+							min={1}
+							max={100000}
+							value={integration.overlay.rateLimit?.requests ?? ''}
+						/>
+					</Field>
+					<Field label="Per seconds" for="rate-per">
+						<Input
+							id="rate-per"
+							name="perSeconds"
+							type="number"
+							min={1}
+							max={86400}
+							value={integration.overlay.rateLimit?.perSeconds ?? ''}
+						/>
+					</Field>
+					<Button type="submit" variant="secondary">Save</Button>
+				</form>
+			</Card>
+		{/if}
 	{/if}
 
 	<div class="grid gap-6 md:grid-cols-2">
