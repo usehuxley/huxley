@@ -477,3 +477,25 @@ jobs:
             echo "::error::The OpenAPI document changed. Run 'just api-client' and commit the result."
             exit 1
           fi
+
+  # @usehuxley/sdk as npm would serve it: pack the tarball, install it into
+  # a project outside the workspace, then build a workflow with its CLI and
+  # import it (packages/sdk/scripts/smoke-test.sh). Publishing is
+  # sdk-publish.yml.
+  sdk-package:
+    name: SDK package installs outside the repo
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @usehuxley/sdk
+      - name: Pack
+        run: pnpm --filter @usehuxley/sdk pack --pack-destination "$RUNNER_TEMP/sdk"
+      - name: What the package holds
+        run: tar -tzf "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
+      - name: Install and use it outside the repo
+        run: sh packages/sdk/scripts/smoke-test.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz

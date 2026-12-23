@@ -1,3 +1,5 @@
 node_modules
+dist
+*.tgz
 src/hwf.ts
 test/fixtures/integrations.ts
