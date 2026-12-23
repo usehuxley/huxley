@@ -288,7 +288,7 @@ ui:
 | `approval` / `human_task` | Park until a user acts, via a form, the ticket UI, email link, or Teams/Slack |
 | `return` / `fail` | End the run with outputs or an error |
 
-**Step types**: `integration.action`, `http.request`, `script` (library or inline), `transform` (Jinja → value), `set_var` (run-scoped), `dataset.query` / `dataset.upsert`, `ai.prompt` / `ai.classify` / `ai.extract`, `core.*` (platform actions such as create ticket, update asset, send email, notify), `mcp.call` (call an external MCP server tool; a post-1.0 candidate).
+**Step types**: `integration.action`, `http.request`, `script` (library or inline), `transform` (Jinja → value), `set_var` (run-scoped), `dataset.query` / `dataset.upsert`, `ai.prompt` / `ai.classify` / `ai.extract`, `core.*` (platform actions such as create ticket, update asset, send email, notify), `mcp.call` (call a tool on an external MCP server, registered as an integration with a connection; ADR-137).
 
 ### 6.3 Expressions: Jinja via minijinja
 
