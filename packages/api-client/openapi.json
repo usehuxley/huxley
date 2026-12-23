@@ -86904,7 +86904,7 @@
 			},
 			"VariableType": {
 				"type": "string",
-				"enum": ["string", "number", "bool", "json", "secret"]
+				"enum": ["string", "number", "bool", "json", "secret", "ai_model"]
 			},
 			"VariableUsage": {
 				"type": "object",

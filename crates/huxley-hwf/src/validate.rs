@@ -285,6 +285,26 @@ fn no_return(c: &mut Checker, path: &str, steps: &[Step]) {
     }
 }
 
+/// An AI step's `integration` and `connection` are fixed keys (ADR-140),
+/// so publishing can check them.
+fn ai_target(c: &mut Checker, path: &str, step: &Step) {
+    let Some((integration, connection)) = step.ai_target() else {
+        return;
+    };
+    if integration.is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.with.integration"),
+            "an AI provider integration's key, e.g. openai (not an expression)",
+        );
+    }
+    if connection.is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.with.connection"),
+            "a connection key (not an expression)",
+        );
+    }
+}
+
 /// `action` and `connection` are fixed keys, so publishing can check them.
 fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionStep) {
     let fixed = s
@@ -459,6 +479,7 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
     if let Some(retry) = common.retry {
         retry_policy(c, &format!("{path}.retry"), retry);
     }
+    ai_target(c, path, step);
 
     match step {
         Step::Foreach(s) => {

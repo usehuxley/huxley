@@ -39,6 +39,8 @@ export interface EditorContext {
 	}[];
 	/** Vault items (with a secret) to fill those slots with. */
 	vaultItems?: { id: string; name: string; orgName: string }[];
+	/** The workflow's organization (for AI provider and model pickers). */
+	orgId?: string;
 	/** Evaluates an expression against the workflow's latest run, if offered. */
 	preview?: (expression: unknown) => Promise<PreviewResult>;
 	/** The server's problems with a document (not saved), if offered. */

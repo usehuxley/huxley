@@ -517,3 +517,41 @@ async fn ai_providers_are_added_as_integrations() {
         );
     }
 }
+
+/// ADR-140: an AI model variable must name an AI provider that chats.
+#[tokio::test]
+async fn ai_model_variables_name_ai_providers() {
+    let Some(s) = setup().await else { return };
+    let url = mock_anthropic_with_models().await;
+    for body in [
+        json!({ "orgId": s.org, "provider": "anthropic", "url": url, "apiKey": "sk-ant-api-test" }),
+        json!({ "orgId": s.org, "provider": "voyage", "apiKey": "pa-test" }),
+    ] {
+        let (status, body) = s
+            .call(&s.owner, "POST", "/api/v1/integrations/ai", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let set = |value: Value| json!({ "type": "ai_model", "value": value, "description": null, "locked": false });
+    let uri = format!("/api/v1/orgs/{}/variables/ai_model", s.org);
+    for (value, expected) in [
+        (
+            json!({ "integration": "anthropic", "model": "claude-opus-5-5" }),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            json!({ "integration": "nowhere" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({ "integration": "voyage" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (json!("claude-opus-5-5"), StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let (status, body) = s
+            .call(&s.owner, "PUT", &uri, Some(set(value.clone())))
+            .await;
+        assert_eq!(status, expected, "{value}: {body}");
+    }
+}

@@ -123,6 +123,8 @@ pub async fn check_actions(
             }
         }
     }
+    // And the AI providers its AI steps name (ADR-140).
+    problems.extend(crate::ai::check_steps(conn, org_id, workflow).await?);
     Ok(problems)
 }
 

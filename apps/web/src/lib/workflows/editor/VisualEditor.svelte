@@ -21,6 +21,7 @@
 		actions = [],
 		agentScripts = [],
 		vaultItems = [],
+		orgId,
 		modules = [],
 		preview,
 		check,
@@ -36,6 +37,8 @@
 		/** Scripts with secret slots, and vault items to fill them. */
 		agentScripts?: EditorContext['agentScripts'];
 		vaultItems?: EditorContext['vaultItems'];
+		/** The workflow's organization. */
+		orgId?: string;
 		/** Active feature modules (their steps are offered). */
 		modules?: string[];
 		preview?: (expression: unknown) => Promise<PreviewResult>;
@@ -130,6 +133,9 @@
 		},
 		get vaultItems() {
 			return vaultItems;
+		},
+		get orgId() {
+			return orgId;
 		}
 	};
 </script>

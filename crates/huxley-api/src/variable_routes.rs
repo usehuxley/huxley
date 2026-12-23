@@ -119,6 +119,40 @@ pub async fn overview(
     Ok(Json(VariablesOverview { orgs, usage }))
 }
 
+/// An AI model variable must name an AI provider that chats, at or above
+/// its organization (ADR-140).
+async fn check_ai_model(
+    state: &AppState,
+    org_id: Uuid,
+    value: &serde_json::Value,
+) -> ApiResult<()> {
+    let invalid = |m: String| ApiError::validation().with_field_error("value", m);
+    let choice = huxley_integrations::ai::Choice::from_json(value).map_err(invalid)?;
+    // Providers usually live above the organization.
+    let mut tx = begin_scoped(&state.db, &huxley_db::OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let found = huxley_integrations::ai::find(&mut tx, org_id, &choice.integration)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    match found {
+        Some(Ok((_, profile))) if profile.provider.chats() => Ok(()),
+        Some(Ok((_, profile))) => Err(invalid(format!(
+            "{} only makes embeddings",
+            profile.provider.label()
+        ))),
+        Some(Err(())) => Err(invalid(format!(
+            "the integration {:?} isn't an AI provider",
+            choice.integration
+        ))),
+        None => Err(invalid(format!(
+            "there is no AI provider {:?} here or above",
+            choice.integration
+        ))),
+    }
+}
+
 /// Sets a variable at an organization (for it and those below).
 #[utoipa::path(put, path = "/api/v1/orgs/{id}/variables/{key}", operation_id = "set_org_variable", tag = "workflows",
     params(("id" = Uuid, Path), ("key" = String, Path)), request_body = VariableInput,
@@ -136,6 +170,9 @@ pub async fn set(
     authed
         .require_at(&state, permissions::VARIABLE_MANAGE, id)
         .await?;
+    if body.kind == huxley_variables::VariableType::AiModel {
+        check_ai_model(&state, id, &body.value).await?;
+    }
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(|e| ApiError::internal(&e))?;

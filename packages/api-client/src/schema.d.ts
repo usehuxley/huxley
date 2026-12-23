@@ -34266,7 +34266,7 @@ export interface components {
 			value: unknown;
 		};
 		/** @enum {string} */
-		VariableType: 'string' | 'number' | 'bool' | 'json' | 'secret';
+		VariableType: 'string' | 'number' | 'bool' | 'json' | 'secret' | 'ai_model';
 		/** @description One variable and the workflows that read it. */
 		VariableUsage: {
 			key: string;

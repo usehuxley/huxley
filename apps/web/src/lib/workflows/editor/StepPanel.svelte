@@ -12,6 +12,7 @@
 		type Step
 	} from './catalog.ts';
 	import type { EditorContext } from './context.ts';
+	import AiModelFields from './AiModelFields.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import { stepIcon } from './icons.ts';
 	import SidePanel from './SidePanel.svelte';
@@ -311,7 +312,10 @@
 {/snippet}
 
 {#snippet fieldRow(field: FieldSpec)}
-	{#if isStep(step)}
+	{#if isStep(step) && field.kind === 'aiModel'}
+		<!-- Provider, connection and model, together. -->
+		<AiModelFields {editor} {step} {set} />
+	{:else if isStep(step)}
 		{@const value = getField(step, field.path)}
 		<div class="flex flex-col gap-1">
 			{#if field.kind === 'boolean'}

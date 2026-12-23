@@ -94,8 +94,22 @@
       "additionalProperties": false,
       "description": "Picking a label (`ai.classify`). Output: `{ label, model }`.",
       "properties": {
+        "connection": {
+          "description": "A connection key. Default: the nearest connection to the\nintegration the run's organization can use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "instructions": {
           "description": "What the labels mean, or how to choose.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "integration": {
+          "description": "An AI provider integration's key (ADR-140), e.g. `openai`: this\norganization's or the nearest above. Default: the `ai_model`\nvariable's.",
           "type": [
             "string",
             "null"
@@ -105,6 +119,7 @@
           "description": "The labels to choose from (a list, or an expression giving one)."
         },
         "model": {
+          "description": "The model, or an AI model variable (as for `ai.prompt`).",
           "type": [
             "string",
             "null"
@@ -125,13 +140,28 @@
       "additionalProperties": false,
       "description": "Pulling out data (`ai.extract`). Output: the data, as the schema says.",
       "properties": {
+        "connection": {
+          "description": "A connection key. Default: the nearest connection to the\nintegration the run's organization can use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "instructions": {
           "type": [
             "string",
             "null"
           ]
         },
+        "integration": {
+          "description": "An AI provider integration's key (ADR-140), e.g. `openai`: this\norganization's or the nearest above. Default: the `ai_model`\nvariable's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "model": {
+          "description": "The model, or an AI model variable (as for `ai.prompt`).",
           "type": [
             "string",
             "null"
@@ -155,6 +185,13 @@
       "additionalProperties": false,
       "description": "A prompt (`ai.prompt`). Output: `{ text, model }`.",
       "properties": {
+        "connection": {
+          "description": "A connection key. Default: the nearest connection to the\nintegration the run's organization can use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "context": {
           "description": "Text from outside (an email, a ticket) for the prompt to work on.\nIt's fenced off from the instructions and the model is told to\ntreat it only as data: put outside text here rather than in\n`prompt`.",
           "type": [
@@ -162,9 +199,16 @@
             "null"
           ]
         },
+        "integration": {
+          "description": "An AI provider integration's key (ADR-140), e.g. `openai`: this\norganization's or the nearest above. Default: the `ai_model`\nvariable's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "max_tokens": true,
         "model": {
-          "description": "Another model than the provider's (e.g. a faster one).",
+          "description": "The model, e.g. `claude-haiku-5-5`, or an AI model variable\n(`{{ vars.ai_fast }}`) for the integration, connection and model\ntogether. Default: the integration's default model, or the\n`ai_model` variable's.",
           "type": [
             "string",
             "null"
@@ -621,10 +665,26 @@
     },
     "ExpenseReadReceipt": {
       "additionalProperties": false,
-      "description": "An expense whose receipt to read (`core.expense.read_receipt`):\n`expense_id` (from `expense.receipt_added`), and optionally a `model`.\nThe organization's AI provider reads the receipt (a photo or PDF) for\nthe amount, tax, currency, date, vendor and what was bought; what it\nread is kept beside the entry for the person to confirm, never applied\nby itself. Output: the reading (anything unread is null).",
+      "description": "An expense whose receipt to read (`core.expense.read_receipt`):\n`expense_id` (from `expense.receipt_added`), and optionally the\n`integration`, `connection` and `model` (as for `ai.prompt`; default\nthe `ai_model` variable). The AI provider reads the receipt (a photo or PDF) for\nthe amount, tax, currency, date, vendor and what was bought; what it\nread is kept beside the entry for the person to confirm, never applied\nby itself. Output: the reading (anything unread is null).",
       "properties": {
+        "connection": {
+          "description": "A connection key. Default: the nearest connection to the\nintegration the run's organization can use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "expense_id": true,
-        "model": true
+        "integration": {
+          "description": "An AI provider integration's key (ADR-140), e.g. `openai`: this\norganization's or the nearest above. Default: the `ai_model`\nvariable's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "The model, or an AI model variable (as for `ai.prompt`)."
+        }
       },
       "required": [
         "expense_id"
@@ -7883,7 +7943,7 @@
     },
     "TicketCreate": {
       "additionalProperties": false,
-      "description": "A ticket to open (`core.ticket.create`): at `org_id` (default: the run's\norganization), with `title` and optionally `description`, `type` (a\nticket type's key, default `incident`), `impact` and `urgency` (1 high …\n3 low), `priority` (`p1`…`p4`, instead of the matrix), `queue_id`,\n`requester_id` (a contact there), `assignee_user_id`,\n`assignee_team_id` and `source` (default `workflow`). The SLA applies as\nusual. Output: `{ ticket }`.",
+      "description": "A ticket to open (`core.ticket.create`): at `org_id` (default: the run's\norganization), with `title` and optionally `description`, `type` (a\nticket type's key, default `incident`), `impact` and `urgency` (1 high …\n3 low), `priority` (`p1`…`p4`, instead of the matrix), `queue_id`,\n`requester_id` (a contact there), `assignee_user_id`,\n`assignee_team_id`, `project_id` (a project of the same organization the\nticket is about) and `source` (default `workflow`). The SLA applies as\nusual. Output: `{ ticket }`.",
       "properties": {
         "assignee_team_id": true,
         "assignee_user_id": true,
@@ -7896,6 +7956,7 @@
           ]
         },
         "priority": true,
+        "project_id": true,
         "queue_id": true,
         "requester_id": true,
         "source": true,
@@ -7957,7 +8018,7 @@
     },
     "TicketFind": {
       "additionalProperties": false,
-      "description": "Tickets to find (`core.ticket.find`) among the run's organization and\nthose below it (or `org_id`'s): by `queue_id`, `assignee` (a person's\nid, or `none`), `state` (`open`, the default, `resolved`, `closed` or\n`all`), `search` (title or number) and `priority` (e.g. `p1,p2`), most\nurgent first, at most\n`limit` (default 50). Output: `{ tickets, total }`.",
+      "description": "Tickets to find (`core.ticket.find`) among the run's organization and\nthose below it (or `org_id`'s): by `queue_id`, `assignee` (a person's\nid, or `none`), `state` (`open`, the default, `resolved`, `closed` or\n`all`), `search` (title or number), `priority` (e.g. `p1,p2`) and\n`project_id` (tickets related to that project), most urgent first, at most\n`limit` (default 50). Output: `{ tickets, total }`.",
       "properties": {
         "assignee": true,
         "limit": true,
@@ -7969,6 +8030,9 @@
         },
         "priority": {
           "description": "Only these priorities, comma-separated: e.g. `p1,p2`."
+        },
+        "project_id": {
+          "description": "Only tickets related to this project."
         },
         "queue_id": true,
         "search": true,
@@ -8032,13 +8096,14 @@
     },
     "TicketUpdate": {
       "additionalProperties": false,
-      "description": "Changes to a ticket (`core.ticket.update`): any of `title`,\n`description`, `impact`, `urgency`, `priority` (or `auto`), and\n`queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`\n(`null` clears); then `status` (a status's key), with `resolution` where\nthe status needs one. Applied to the ticket as it is now. Output:\n`{ ticket }`.",
+      "description": "Changes to a ticket (`core.ticket.update`): any of `title`,\n`description`, `impact`, `urgency`, `priority` (or `auto`), and\n`queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,\n`project_id` (`null` clears); then `status` (a status's key), with `resolution` where\nthe status needs one. Applied to the ticket as it is now. Output:\n`{ ticket }`.",
       "properties": {
         "assignee_team_id": true,
         "assignee_user_id": true,
         "description": true,
         "impact": true,
         "priority": true,
+        "project_id": true,
         "queue_id": true,
         "requester_id": true,
         "resolution": true,

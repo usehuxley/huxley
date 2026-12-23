@@ -440,6 +440,7 @@
 					actions={data.actions}
 					agentScripts={data.agentScripts}
 					vaultItems={data.vaultItems}
+					orgId={workflow.orgId}
 					modules={data.user.activeModules}
 					{overview}
 					corner={modes}

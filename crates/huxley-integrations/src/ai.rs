@@ -602,6 +602,82 @@ pub async fn available(
     Ok(out)
 }
 
+/// Every AI step's path and the integration (and connection) it names.
+pub fn step_uses(workflow: &huxley_hwf::Workflow) -> Vec<(String, String, Option<String>)> {
+    fn visit(
+        path: &str,
+        steps: &[huxley_hwf::Step],
+        out: &mut Vec<(String, String, Option<String>)>,
+    ) {
+        for (i, step) in steps.iter().enumerate() {
+            let here = format!("{path}[{i}]");
+            if let Some((Some(integration), connection)) = step.ai_target() {
+                out.push((
+                    here.clone(),
+                    integration.to_owned(),
+                    connection.map(str::to_owned),
+                ));
+            }
+            for (label, block) in step.blocks() {
+                visit(&format!("{here}.{label}"), block, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (key, steps) in workflow.spec.blocks() {
+        visit(&format!("spec.{key}"), steps, &mut out);
+    }
+    out
+}
+
+/// Problems with a workflow's AI steps as seen from `org_id`: an
+/// integration they name that isn't an AI provider that chats here or
+/// above, or a connection to it this organization can't use.
+pub async fn check_steps(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    workflow: &huxley_hwf::Workflow,
+) -> sqlx::Result<Vec<huxley_hwf::Diagnostic>> {
+    let mut problems = Vec::new();
+    for (path, integration, connection) in step_uses(workflow) {
+        let message = match find(&mut *conn, org_id, &integration).await? {
+            None => Some(format!(
+                "there is no AI provider {integration:?} in this organization or above"
+            )),
+            Some(Err(())) => Some(format!(
+                "the integration {integration:?} isn't an AI provider"
+            )),
+            Some(Ok((_, profile))) if !profile.provider.chats() => Some(format!(
+                "{} only makes embeddings",
+                profile.provider.label()
+            )),
+            Some(Ok((id, _))) => match &connection {
+                Some(key)
+                    if find_connection(&mut *conn, org_id, id, Some(key))
+                        .await?
+                        .is_none() =>
+                {
+                    problems.push(huxley_hwf::Diagnostic {
+                        path: format!("{path}.with.connection"),
+                        message: format!(
+                            "no connection {key:?} to {integration:?} this organization can use"
+                        ),
+                    });
+                    None
+                }
+                _ => None,
+            },
+        };
+        if let Some(message) = message {
+            problems.push(huxley_hwf::Diagnostic {
+                path: format!("{path}.with.integration"),
+                message,
+            });
+        }
+    }
+    Ok(problems)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

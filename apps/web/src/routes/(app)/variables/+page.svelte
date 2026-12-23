@@ -25,11 +25,13 @@
 		Plus,
 		Search,
 		Shapes,
+		Sparkles,
 		ToggleLeft,
 		Type,
 		Workflow,
 		Zap
 	} from '@lucide/svelte';
+	import AiModelInput from '#lib/ai/AiModelInput.svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -56,7 +58,8 @@
 		number: Hash,
 		bool: ToggleLeft,
 		json: Braces,
-		secret: KeyRound
+		secret: KeyRound,
+		ai_model: Sparkles
 	};
 
 	// The organization, those above it (for the trail) and below it.
@@ -238,6 +241,13 @@
 				? JSON.stringify(current.value, null, 2)
 				: ''}</textarea
 		>
+	{:else if k === 'ai_model'}
+		<AiModelInput
+			orgId={drawerOrg || data.org.id}
+			name="value"
+			value={current?.value}
+			id="var-value"
+		/>
 	{:else if k === 'secret'}
 		<Input
 			id="var-value"
