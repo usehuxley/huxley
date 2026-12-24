@@ -44711,6 +44711,142 @@
 				}
 			}
 		},
+		"/api/v1/users/{id}/passkey-grants": {
+			"get": {
+				"tags": ["users"],
+				"summary": "The person's passkey grants, and whether they can have one.",
+				"operationId": "list_passkey_grants",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "User id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PasskeyGrants"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["users"],
+				"summary": "Lets a person who signs in only with single sign-on add one passkey\nwithout \"Sign In Again\", for an identity provider that never sends\n`auth_time` (ADR-124). It lasts 30 minutes, works only from a sign-in\nafter it's issued, and is used up by the passkey it adds. It signs\nnobody in. Issuing one revokes any other still waiting; the person is\ntold. Only an owner can give one to an owner.",
+				"operationId": "issue_passkey_grant",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "User id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PasskeyGrantView"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "They have a password, no single sign-on identity, or aren't an active person",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/users/{id}/passkey-grants/{grant_id}": {
+			"delete": {
+				"tags": ["users"],
+				"summary": "Revokes a passkey grant that hasn't been used.",
+				"operationId": "revoke_passkey_grant",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "User id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "grant_id",
+						"in": "path",
+						"description": "Grant id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/users/{id}/password-reset": {
 			"post": {
 				"tags": ["users"],
@@ -71695,6 +71831,59 @@
 					}
 				}
 			},
+			"PasskeyGrantView": {
+				"type": "object",
+				"description": "A one-time passkey grant (sc-299): it lets a person who signs in only\nwith single sign-on add one passkey without \"Sign In Again\".",
+				"required": ["id", "createdAt", "expiresAt", "active"],
+				"properties": {
+					"active": {
+						"type": "boolean",
+						"description": "Not used, revoked or expired."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"issuedByName": {
+						"type": ["string", "null"],
+						"description": "Who issued it."
+					},
+					"revokedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"usedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When it added a passkey."
+					}
+				}
+			},
+			"PasskeyGrants": {
+				"type": "object",
+				"required": ["grants"],
+				"properties": {
+					"grants": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PasskeyGrantView"
+						},
+						"description": "The latest, newest first."
+					},
+					"ineligible": {
+						"type": ["string", "null"],
+						"description": "Why this person can't be given one (they have a password, say), or\nnone if they can."
+					}
+				}
+			},
 			"PasskeyView": {
 				"type": "object",
 				"required": ["id", "name", "createdAt"],
@@ -76091,6 +76280,22 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"signInAgainAuthTime": {
+						"type": ["boolean", "null"],
+						"description": "Whether its latest \"Sign In Again\" sent `auth_time`, which that needs\n(ADR-124). None before the first."
+					},
+					"signInAgainAuthTimeAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"signInAuthTime": {
+						"type": ["boolean", "null"],
+						"description": "Whether its latest ordinary sign-in sent `auth_time` (sc-299). None\nbefore the first."
+					},
+					"signInAuthTimeAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
 					},
 					"trustEmail": {
 						"type": "boolean"

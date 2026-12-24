@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { signInApi } from '@usehuxley/e2e';
+import { pageAs, signInApi } from '@usehuxley/e2e';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test } from '@playwright/test';
@@ -440,6 +440,42 @@ test.describe('single sign-on', () => {
 						// Still signed in, on the same sessions.
 						expect(activeSessions()).toEqual([first, second]);
 						await other.close();
+
+						// The provider's page now warns administrators (sc-299).
+						const admin = await pageAs(page.context().browser()!);
+						await admin.goto(`/settings/sso/${provider.id}`);
+						await expect(admin.getByRole('status', { name: 'auth_time' })).toContainText(
+							`Sign In Again doesn’t work with Again ${suffix}`
+						);
+						// They give Kai a one-time passkey grant.
+						const kai = sql(`SELECT id FROM users WHERE email = '${email}'`).trim();
+						await admin.goto(`/settings/users/${kai}`);
+						admin.once('dialog', (d) => void d.accept());
+						await admin.getByRole('button', { name: 'Give a Passkey Grant' }).click();
+						await expect(admin.getByTestId('grant-waiting')).toContainText('Waiting until');
+						await admin.context().close();
+
+						// Only a sign-in after the grant can use it.
+						await page.locator('#passkeyName').fill('Laptop');
+						await page.getByRole('button', { name: 'Add a Passkey' }).click();
+						await expect(page.getByRole('alert')).toContainText('Sign out, sign in');
+						await page.context().clearCookies({ name: 'hx_session' });
+						await page.goto('/login?next=%2Fprofile');
+						await page.getByRole('link', { name: `Sign in with Again ${suffix}` }).click();
+						await expect(page).toHaveURL(/\/profile$/);
+						// Older than 5 minutes (still after the grant): the grant lets it.
+						sql(
+							`UPDATE passkey_grants SET created_at = created_at - interval '10 minutes' WHERE user_id = ${userId}`
+						);
+						sql(
+							`UPDATE sessions SET created_at = created_at - interval '6 minutes' WHERE user_id = ${userId} AND revoked_at IS NULL`
+						);
+						await page.locator('#passkeyName').fill('Laptop');
+						await page.getByRole('button', { name: 'Add a Passkey' }).click();
+						await expect(page.getByText('Laptop', { exact: true })).toBeVisible();
+						expect(
+							sql(`SELECT used_at IS NOT NULL FROM passkey_grants WHERE user_id = ${userId}`).trim()
+						).toBe('t');
 						return;
 					}
 

@@ -14,6 +14,25 @@
 	let roleId = $state('');
 	let orgId = $state('');
 
+	// Whether the provider sends auth_time, which "Sign In Again" needs
+	// (sc-299): a refused Sign In Again is certain; an ordinary sign-in
+	// without it only a hint, as some send it only when asked.
+	let authTime = $derived.by(() => {
+		const p = data.provider;
+		const when = (at: string | null | undefined) => (at ? new Date(at).toLocaleString() : '');
+		if (p.signInAgainAuthTime === false)
+			return {
+				title: `Sign In Again doesn’t work with ${p.name}`,
+				body: `On ${when(p.signInAgainAuthTimeAt)}, ${p.name} sent no auth_time when asked to sign in again, so Huxley couldn’t confirm a fresh sign-in. People who sign in only with ${p.name} can’t add a passkey until it includes auth_time in its ID tokens (often an optional claim to turn on).`
+			};
+		if (p.signInAgainAuthTime == null && p.signInAuthTime === false)
+			return {
+				title: `${p.name} may not send auth_time`,
+				body: `Its last sign-in, on ${when(p.signInAuthTimeAt)}, had no auth_time. Sign In Again needs it, and people who sign in only with ${p.name} need Sign In Again to add a passkey. Some providers send it only when asked to sign in again; if yours doesn’t, set it to include auth_time in its ID tokens.`
+			};
+		return null;
+	});
+
 	const notify: SubmitFunction = () => {
 		return async ({ result, update }) => {
 			await update({ reset: result.type === 'success' });
@@ -33,6 +52,20 @@
 	>
 		<ArrowLeft size={16} /> All Identity Providers
 	</a>
+
+	{#if authTime}
+		<div
+			role="status"
+			aria-label="auth_time"
+			class="flex flex-col gap-1 rounded-card border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-fg"
+		>
+			<p class="font-medium">{authTime.title}</p>
+			<p class="text-fg-muted">
+				{authTime.body} Meanwhile, you can give one of them a one-time passkey grant from their page under
+				<a href={resolve('/(app)/settings/users')} class="text-accent hover:underline">Users</a>.
+			</p>
+		</div>
+	{/if}
 
 	<Card
 		title={data.provider.name}

@@ -68,6 +68,16 @@ pub struct Provider {
     pub trust_email: bool,
     pub role_claim: Option<String>,
     pub mfa_trust: MfaTrust,
+    /// Whether its latest ordinary sign-in sent `auth_time` (sc-299). None
+    /// before the first.
+    pub sign_in_auth_time: Option<bool>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub sign_in_auth_time_at: Option<OffsetDateTime>,
+    /// Whether its latest "Sign In Again" sent `auth_time`, which that needs
+    /// (ADR-124). None before the first.
+    pub sign_in_again_auth_time: Option<bool>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub sign_in_again_auth_time_at: Option<OffsetDateTime>,
     pub version: i32,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -80,8 +90,11 @@ macro_rules! select_providers {
         concat!(
             "SELECT id, key, name, preset, issuer_url, client_id, ",
             "client_secret_enc IS NOT NULL AS has_client_secret, scopes, enabled, ",
-            "jit_provisioning, allowed_domains, trust_email, role_claim, mfa_trust, version, ",
+            "jit_provisioning, allowed_domains, trust_email, role_claim, mfa_trust, ",
+            "sign_in_auth_time, sign_in_auth_time_at, sign_in_again_auth_time, ",
+            "sign_in_again_auth_time_at, version, ",
             "created_at, updated_at FROM oidc_providers ",
+            "LEFT JOIN oidc_provider_auth_time ON oidc_provider_auth_time.provider_id = oidc_providers.id ",
             $rest
         )
     };

@@ -10,6 +10,7 @@ pub mod email_flows;
 pub mod mfa;
 pub mod oauth;
 pub mod passkey;
+pub mod passkey_grants;
 pub mod password;
 pub mod system_email;
 pub mod token;
@@ -205,6 +206,16 @@ pub enum AuthError {
     /// session isn't one.
     #[error("sign in again to make this change")]
     SignInTooOld,
+    /// An administrator's passkey grant (sc-299) is waiting, but only a
+    /// session that began after it can use it.
+    #[error("sign out and sign in again to use the passkey grant")]
+    SignInBeforeGrant,
+    /// A passkey grant is only for people who sign in with single sign-on
+    /// alone (no password, an identity at a provider).
+    #[error("{0}")]
+    NotSsoOnly(&'static str),
+    #[error("passkey grant not found")]
+    PasskeyGrantNotFound,
     /// Unknown, expired, used up, or the account can no longer sign in.
     #[error("the sign-in attempt has expired; start again")]
     InvalidMfaChallenge,
