@@ -4,14 +4,17 @@
 #
 #   ./build-pkg.sh VERSION path/to/huxley-agent out.pkg
 #
-# The binary should be universal (lipo of x86_64 and arm64).
+# The binary should be universal (lipo of x86_64 and arm64). The result is
+# a product archive: the agent, plus an optional choice (off by default)
+# that lets a relay through the application firewall (distribution.xml).
 set -eu
 version="$1"
 binary="$2"
 out="$3"
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(mktemp -d)"
-trap 'rm -rf "$root"' EXIT
+parts="$(mktemp -d)"
+trap 'rm -rf "$root" "$parts"' EXIT
 
 install -d "$root/usr/local/libexec" "$root/Library/LaunchDaemons"
 install -m 0755 "$binary" "$root/usr/local/libexec/huxley-agent"
@@ -25,4 +28,15 @@ pkgbuild \
     --identifier com.usehuxley.agent \
     --version "$version" \
     --install-location / \
+    "$parts/agent.pkg"
+pkgbuild \
+    --nopayload \
+    --scripts "$here/relay-firewall" \
+    --identifier com.usehuxley.agent.relay-firewall \
+    --version "$version" \
+    "$parts/relay-firewall.pkg"
+sed "s/@VERSION@/$version/g" "$here/distribution.xml" > "$parts/distribution.xml"
+productbuild \
+    --distribution "$parts/distribution.xml" \
+    --package-path "$parts" \
     "$out"
