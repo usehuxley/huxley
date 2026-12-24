@@ -300,3 +300,165 @@ spec:
         ]
     );
 }
+
+async fn item_keys(h: &Harness, workflow: Uuid) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT p.item_key FROM poll_items p JOIN workflow_triggers t ON t.id = p.trigger_id \
+          WHERE t.workflow_id = $1 ORDER BY p.item_key",
+    )
+    .bind(workflow)
+    .fetch_all(&h.pools.owner)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn seen_items_are_pruned_but_never_those_still_listed() {
+    let Some(h) = harness().await else { return };
+    let workflow = h.publish("pruned", "new", "value").await;
+    assert_eq!(h.poll().await, 0);
+    assert_eq!(item_keys(&h, workflow).await, ["d1", "d2"]);
+
+    // d2 leaves the list; everything was last seen long ago.
+    h.devices.lock().unwrap().retain(|d| d["id"] != "d2");
+    sqlx::query("UPDATE poll_items SET last_seen = now() - interval '40 days'")
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(h.poll().await, 0);
+    // d1 is still listed, so it stays (and starts no run); d2 is forgotten.
+    assert_eq!(item_keys(&h, workflow).await, ["d1"]);
+
+    // Past the cap, the longest unseen go first; the listed one stays.
+    sqlx::query(
+        "INSERT INTO poll_items (trigger_id, item_key, hash, last_seen) \
+         SELECT t.id, 'old-' || lpad(n::text, 5, '0'), '\\x00', \
+                now() - make_interval(secs => n) \
+           FROM workflow_triggers t, generate_series(1, $2::int + 10) n \
+          WHERE t.workflow_id = $1",
+    )
+    .bind(workflow)
+    .bind(i32::try_from(huxley_triggers::poll::KEEP_ITEMS).unwrap())
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(h.poll().await, 0);
+    let keys = item_keys(&h, workflow).await;
+    assert_eq!(
+        keys.len(),
+        usize::try_from(huxley_triggers::poll::KEEP_ITEMS).unwrap()
+    );
+    assert!(keys.contains(&"d1".to_owned()));
+    assert!(keys.contains(&"old-00001".to_owned()));
+    assert!(!keys.contains(&"old-05010".to_owned()));
+    assert_eq!(h.runs(workflow).await.len(), 0);
+}
+
+/// A feed that wants `Authorization: Bearer feed-secret-123`, and echoes
+/// the header back in its one item.
+async fn private_rss(headers: axum::http::HeaderMap) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let auth = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    if auth != "Bearer feed-secret-123" {
+        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+    }
+    (
+        [("content-type", "application/rss+xml")],
+        format!(
+            "<rss version=\"2.0\"><channel><title>Private</title><item><guid>p1</guid><title>Got {auth}</title></item></channel></rss>"
+        ),
+    )
+        .into_response()
+}
+
+#[tokio::test]
+async fn a_feed_poll_sends_headers_from_secret_variables() {
+    let Some(h) = harness().await else { return };
+    let app = axum::Router::new().route("/private.xml", get(private_rss));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let publish = |key: &'static str, auth: &'static str| {
+        let h = &h;
+        async move {
+            let document = serde_json::to_value(
+                huxley_hwf::parse_yaml(&format!(
+                    r#"apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata: {{ key: {key}, name: {key} }}
+spec:
+  triggers:
+    - type: poll
+      feed: "http://localhost:{port}/private.xml"
+      interval: 5m
+      headers: {{ Authorization: "{auth}" }}
+  steps:
+    - {{ id: seen, type: transform, output: "{{{{ trigger.item.title }}}}" }}
+"#
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+            let ctx = RequestContext::system(Via::System);
+            let expr = huxley_expr::Engine::new();
+            let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+            let created = huxley_workflows::create(&mut tx, &ctx, &expr, h.org, document)
+                .await
+                .unwrap();
+            huxley_workflows::publish(&mut tx, &ctx, &expr, created.summary.id, None)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            created.summary.id
+        }
+    };
+    let ctx = RequestContext::system(Via::System);
+    let crypto = Crypto::new(h.pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    huxley_variables::set(
+        &mut tx,
+        &ctx,
+        &crypto,
+        h.org,
+        "feed_token",
+        &huxley_variables::VariableInput {
+            kind: huxley_variables::VariableType::Secret,
+            value: json!("feed-secret-123"),
+            description: None,
+            locked: false,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let good = publish("good", "Bearer {{ secrets.feed_token }}").await;
+    let broken = publish("broken", "Bearer {{ secrets.feed_token ~ (1 // 0) }}").await;
+    // The baseline, read with the header.
+    assert_eq!(h.poll().await, 0);
+    assert_eq!(h.last_error(good).await, None);
+    let error = h.last_error(broken).await.unwrap();
+    assert!(error.starts_with("headers.Authorization:"), "{error}");
+    assert!(!error.contains("feed-secret-123"), "{error}");
+
+    // A new item: its run never holds the secret, even when echoed back.
+    sqlx::query("DELETE FROM poll_items")
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(h.poll().await, 1);
+    let runs = h.runs(good).await;
+    assert_eq!(runs.len(), 1);
+    let title = runs[0]["item"]["title"].as_str().unwrap();
+    assert!(title.starts_with("Got Bearer "), "{title}");
+    assert!(
+        !runs[0].to_string().contains("feed-secret-123"),
+        "{}",
+        runs[0]
+    );
+}

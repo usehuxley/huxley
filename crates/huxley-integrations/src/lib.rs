@@ -174,6 +174,12 @@ pub enum AuthKind {
         /// ADR-141). Connections then need no client ID of their own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         registration_url: Option<String>,
+        /// The provider accepts a client ID metadata document (MCP
+        /// 2025-11-25): Huxley's client ID is the URL of its own client
+        /// metadata, so nothing is registered
+        /// (`x-huxley-client-id-metadata-document` on the flow, ADR-141).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        client_id_metadata_document: bool,
     },
     #[serde(rename_all = "camelCase")]
     OpenIdConnect {

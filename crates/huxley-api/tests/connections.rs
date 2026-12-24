@@ -756,6 +756,98 @@ async fn mcp_sign_in_discovery_and_registration_urls_are_checked() {
 }
 
 #[tokio::test]
+async fn huxley_serves_its_client_metadata_document_and_signs_in_with_it() {
+    let Some(pools) = pools().await else { return };
+    let app = app_with_public_url(&pools);
+    let document = "https://huxley.example.com/api/v1/connections/oauth-client";
+    // Public: the provider fetches it without credentials.
+    let (status, doc) = call(&app, "GET", "/api/v1/connections/oauth-client", "", None).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    assert_eq!(doc["client_id"], document);
+    assert_eq!(
+        doc["redirect_uris"],
+        json!(["https://huxley.example.com/integrations/oauth/callback"])
+    );
+    assert_eq!(doc["token_endpoint_auth_method"], "none");
+    // Not without an https address: the provider couldn't fetch it.
+    let plain = router(AppState::new(
+        pools.app.clone(),
+        AuthService::new(
+            pools.app.clone(),
+            AuthConfig {
+                public_url: Some("http://localhost:5173".into()),
+                ..huxley_testkit::auth_config()
+            },
+            crypto(&pools),
+        ),
+        crypto(&pools),
+        ApiConfig::default(),
+    ));
+    let (status, _) = call(&plain, "GET", "/api/v1/connections/oauth-client", "", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A server whose sign-in takes the document: no client ID needed.
+    let msp = provider_org(&pools).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let (status, server) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/mcp",
+        &owner,
+        Some(json!({ "orgId": msp, "name": unique("Documents"), "url": "https://mcp.example.com/mcp",
+                     "auth": { "type": "oauth2", "authorizationUrl": "https://auth.example.com/authorize",
+                               "tokenUrl": "https://auth.example.com/token", "scopes": [],
+                               "clientIdMetadataDocument": true } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{server}");
+    assert_eq!(
+        server["definition"]["authSchemes"][0]["clientIdMetadataDocument"],
+        true
+    );
+    let (status, connection) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &owner,
+        Some(json!({
+            "orgId": msp,
+            "integrationId": server["id"],
+            "connection": { "name": "Documents", "authScheme": "oauth" }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{connection}");
+    let id = connection["id"].as_str().unwrap();
+    let (status, started) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/connections/{id}/sign-in"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let url = started["authorizeUrl"].as_str().unwrap();
+    assert!(
+        url.contains(
+            "client_id=https%3A%2F%2Fhuxley.example.com%2Fapi%2Fv1%2Fconnections%2Foauth-client"
+        ),
+        "{url}"
+    );
+    // Deleting it is fine with nothing to delete at the provider.
+    let (status, _) = call(
+        &app,
+        "DELETE",
+        &format!("/api/v1/connections/{id}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn storage_integrations_come_with_their_first_connection() {
     let Some(pools) = pools().await else { return };

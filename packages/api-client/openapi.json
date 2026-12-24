@@ -13209,6 +13209,26 @@
 				}
 			}
 		},
+		"/api/v1/connections/oauth-client": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "Huxley's client ID metadata document (MCP 2025-11-25): providers that\naccept these fetch it, at this URL, which is Huxley's client ID with\nthem. Public, since the provider fetches it without credentials. 404\nuntil `auth.public_url` is an https address.",
+				"operationId": "connection_oauth_client_metadata",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object"
+								}
+							}
+						}
+					},
+					"404": {}
+				},
+				"security": []
+			}
+		},
 		"/api/v1/connections/oauth-redirect": {
 			"get": {
 				"tags": ["integrations"],
@@ -54208,6 +54228,10 @@
 							"authorizationUrl": {
 								"type": "string"
 							},
+							"clientIdMetadataDocument": {
+								"type": "boolean",
+								"description": "The provider accepts a client ID metadata document (MCP\n2025-11-25): Huxley's client ID is the URL of its own client\nmetadata, so nothing is registered\n(`x-huxley-client-id-metadata-document` on the flow, ADR-141)."
+							},
 							"refreshUrl": {
 								"type": ["string", "null"]
 							},
@@ -69406,6 +69430,10 @@
 							"authorizationUrl": {
 								"type": "string"
 							},
+							"clientIdMetadataDocument": {
+								"type": "boolean",
+								"description": "The authorization server accepts a client ID metadata document\n(MCP 2025-11-25), as discovered: Huxley's client ID is then the\nURL of its own metadata (ADR-141)."
+							},
 							"registrationUrl": {
 								"type": ["string", "null"],
 								"description": "Where Huxley registers itself as a client (RFC 7591), as\ndiscovered: connections then need no client ID (ADR-141)."
@@ -69431,10 +69459,22 @@
 			"McpAuthDiscovery": {
 				"type": "object",
 				"description": "What discovery found: enough to fill in Add MCP Server's OAuth fields.",
-				"required": ["resource", "issuer", "authorizationUrl", "tokenUrl", "scopes", "notes"],
+				"required": [
+					"resource",
+					"issuer",
+					"authorizationUrl",
+					"tokenUrl",
+					"clientIdMetadataDocument",
+					"scopes",
+					"notes"
+				],
 				"properties": {
 					"authorizationUrl": {
 						"type": "string"
+					},
+					"clientIdMetadataDocument": {
+						"type": "boolean",
+						"description": "The authorization server accepts a client ID metadata document\n(`client_id_metadata_document_supported`): Huxley's client ID is\nthen the URL of its own metadata, and nothing is registered."
 					},
 					"issuer": {
 						"type": "string",

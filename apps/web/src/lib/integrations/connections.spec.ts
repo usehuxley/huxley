@@ -16,6 +16,8 @@ describe('connections', () => {
 		expect(fields.find((f) => f.name === 'client_id')?.hint).toMatch(/registers itself/);
 		expect(fields.find((f) => f.name === 'scopes')?.hint).toBe('Separated by spaces');
 		expect(fieldsFor({ type: 'oAuth2AuthorizationCode' })[0].hint).toBeUndefined();
+		const documents = { type: 'oAuth2AuthorizationCode', clientIdMetadataDocument: true };
+		expect(fieldsFor(documents).find((f) => f.name === 'client_id')?.hint).toMatch(/own client ID/);
 	});
 
 	it('asks Amazon Bedrock for an AWS access key', () => {
