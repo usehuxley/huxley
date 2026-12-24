@@ -21,8 +21,22 @@ export const DATABASE_ENGINES = [
 		port: 1433,
 		placeholder: '@P1',
 		hint: 'Also Azure SQL and Amazon RDS for SQL Server (SQL logins)'
+	},
+	{
+		value: 'redis',
+		label: 'Redis / Valkey',
+		port: 6379,
+		placeholder: '',
+		hint: 'Also Amazon ElastiCache and MemoryDB, Azure Cache for Redis'
 	}
 ] as const;
+
+/** Which steps use a database: `sql.*` or `redis.command`. */
+export type DatabaseFamily = 'sql' | 'redis';
+
+export function familyOf(engine: string): DatabaseFamily {
+	return engine === 'redis' ? 'redis' : 'sql';
+}
 
 export type DatabaseEngine = (typeof DATABASE_ENGINES)[number]['value'];
 

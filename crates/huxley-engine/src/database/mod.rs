@@ -15,6 +15,7 @@
 //!   [`Pool`].
 //! - **Logs** never carry credentials, parameters or rows.
 
+pub(crate) mod redis;
 pub(crate) mod sql;
 
 use std::collections::HashMap;
@@ -192,6 +193,7 @@ impl<T> Pool<T> {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Pools {
     pub(crate) sql: Pool<sql::SqlConn>,
+    pub(crate) redis: Pool<redis::RedisConn>,
 }
 
 /// The addresses a connection to the target may use, under the egress
@@ -403,6 +405,7 @@ impl Engine {
         let started = Instant::now();
         let result = match family {
             DatabaseFamily::Sql => sql::ping(self, &target).await,
+            DatabaseFamily::Redis => Box::pin(redis::ping(self, &target)).await,
         };
         Ok(result.map(|server| {
             json!({

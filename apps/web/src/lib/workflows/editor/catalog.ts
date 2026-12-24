@@ -78,6 +78,83 @@ const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map
  */
 const EACH_PAGE = { path: 'each_page', label: 'Each page', optional: true, loop: 'Next page' };
 
+/** The Redis commands `redis.command` runs (`huxley_hwf::REDIS_COMMANDS`). */
+export const REDIS_COMMANDS = [
+	'APPEND',
+	'DECR',
+	'DECRBY',
+	'DEL',
+	'EXISTS',
+	'EXPIRE',
+	'EXPIREAT',
+	'GET',
+	'GETDEL',
+	'GETEX',
+	'GETRANGE',
+	'HDEL',
+	'HEXISTS',
+	'HGET',
+	'HGETALL',
+	'HINCRBY',
+	'HINCRBYFLOAT',
+	'HKEYS',
+	'HLEN',
+	'HMGET',
+	'HSCAN',
+	'HSET',
+	'HSETNX',
+	'HVALS',
+	'INCR',
+	'INCRBY',
+	'INCRBYFLOAT',
+	'LINDEX',
+	'LLEN',
+	'LPOP',
+	'LPUSH',
+	'LRANGE',
+	'LREM',
+	'LSET',
+	'LTRIM',
+	'MGET',
+	'MSET',
+	'PERSIST',
+	'PEXPIRE',
+	'PING',
+	'PTTL',
+	'PUBLISH',
+	'RENAME',
+	'RPOP',
+	'RPUSH',
+	'SADD',
+	'SCAN',
+	'SCARD',
+	'SET',
+	'SETNX',
+	'SISMEMBER',
+	'SMEMBERS',
+	'SMISMEMBER',
+	'SPOP',
+	'SREM',
+	'SSCAN',
+	'STRLEN',
+	'TTL',
+	'TYPE',
+	'UNLINK',
+	'XADD',
+	'XLEN',
+	'XRANGE',
+	'ZADD',
+	'ZCARD',
+	'ZCOUNT',
+	'ZINCRBY',
+	'ZMSCORE',
+	'ZRANGE',
+	'ZRANK',
+	'ZREM',
+	'ZSCAN',
+	'ZSCORE'
+];
+
 export const STEPS: StepSpec[] = [
 	{
 		type: 'http.request',
@@ -1810,6 +1887,30 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'redis.command',
+		label: 'Redis Command',
+		description:
+			'Get, set, expire or count keys in a Redis or Valkey database added under Integrations.',
+		group: 'Actions',
+		template: { database: '', command: 'GET', args: [] },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'command',
+				label: 'Command',
+				kind: 'select',
+				options: REDIS_COMMANDS.map((c) => ({ value: c, label: c }))
+			},
+			{
+				path: 'args',
+				label: 'Arguments',
+				kind: 'json',
+				hint: 'A list, in order; each may be an expression, e.g. ["ticket:{{ trigger.ticket.id }}", "1", "EX", 3600]'
+			}
+		]
+	},
+	{
 		type: 'approval',
 		label: 'Approval',
 		description: 'Pause until someone approves, rejects or (if allowed) asks for changes.',
@@ -2132,6 +2233,8 @@ export function summary(step: Step): string {
 			return [text(step.database), text(step.sql).replace(/\s+/g, ' ').slice(0, 60)]
 				.filter(Boolean)
 				.join(' · ');
+		case 'redis.command':
+			return [text(step.database), text(step.command)].filter(Boolean).join(' · ');
 		case 'approval':
 			return text(step.title);
 		case 'script':

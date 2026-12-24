@@ -23,13 +23,14 @@
 	let engine = $state('postgres');
 	let chosen = $derived(DATABASE_ENGINES.find((e) => e.value === engine) ?? DATABASE_ENGINES[0]);
 	let tls = $state('verify');
+	let redis = $derived(engine === 'redis');
 	let adding = $state(false);
 </script>
 
 <Dialog
 	bind:open
 	title="Add a Database"
-	description="A SQL server workflows can query with SQL steps. Values are always sent as parameters."
+	description="A server workflows can query with SQL or Redis steps. Values are always sent as parameters."
 >
 	<form
 		method="POST"
@@ -71,13 +72,25 @@
 			<Field label="Port" for="db-port" hint="Default: {chosen.port}">
 				<Input id="db-port" name="port" type="number" min={1} max={65535} />
 			</Field>
-			<Field label="Database" for="db-database" hint="Optional; the server's default otherwise">
+			<Field
+				label="Database"
+				for="db-database"
+				hint={redis
+					? 'Optional; its number, default 0'
+					: "Optional; the server's default otherwise"}
+			>
 				<Input id="db-database" name="database" maxlength={128} />
 			</Field>
 			<Field label="TLS" for="db-tls">
 				<Select id="db-tls" name="tls" options={TLS_MODES} bind:value={tls} />
 			</Field>
-			<Field label="User Name" for="db-username" hint="Optional; or add connections later">
+			<Field
+				label="User Name"
+				for="db-username"
+				hint={redis
+					? 'Optional; default for a password only'
+					: 'Optional; or add connections later'}
+			>
 				<Input id="db-username" name="username" autocomplete="off" />
 			</Field>
 			<Field label="Password" for="db-password" hint="Stored encrypted; never shown again">
@@ -103,8 +116,9 @@
 			<span>
 				<b>Read Only</b>
 				<span class="block text-xs text-fg-muted">
-					SQL Execute steps are refused, and queries run in read-only transactions where the server
-					supports them. A login that can only read is the real guarantee.
+					{redis
+						? 'Only commands that read run (GET, HGETALL, …). A user that can only read is the real guarantee.'
+						: 'SQL Execute steps are refused, and queries run in read-only transactions where the server supports them. A login that can only read is the real guarantee.'}
 				</span>
 			</span>
 		</label>
@@ -113,6 +127,17 @@
 			<code>engine.egress.private_hosts</code>. The login goes in a connection shared with the
 			organizations below; add one per client on the database's page.
 		</p>
+		{#if redis}
+			<label class="flex items-start gap-2 text-sm">
+				<input type="checkbox" name="noPassword" class="mt-1" />
+				<span>
+					<b>No Password</b>
+					<span class="block text-xs text-fg-muted">
+						The server needs no sign-in: add a connection without credentials.
+					</span>
+				</span>
+			</label>
+		{/if}
 		{#if message}<p class="text-sm text-danger" role="alert">{message}</p>{/if}
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>

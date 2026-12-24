@@ -25,14 +25,17 @@
 	let databaseKey = $derived(text(step.database));
 	let connectionKey = $derived(text(step.connection));
 	let id = $derived(`db-${text(step.id) || 'step'}`);
+	let family = $derived(step.type === 'redis.command' ? 'redis' : 'sql');
 
 	let databases: DatabaseOption[] = $state([]);
 	let loadedFor = $state('');
 	$effect(() => {
 		const orgId = editor.orgId;
-		if (!orgId || loadedFor === orgId) return;
-		loadedFor = orgId;
-		void fetch(`${resolve('/(app)/integrations/databases')}?${new URLSearchParams({ orgId })}`)
+		if (!orgId || loadedFor === `${orgId}/${family}`) return;
+		loadedFor = `${orgId}/${family}`;
+		void fetch(
+			`${resolve('/(app)/integrations/databases')}?${new URLSearchParams({ orgId, family })}`
+		)
 			.then((r) => (r.ok ? r.json() : []))
 			.then((list: DatabaseOption[]) => (databases = list));
 	});
@@ -63,7 +66,11 @@
 			<option value={databaseKey}>{databaseKey} (not found)</option>
 		{/if}
 	</select>
-	{#if chosen}
+	{#if chosen && family === 'redis'}
+		<p class="text-xs text-fg-muted">
+			{chosen.profile.readOnly ? 'Read only: only commands that read run.' : ''}
+		</p>
+	{:else if chosen}
 		<p class="text-xs text-fg-muted">
 			{chosen.profile.readOnly ? 'Read only. ' : ''}Placeholders: {placeholders(
 				chosen.profile.engine

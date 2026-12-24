@@ -439,6 +439,27 @@ fn sql_text(c: &mut Checker, path: &str, sql: &str, params: usize) {
     }
 }
 
+/// Most arguments a Redis command can take.
+pub const MAX_REDIS_ARGS: usize = 1000;
+
+/// A `redis.command` step: an allowlisted command, its arguments as values.
+fn redis_command(c: &mut Checker, path: &str, s: &crate::RedisCommandStep) {
+    database_step(c, path, &s.database, s.connection.as_deref());
+    if crate::redis_command(&s.command).is_none() {
+        c.error(
+            format!("{path}.command"),
+            "one of the Redis commands Huxley runs (GET, SET, DEL, EXPIRE, INCR, HGET, HSET, \
+             LPUSH, …; not an expression)",
+        );
+    }
+    if s.args.len() > MAX_REDIS_ARGS {
+        c.error(
+            format!("{path}.args"),
+            format!("at most {MAX_REDIS_ARGS} arguments"),
+        );
+    }
+}
+
 /// Longest MCP tool name accepted.
 pub const MAX_TOOL_NAME: usize = 128;
 
@@ -727,6 +748,7 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
             s.params.len(),
             None,
         ),
+        Step::RedisCommand(s) => redis_command(c, path, s),
         Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),

@@ -11,11 +11,13 @@ pub mod duration;
 pub mod item;
 pub mod model;
 pub mod pagination;
+pub mod redis;
 mod validate;
 pub mod yaml;
 
 pub use model::*;
 pub use pagination::{PageStyle, Pagination};
+pub use redis::{REDIS_COMMANDS, RedisAccess, RedisCommand, RedisReply, redis_command};
 pub use validate::{
     API_VERSION, Diagnostic, MAX_EACH_PAGE, MAX_PAGES, MAX_SQL_ROWS, is_valid_key,
     is_valid_step_id, validate,

@@ -3159,6 +3159,7 @@ dependencies = [
  "opentelemetry",
  "reqwest 0.13.5",
  "rust_decimal",
+ "rustls",
  "secrecy",
  "serde",
  "serde-saphyr",
@@ -3170,11 +3171,13 @@ dependencies = [
  "tiberius",
  "time",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tracing",
  "url",
  "utoipa",
  "uuid",
+ "webpki-roots",
  "zeroize",
 ]
 

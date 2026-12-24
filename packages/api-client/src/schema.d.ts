@@ -22899,12 +22899,12 @@ export interface components {
 		 * @description Which database server it is.
 		 * @enum {string}
 		 */
-		DatabaseEngine: 'postgres' | 'mysql' | 'mssql';
+		DatabaseEngine: 'postgres' | 'mysql' | 'mssql' | 'redis';
 		/**
 		 * @description Which kind of database steps use.
 		 * @enum {string}
 		 */
-		DatabaseFamilyName: 'sql';
+		DatabaseFamilyName: 'sql' | 'redis';
 		DatabaseFirstConnection: {
 			key?: string | null;
 			name?: string | null;

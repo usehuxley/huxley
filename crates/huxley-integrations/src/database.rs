@@ -62,16 +62,19 @@ pub enum Engine {
     Mysql,
     /// Microsoft SQL Server and Azure SQL.
     Mssql,
+    /// Redis and Valkey (and `ElastiCache`, `MemoryDB`, Azure Cache for Redis).
+    Redis,
 }
 
 impl Engine {
-    pub const ALL: [Self; 3] = [Self::Postgres, Self::Mysql, Self::Mssql];
+    pub const ALL: [Self; 4] = [Self::Postgres, Self::Mysql, Self::Mssql, Self::Redis];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Postgres => "PostgreSQL",
             Self::Mysql => "MySQL / MariaDB",
             Self::Mssql => "SQL Server",
+            Self::Redis => "Redis / Valkey",
         }
     }
 
@@ -80,12 +83,14 @@ impl Engine {
             Self::Postgres => "postgres",
             Self::Mysql => "mysql",
             Self::Mssql => "mssql",
+            Self::Redis => "redis",
         }
     }
 
     pub const fn family(self) -> DatabaseFamily {
         match self {
             Self::Postgres | Self::Mysql | Self::Mssql => DatabaseFamily::Sql,
+            Self::Redis => DatabaseFamily::Redis,
         }
     }
 
@@ -94,6 +99,7 @@ impl Engine {
             Self::Postgres => 5432,
             Self::Mysql => 3306,
             Self::Mssql => 1433,
+            Self::Redis => 6379,
         }
     }
 
@@ -104,6 +110,8 @@ impl Engine {
             Self::Postgres => &["postgres", "postgresql"],
             Self::Mysql => &["mysql", "mariadb"],
             Self::Mssql => &["mssql", "sqlserver"],
+            // `rediss://` always uses TLS.
+            Self::Redis => &["redis", "rediss"],
         }
     }
 
@@ -113,12 +121,14 @@ impl Engine {
             Self::Postgres => format!("${n}"),
             Self::Mysql => "?".into(),
             Self::Mssql => format!("@P{n}"),
+            Self::Redis => format!("argument {n}"),
         }
     }
 
     fn security_scheme(self) -> Json {
         let description = match self {
             Self::Mssql => "SQL login and password",
+            Self::Redis => "User name (default, for a password only) and password",
             _ => "Database user name and password",
         };
         json!({ "type": "http", "scheme": "basic", "description": description })
@@ -229,6 +239,9 @@ pub fn parse_url(engine: Engine, url: &str) -> Result<Target, String> {
         let decoded = percent_decode(&database);
         if decoded.contains('/') {
             return Err("the URL's path is one database name".into());
+        }
+        if engine == Engine::Redis && decoded.parse::<u16>().is_err() {
+            return Err("a Redis URL's path is the database number, e.g. /0".into());
         }
         Some(decoded)
     };
@@ -737,6 +750,16 @@ mod tests {
 
     fn imported(doc: &Json) -> Result<Imported, ImportError> {
         crate::import_value(doc.clone())
+    }
+
+    #[test]
+    fn redis_urls_name_a_database_number() {
+        let t = parse_url(Engine::Redis, "rediss://cache.example.com/2").unwrap();
+        assert_eq!((t.host.as_str(), t.port), ("cache.example.com", 6379));
+        assert_eq!(t.database.as_deref(), Some("2"));
+        assert!(parse_url(Engine::Redis, "redis://cache.example.com/sessions").is_err());
+        assert!(parse_url(Engine::Redis, "postgres://cache.example.com").is_err());
+        assert_eq!(Engine::Redis.family(), DatabaseFamily::Redis);
     }
 
     #[test]

@@ -255,6 +255,10 @@ impl Engine {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },
+            Step::RedisCommand(_) => match Box::pin(self.redis_step(run_id, org_id, input)).await {
+                Ok(result) => result.into(),
+                Err(e) => Executed::Failed(error("internal", e.to_string())),
+            },
             Step::McpCall(_) => match self.call_mcp(run_id, org_id, input).await {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),

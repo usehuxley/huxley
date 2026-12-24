@@ -513,3 +513,19 @@ fn sql_steps_take_fixed_sql_and_parameters() {
     );
     assert!(parse_yaml(&extra).is_err());
 }
+
+#[test]
+fn redis_steps_take_an_allowlisted_command() {
+    let ok = with_steps(
+        "    - { id: a, type: redis.command, database: cache, command: SET, args: [\"t:{{ trigger.id }}\", 1, EX, 60] }\n    - { id: b, type: redis.command, database: cache, connection: acme, command: hgetall, args: [h] }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    assert_eq!(workflow.spec.steps[0].type_name(), "redis.command");
+    let bad = with_steps(
+        "    - { id: a, type: redis.command, database: \"{{ x }}\", command: FLUSHALL }\n    - { id: b, type: redis.command, database: cache, command: \"{{ trigger.command }}\" }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in ["steps[0].database", "steps[0].command", "steps[1].command"] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}

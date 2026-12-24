@@ -562,6 +562,13 @@ impl<'a> Walker<'a> {
                 });
                 self.external(step, &value, frame)
             }
+            Step::RedisCommand(s) => {
+                let value = json!({
+                    "database": s.database, "connection": s.connection, "command": s.command,
+                    "args": s.args, "timeout": s.timeout,
+                });
+                self.external(step, &value, frame)
+            }
             Step::If(s) => self.if_step(step, s, frame),
             Step::Switch(s) => self.switch_step(step, s, frame),
             Step::Foreach(s) => self.foreach_step(step, s, frame),

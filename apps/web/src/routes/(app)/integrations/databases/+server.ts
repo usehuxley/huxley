@@ -1,12 +1,13 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
 
-/** The databases `orgId` can query, with their connections (for the SQL
- * steps' pickers, ADR-143). */
+/** The databases `orgId` can query (of `family`: `sql`, the default, or
+ * `redis`), with their connections (for the steps' pickers, ADR-143). */
 export const GET: RequestHandler = async (event) => {
 	const query = event.url.searchParams;
+	const family = query.get('family') === 'redis' ? 'redis' : 'sql';
 	const { data } = await api(event).GET('/api/v1/integrations/databases', {
-		params: { query: { orgId: query.get('orgId') ?? '', family: 'sql' } }
+		params: { query: { orgId: query.get('orgId') ?? '', family } }
 	});
 	return json(data ?? []);
 };

@@ -117,10 +117,13 @@ pub async fn create(
         authed
             .require_at(&state, permissions::CONNECTION_MANAGE, body.org_id)
             .await?;
-        if username.is_none() {
+        // Redis may have no password, or a password without a user name
+        // (the `default` user).
+        let redis = body.document.engine == db::Engine::Redis;
+        if username.is_none() && !redis {
             return Err(ApiError::validation().with_field_error("username", "required"));
         }
-        if password.is_none() {
+        if password.is_none() && (!redis || username.is_some()) {
             return Err(ApiError::validation().with_field_error("password", "required"));
         }
     }
@@ -180,8 +183,18 @@ pub async fn create(
     )
     .await
     .map_err(crate::integration_routes::map_store)?;
-    let connection = if let (Some(username), Some(password)) = (username, password) {
+    let connection = if wants_connection {
         let first = body.connection.as_ref();
+        let (auth_scheme, settings, secrets) = match password {
+            Some(password) => (
+                Some(db::SCHEME_KEY.to_owned()),
+                [("username".to_owned(), json!(username.unwrap_or("default")))]
+                    .into_iter()
+                    .collect(),
+                BTreeMap::from([("password".to_owned(), password.to_owned())]),
+            ),
+            None => (None, serde_json::Map::new(), BTreeMap::new()),
+        };
         let name = first
             .and_then(|c| trimmed(c.name.as_deref()))
             .map_or_else(|| integration.summary.name.clone(), str::to_owned);
@@ -190,11 +203,9 @@ pub async fn create(
             key: first
                 .and_then(|c| trimmed(c.key.as_deref()))
                 .map(str::to_owned),
-            auth_scheme: Some(db::SCHEME_KEY.to_owned()),
-            settings: [("username".to_owned(), json!(username))]
-                .into_iter()
-                .collect(),
-            secrets: BTreeMap::from([("password".to_owned(), password.to_owned())]),
+            auth_scheme,
+            settings,
+            secrets,
             shared: first.and_then(|c| c.shared).unwrap_or(true),
             ..ConnectionInput::default()
         };
@@ -230,12 +241,15 @@ pub async fn create(
 pub enum Family {
     /// PostgreSQL, MySQL/MariaDB, SQL Server: `sql.*` steps.
     Sql,
+    /// Redis and Valkey: `redis.command`.
+    Redis,
 }
 
 impl From<Family> for DatabaseFamily {
     fn from(f: Family) -> Self {
         match f {
             Family::Sql => Self::Sql,
+            Family::Redis => Self::Redis,
         }
     }
 }

@@ -144,7 +144,9 @@ export const actions: Actions = {
 				tlsCa: tls === 'verify' ? optional('tlsCa') : null,
 				readOnly: form.get('readOnly') === 'on',
 				username,
-				password
+				password,
+				// A Redis server without a password still gets a connection.
+				connection: engine === 'redis' && form.get('noPassword') === 'on' ? {} : null
 			}
 		});
 		if (!data) {

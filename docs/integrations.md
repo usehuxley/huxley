@@ -113,7 +113,7 @@ When the tool reports an error, the step fails like any other: tick **Continue i
 
 ## Add a database
 
-Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL. A database is an integration too, with connections holding its logins.
+Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL; and Redis and Valkey caches, including Amazon ElastiCache and MemoryDB and Azure Cache for Redis. A database is an integration too, with connections holding its logins.
 
 1. Click **Add Integration**, then **Add** under **Add a Database**.
 2. Pick the **Engine** and type the **Host**, and the **Port** and **Database** if they aren't the defaults.
@@ -121,8 +121,8 @@ Workflows can read from and write to your own databases: PostgreSQL, MySQL, Mari
    - **Verify** (the default) encrypts the connection and checks the server's certificate and name. For a server whose certificate isn't from a public authority, such as Amazon RDS, paste its CA certificate (the RDS bundle, for example) under **CA Certificate**.
    - **Require** encrypts the connection without checking the certificate.
    - **Disable** doesn't encrypt it. Only use this on a private network.
-4. Leave **Read Only** ticked unless workflows need to change data. A read-only database refuses **SQL Execute** steps, and runs queries in read-only transactions where the server supports it.
-5. Type the **User Name** and **Password** of a database login, then click **Add Database**.
+4. Leave **Read Only** ticked unless workflows need to change data. A read-only database refuses **SQL Execute** steps and Redis commands that write, and runs queries in read-only transactions where the server supports it.
+5. Type the **User Name** and **Password** of a database login, then click **Add Database**. For Redis, the **Database** is its number (0 if you leave it empty); leave the user name empty when the server only has a password, or tick **No Password** when it has none.
 
 The login goes in a connection shared with the organizations below. To give a client its own login (or its own server), add a connection on the database's page: it can override the URL, such as `postgres://db.client.example:5432/erp`, and the TLS settings. Give the login only the rights workflows need: a login that can only read is the real guarantee that nothing changes.
 
@@ -146,6 +146,18 @@ Huxley connects from its own server, under the same outbound rules as HTTP steps
 
    Huxley sends parameters separately from the SQL, so a value can never change what the statement does. That's why `{{ }}` isn't allowed in the SQL itself.
 4. Use the result in later steps: `{{ steps.find_customer.output.rows[0].name }}`, or `output.row_count`. An SQL Execute step gives `output.rows_affected`.
+
+For Redis, add a **Redis Command** step, pick the **Database** and the **Command** (such as `GET`, `SET`, `HGETALL`, `INCR` or `EXPIRE`), and give its **Arguments** as a list. Each argument is sent to Redis as one value, so an expression can't add another command:
+
+```yaml
+- id: seen
+  type: redis.command
+  database: cache
+  command: SET
+  args: ["ticket:{{ trigger.ticket.id }}", "1", "NX", "EX", 3600]
+```
+
+The reply is `{{ steps.seen.output.result }}`: here `OK`, or nothing (`null`) when the key was already set.
 
 ## Add an AI provider
 
@@ -401,6 +413,15 @@ A database's versions have the source format `database`, a `database` profile an
 - **Failures:** a step fails with `kind: database` (and the server's `code`, such as PostgreSQL's SQLSTATE or the MySQL or SQL Server error number) for an error in the SQL or the data, `read_only` for a write against a read-only database, `auth` for a rejected login, `connection` when the server can't be reached or TLS fails, `egress` when the address isn't allowed, and `timeout` when the statement took too long. Messages never include the password, the parameters or the rows.
 - **TLS:** Huxley uses its own TLS (rustls) with the public web roots, plus the CA you give. MySQL 8 logins using `caching_sha2_password` need TLS. SQL Server signs in with SQL logins; Microsoft Entra ID and Windows authentication aren't supported yet.
 
+### Running Redis commands
+
+`redis.command` runs one command from an allowlist of everyday reads and writes on strings, keys, hashes, lists, sets, sorted sets and streams, plus `PUBLISH` and `PING` (the full list is in ADR-143 and the editor's **Command** menu). Commands that administer the server, block, run scripts, walk every key or change the connection (`KEYS`, `FLUSHALL`, `CONFIG`, `EVAL`, `MULTI`, `SELECT`, `SUBSCRIBE`, `BLPOP`, …) can't run; use `SCAN` (with `COUNT` at most 1000) instead of `KEYS`. A read-only database only runs the commands that read.
+
+- **Connecting:** Huxley's own client opens the socket to an address the egress policy allows, signs in with `HELLO 3` (`AUTH` and RESP2 on servers before Redis 6), names itself `Huxley`, and selects the URL's database number. The URL is `redis://host:6379/0`, or `rediss://` to always use TLS. The connection's user name and password are an ACL login; for a server with only a password, use the user name `default` (or leave it empty). TLS works as for SQL databases (rustls, the public roots or your CA).
+- **Arguments** are sent as one array of bulk strings: text as it is, numbers and booleans as text (`true` is `1`), objects and lists as JSON. `null` fails the step.
+- **Replies** become JSON: text as strings (or `{"base64": "…"}` when it isn't UTF-8), integers and doubles as numbers, nil as `null`, lists as lists, and maps and `HGETALL` as objects. A reply larger than the instance's response size limit fails the step with `kind: too_large`.
+- **Failures:** an error reply fails the step with `kind: database` and its `code` (such as `WRONGTYPE`), a rejected password with `kind: auth`, and otherwise as for SQL. Pools work as for SQL databases. Redis Cluster and Sentinel aren't supported yet: use a single endpoint (such as ElastiCache's primary endpoint with cluster mode off).
+
 ### Paging styles
 
 Set in an action's **Pagination** (the overlay's `pagination`). Paths are dot-separated paths in the response body; `items` is where each page's list is (the body itself if left out).
@@ -449,8 +470,8 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `POST /api/v1/integrations/mcp/discover` | How an MCP server signs in (`{ "orgId", "url" }`): authorization, token and registration URLs and scopes, from its metadata (needs `integration:manage`) |
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
-| `POST /api/v1/integrations/databases` | Add a database (`{ "orgId", "engine", "host", "port"?, "database"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
-| `GET /api/v1/integrations/databases?orgId=&family=sql` | The databases an organization's workflows can query, with the connections they'd use |
+| `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql` or `redis`; `{ "orgId", "engine", "host", "port"?, "database"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
+| `GET /api/v1/integrations/databases?orgId=&family=` | The databases an organization's workflows can use (`family`: `sql` or `redis`), with the connections they'd use |
 | `POST /api/v1/integrations/databases/test` | Sign in to a database through a connection (`{ "orgId", "database", "connection"? }`) and report the server's version, or the failure's `kind` and message (needs `workflow:write` or `connection:manage`) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |
 | `PUT /api/v1/integrations/{id}/current` | Make an earlier version current (`{ "version" }`) |

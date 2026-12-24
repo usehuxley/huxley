@@ -2368,6 +2368,91 @@
         },
         {
           "additionalProperties": false,
+          "description": "Run one allowlisted command on a Redis or Valkey database (an\nintegration of kind database) and get its reply (ADR-143).",
+          "properties": {
+            "args": {
+              "description": "The command's arguments, in order (may be expressions), each sent\nas one bulk string.",
+              "items": true,
+              "type": "array"
+            },
+            "command": {
+              "description": "The command, fixed (not an expression), from the allowlist:\n`GET`, `SET`, `DEL`, `EXPIRE`, `INCR`, `HGET`, `HSET`, `LPUSH`, …",
+              "type": "string"
+            },
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `cache`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "redis.command",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "command"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Run `then` or `else` depending on a condition.",
           "properties": {
             "condition": {

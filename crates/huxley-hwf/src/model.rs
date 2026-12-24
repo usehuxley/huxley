@@ -481,6 +481,10 @@ pub enum Step {
     /// `DELETE`, DDL) and get the number of rows it affected (ADR-143).
     #[serde(rename = "sql.execute")]
     SqlExecute(SqlExecuteStep),
+    /// Run one allowlisted command on a Redis or Valkey database (an
+    /// integration of kind database) and get its reply (ADR-143).
+    #[serde(rename = "redis.command")]
+    RedisCommand(RedisCommandStep),
     /// Run `then` or `else` depending on a condition.
     #[serde(rename = "if")]
     If(IfStep),
@@ -977,6 +981,22 @@ step!(SqlExecuteStep {
     pub params: Vec<Value>,
 });
 
+step!(RedisCommandStep {
+    /// The database's integration key, e.g. `cache`.
+    pub database: String,
+    /// A connection key. Default: the nearest connection to the database
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The command, fixed (not an expression), from the allowlist:
+    /// `GET`, `SET`, `DEL`, `EXPIRE`, `INCR`, `HGET`, `HSET`, `LPUSH`, …
+    pub command: String,
+    /// The command's arguments, in order (may be expressions), each sent
+    /// as one bulk string.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<Value>,
+});
+
 step!(WaitForCallbackStep {
     /// How long the URL works, e.g. `2h` (default `24h`). After that the
     /// step fails with `kind: timeout`.
@@ -1459,6 +1479,8 @@ const fn is_true(value: &bool) -> bool {
 pub enum DatabaseFamily {
     /// PostgreSQL, MySQL and MariaDB, SQL Server: `sql.*` steps.
     Sql,
+    /// Redis and Valkey: `redis.command`.
+    Redis,
 }
 
 impl DatabaseFamily {
@@ -1466,6 +1488,7 @@ impl DatabaseFamily {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Sql => "SQL database",
+            Self::Redis => "Redis database",
         }
     }
 }
@@ -1496,6 +1519,11 @@ impl Step {
             )),
             Self::SqlExecute(s) => Some((
                 DatabaseFamily::Sql,
+                s.database.as_str(),
+                s.connection.as_deref(),
+            )),
+            Self::RedisCommand(s) => Some((
+                DatabaseFamily::Redis,
                 s.database.as_str(),
                 s.connection.as_deref(),
             )),
@@ -1530,6 +1558,7 @@ impl Step {
             McpCall,
             SqlQuery,
             SqlExecute,
+            RedisCommand,
             If,
             Switch,
             Foreach,
@@ -1635,6 +1664,7 @@ impl Step {
             Self::McpCall(_) => "mcp.call",
             Self::SqlQuery(_) => "sql.query",
             Self::SqlExecute(_) => "sql.execute",
+            Self::RedisCommand(_) => "redis.command",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
             Self::Foreach(_) => "foreach",

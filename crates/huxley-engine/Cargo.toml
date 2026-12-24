@@ -67,6 +67,9 @@ futures-util.workspace = true
 time.workspace = true
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["compat"] }
+tokio-rustls.workspace = true
+rustls.workspace = true
+webpki-roots.workspace = true
 tracing.workspace = true
 url.workspace = true
 utoipa.workspace = true

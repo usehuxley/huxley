@@ -1,4 +1,5 @@
 import {
+	Layers,
 	ListChecks,
 	FilePenLine,
 	Boxes,
@@ -63,6 +64,7 @@ const ICONS: Record<string, typeof Globe> = {
 	'mcp.call': Cable,
 	'sql.query': DatabaseSearch,
 	'sql.execute': DatabaseBackup,
+	'redis.command': Layers,
 	'core.email': Mail,
 	'core.notify': Bell,
 	'core.announce': Megaphone,

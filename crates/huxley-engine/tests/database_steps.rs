@@ -1,7 +1,12 @@
-//! `sql.query` and `sql.execute` steps (ADR-143) against real databases:
-//! PostgreSQL (the test server itself, always), and MySQL/MariaDB and SQL
-//! Server when `HUXLEY_TEST_MYSQL_URL` / `HUXLEY_TEST_MSSQL_URL` point at
-//! one (`mysql://user:pass@host:port/db`, `mssql://user:pass@host:port/db`).
+//! Database steps (ADR-143) against real databases: `sql.query` and
+//! `sql.execute` on PostgreSQL (the test server itself, always), and on
+//! MySQL/MariaDB and SQL Server when `HUXLEY_TEST_MYSQL_URL` /
+//! `HUXLEY_TEST_MSSQL_URL` point at one (`mysql://user:pass@host:port/db`,
+//! `mssql://user:pass@host:port/db`); `redis.command` when
+//! `HUXLEY_TEST_REDIS_URL` points at a Redis or Valkey server
+//! (`redis://user:pass@host:port`), over TLS too when
+//! `HUXLEY_TEST_REDIS_TLS_URL` (`rediss://…`, its host name in the
+//! certificate) and `HUXLEY_TEST_REDIS_CA` (the CA's PEM file) are set.
 
 use std::time::{Duration, Instant};
 
@@ -110,16 +115,26 @@ impl Harness {
             .await
             .unwrap();
         for name in ["main", "other"] {
-            let input = ConnectionInput {
-                name: name.into(),
-                key: Some(format!("{key}-{name}")),
-                auth_scheme: Some("login".into()),
-                settings: [("username".to_owned(), json!(login.username))]
-                    .into_iter()
-                    .collect(),
-                secrets: [("password".to_owned(), login.password.clone())].into(),
-                shared: true,
-                ..ConnectionInput::default()
+            // A server without a password (Redis): a connection without one.
+            let input = if login.password.is_empty() {
+                ConnectionInput {
+                    name: name.into(),
+                    key: Some(format!("{key}-{name}")),
+                    shared: true,
+                    ..ConnectionInput::default()
+                }
+            } else {
+                ConnectionInput {
+                    name: name.into(),
+                    key: Some(format!("{key}-{name}")),
+                    auth_scheme: Some("login".into()),
+                    settings: [("username".to_owned(), json!(login.username))]
+                        .into_iter()
+                        .collect(),
+                    secrets: [("password".to_owned(), login.password.clone())].into(),
+                    shared: true,
+                    ..ConnectionInput::default()
+                }
             };
             connections::create(
                 &mut tx,
@@ -655,4 +670,250 @@ fn add_database_documents_import() {
     assert!(huxley_integrations::database::is_database(
         &imported.definition
     ));
+}
+
+/// A Redis database document.
+fn redis_doc(url: &str, extra: &Json) -> Json {
+    let mut db = json!({ "engine": "redis", "url": url, "tls": "disable" });
+    for (k, v) in extra.as_object().unwrap() {
+        db[k] = v.clone();
+    }
+    json!({ "database": db })
+}
+
+/// A Redis login from a URL: `default` when it names no user.
+fn redis_login(raw: &str, scheme: &str) -> Login {
+    let mut l = login(raw, scheme);
+    if l.username.is_empty() {
+        l.username = "default".into();
+    }
+    l
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn redis_commands_send_arguments_as_values() {
+    let Ok(raw) = std::env::var("HUXLEY_TEST_REDIS_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_REDIS_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("redis_steps", local()).await else {
+        return;
+    };
+    let l = redis_login(&raw, "redis");
+    let prefix = unique("hx").replace(' ', "_");
+    h.add_database("cache", &redis_doc(&l.url, &json!({})), &l)
+        .await;
+    h.add_database(
+        "cache-ro",
+        &redis_doc(&l.url, &json!({ "read_only": true })),
+        &l,
+    )
+    .await;
+
+    // An argument holding a newline and another command stays one value.
+    let hostile = r"v\r\nFLUSHALL\r\n";
+    let out = h
+        .output(
+            h.client,
+            &format!(
+                "{{ id: s, type: redis.command, database: cache, command: set, \
+                 args: [\"{prefix}:k\", \"{hostile}\", EX, 60] }}"
+            ),
+        )
+        .await;
+    assert_eq!(out, json!({ "result": "OK" }));
+    let out = h
+        .output(
+            h.client,
+            &format!("{{ id: s, type: redis.command, database: cache, command: GET, args: [\"{prefix}:k\"] }}"),
+        )
+        .await;
+    assert_eq!(out["result"], json!("v\r\nFLUSHALL\r\n"));
+    let out = h
+        .output(
+            h.client,
+            &format!("{{ id: s, type: redis.command, database: cache, command: TTL, args: [\"{prefix}:k\"] }}"),
+        )
+        .await;
+    assert!(
+        out["result"]
+            .as_i64()
+            .is_some_and(|t| (1..=60).contains(&t)),
+        "{out}"
+    );
+
+    // Numbers, hashes as objects, lists, nil.
+    for (command, args, expected) in [
+        ("INCRBY", json!([format!("{prefix}:n"), 5]), json!(5)),
+        ("INCR", json!([format!("{prefix}:n")]), json!(6)),
+        (
+            "HSET",
+            json!([format!("{prefix}:h"), "a", "1", "b", "{{ trigger.name }}"]),
+            json!(2),
+        ),
+        (
+            "HGETALL",
+            json!([format!("{prefix}:h")]),
+            json!({ "a": "1", "b": "beta" }),
+        ),
+        ("RPUSH", json!([format!("{prefix}:l"), "x", "y"]), json!(2)),
+        (
+            "LRANGE",
+            json!([format!("{prefix}:l"), 0, -1]),
+            json!(["x", "y"]),
+        ),
+        ("GET", json!([format!("{prefix}:missing")]), Json::Null),
+        (
+            "DEL",
+            json!([
+                format!("{prefix}:k"),
+                format!("{prefix}:n"),
+                format!("{prefix}:h"),
+                format!("{prefix}:l")
+            ]),
+            json!(4),
+        ),
+    ] {
+        let step = json!({ "id": "s", "type": "redis.command", "database": "cache",
+                           "command": command, "args": args });
+        let out = h.output(h.client, &step.to_string()).await;
+        assert_eq!(out["result"], expected, "{command}");
+    }
+
+    // Error replies keep their code.
+    h.output(
+        h.client,
+        &format!("{{ id: s, type: redis.command, database: cache, command: SET, args: [\"{prefix}:s\", x] }}"),
+    )
+    .await;
+    let failure = h
+        .failure(
+            h.client,
+            &format!("{{ id: s, type: redis.command, database: cache, command: LPUSH, args: [\"{prefix}:s\", y] }}"),
+        )
+        .await;
+    assert_eq!(failure["kind"], "database", "{failure}");
+    assert_eq!(failure["code"], "WRONGTYPE", "{failure}");
+
+    // Read-only databases only read.
+    let failure = h
+        .failure(
+            h.client,
+            &format!("{{ id: s, type: redis.command, database: cache-ro, command: DEL, args: [\"{prefix}:s\"] }}"),
+        )
+        .await;
+    assert_eq!(failure["kind"], "read_only", "{failure}");
+    let out = h
+        .output(
+            h.client,
+            &format!("{{ id: s, type: redis.command, database: cache-ro, command: GET, args: [\"{prefix}:s\"] }}"),
+        )
+        .await;
+    assert_eq!(out["result"], "x");
+
+    // A big SCAN COUNT is refused before connecting.
+    let failure = h
+        .failure(
+            h.client,
+            "{ id: s, type: redis.command, database: cache, command: SCAN, args: [0, COUNT, 100000] }",
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+
+    // A SQL step can't use it, nor a Redis step a SQL database.
+    let failure = h
+        .failure(
+            h.client,
+            "{ id: s, type: sql.query, database: cache, sql: SELECT 1 }",
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+
+    // A wrong password is an auth failure, without the password (on a
+    // server that has one: without, Redis takes any).
+    if !l.password.is_empty() {
+        wrong_password(&h, &raw, &l).await;
+    }
+
+    let tested = h
+        .engine
+        .test_database(h.client, "cache", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        tested["server"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("Redis") || s.starts_with("Valkey")),
+        "{tested}"
+    );
+}
+
+async fn wrong_password(h: &Harness, raw: &str, l: &Login) {
+    let bad = Login {
+        password: "not-the-password-sc305".into(),
+        ..redis_login(raw, "redis")
+    };
+    h.add_database("cache-bad", &redis_doc(&l.url, &json!({})), &bad)
+        .await;
+    let failure = h
+        .failure(
+            h.client,
+            "{ id: s, type: redis.command, database: cache-bad, command: PING }",
+        )
+        .await;
+    assert_eq!(failure["kind"], "auth", "{failure}");
+    assert!(!failure.to_string().contains("not-the-password-sc305"));
+}
+
+#[tokio::test]
+async fn redis_over_tls_checks_the_certificate() {
+    let (Ok(raw), Ok(ca_file)) = (
+        std::env::var("HUXLEY_TEST_REDIS_TLS_URL"),
+        std::env::var("HUXLEY_TEST_REDIS_CA"),
+    ) else {
+        eprintln!("skipping: HUXLEY_TEST_REDIS_TLS_URL or HUXLEY_TEST_REDIS_CA is not set");
+        return;
+    };
+    let Some(h) = harness_with("redis_tls", local()).await else {
+        return;
+    };
+    let ca = std::fs::read_to_string(ca_file).unwrap();
+    let l = redis_login(&raw, "rediss");
+    let ping =
+        |key: &str| format!("{{ id: s, type: redis.command, database: {key}, command: PING }}");
+    // With its CA: verified.
+    h.add_database(
+        "tls-ca",
+        &redis_doc(&l.url, &json!({ "tls": { "mode": "verify", "ca": ca } })),
+        &l,
+    )
+    .await;
+    assert_eq!(h.output(h.client, &ping("tls-ca")).await["result"], "PONG");
+    // Without it: the public roots don't know it.
+    h.add_database(
+        "tls-public",
+        &redis_doc(&l.url, &json!({ "tls": "verify" })),
+        &l,
+    )
+    .await;
+    let failure = h.failure(h.client, &ping("tls-public")).await;
+    assert_eq!(failure["kind"], "connection", "{failure}");
+    // Require: encrypted, not checked.
+    h.add_database(
+        "tls-require",
+        &redis_doc(&l.url, &json!({ "tls": "require" })),
+        &l,
+    )
+    .await;
+    assert_eq!(
+        h.output(h.client, &ping("tls-require")).await["result"],
+        "PONG"
+    );
+    // rediss:// with TLS off still uses TLS (and so fails to verify here).
+    h.add_database("tls-off", &redis_doc(&l.url, &json!({})), &l)
+        .await;
+    let failure = h.failure(h.client, &ping("tls-off")).await;
+    assert_eq!(failure["kind"], "connection", "{failure}");
 }

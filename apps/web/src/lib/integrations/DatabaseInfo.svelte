@@ -35,9 +35,11 @@
 
 <Card
 	title="Database"
-	description="Workflows query it with SQL Query and SQL Execute steps; values go in params, with {placeholders(
-		profile.engine
-	)} in the SQL."
+	description={profile.engine === 'redis'
+		? 'Workflows use it with Redis Command steps; values go in the arguments.'
+		: `Workflows query it with SQL Query and SQL Execute steps; values go in params, with ${placeholders(
+				profile.engine
+			)} in the SQL.`}
 >
 	<dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-sm">
 		<dt class="text-fg-muted">Engine</dt>
@@ -56,7 +58,9 @@
 		</dd>
 		<dt class="text-fg-muted">Limits</dt>
 		<dd class="text-fg">
-			{profile.maxRows} rows per query, {profile.statementTimeout}s per statement
+			{profile.engine === 'redis'
+				? `${profile.statementTimeout}s per command`
+				: `${profile.maxRows} rows per query, ${profile.statementTimeout}s per statement`}
 		</dd>
 	</dl>
 	<form
