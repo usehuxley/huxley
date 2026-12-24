@@ -170,11 +170,15 @@ jobs:
       - run: cargo build -p huxley-agent --locked
       # On its own platform too: the Windows TPM crate's unsafe code (every
       # block documented) is only compiled there.
-      - run: cargo clippy -p huxley-agent -p huxley-agent-tpm-win -p huxley-agent-gss --locked -- -D warnings
+      - run: cargo clippy -p huxley-agent -p huxley-agent-tpm-win -p huxley-agent-gss -p huxley-agent-macos --locked -- -D warnings
+      - run: cargo clippy -p huxley-agent-macos --all-targets --locked -- -D warnings
       - run: cargo test -p huxley-agent --lib --locked
       - run: cargo test -p huxley-agent-tpm-win --locked
       # GSSAPI loads at run time: macOS's GSS framework (sc-288).
       - run: cargo test -p huxley-agent-gss --locked
+      # PAC files through CFNetwork, in the pac-eval child (sc-288).
+      - run: cargo test -p huxley-agent-macos --locked
+      - run: cargo test -p huxley-agent --test pac_eval --locked
 
   observability:
     name: Dashboards and alert rules

@@ -142,7 +142,7 @@ A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its r
 
 ### Proxies
 
-The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in `agent.toml`, `HTTPS_PROXY`, or the OS settings (Windows WinHTTP, PAC and optional WPAD; macOS system proxy).
+The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in `agent.toml`, `HTTPS_PROXY`, or the OS settings (Windows WinHTTP, PAC and optional WPAD; macOS system proxy and PAC through CFNetwork).
 
 | Threat | Example | Control |
 |---|---|---|
@@ -151,6 +151,7 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 | Proxy credentials read from disk | They sit in agent.toml beside the enrolment token; the core warns if the file is world-readable on Unix (Windows keeps the folder to SYSTEM and admins). The network process gets the `Proxy-Authorization` value from the core, never logs it, and Debug output hides it |
 | A credential smuggling extra headers into the `CONNECT` | Control characters in the username, password or header value are refused |
 | The machine's own identity used against the wrong proxy (Negotiate and NTLM, sc-288) | Only the configured `proxy` gets Kerberos or NTLM tokens, never a proxy from `HTTPS_PROXY`, the OS settings or WPAD: an NTLM exchange with a planted proxy could be relayed to another server as this machine. A Kerberos ticket names the proxy's service (`HTTP/<proxy host>`), so it's no use to anyone else. `proxy_negotiate = false` turns it off |
+| A hostile PAC file (macOS) attacking the agent | The network process fetches it with no credentials, at most 1 MiB in 10 seconds, and CFNetwork runs it in a child process (`huxley-agent pac-eval`) that holds nothing, is killed after 15 seconds, and whose answer is read for at most 64 KiB. All it can choose is a route, which TLS to the pinned CA makes harmless |
 | A hostile proxy's tokens attacking the parser | The agent reads at most 4 KiB of head and 64 KiB of body per `407`, and at most four round trips; the tokens go to SSPI or GSSAPI as opaque bytes. GSSAPI runs in the network process, which holds no keys |
 
 ### Residual risks (stated, not solved)
@@ -160,6 +161,10 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 - A device installed while the server is compromised can be given an attacker's root. To avoid this, deploy the root fingerprint through the MSP's own channel and check it out of band.
 - The server-side guards (blast radius, quotas) don't hold against a compromised server.
 - On Windows, the core's pipe has no server-identity check yet: a local process that creates `\\.\pipe\huxley-agent-core` before the core does could pose as the core to the network process. It needs code running on the device already, and the network process holds no keys. (The relay pipe has the check: see [Agent relay](#agent-relay).)
+- The relay process's own route to the gateway sends Basic credentials only: a configured proxy that wants Negotiate or NTLM works for the network process but not for a relay's forwarded connections. The relay process also holds the configured proxy's Basic header, which it needs to forward through it.
+- Proxy authentication with Kerberos or NTLM is tested against a test KDC and the platforms' own libraries, not yet against a real domain proxy (Squid with Kerberos, or a Windows-domain proxy), and macOS is tested only in CI.
+- On Linux and macOS, `proxy_username` and `proxy_password` are used for Basic only: NTLM there needs a GSSAPI NTLM module (gss-ntlmssp) with its own credentials.
+- Linux doesn't evaluate PAC files, and macOS doesn't do WPAD: set `proxy` there.
 - A compromised relay that ignores being disabled keeps forwarding. It gains nothing by it (it still sees only ciphertext it can't change), but Huxley can't force it to stop: revoke the device and remove the relay from the agents' config.
 
 ## Protocol

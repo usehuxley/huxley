@@ -228,8 +228,8 @@ pub struct AgentConfig {
     /// Whether to look for a proxy in the environment (`HTTPS_PROXY`) and
     /// the OS settings, tried after `proxy` (default on).
     pub system_proxy: bool,
-    /// A proxy auto-config (PAC) file's URL, evaluated by WinHTTP
-    /// (Windows only).
+    /// A proxy auto-config (PAC) file's URL, evaluated by WinHTTP on
+    /// Windows and CFNetwork on macOS (sc-288); not on Linux.
     pub proxy_pac: Option<String>,
     /// Ask WPAD for a PAC file (Windows only; default off).
     pub proxy_auto_detect: bool,
@@ -316,6 +316,32 @@ impl AgentConfig {
             ConfigError::Parse(_, m) => ConfigError::Parse(path.to_owned(), m),
             other => other,
         })
+    }
+
+    /// Settings this config has that do nothing here, as warnings for the
+    /// core's log and `huxley-agent status`, so they aren't silently
+    /// ignored.
+    pub fn ignored_settings(&self) -> Vec<&'static str> {
+        let mut ignored = Vec::new();
+        if self.proxy_pac.is_some() {
+            if cfg!(not(any(windows, target_os = "macos"))) {
+                ignored.push(
+                    "proxy_pac is ignored: the agent doesn't evaluate PAC files on Linux. Set proxy to the proxy the PAC file names for the gateway",
+                );
+            } else if !self.system_proxy {
+                ignored.push("proxy_pac is ignored with system_proxy = false");
+            }
+        }
+        if self.proxy_auto_detect {
+            if cfg!(not(windows)) {
+                ignored.push(
+                    "proxy_auto_detect is ignored: WPAD is looked for only on Windows. Set proxy_pac (macOS) or proxy",
+                );
+            } else if !self.system_proxy {
+                ignored.push("proxy_auto_detect is ignored with system_proxy = false");
+            }
+        }
+        ignored
     }
 
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
@@ -512,6 +538,34 @@ pub(crate) mod tests {
         assert_eq!(ids_in_passwd("huxley", passwd), None);
         #[cfg(unix)]
         assert_eq!(ids_of("root"), Some((0, 0)));
+    }
+
+    #[test]
+    fn settings_that_do_nothing_here_are_named() {
+        let good = config("");
+        assert_eq!(
+            AgentConfig::parse(&good).unwrap().ignored_settings(),
+            Vec::<&str>::new()
+        );
+        let pac = |extra: &str| {
+            AgentConfig::parse(&format!("{good}\n{extra}\n"))
+                .unwrap()
+                .ignored_settings()
+        };
+        let linux = cfg!(not(any(windows, target_os = "macos")));
+        assert_eq!(
+            pac("proxy_pac = \"http://wpad/wpad.dat\"").len(),
+            usize::from(linux),
+            "a PAC file says so where it does nothing"
+        );
+        assert_eq!(
+            pac("proxy_pac = \"http://wpad/wpad.dat\"\nsystem_proxy = false").len(),
+            1
+        );
+        assert_eq!(
+            pac("proxy_auto_detect = true").len(),
+            usize::from(cfg!(not(windows)))
+        );
     }
 
     #[test]

@@ -2520,6 +2520,7 @@ dependencies = [
  "huxley-agent-crypto",
  "huxley-agent-gateway",
  "huxley-agent-gss",
+ "huxley-agent-macos",
  "huxley-agent-proto",
  "huxley-agent-release",
  "huxley-agent-tpm-win",
@@ -2614,6 +2615,14 @@ name = "huxley-agent-gss"
 version = "0.1.0"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "huxley-agent-macos"
+version = "0.1.0"
+dependencies = [
+ "core-foundation",
+ "core-foundation-sys",
 ]
 
 [[package]]
