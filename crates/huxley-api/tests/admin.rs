@@ -2643,3 +2643,107 @@ async fn adding_a_passkey_without_a_password_needs_a_recent_single_sign_on() {
     assert_eq!(status, StatusCode::OK);
     assert!(body["ceremony"].is_string());
 }
+
+/// sc-299: an administrator gives a single-sign-on-only person a one-time
+/// passkey grant; only a sign-in after it can use it.
+#[tokio::test]
+async fn passkey_grants_for_single_sign_on_only_people() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let app = app(&pools);
+    let owner = login(&app, &user(&pools, true).await).await;
+    let (_, admin_id, admin) = admin_user(&app, &pools, &owner, root).await;
+    let email = user(&pools, false).await;
+    let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&email)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+    let grants = format!("/api/v1/users/{id}/passkey-grants");
+
+    // With a password, they don't need one.
+    let (status, view) = call(&app, "GET", &grants, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert!(view["ineligible"].as_str().unwrap().contains("password"));
+    let (status, _) = call(&app, "POST", &grants, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let old_session = sso_session_aged(&pools, &email, 10).await;
+    let provider = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO oidc_providers (id, key, name, preset, issuer_url, client_id) \
+         VALUES ($1, $2, 'Grant IdP', 'generic', 'https://idp.example.com', 'huxley')",
+    )
+    .bind(provider)
+    .bind(format!("g-{}", &provider.simple().to_string()[20..]))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO user_identities (id, user_id, provider_id, subject) VALUES ($1, $2, $3, 'sub')",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(id)
+    .bind(provider)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM user_passwords WHERE user_id = $1")
+        .bind(id)
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+
+    // Not for themselves, nor by someone without user:update.
+    let mine = format!("/api/v1/users/{admin_id}/passkey-grants");
+    let (status, _) = call(&app, "POST", &mine, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let nobody = login(&app, &user(&pools, false).await).await;
+    let (status, _) = call(&app, "POST", &grants, Some(&nobody), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, grant) = call(&app, "POST", &grants, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::CREATED, "{grant}");
+    assert_eq!(grant["active"], true);
+    let (_, view) = call(&app, "GET", &grants, Some(&admin), None).await;
+    assert!(view["ineligible"].is_null(), "{view}");
+    assert_eq!(view["grants"][0]["id"], grant["id"]);
+
+    // Their session from before must sign in again first.
+    let options = "/api/v1/auth/passkeys/options";
+    let blank = json!({ "password": "" });
+    let (status, err) = call(
+        &app,
+        "POST",
+        options,
+        Some(&old_session),
+        Some(blank.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{err}");
+    assert_eq!(
+        err["type"],
+        "https://usehuxley.io/problems/sign-in-before-grant"
+    );
+    // A later sign-in, even one too old for adding a passkey otherwise.
+    sqlx::query(
+        "UPDATE passkey_grants SET created_at = created_at - interval '20 minutes' WHERE user_id = $1",
+    )
+    .bind(id)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let later = sso_session_aged(&pools, &email, 10).await;
+    let (status, ceremony) = call(&app, "POST", options, Some(&later), Some(blank.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{ceremony}");
+
+    // Revoked: no more.
+    let revoke = format!("{grants}/{}", grant["id"].as_str().unwrap());
+    let (status, _) = call(&app, "DELETE", &revoke, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, err) = call(&app, "POST", options, Some(&later), Some(blank)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{err}");
+    assert_eq!(err["type"], "https://usehuxley.io/problems/sign-in-too-old");
+    let (_, view) = call(&app, "GET", &grants, Some(&admin), None).await;
+    assert_eq!(view["grants"][0]["active"], false);
+    assert!(view["grants"][0]["revokedAt"].is_string());
+}

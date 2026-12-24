@@ -628,7 +628,7 @@ pub const EXPENSES: Source = Source {
         CLIENT,
         f("person", "Person", Kind::Text, "u.display_name"),
         f("category", "Category", Kind::Text, "c.name"),
-        f("project", "Project", Kind::Text, "p.name"),
+        gated("project", "Project", Kind::Text, "p.name", PROJECTS),
         f("status", "Status", Kind::Text, "x.status"),
         f("billable", "Billable", Kind::Bool, "x.billable"),
         f("reimbursable", "Paid back", Kind::Bool, "x.reimbursable"),

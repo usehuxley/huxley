@@ -479,10 +479,11 @@ pub struct CoreClient {
 }
 
 impl CoreClient {
+    /// Connects, and checks the socket or pipe is the core's (sc-300).
     pub async fn connect(path: &std::path::Path) -> Result<Self, IpcError> {
-        Ok(Self {
-            stream: crate::transport::connect(path).await?,
-        })
+        let stream = crate::transport::connect(path).await?;
+        crate::transport::check_server_is_core(&stream)?;
+        Ok(Self { stream })
     }
 
     pub async fn call(&mut self, request: &Request) -> Result<Response, IpcError> {

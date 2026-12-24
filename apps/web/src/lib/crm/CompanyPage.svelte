@@ -9,6 +9,7 @@
 	import {
 		Globe,
 		Map as MapIcon,
+		Navigation,
 		MapPin,
 		Phone,
 		Plus,
@@ -35,7 +36,7 @@
 	import AccountTeamCard from '#lib/crm/AccountTeamCard.svelte';
 	import HealthCard from '#lib/crm/HealthCard.svelte';
 	import SiteForm from '#lib/crm/SiteForm.svelte';
-	import SiteMap from '#lib/maps/SiteMap.svelte';
+	import { SiteMap, directionsHref } from '@usehuxley/maps';
 	import { located, locationNote } from '#lib/maps/map.ts';
 	import { RELATIONSHIPS, STATUSES, hoursSummary, label, statusTone } from '#lib/crm/labels.ts';
 	import type { PageProps } from '../../routes/(app)/clients/[id]/$types';
@@ -91,6 +92,9 @@
 		mapOpen = true;
 	};
 	let mapSite = $derived(data.sites.find((s) => s.id === mapSiteId) ?? null);
+	/** A located site's directions link (Settings → Maps), if any. */
+	const directions = (site: (typeof data.sites)[number]) =>
+		data.map && located(site) ? directionsHref(data.map, site.latitude!, site.longitude!) : null;
 	const addressLines = (site: (typeof data.sites)[number]) =>
 		[
 			site.addressLine1,
@@ -237,6 +241,18 @@
 							<p class="text-sm whitespace-pre-line text-fg-muted">
 								{addressLines(primarySite) || 'No address'}
 							</p>
+							{#if directions(primarySite)}
+								<div>
+									<Button
+										size="sm"
+										href={directions(primarySite)!}
+										target="_blank"
+										rel="noopener noreferrer"
+									>
+										<Navigation size={14} /> Directions
+									</Button>
+								</div>
+							{/if}
 						</div>
 					</Card>
 				{/if}
@@ -410,6 +426,17 @@
 												>
 													<MapIcon size={14} /> Map
 												</Button>
+												{#if directions(site)}
+													<Button
+														size="sm"
+														href={directions(site)!}
+														target="_blank"
+														rel="noopener noreferrer"
+														aria-label="Directions to {site.name}"
+													>
+														<Navigation size={14} /> Directions
+													</Button>
+												{/if}
 											{/if}
 											{#if canManage}
 												<Button
@@ -714,6 +741,11 @@
 			{/if}
 		{/if}
 		{#snippet footer()}
+			{#if mapSite && directions(mapSite)}
+				<Button href={directions(mapSite)!} target="_blank" rel="noopener noreferrer">
+					<Navigation size={14} /> Directions
+				</Button>
+			{/if}
 			<Button onclick={() => (mapOpen = false)}>Close</Button>
 		{/snippet}
 	</Dialog>

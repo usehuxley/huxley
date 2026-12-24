@@ -537,6 +537,7 @@ Phases 0–14 are built and merged: the automation platform and every module thr
 - The Workbench redesign: lists, the workflow editor, then the same editor layout for forms (with a visual form designer), scripts and snippets.
 - Pack review and upgrade safety (Phase 4 above).
 - Workflows calling tools on external MCP servers, added as integrations (`mcp.call`, ADR-137).
+- Storage buckets and blobs: S3, S3-compatible and Azure Blob storage as integrations, with `storage.*` steps (ADR-142).
 
 **Before 1.0:**
 1. **Authorization fixes** from the 2026-12-05 audit (one-off checks that are missing or too loose). Do these first; they don't wait for 1.0 (done: #346):

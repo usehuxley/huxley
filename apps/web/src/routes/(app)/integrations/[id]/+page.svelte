@@ -2,12 +2,14 @@
 	import type { McpTool } from '#lib/workflows/editor/context.ts';
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { fromPack } from '#lib/packs/origin.ts';
+	// Its ?signedIn= note is for the sign-in just done: after any other action it goes.
+	// eslint-disable-next-line huxley/keep-query-on-actions
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
 	import AiModels from '#lib/integrations/AiModels.svelte';
 	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
-	import { describeAuth, fieldsFor } from '#lib/integrations/connections.ts';
+	import { describeAuth, describeNoAuth, fieldsFor } from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
 	import { describePagination } from '#lib/integrations/pagination.ts';
 	import type { PageProps } from './$types';
@@ -24,21 +26,22 @@
 	$effect(() => {
 		if (!connectOrg) connectOrg = integration.orgId;
 	});
-	let schemeKey = $state('');
+	// The first scheme until the person picks one ('' is no authentication).
+	let schemeKey = $state<string | undefined>(undefined);
 	$effect(() => {
-		if (!schemeKey) schemeKey = definition.authSchemes[0]?.key ?? '';
+		if (schemeKey === undefined) schemeKey = definition.authSchemes[0]?.key ?? '';
 	});
 	let schemeOptions = $derived([
 		...definition.authSchemes.map((s) => ({
 			value: s.key,
-			label: `${describeAuth(s, definition.ai)} (${s.key})`
+			label: `${describeAuth(s, definition.ai ?? definition.storage)} (${s.key})`
 		})),
-		{ value: '', label: 'No authentication' }
+		{ value: '', label: describeNoAuth(definition.ai) }
 	]);
 	let schemeFields = $derived(
 		fieldsFor(
 			definition.authSchemes.find((s) => s.key === schemeKey),
-			definition.ai
+			definition.ai ?? definition.storage
 		)
 	);
 	let serverVariables = $derived(definition.servers[0]?.variables ?? []);
@@ -127,9 +130,11 @@
 				? 'MCP server'
 				: definition.ai
 					? 'AI provider'
-					: definition.sourceFormat === '2.0'
-						? 'from Swagger 2.0'
-						: `from OpenAPI ${definition.sourceFormat}`}
+					: definition.storage
+						? 'storage'
+						: definition.sourceFormat === '2.0'
+							? 'from Swagger 2.0'
+							: `from OpenAPI ${definition.sourceFormat}`}
 		</p>
 		{#if definition.description}
 			<p class="mt-2 text-sm text-fg">{definition.description}</p>
@@ -206,6 +211,36 @@
 					<span class="text-xs text-fg-muted">Add a connection first.</span>
 				{/if}
 			</form>
+		</Card>
+	{:else if definition.storage}
+		{@const storage = definition.storage}
+		<Card
+			title="Storage"
+			description="Workflows read and write its objects with the Storage steps, as storage: {integration.key}."
+		>
+			<dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+				<dt class="text-fg-muted">Provider</dt>
+				<dd class="text-fg">
+					{storage.provider === 's3' ? 'Amazon S3 or S3-compatible' : 'Azure Blob Storage'}
+				</dd>
+				<dt class="text-fg-muted">Endpoint</dt>
+				<dd class="font-mono break-all text-fg">{definition.servers[0]?.url ?? ''}</dd>
+				{#if storage.provider === 's3'}
+					<dt class="text-fg-muted">Region</dt>
+					<dd class="font-mono text-fg">{storage.region}</dd>
+					<dt class="text-fg-muted">Requests</dt>
+					<dd class="text-fg">
+						{storage.pathStyle ? 'Path-style (bucket in the path)' : 'Bucket in the host name'}
+					</dd>
+				{:else}
+					<dt class="text-fg-muted">Account</dt>
+					<dd class="font-mono text-fg">{storage.account}</dd>
+				{/if}
+				<dt class="text-fg-muted">
+					{storage.provider === 's3' ? 'Default bucket' : 'Default container'}
+				</dt>
+				<dd class="font-mono text-fg">{storage.bucket ?? 'None: steps name one'}</dd>
+			</dl>
 		</Card>
 	{:else if definition.ai}
 		<AiModels
@@ -361,7 +396,9 @@
 				<ul class="flex flex-col gap-2 text-sm">
 					{#each definition.authSchemes as scheme (scheme.key)}
 						<li>
-							<span class="text-fg">{describeAuth(scheme, definition.ai)}</span>
+							<span class="text-fg">
+								{describeAuth(scheme, definition.ai ?? definition.storage)}
+							</span>
 							<span class="font-mono text-xs text-fg-muted">{scheme.key}</span>
 						</li>
 					{/each}

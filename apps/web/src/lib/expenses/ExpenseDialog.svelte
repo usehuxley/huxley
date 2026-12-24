@@ -3,7 +3,7 @@
      or the `for` choices (a client or the MSP). -->
 <script lang="ts">
 	import type { SubmitFunction } from '$app/forms';
-	import { enhance } from '#lib/lists/enhance.ts';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 

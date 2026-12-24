@@ -146,6 +146,7 @@ Each of these appears only when its module is on for the client:
 
 - **Help Articles:** published [knowledge base](knowledge.md) articles with the visibility **Clients**, from the contact's company and the organizations above it. Only the published version shows.
 - **Devices:** the company's [assets](assets.md) in use. Client admins see all of them; everyone else sees the devices assigned to them. Notes, custom fields and sync details stay with your staff. A contact can **Raise a Ticket About It** from a device, and the ticket is linked to the device.
+- **Sites:** the company's sites (with the clients and contacts module): names, addresses and phone numbers, on a map when [maps](crm.md#site-maps) are on, with a **Directions** link for each located site. Every role sees this. Custom fields and opening hours stay with your staff.
 - **Projects:** see [Projects](projects.md#what-the-client-sees).
 - **Quotes:** quotes you send, which contacts accept by signing, or decline. See [Sales and quoting](sales.md).
 - **Invoices:** the company's invoices, with a PDF of each and, where your accounting system gives one, a **Pay** link. See [Invoicing](billing.md).

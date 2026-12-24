@@ -232,6 +232,7 @@ const PORTAL_MODULES: &[&str] = &[
     huxley_grc::MODULE,
     huxley_advisory::MODULE,
     huxley_sign::MODULE,
+    huxley_crm::MODULE,
 ];
 
 impl From<PortalPrincipal> for PortalMe {

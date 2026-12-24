@@ -5,7 +5,12 @@ import { companyViewKey, type CompanyView } from '#lib/crm/view.ts';
 import { actionsFor } from '#lib/forms/actions.server.ts';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
-import { loadRecordPdf, recordPdfActions, type RecordPdf } from '#lib/server/recordPdf.ts';
+import {
+	loadRecordPdfs,
+	PDF_RECORDS,
+	recordPdfActions,
+	type PdfRecord
+} from '#lib/server/recordPdf.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { components } from '@usehuxley/api-client';
 import type { Actions, RequestEvent, ServerLoadEvent } from '@sveltejs/kit';
@@ -33,12 +38,16 @@ export async function loadCompanies(
 	// Adding one makes an organization: `org:create` where it goes (the API
 	// checks it there too).
 	const canCreate = user.grantedPermissions.includes('org:create');
-	const [list, orgs, view] = await Promise.all([
+	const [list, orgs, view, maps] = await Promise.all([
 		client.GET('/api/v1/companies', { params: { query: { search: search || undefined, kind } } }),
 		canCreate ? client.GET('/api/v1/orgs') : Promise.resolve({ data: undefined }),
 		client.GET('/api/v1/me/ui-preferences/{key}', {
 			params: { path: { key: companyViewKey(kind) } }
-		})
+		}),
+		// The all-clients map (sc-295) is there when maps are on.
+		kind === 'client'
+			? client.GET('/api/v1/maps').catch(() => ({ data: undefined }))
+			: Promise.resolve({ data: undefined })
 	]);
 	if (list.response.status === 404) error(404, 'Clients and contacts are turned off.');
 	if (!list.data) error(503, `Could not load ${kind}s.`);
@@ -48,7 +57,8 @@ export async function loadCompanies(
 		companies: list.data,
 		search,
 		parents: canCreate ? parentOptions(orgs.data ?? [], kind) : [],
-		view: shown
+		view: shown,
+		mapsOn: maps.data?.enabled ?? false
 	};
 }
 
@@ -191,24 +201,19 @@ export async function loadCompany(
 						.catch(() => ({ data: undefined }))
 				).data?.cells ?? [])
 			: [];
-	// A client's own invoice and quote templates (sc-285), for those who
-	// may manage reports at this client.
+	// A client's own PDF templates for each record kind (sc-285, sc-302),
+	// for those who may manage reports at this client.
 	const pdfKinds = isClient
-		? (
-				[
-					['invoice', 'billing'],
-					['quote', 'sales']
-				] as const
+		? (Object.keys(PDF_RECORDS) as PdfRecord[]).filter((record) =>
+				has(PDF_RECORDS[record].module, 'report:manage')
 			)
-				.filter(([, module]) => has(module, 'report:manage'))
-				.map(([record]) => record)
 		: [];
 	const allOrgs = pdfKinds.length > 0 ? ((await client.GET('/api/v1/orgs')).data ?? []) : [];
 	const pdfs = (
-		await Promise.all(
-			pdfKinds.map((record) => loadRecordPdf(event, record, allOrgs, user.grantedPermissions, id))
-		)
-	).filter((p): p is RecordPdf => p !== null && p.orgs.some((o) => o.canManage));
+		(pdfKinds.length > 0
+			? await loadRecordPdfs(event, pdfKinds, allOrgs, user.grantedPermissions, id)
+			: null) ?? []
+	).filter((p) => p.orgs.some((o) => o.canManage));
 	// This month's usage of each active agreement.
 	const usage = Object.fromEntries(
 		await Promise.all(

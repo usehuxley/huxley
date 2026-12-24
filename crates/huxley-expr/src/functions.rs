@@ -29,6 +29,7 @@ pub(crate) fn register(env: &mut Environment<'static>) {
     env.add_filter("default_if_none", default_if_none);
     env.add_filter("parse_feed", parse_feed);
     env.add_function("uuid", uuid);
+    env.add_function("distance_km", distance_km);
     env.add_function("lookup", crate::lookup::unavailable);
     env.add_function("snippet", crate::lookup::snippet_unavailable);
 }
@@ -169,6 +170,42 @@ fn uuid() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
+/// The great-circle distance in kilometres between two points given as
+/// latitude and longitude in degrees, such as two sites' (sc-295).
+fn distance_km(lat1: Value, lon1: Value, lat2: Value, lon2: Value) -> Result<f64, Error> {
+    let degrees = |v: &Value, what: &str, max: f64| -> Result<f64, Error> {
+        let n = f64::try_from(v.clone())
+            .map_err(|_| invalid(format!("distance_km: {what} must be a number")))?;
+        if n.is_finite() && n.abs() <= max {
+            Ok(n)
+        } else {
+            Err(invalid(format!(
+                "distance_km: {what} must be between -{max} and {max}"
+            )))
+        }
+    };
+    let (a, b) = (
+        degrees(&lat1, "a latitude", 90.0)?,
+        degrees(&lon1, "a longitude", 180.0)?,
+    );
+    let (c, d) = (
+        degrees(&lat2, "a latitude", 90.0)?,
+        degrees(&lon2, "a longitude", 180.0)?,
+    );
+    Ok(haversine_km(a, b, c, d))
+}
+
+/// The mean Earth radius (IUGG), in kilometres.
+const EARTH_RADIUS_KM: f64 = 6371.0088;
+
+fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
+    let dp = (lat2 - lat1).to_radians();
+    let dl = (lon2 - lon1).to_radians();
+    let h = (dp / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
+    2.0 * EARTH_RADIUS_KM * h.sqrt().min(1.0).asin()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,6 +218,18 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert!(hash("abc", Some("md5")).is_err());
+    }
+
+    #[test]
+    fn distances_between_points() {
+        // London to Paris: about 344 km.
+        let km = haversine_km(51.5074, -0.1278, 48.8566, 2.3522);
+        assert!((km - 343.5).abs() < 1.0, "{km}");
+        assert!(haversine_km(10.0, 20.0, 10.0, 20.0).abs() < 1e-9);
+        let v = |n: f64| Value::from(n);
+        assert!(distance_km(v(91.0), v(0.0), v(0.0), v(0.0)).is_err());
+        assert!(distance_km(Value::from("x"), v(0.0), v(0.0), v(0.0)).is_err());
+        assert!((distance_km(v(0.0), v(0.0), v(0.0), v(1.0)).unwrap() - 111.2).abs() < 0.1);
     }
 
     #[test]

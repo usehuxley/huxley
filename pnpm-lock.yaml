@@ -232,6 +232,9 @@ importers:
       '@usehuxley/eslint-plugin':
         specifier: workspace:*
         version: link:../../packages/eslint-plugin
+      '@usehuxley/maps':
+        specifier: workspace:*
+        version: link:../../packages/maps
       '@usehuxley/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -326,9 +329,6 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.8.1))
-      '@types/leaflet':
-        specifier: 1.9.23
-        version: 1.9.23
       '@types/node':
         specifier: ^26
         version: 26.6.6
@@ -341,6 +341,9 @@ importers:
       '@usehuxley/eslint-plugin':
         specifier: workspace:*
         version: link:../../packages/eslint-plugin
+      '@usehuxley/maps':
+        specifier: workspace:*
+        version: link:../../packages/maps
       '@usehuxley/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -362,9 +365,6 @@ importers:
       globals:
         specifier: ^17.14.0
         version: 17.14.0
-      leaflet:
-        specifier: 1.9.4
-        version: 1.9.4
       playwright:
         specifier: ^1.65.1
         version: 1.65.1
@@ -454,6 +454,34 @@ importers:
       svelte-eslint-parser:
         specifier: ^1.10.1
         version: 1.10.1(svelte@5.59.1(@typescript-eslint/types@8.73.0))
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.1(@types/node@26.6.6)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.8.1))
+
+  packages/maps:
+    dependencies:
+      leaflet:
+        specifier: 1.9.4
+        version: 1.9.4
+    devDependencies:
+      '@types/leaflet':
+        specifier: 1.9.23
+        version: 1.9.23
+      prettier:
+        specifier: ^3.10.1
+        version: 3.10.1
+      prettier-plugin-svelte:
+        specifier: ^4.1.1
+        version: 4.2.0(prettier@3.10.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))
+      svelte:
+        specifier: ^5.57.3
+        version: 5.59.1(@typescript-eslint/types@8.73.0)
+      svelte-check:
+        specifier: ^4.7.8
+        version: 4.7.8(picomatch@4.0.7)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(typescript@6.0.3)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
       vitest:
         specifier: ^5.1.0
         version: 5.1.1(@types/node@26.6.6)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.8.1))

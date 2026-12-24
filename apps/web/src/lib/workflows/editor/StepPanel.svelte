@@ -14,6 +14,7 @@
 	import type { EditorContext } from './context.ts';
 	import ActionPicker from './ActionPicker.svelte';
 	import AiModelFields from './AiModelFields.svelte';
+	import StorageFields from './StorageFields.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
@@ -311,6 +312,11 @@
 		<McpCallFields {editor} {step} {names} {set} check={checkField} preview={editor.preview} />
 	{:else if isStep(step) && ['mcpConnection', 'mcpTool', 'mcpArguments'].includes(field.kind)}
 		<!-- Shown with the server, above. -->
+	{:else if isStep(step) && field.kind === 'storage'}
+		<!-- Storage and connection, together. -->
+		<StorageFields {editor} {step} {set} />
+	{:else if isStep(step) && field.kind === 'storageConnection'}
+		<!-- Shown with the storage, above. -->
 	{:else if isStep(step) && field.kind === 'aiModel'}
 		<!-- Provider, connection and model, together. -->
 		<AiModelFields {editor} {step} {set} />

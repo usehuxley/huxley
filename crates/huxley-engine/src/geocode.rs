@@ -1,6 +1,7 @@
 //! Site address lookup (sc-259): finds where saved sites are, in the
 //! background, with the Nominatim-compatible geocoder set in Settings →
-//! Maps (OpenStreetMap's Nominatim by default).
+//! Maps (OpenStreetMap's Nominatim by default). An address that isn't
+//! found as one line is tried again by its parts (sc-295).
 //!
 //! Nominatim's usage policy asks for at most one request a second and a
 //! User-Agent that names the application; results are kept on the site, so
@@ -91,9 +92,49 @@ async fn geocode_once(engine: &Engine) -> EngineResult<Pass> {
     Ok(Pass::Looked)
 }
 
-/// Asks the geocoder where `site` is.
+/// Asks the geocoder where `site` is: its address as one line, then, when
+/// that finds nothing, by parts (street, city, region, postal code), in
+/// the next one-a-second slot.
 async fn lookup(engine: &Engine, geocoder: &str, site: &PendingSite) -> Outcome {
-    match request(engine, geocoder, site).await {
+    let outcome = ask(engine, geocoder, site, &site.nominatim_params()).await;
+    if outcome != Outcome::NotFound {
+        return outcome;
+    }
+    let Some(parts) = site.nominatim_structured_params() else {
+        return outcome;
+    };
+    if !wait_for_slot(engine).await {
+        // Busy for long: say not found rather than hold the site.
+        return outcome;
+    }
+    ask(engine, geocoder, site, &parts).await
+}
+
+/// Waits (a few seconds at most) for the instance's next request slot.
+async fn wait_for_slot(engine: &Engine) -> bool {
+    for _ in 0..10 {
+        tokio::time::sleep(Duration::from_millis(MIN_GAP_MS as u64)).await;
+        let Ok(mut tx) = begin_scoped(engine.db(), &OrgScope::System).await else {
+            return false;
+        };
+        let taken = maps::take_slot(&mut tx, MIN_GAP_MS).await.unwrap_or(false);
+        if tx.commit().await.is_err() {
+            return false;
+        }
+        if taken {
+            return true;
+        }
+    }
+    false
+}
+
+async fn ask(
+    engine: &Engine,
+    geocoder: &str,
+    site: &PendingSite,
+    params: &[(&'static str, String)],
+) -> Outcome {
+    match request(engine, geocoder, params).await {
         Ok(body) => match maps::parse_nominatim(&body) {
             Ok(Some((lat, lon))) => Outcome::Found(lat, lon),
             Ok(None) => Outcome::NotFound,
@@ -112,13 +153,13 @@ async fn lookup(engine: &Engine, geocoder: &str, site: &PendingSite) -> Outcome 
 async fn request(
     engine: &Engine,
     geocoder: &str,
-    site: &PendingSite,
+    params: &[(&'static str, String)],
 ) -> Result<serde_json::Value, String> {
     let mut url = reqwest::Url::parse(geocoder).map_err(|e| e.to_string())?;
     {
         let mut query = url.query_pairs_mut();
-        for (key, value) in site.nominatim_params() {
-            query.append_pair(key, &value);
+        for (key, value) in params {
+            query.append_pair(key, value);
         }
     }
     engine

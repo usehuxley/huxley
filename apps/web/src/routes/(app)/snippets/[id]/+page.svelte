@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { menuButton } from '#lib/lists/menu.ts';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Archive, ArchiveRestore, History, Trash2 } from '@lucide/svelte';
 	import DeleteItemDialog from '#lib/lists/DeleteItemDialog.svelte';
