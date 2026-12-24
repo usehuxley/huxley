@@ -2,7 +2,7 @@
 //! coverage (work types, asset types, an allowance), a rate card, and
 //! recurring billing lines.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
@@ -93,6 +93,11 @@ pub struct Line {
     #[schema(value_type = Option<String>)]
     pub effective_price: Option<Decimal>,
     pub billing: LineBilling,
+    /// Its cost each, kept from when it was saved (sc-281): the product's
+    /// cost then, unless set. Only with `cost:read` where the agreement is.
+    #[serde(serialize_with = "plain")]
+    #[schema(value_type = Option<String>)]
+    pub unit_cost: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
@@ -158,6 +163,10 @@ pub struct RateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schema(as = AgreementLineInput)]
 pub struct LineInput {
+    /// The saved line this is (from `lines[].id`): it keeps its cost while
+    /// its product stays the same.
+    #[serde(default)]
+    pub id: Option<Uuid>,
     #[serde(default)]
     pub product_id: Option<Uuid>,
     /// Default: the product's name.
@@ -169,6 +178,11 @@ pub struct LineInput {
     #[serde(default, deserialize_with = "decimal")]
     #[schema(value_type = Option<String>)]
     pub unit_price: Option<Decimal>,
+    /// Its cost each (needs `cost:read`). Default: the saved line's, else
+    /// the product's cost.
+    #[serde(default, deserialize_with = "decimal")]
+    #[schema(value_type = Option<String>)]
+    pub unit_cost: Option<Decimal>,
     /// Default monthly.
     #[serde(default)]
     pub billing: Option<LineBilling>,
@@ -299,7 +313,7 @@ async fn with_details(
     .await?;
     let lines: Vec<Line> = sqlx::query_as(
         "SELECT l.id, l.agreement_id, l.product_id, p.sku AS product_sku, l.description, l.quantity, \
-                l.unit_price, COALESCE(l.unit_price, p.price) AS effective_price, l.billing \
+                l.unit_price, COALESCE(l.unit_price, p.price) AS effective_price, l.billing, l.unit_cost \
            FROM contract_lines l LEFT JOIN catalog_products p ON p.id = l.product_id \
           WHERE l.agreement_id = ANY($1) ORDER BY l.position, l.id",
     )
@@ -351,6 +365,7 @@ fn check_lines(lines: &[LineInput]) -> ContractsResult<()> {
             ));
         }
         money(&format!("lines/{i}/unitPrice"), l.unit_price)?;
+        money(&format!("lines/{i}/unitCost"), l.unit_cost)?;
         if l.product_id.is_none() && l.description.as_deref().is_none_or(|d| d.trim().is_empty()) {
             return Err(bad(
                 &format!("lines/{i}/description"),
@@ -565,6 +580,13 @@ async fn set_details(
     clean: &Clean,
     descriptions: &[String],
 ) -> ContractsResult<()> {
+    // Saved lines keep their cost (sc-281), so read them before replacing.
+    let saved: Vec<(Uuid, Option<Uuid>, Option<Decimal>)> = sqlx::query_as(
+        "SELECT id, product_id, unit_cost FROM contract_lines WHERE agreement_id = $1",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
     for table in [
         "contract_agreement_work_types",
         "contract_agreement_asset_types",
@@ -613,12 +635,29 @@ async fn set_details(
         .execute(&mut *conn)
         .await?;
     }
+    let mut kept: HashSet<Uuid> = HashSet::new();
     for (i, (l, description)) in input.lines.iter().zip(descriptions).enumerate() {
+        // The same line (once) with the same product keeps its id and cost.
+        let same =
+            l.id.and_then(|want| saved.iter().find(|s| s.0 == want && s.1 == l.product_id))
+                .filter(|s| kept.insert(s.0));
+        let unit_cost = match (l.unit_cost, same, l.product_id) {
+            (Some(c), _, _) => Some(c),
+            (None, Some(s), _) => s.2,
+            (None, None, Some(p)) => sqlx::query_scalar::<_, Option<Decimal>>(
+                "SELECT cost FROM catalog_products WHERE id = $1",
+            )
+            .bind(p)
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten(),
+            (None, None, None) => None,
+        };
         sqlx::query(
             "INSERT INTO contract_lines (id, agreement_id, org_id, product_id, description, quantity, \
-                unit_price, billing, position) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                unit_price, billing, position, unit_cost) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
-        .bind(huxley_core::new_id())
+        .bind(same.map_or_else(huxley_core::new_id, |s| s.0))
         .bind(id)
         .bind(org_id)
         .bind(l.product_id)
@@ -627,6 +666,7 @@ async fn set_details(
         .bind(l.unit_price.map(|d| d.normalize()))
         .bind(l.billing.unwrap_or(LineBilling::Monthly))
         .bind(i32::try_from(i).unwrap_or(i32::MAX))
+        .bind(unit_cost.map(|d| d.normalize()))
         .execute(&mut *conn)
         .await?;
     }

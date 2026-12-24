@@ -4,6 +4,8 @@
 //! - `agreement:read` at an organization: its agreements, their usage, and
 //!   how its tickets' time is covered.
 //! - `agreement:manage`: add, change, cancel and delete them.
+//! - Lines' costs (`lines[].unitCost`, sc-281) need `cost:read` too: they're
+//!   left out of what's returned without it, and can't be set.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -15,11 +17,13 @@ use huxley_contracts::coverage::{self, Evaluation, Usage};
 use huxley_contracts::{ContractsError, MODULE};
 use huxley_db::{OrgScope, begin_scoped};
 use serde::Deserialize;
+use serde_json::Value;
 use time::Date;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::authz::Authed;
+use crate::costs::{CostView, costed};
 use crate::module_routes::{require_module, require_module_at};
 use crate::{ApiError, ApiResult, AppState};
 
@@ -134,17 +138,16 @@ pub async fn list_agreements(
     State(state): State<AppState>,
     authed: Authed,
     Query(params): Query<AgreementParams>,
-) -> ApiResult<Json<Vec<Agreement>>> {
+) -> ApiResult<Json<Value>> {
     require_module(&state, MODULE).await?;
     let scope = authed
         .module_scope(&state, permissions::AGREEMENT_READ, MODULE)
         .await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            agreements::list(tx, params.org_id).await
-        })
-        .await?,
-    ))
+    let list = scoped(&state, &scope, async |tx| {
+        agreements::list(tx, params.org_id).await
+    })
+    .await?;
+    costed(&state, &authed, &list).await
 }
 
 #[utoipa::path(get, path = "/api/v1/agreements/{id}", operation_id = "get_agreement", tag = "agreements",
@@ -154,12 +157,27 @@ pub async fn get_agreement(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Agreement>> {
+) -> ApiResult<Json<Value>> {
     let org = owner(&state, "contract_agreements", id).await?;
     let scope = allow(&state, &authed, permissions::AGREEMENT_READ, org).await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| agreements::get(tx, id).await).await?,
-    ))
+    let a = scoped(&state, &scope, async |tx| agreements::get(tx, id).await).await?;
+    costed(&state, &authed, &a).await
+}
+
+/// Without `cost:read` at `org`, lines' costs can't be set: each keeps its
+/// saved cost, or takes its product's.
+async fn no_costs_unless_seen(
+    state: &AppState,
+    authed: &Authed,
+    org: Uuid,
+    input: &mut AgreementInput,
+) -> ApiResult<()> {
+    if !CostView::load(state, authed).await?.sees(org) {
+        for l in &mut input.lines {
+            l.unit_cost = None;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -176,16 +194,20 @@ pub struct CreateAgreementRequest {
 pub async fn create_agreement(
     State(state): State<AppState>,
     authed: Authed,
-    Json(body): Json<CreateAgreementRequest>,
-) -> ApiResult<(StatusCode, Json<Agreement>)> {
+    Json(mut body): Json<CreateAgreementRequest>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let scope = allow(&state, &authed, permissions::AGREEMENT_MANAGE, body.org_id).await?;
     assets_on(&state, body.org_id, &body.agreement).await?;
+    no_costs_unless_seen(&state, &authed, body.org_id, &mut body.agreement).await?;
     let ctx = authed.user.ctx.clone();
     let agreement = scoped(&state, &scope, async |tx| {
         agreements::create(tx, &ctx, body.org_id, &body.agreement).await
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(agreement)))
+    Ok((
+        StatusCode::CREATED,
+        costed(&state, &authed, &agreement).await?,
+    ))
 }
 
 /// Changes an agreement (send the version you read). Coverage, rates and
@@ -201,18 +223,18 @@ pub async fn update_agreement(
     State(state): State<AppState>,
     authed: Authed,
     Path(id): Path<Uuid>,
-    Json(body): Json<AgreementInput>,
-) -> ApiResult<Json<Agreement>> {
+    Json(mut body): Json<AgreementInput>,
+) -> ApiResult<Json<Value>> {
     let org = owner(&state, "contract_agreements", id).await?;
     let scope = allow(&state, &authed, permissions::AGREEMENT_MANAGE, org).await?;
     assets_on(&state, org, &body).await?;
+    no_costs_unless_seen(&state, &authed, org, &mut body).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &scope, async |tx| {
-            agreements::update(tx, &ctx, id, &body).await
-        })
-        .await?,
-    ))
+    let a = scoped(&state, &scope, async |tx| {
+        agreements::update(tx, &ctx, id, &body).await
+    })
+    .await?;
+    costed(&state, &authed, &a).await
 }
 
 /// Deletes a draft (others are cancelled instead).

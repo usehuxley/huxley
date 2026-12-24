@@ -19001,6 +19001,11 @@ export interface components {
 			productId?: string | null;
 			productSku?: string | null;
 			quantity: string;
+			/**
+			 * @description Its cost each, kept from when it was saved (sc-281): the product's
+			 *     cost then, unless set. Only with `cost:read` where the agreement is.
+			 */
+			unitCost?: string | null;
 			/** @description Its own price (none: the product's). */
 			unitPrice?: string | null;
 		};
@@ -19010,9 +19015,20 @@ export interface components {
 			billing?: components['schemas']['AgreementLineBilling'] | null;
 			/** @description Default: the product's name. */
 			description?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The saved line this is (from `lines[].id`): it keeps its cost while
+			 *     its product stays the same.
+			 */
+			id?: string | null;
 			/** Format: uuid */
 			productId?: string | null;
 			quantity: string;
+			/**
+			 * @description Its cost each (needs `cost:read`). Default: the saved line's, else
+			 *     the product's cost.
+			 */
+			unitCost?: string | null;
 			unitPrice?: string | null;
 		};
 		AgreementRate: {

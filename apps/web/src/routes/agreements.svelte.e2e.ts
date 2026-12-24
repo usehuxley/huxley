@@ -240,17 +240,44 @@ test.describe('agreements', () => {
 				quantity: string;
 				billing: string;
 				effectivePrice: string;
+				unitCost?: string | null;
 			}[];
 		}[];
 		const saved = list.find((a) => a.name === `Backups ${stamp}`)!;
+		// The line keeps the cost it was saved with (sc-281).
 		expect(saved.lines).toEqual([
 			expect.objectContaining({
 				productId,
 				quantity: '12',
 				billing: 'quarterly',
-				effectivePrice: '10'
+				effectivePrice: '10',
+				unitCost: '4'
 			})
 		]);
+		// The catalog's cost doubles; the agreement's margin stays.
+		const { version } = (await (await api.get(`/api/v1/catalog/products/${productId}`)).json()) as {
+			version: number;
+		};
+		const raised = await api.put(`/api/v1/catalog/products/${productId}`, {
+			data: {
+				sku: `BK-${stamp}`,
+				name: `Backup seat ${stamp}`,
+				kind: 'service',
+				cost: '8',
+				price: '10',
+				billing: 'quarterly',
+				version
+			}
+		});
+		expect(raised.status(), await raised.text()).toBe(200);
 		await api.dispose();
+		await page.goto(`/clients/${clientId}?tab=agreements`);
+		await page
+			.getByRole('list', { name: 'Agreements' })
+			.getByRole('button', { name: `Backups ${stamp}` })
+			.click();
+		await expect(page.getByRole('dialog').getByRole('group', { name: 'Line 1' })).toContainText(
+			'60% margin'
+		);
 	});
 });

@@ -1569,3 +1569,133 @@ impl Setup {
         p["id"].as_str().unwrap().to_owned()
     }
 }
+
+/// sc-281: an agreement line keeps the cost it was saved with, shown only
+/// with `cost:read`.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // three people, one agreement
+async fn agreement_lines_keep_their_cost() {
+    let Some(s) = setup().await else { return };
+    let backup = s.product("BK-COST", "10", "25", "monthly").await;
+    let (status, a) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/agreements",
+            Some(
+                json!({ "orgId": s.acme, "agreement": { "name": unique("Backup"), "kind": "managed",
+                "startsOn": "2099-01-01", "currency": "USD",
+                "lines": [{ "productId": backup, "quantity": "2" }] } }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{a}");
+    assert_eq!(a["lines"][0]["unitCost"], "10", "{a}");
+    let url = format!("/api/v1/agreements/{}", a["id"].as_str().unwrap());
+    let line_id = a["lines"][0]["id"].clone();
+    // The catalog's cost goes up: the saved line keeps its own.
+    sqlx::query("UPDATE catalog_products SET cost = 12 WHERE id = $1")
+        .bind(Uuid::parse_str(&backup).unwrap())
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    let body = |a: &Value, line: Value| {
+        json!({ "name": a["name"], "kind": "managed", "startsOn": "2099-01-01", "currency": "USD",
+            "version": a["version"], "lines": [line] })
+    };
+    let (status, saved) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &url,
+            Some(body(
+                &a,
+                json!({ "id": line_id, "productId": backup, "quantity": "3" }),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        (&saved["lines"][0]["id"], &saved["lines"][0]["unitCost"]),
+        (&line_id, &json!("10"))
+    );
+    // A new line takes today's cost.
+    let (_, fresh) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &url,
+            Some(body(
+                &saved,
+                json!({ "productId": backup, "quantity": "3" }),
+            )),
+        )
+        .await;
+    assert_eq!(fresh["lines"][0]["unitCost"], "12", "{fresh}");
+    let line_id = fresh["lines"][0]["id"].clone();
+
+    // Read-only: no costs, in the agreement or the list.
+    let (_, viewer) = user(&s.pools, Some(("read_only", s.provider))).await;
+    let viewer = login(&s.app, &viewer).await;
+    let (status, seen) = s.call(&viewer, "GET", &url, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert!(seen["lines"][0].get("unitCost").is_none(), "{seen}");
+    assert_eq!(seen["lines"][0]["effectivePrice"], "25", "prices stay");
+    let (_, list) = s
+        .call(
+            &viewer,
+            "GET",
+            &format!("/api/v1/agreements?orgId={}", s.acme),
+            None,
+        )
+        .await;
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|a| a["lines"].as_array().unwrap())
+            .all(|l| l.get("unitCost").is_none()),
+        "{list}"
+    );
+
+    // Someone who manages agreements but can't see costs can't set one.
+    let (_, role) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/roles",
+            Some(json!({ "name": unique("Contracts"), "permissions": ["agreement:read", "agreement:manage", "org:read"] })),
+        )
+        .await;
+    let (manager_id, manager) = user(&s.pools, Some(("technician", s.provider))).await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/role-assignments",
+            Some(json!({ "userId": manager_id, "roleId": role["id"], "orgId": s.provider })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let manager = login(&s.app, &manager).await;
+    let (_, mine) = s.call(&manager, "GET", &url, None).await;
+    let (status, saved) = s
+        .call(
+            &manager,
+            "PUT",
+            &url,
+            Some(body(
+                &mine,
+                json!({ "id": line_id, "productId": backup, "quantity": "4", "unitCost": "0" }),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert!(saved["lines"][0].get("unitCost").is_none(), "{saved}");
+    let (_, kept) = s.call(&s.owner, "GET", &url, None).await;
+    assert_eq!(
+        (&kept["lines"][0]["quantity"], &kept["lines"][0]["unitCost"]),
+        (&json!("4"), &json!("12")),
+        "{kept}"
+    );
+}

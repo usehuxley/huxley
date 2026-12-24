@@ -126,6 +126,14 @@ pub fn ticket(
 pub fn agreement(a: &huxley_contracts::agreements::Agreement) -> RecordData {
     use huxley_contracts::agreements::AgreementKind;
     let mut record = serde_json::to_value(a).unwrap_or_default();
+    // Its PDF goes to the client: without the lines' costs (sc-281).
+    if let Some(lines) = record.get_mut("lines").and_then(Json::as_array_mut) {
+        for line in lines {
+            if let Some(m) = line.as_object_mut() {
+                m.remove("unitCost");
+            }
+        }
+    }
     let kind = match a.kind {
         AgreementKind::Managed => "Managed services",
         AgreementKind::BlockHours => "Block hours",
@@ -861,6 +869,8 @@ fn sample_agreement() -> RecordData {
             unit_price: Some(Decimal::new(45, 0)),
             effective_price: Some(Decimal::new(45, 0)),
             billing: LineBilling::Monthly,
+            // Agreement PDFs never include line costs.
+            unit_cost: None,
         }],
     })
 }

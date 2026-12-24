@@ -266,6 +266,9 @@ pub async fn order_agreement(
         let lines: Vec<huxley_contracts::agreements::LineInput> = orders::recurring(&o)
             .into_iter()
             .map(|l| huxley_contracts::agreements::LineInput {
+                id: None,
+                // The order line's cost goes with it (sc-281).
+                unit_cost: Some(l.unit_cost),
                 product_id: l.product_id,
                 description: Some(l.name.clone()),
                 quantity: l.quantity,
