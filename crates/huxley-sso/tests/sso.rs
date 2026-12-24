@@ -53,6 +53,9 @@ struct Identity {
     email_verified: Option<bool>,
     groups: Option<Vec<String>>,
     amr: Vec<&'static str>,
+    /// How long ago the user signed in at the provider (`auth_time`), if
+    /// the token says.
+    signed_in_ago: Option<chrono::Duration>,
 }
 
 #[derive(Debug, Clone)]
@@ -174,6 +177,7 @@ async fn token(
         Extra { groups: id.groups },
     )
     .set_nonce(Some(Nonce::new(pending.nonce)))
+    .set_auth_time(id.signed_in_ago.map(|ago| now - ago))
     .set_auth_method_refs(Some(
         id.amr
             .iter()
@@ -296,13 +300,14 @@ impl Setup {
             email_verified: Some(true),
             groups: None,
             amr: vec!["pwd"],
+            signed_in_ago: None,
         }
     }
 
     async fn sign_in(&self, identity: Identity) -> Result<huxley_sso::SignIn, SsoError> {
         let started = self
             .sso
-            .start(&self.provider.key, Some("/after"))
+            .start(&self.provider.key, Some("/after"), false)
             .await
             .unwrap();
         let code = self.mock.authorize(&started.authorization_url, identity);
@@ -394,7 +399,7 @@ async fn other_domains_and_disabled_users_are_refused() {
 #[tokio::test]
 async fn state_is_single_use_and_bound_to_its_nonce_and_verifier() {
     let Some(s) = setup(|_| {}).await else { return };
-    let started = s.sso.start(&s.provider.key, None).await.unwrap();
+    let started = s.sso.start(&s.provider.key, None, false).await.unwrap();
     let code = s
         .mock
         .authorize(&started.authorization_url, s.identity("max"));
@@ -411,8 +416,8 @@ async fn state_is_single_use_and_bound_to_its_nonce_and_verifier() {
 
     // A code issued for another sign-in (other nonce and PKCE challenge)
     // can't complete this one.
-    let a = s.sso.start(&s.provider.key, None).await.unwrap();
-    let b = s.sso.start(&s.provider.key, None).await.unwrap();
+    let a = s.sso.start(&s.provider.key, None, false).await.unwrap();
+    let b = s.sso.start(&s.provider.key, None, false).await.unwrap();
     let code_for_b = s.mock.authorize(&b.authorization_url, s.identity("max"));
     assert!(matches!(
         s.sso.callback(&ctx(), &a.state, &code_for_b).await,
@@ -589,4 +594,50 @@ async fn the_client_secret_is_encrypted_and_write_only() {
     );
     let json = serde_json::to_string(&s.provider).unwrap();
     assert!(!json.contains(CLIENT_SECRET));
+}
+
+#[tokio::test]
+async fn signing_in_again_needs_a_fresh_sign_in_at_the_provider() {
+    let Some(s) = setup(|_| {}).await else { return };
+    let query = |url: &str| -> HashMap<String, String> {
+        url::Url::parse(url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect()
+    };
+    // An ordinary sign-in lets the provider reuse its own session.
+    let plain = s.sso.start(&s.provider.key, None, false).await.unwrap();
+    let q = query(&plain.authorization_url);
+    assert!(!q.contains_key("prompt") && !q.contains_key("max_age"));
+
+    // Signing in again asks it not to.
+    let again = |identity: Identity| {
+        let sso = &s.sso;
+        let mock = &s.mock;
+        let key = s.provider.key.clone();
+        async move {
+            let started = sso.start(&key, Some("/profile"), true).await.unwrap();
+            let q = query(&started.authorization_url);
+            assert_eq!(q["prompt"], "login");
+            assert_eq!(q["max_age"], "0");
+            let code = mock.authorize(&started.authorization_url, identity);
+            sso.callback(&ctx(), &started.state, &code).await
+        }
+    };
+    // A provider that didn't (an old auth_time, or none) is refused.
+    let mut stale = s.identity("rio");
+    stale.signed_in_ago = Some(chrono::Duration::hours(1));
+    assert!(matches!(
+        again(stale).await,
+        Err(SsoError::NotReauthenticated)
+    ));
+    assert!(matches!(
+        again(s.identity("rio")).await,
+        Err(SsoError::NotReauthenticated)
+    ));
+    let mut fresh = s.identity("rio");
+    fresh.signed_in_ago = Some(chrono::Duration::seconds(5));
+    let signed_in = again(fresh).await.unwrap();
+    assert_eq!(signed_in.next.as_deref(), Some("/profile"));
 }

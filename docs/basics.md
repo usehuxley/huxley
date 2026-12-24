@@ -30,7 +30,9 @@ If the prompt is closed, times out or your device can't make a passkey, the wiza
 Add a second passkey from your profile, for example on your phone or a security key, so losing one device doesn't lock you out.
 :::
 
-If you sign in with single sign-on, your administrator may still require a passkey in Huxley. If so, the same wizard opens after you sign in. It doesn't ask for a password: your single sign-on in the last 15 minutes confirms it's you. If it's been longer, sign out and in again.
+If you sign in with single sign-on, your administrator may still require a passkey in Huxley. If so, the same wizard opens after you sign in. It doesn't ask for a password: your single sign-on in the last 5 minutes confirms it's you. If it's been longer, click **Sign In Again**: your provider asks you to sign in once more, and you come back to the wizard to finish.
+
+The same applies when you add another passkey later from your profile: within 5 minutes of signing in with single sign-on, no password is needed. After that, click **Sign In Again** (or type your password, if you have one).
 
 ### If you can't sign in
 

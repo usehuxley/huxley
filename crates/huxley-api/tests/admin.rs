@@ -2624,19 +2624,21 @@ async fn adding_a_passkey_without_a_password_needs_a_recent_single_sign_on() {
     let old = sso_session_aged(&pools, &email, 60).await;
     let (status, err) = call(&app, "POST", options, Some(&old), Some(blank.clone())).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(
-        err["errors"][0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("sign out and in again"),
-        "{err}"
-    );
+    assert_eq!(err["type"], "https://usehuxley.io/problems/sign-in-too-old");
+    // Six minutes is already too old.
+    let six = sso_session_aged(&pools, &email, 6).await;
+    let (status, _) = call(&app, "POST", options, Some(&six), Some(blank.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let password = json!({ "password": PASSWORD });
     let (status, _) = call(&app, "POST", options, Some(&old), Some(password)).await;
     assert_eq!(status, StatusCode::OK);
 
-    // A fresh one needn't.
+    // A fresh one needn't, and /me names its provider for "Sign In Again".
     let fresh = sso_session_aged(&pools, &email, 2).await;
+    let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&fresh), None).await;
+    assert_eq!(me["ssoProvider"], "test");
+    let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&local), None).await;
+    assert_eq!(me["ssoProvider"], Value::Null);
     let (status, body) = call(&app, "POST", options, Some(&fresh), Some(blank)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body["ceremony"].is_string());

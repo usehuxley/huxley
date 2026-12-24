@@ -15,8 +15,11 @@ export const POST: RequestHandler = async (event) => {
 	});
 	if (!data) {
 		const field = isApiProblem(error) ? error.errors?.[0]?.pointer.replace(/^\//, '') : undefined;
+		// `sign-in-too-old`: a single sign-on more than 5 minutes ago. The
+		// page offers "Sign In Again".
+		const reason = isApiProblem(error) ? error.type.split('/problems/')[1] : undefined;
 		return json(
-			{ message: problemMessage(error, 'Could not start adding a passkey.'), field },
+			{ message: problemMessage(error, 'Could not start adding a passkey.'), field, reason },
 			{ status: response.status }
 		);
 	}

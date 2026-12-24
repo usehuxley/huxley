@@ -4570,8 +4570,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Starts adding a passkey (re-checks the password). A single sign-on
-		 *     session less than 15 minutes old may send an empty password instead: the
-		 *     identity provider's sign-in stands in for it.
+		 *     session less than 5 minutes old may send an empty password instead: the
+		 *     identity provider's sign-in stands in for it. An older one gets
+		 *     `422 sign-in-too-old`: sign in again (`reauthenticate` on
+		 *     `/auth/oidc/start`) and retry.
 		 */
 		post: operations['begin_registration'];
 		delete?: never;
@@ -26503,6 +26505,11 @@ export interface components {
 			 *     one to do it: the app takes them to the setup wizard (ADR-119).
 			 */
 			setupRequired: boolean;
+			/**
+			 * @description The key of the identity provider this session signed in with, if it
+			 *     was single sign-on: where "Sign In Again" goes.
+			 */
+			ssoProvider?: string | null;
 		};
 		/** @description A ticket found by meaning. */
 		MeaningHit: {
@@ -33340,6 +33347,12 @@ export interface components {
 			next?: string | null;
 			/** @description The provider's key. */
 			provider: string;
+			/**
+			 * @description Ask the provider to sign the user in again, even if it has a session
+			 *     of its own, and refuse the callback unless it did: for "Sign In
+			 *     Again" before adding a passkey (ADR-124).
+			 */
+			reauthenticate?: boolean;
 		};
 		StartSsoResponse: {
 			/** @description Send the browser here. */
@@ -43663,7 +43676,7 @@ export interface operations {
 					'application/json': components['schemas']['CeremonyView'];
 				};
 			};
-			/** @description Wrong password, or a single sign-on that's too old to skip it */
+			/** @description Wrong password, or `sign-in-too-old`: a single sign-on too old to skip it */
 			422: {
 				headers: {
 					[name: string]: unknown;

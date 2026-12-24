@@ -203,7 +203,7 @@ People who sign in with single sign-on use their identity provider's checks inst
    - Under **By Organization**, choose an **Organization** and click **Require** to cover everyone who can reach it.
 3. To undo one, click **Stop Requiring** (or **Stop Requiring for Everyone**).
 
-Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
+Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Within 5 minutes of signing in they add it without a password. After that, **Sign In Again** sends them back to the provider, which must ask them to sign in again and report when they did (`auth_time`, sent by Entra ID, Okta, Google and most others). Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
 
 <Screenshot alt="Settings → Single Sign-On, MFA Requirements: the 'Require multi-factor sign-in for everyone' card with its Require for Everyone button, the By role list with a Required badge on Administrator, and the By organization card with an organization picker and Require button" />
 

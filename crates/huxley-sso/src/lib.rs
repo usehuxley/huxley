@@ -55,6 +55,10 @@ pub enum SsoError {
     NoAccount,
     #[error("the account is disabled")]
     Disabled,
+    /// A sign-in started to re-authenticate, but the provider didn't report
+    /// a fresh sign-in (`auth_time`).
+    #[error("the identity provider didn't sign the user in again")]
+    NotReauthenticated,
     #[error(transparent)]
     Auth(#[from] AuthError),
     #[error(transparent)]
@@ -83,6 +87,7 @@ impl SsoError {
             Self::DomainNotAllowed => "domain_not_allowed",
             Self::NoAccount => "no_account",
             Self::Disabled => "disabled",
+            Self::NotReauthenticated => "not_reauthenticated",
             Self::Auth(_) | Self::Crypto(_) | Self::Db(_) => "internal",
         }
     }

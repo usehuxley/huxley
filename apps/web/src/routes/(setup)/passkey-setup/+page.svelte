@@ -4,7 +4,14 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import SignInMark from '#lib/SignInMark.svelte';
 	import { platformName } from '#lib/platform.ts';
-	import { createPasskey, passkeysSupported, postJson } from '#lib/passkey.ts';
+	import { page } from '$app/state';
+	import {
+		createPasskey,
+		passkeysSupported,
+		postJson,
+		signInAgainError,
+		signInAgainHref
+	} from '#lib/passkey.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -16,7 +23,9 @@
 		{ key: 'create', label: 'Create It' },
 		{ key: 'done', label: 'Done' }
 	];
-	let step = $state<Step>('welcome');
+	/** Back from "Sign In Again" (`1`, or why it failed): carry on naming it. */
+	const signedInAgain = page.url.searchParams.get('sign_in_again');
+	let step = $state<Step>(signedInAgain ? 'name' : 'welcome');
 	let at = $derived(STEPS.findIndex((s) => s.key === step));
 
 	/** Checked once the page runs in the browser; true until then so nothing flashes. */
@@ -24,7 +33,16 @@
 	let name = $state('Passkey');
 	let password = $state('');
 	/** What went wrong at the last try, shown on the "Create It" step with Try Again. */
-	let problem = $state<{ title: string; detail: string } | null>(null);
+	let problem = $state<{ title: string; detail: string; signInAgain?: boolean } | null>(null);
+	/** "Sign In Again" returns here, to the same `next`. */
+	let againHref = $derived(
+		data.user.ssoProvider
+			? signInAgainHref(
+					data.user.ssoProvider,
+					`/passkey-setup?next=${encodeURIComponent(data.next)}&sign_in_again=1`
+				)
+			: null
+	);
 	/** A wrong or missing password: shown by its field on the "Name It" step. */
 	let passwordError = $state<string | null>(null);
 	let recoveryCodes = $state<string[]>([]);
@@ -94,10 +112,19 @@
 				options: never;
 				message?: string;
 				field?: string;
+				reason?: string;
 			}>('/profile/passkeys/options', { password });
 			if (!start.ok) {
 				const message = start.data.message ?? 'Could not start adding a passkey.';
-				if (start.data.field === 'password') {
+				if (start.data.reason === 'sign-in-too-old' && againHref) {
+					// A while since signing in: the provider must confirm it's them.
+					problem = {
+						title: 'Sign In Again to Continue',
+						detail:
+							'It’s been more than 5 minutes since you signed in. Sign in again with your identity provider, then add the passkey.',
+						signInAgain: true
+					};
+				} else if (start.data.field === 'password') {
 					// Back to the form, where the password is.
 					passwordError = message;
 					step = 'name';
@@ -198,6 +225,13 @@
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
 					A name helps you tell your passkeys apart later, under your profile.
 				</p>
+				{#if signInAgainError(signedInAgain)}
+					<p role="alert" class="mb-4 text-sm text-danger">{signInAgainError(signedInAgain)}</p>
+				{:else if signedInAgain === '1'}
+					<p role="status" class="mb-4 text-sm text-fg">
+						You’re signed in again: create your passkey within 5 minutes.
+					</p>
+				{/if}
 				<form class="flex flex-col gap-4" onsubmit={submitName}>
 					<Field label="Passkey name" for="passkeyName" required>
 						<Input id="passkeyName" name="name" bind:value={name} maxlength={100} required />
@@ -234,7 +268,14 @@
 					</div>
 					<div class="mt-6 flex justify-between">
 						<Button variant="ghost" onclick={() => (step = 'name')}>Back</Button>
-						<Button variant="primary" onclick={create}>Try Again</Button>
+						{#if problem.signInAgain && againHref}
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a server route that redirects to the provider. -->
+							<Button variant="primary" href={againHref} data-sveltekit-reload>
+								Sign In Again
+							</Button>
+						{:else}
+							<Button variant="primary" onclick={create}>Try Again</Button>
+						{/if}
 					</div>
 				{:else}
 					<h2 class="text-lg font-semibold text-fg">Waiting for Your Device…</h2>

@@ -157,10 +157,12 @@ pub(crate) fn map_auth_error(error: AuthError) -> ApiError {
         AuthError::WrongCurrentPassword => {
             ApiError::validation().with_field_error("/password", "The password is incorrect.")
         }
-        AuthError::SignInTooOld => ApiError::validation().with_field_error(
-            "/password",
-            "Enter your password, or sign out and in again to continue without one.",
-        ),
+        AuthError::SignInTooOld => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "sign-in-too-old",
+            "Sign in again",
+        )
+        .with_detail("Adding a passkey needs a sign-in from the last 5 minutes. Sign in again."),
         AuthError::InvalidEmailToken => ApiError::new(
             StatusCode::BAD_REQUEST,
             "invalid-link",
@@ -629,6 +631,15 @@ pub async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<J
         .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;
     let is_owner = authed.principal.is_owner();
+    let sso_provider = if authed.user.auth.token.is_some() {
+        None
+    } else {
+        state
+            .auth
+            .session_sso_provider(authed.user.auth.session_id)
+            .await
+            .map_err(map_auth_error)?
+    };
     Ok(Json(MeView {
         setup_required: is_owner && !setup.is_complete(),
         active_modules,
@@ -636,6 +647,7 @@ pub async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<J
         is_owner,
         mfa_setup_required: authed.mfa_setup_required(),
         password_session: authed.user.auth.session_local,
+        sso_provider,
         user: authed.user.auth.user.into(),
     }))
 }
@@ -662,6 +674,9 @@ pub struct MeView {
     /// passkey alone. Adding a passkey re-checks the password then; after a
     /// recent single sign-on it needn't.
     pub password_session: bool,
+    /// The key of the identity provider this session signed in with, if it
+    /// was single sign-on: where "Sign In Again" goes.
+    pub sso_provider: Option<String>,
     /// First-run setup isn't complete and this user (a root owner) is the
     /// one to do it: the app takes them to the setup wizard (ADR-119).
     pub setup_required: bool,

@@ -29,7 +29,7 @@ const CEREMONY_TTL: Duration = Duration::minutes(5);
 /// Expired ceremonies and challenges are swept this long after expiry.
 const SWEEP_AFTER: Duration = Duration::hours(1);
 /// How recent a single sign-on must be to add a passkey without a password.
-pub const RECENT_SIGN_IN: Duration = Duration::minutes(15);
+pub const RECENT_SIGN_IN: Duration = Duration::minutes(5);
 /// The relying party name shown by some authenticators.
 const RP_NAME: &str = "Huxley";
 
@@ -267,6 +267,19 @@ impl AuthService {
             return Err(AuthError::SignInTooOld);
         }
         self.start_registration(tx, user).await
+    }
+
+    /// The key of the identity provider a session signed in with, when it
+    /// was single sign-on (`auth_method` `sso:<key>`).
+    pub async fn session_sso_provider(&self, session_id: Uuid) -> AuthResult<Option<String>> {
+        let method: Option<Option<String>> =
+            sqlx::query_scalar("SELECT auth_method FROM sessions WHERE id = $1")
+                .bind(session_id)
+                .fetch_optional(&self.db)
+                .await?;
+        Ok(method
+            .flatten()
+            .and_then(|m| m.strip_prefix("sso:").map(str::to_owned)))
     }
 
     async fn start_registration(

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { signInApi } from '@usehuxley/e2e';
 import { createServer, type Server } from 'node:http';
@@ -13,6 +14,14 @@ const apiUrl = process.env.HUXLEY_API_URL;
 const CLIENT_ID = 'huxley-e2e';
 const CLIENT_SECRET = 'e2e-client-secret';
 const DOMAIN = 'sso.example.com';
+const dbUrl = process.env.HUXLEY_DATABASE__URL;
+
+/** Runs SQL against the e2e database (like agents.svelte.e2e.ts). */
+function sql(query: string): string {
+	return execFileSync('psql', [dbUrl ?? '', '-v', 'ON_ERROR_STOP=1', '-qAt', '-c', query], {
+		encoding: 'utf8'
+	});
+}
 
 const b64url = (data: Buffer | string) => Buffer.from(data).toString('base64url');
 
@@ -23,7 +32,9 @@ const b64url = (data: Buffer | string) => Buffer.from(data).toString('base64url'
 function startMockIdp(user: { sub: string; email: string; groups: string[] }, mfa = true) {
 	const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 	const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'e2e', alg: 'RS256', use: 'sig' };
-	const codes = new Map<string, { nonce: string; challenge: string }>();
+	const codes = new Map<string, { nonce: string; challenge: string; fresh: boolean }>();
+	/** Each authorization request's query, in order. */
+	const requests: URLSearchParams[] = [];
 	let issuer = '';
 
 	const server: Server = createServer((req, res) => {
@@ -47,7 +58,11 @@ function startMockIdp(user: { sub: string; email: string; groups: string[] }, mf
 		if (url.pathname === '/authorize') {
 			// The user "approves" immediately.
 			const code = randomUUID();
+			requests.push(url.searchParams);
+			// Like a real provider with its own session: it only asks for the
+			// sign-in again (a fresh auth_time) when told to.
 			codes.set(code, {
+				fresh: url.searchParams.get('prompt') === 'login',
 				nonce: url.searchParams.get('nonce') ?? '',
 				challenge: url.searchParams.get('code_challenge') ?? ''
 			});
@@ -86,6 +101,7 @@ function startMockIdp(user: { sub: string; email: string; groups: string[] }, mf
 						groups: user.groups,
 						amr: mfa ? ['pwd', 'mfa'] : ['pwd'],
 						nonce: pending.nonce,
+						auth_time: pending.fresh ? now : now - 3600,
 						iat: now,
 						exp: now + 300
 					})
@@ -103,10 +119,10 @@ function startMockIdp(user: { sub: string; email: string; groups: string[] }, mf
 		json(404, { error: 'not_found' });
 	});
 
-	return new Promise<{ issuer: string; close: () => void }>((done) => {
+	return new Promise<{ issuer: string; requests: URLSearchParams[]; close: () => void }>((done) => {
 		server.listen(0, '127.0.0.1', () => {
 			issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-			done({ issuer, close: () => server.close() });
+			done({ issuer, requests, close: () => server.close() });
 		});
 	});
 }
@@ -176,92 +192,129 @@ test.describe('single sign-on', () => {
 		}
 	});
 
-	test('a sign-in the MFA policy covers opens the passkey setup wizard, with no password', async ({
-		page
-	}) => {
-		const suffix = Date.now().toString(36);
-		const email = `pat-${suffix}@${DOMAIN}`;
-		// The provider doesn't report MFA, and the user's role requires it.
-		const idp = await startMockIdp({ sub: `pat-${suffix}`, email, groups: ['huxley-mfa'] }, false);
-		const api = await request.newContext({
-			baseURL: apiUrl,
-			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
-		});
-		expect((await signInApi(api, ownerEmail, ownerPassword)).ok()).toBe(true);
-		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
-			id: string;
-			parentId: string | null;
-		}[];
-		const role = (await (
-			await api.post('/api/v1/roles', {
-				data: { name: `MFA ${suffix}`, description: 'sso e2e', permissions: ['org:read'] }
-			})
-		).json()) as { id: string };
-		const required = await api.put(`/api/v1/security/mfa-policy/roles/${role.id}`, {
-			data: { required: true }
-		});
-		expect(required.status()).toBe(204);
-		const created = await api.post('/api/v1/security/sso/providers', {
-			data: {
-				key: `mfa-${suffix}`,
-				name: `Mfa ${suffix}`,
-				preset: 'generic',
-				issuerUrl: idp.issuer,
-				clientId: CLIENT_ID,
-				clientSecret: CLIENT_SECRET,
-				allowedDomains: [DOMAIN],
-				jitProvisioning: true,
-				roleClaim: 'groups'
-			}
-		});
-		expect(created.status()).toBe(201);
-		const provider = (await created.json()) as { id: string };
-		const mapped = await api.put(`/api/v1/security/sso/providers/${provider.id}/role-mappings`, {
-			data: [
-				{
-					claimValue: 'huxley-mfa',
-					roleId: role.id,
-					orgId: orgs.find((o) => o.parentId === null)!.id,
-					inherit: true
-				}
-			]
-		});
-		expect(mapped.status()).toBe(204);
+	for (const stale of [false, true]) {
+		test(
+			stale
+				? 'a single sign-on over 5 minutes old must sign in again to add the passkey'
+				: 'a sign-in the MFA policy covers opens the passkey setup wizard, with no password',
+			async ({ page }) => {
+				test.skip(
+					stale && !dbUrl,
+					'set HUXLEY_DATABASE__URL (the session is aged in the database)'
+				);
+				const suffix = `${Date.now().toString(36)}${stale ? 's' : ''}`;
+				const email = `pat-${suffix}@${DOMAIN}`;
+				// The provider doesn't report MFA, and the user's role requires it.
+				const idp = await startMockIdp(
+					{ sub: `pat-${suffix}`, email, groups: ['huxley-mfa'] },
+					false
+				);
+				const api = await request.newContext({
+					baseURL: apiUrl,
+					extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+				});
+				expect((await signInApi(api, ownerEmail, ownerPassword)).ok()).toBe(true);
+				const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+					id: string;
+					parentId: string | null;
+				}[];
+				const role = (await (
+					await api.post('/api/v1/roles', {
+						data: { name: `MFA ${suffix}`, description: 'sso e2e', permissions: ['org:read'] }
+					})
+				).json()) as { id: string };
+				const required = await api.put(`/api/v1/security/mfa-policy/roles/${role.id}`, {
+					data: { required: true }
+				});
+				expect(required.status()).toBe(204);
+				const created = await api.post('/api/v1/security/sso/providers', {
+					data: {
+						key: `mfa-${suffix}`,
+						name: `Mfa ${suffix}`,
+						preset: 'generic',
+						issuerUrl: idp.issuer,
+						clientId: CLIENT_ID,
+						clientSecret: CLIENT_SECRET,
+						allowedDomains: [DOMAIN],
+						jitProvisioning: true,
+						roleClaim: 'groups'
+					}
+				});
+				expect(created.status()).toBe(201);
+				const provider = (await created.json()) as { id: string };
+				const mapped = await api.put(
+					`/api/v1/security/sso/providers/${provider.id}/role-mappings`,
+					{
+						data: [
+							{
+								claimValue: 'huxley-mfa',
+								roleId: role.id,
+								orgId: orgs.find((o) => o.parentId === null)!.id,
+								inherit: true
+							}
+						]
+					}
+				);
+				expect(mapped.status()).toBe(204);
 
-		try {
-			const cdp = await page.context().newCDPSession(page);
-			await cdp.send('WebAuthn.enable');
-			await cdp.send('WebAuthn.addVirtualAuthenticator', {
-				options: {
-					protocol: 'ctap2',
-					transport: 'internal',
-					hasResidentKey: true,
-					hasUserVerification: true,
-					isUserVerified: true,
-					automaticPresenceSimulation: true
+				try {
+					const cdp = await page.context().newCDPSession(page);
+					await cdp.send('WebAuthn.enable');
+					await cdp.send('WebAuthn.addVirtualAuthenticator', {
+						options: {
+							protocol: 'ctap2',
+							transport: 'internal',
+							hasResidentKey: true,
+							hasUserVerification: true,
+							isUserVerified: true,
+							automaticPresenceSimulation: true
+						}
+					});
+					await page.goto('/login');
+					await page.getByRole('link', { name: `Sign in with Mfa ${suffix}` }).click();
+					await expect(page).toHaveURL(/\/passkey-setup$/);
+					await expect(page.getByText('your single sign-on didn’t provide one')).toBeVisible();
+					await page.getByRole('button', { name: 'Get Started' }).click();
+					// The sign-in a moment ago stands in for a password.
+					await expect(page.locator('#passkeyName')).toBeVisible();
+					await expect(page.locator('#passkeyPassword')).toHaveCount(0);
+					if (stale) {
+						// Six minutes later, the provider must confirm it's them.
+						sql(
+							`UPDATE sessions SET created_at = created_at - interval '6 minutes' ` +
+								`WHERE user_id = (SELECT id FROM users WHERE email = '${email}')`
+						);
+						await page.getByRole('button', { name: 'Create Passkey' }).click();
+						await expect(
+							page.getByRole('heading', { name: 'Sign In Again to Continue' })
+						).toBeVisible();
+						const before = idp.requests.length;
+						await page.getByRole('link', { name: 'Sign In Again' }).click();
+						await expect(page).toHaveURL(/\/passkey-setup\?next=%2F&sign_in_again=1$/);
+						expect(idp.requests.length).toBe(before + 1);
+						expect(idp.requests.at(-1)!.get('prompt')).toBe('login');
+						expect(idp.requests.at(-1)!.get('max_age')).toBe('0');
+						await expect(page.getByText('You’re signed in again')).toBeVisible();
+						await expect(page.locator('#passkeyPassword')).toHaveCount(0);
+					} else {
+						// The first sign-in doesn't force one.
+						expect(idp.requests.at(-1)!.get('prompt')).toBeNull();
+					}
+					await page.getByRole('button', { name: 'Create Passkey' }).click();
+					await expect(page.getByRole('heading', { name: 'Your Passkey Is Ready' })).toBeVisible();
+					await page.getByRole('link', { name: /^Continue to / }).click();
+					await expect(page.getByRole('button', { name: /^Your account/ })).toBeVisible();
+				} finally {
+					await api.delete(`/api/v1/security/sso/providers/${provider.id}`);
+					await api.put(`/api/v1/security/mfa-policy/roles/${role.id}`, {
+						data: { required: false }
+					});
+					await api.dispose();
+					idp.close();
 				}
-			});
-			await page.goto('/login');
-			await page.getByRole('link', { name: `Sign in with Mfa ${suffix}` }).click();
-			await expect(page).toHaveURL(/\/passkey-setup$/);
-			await expect(page.getByText('your single sign-on didn’t provide one')).toBeVisible();
-			await page.getByRole('button', { name: 'Get Started' }).click();
-			// The sign-in a moment ago stands in for a password.
-			await expect(page.locator('#passkeyName')).toBeVisible();
-			await expect(page.locator('#passkeyPassword')).toHaveCount(0);
-			await page.getByRole('button', { name: 'Create Passkey' }).click();
-			await expect(page.getByRole('heading', { name: 'Your Passkey Is Ready' })).toBeVisible();
-			await page.getByRole('link', { name: /^Continue to / }).click();
-			await expect(page.getByRole('button', { name: /^Your account/ })).toBeVisible();
-		} finally {
-			await api.delete(`/api/v1/security/sso/providers/${provider.id}`);
-			await api.put(`/api/v1/security/mfa-policy/roles/${role.id}`, {
-				data: { required: false }
-			});
-			await api.dispose();
-			idp.close();
-		}
-	});
+			}
+		);
+	}
 
 	test('a callback that did not start in this browser is refused', async ({ page }) => {
 		await page.goto('/login/oidc/callback?code=x&state=hxo_forged');

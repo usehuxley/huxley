@@ -71,6 +71,11 @@ pub(crate) fn map_sso(error: SsoError) -> ApiError {
             "Account disabled",
             "Your Huxley account is disabled.",
         ),
+        SsoError::NotReauthenticated => failed(
+            "sso-not-reauthenticated",
+            "Not signed in again",
+            "Your identity provider didn't ask you to sign in again. Try again.",
+        ),
         SsoError::InvalidState | SsoError::Provider(_) | SsoError::MissingEmail => failed(
             "sso-failed",
             "Single sign-on failed",
@@ -98,6 +103,11 @@ pub struct StartSsoRequest {
     pub provider: String,
     /// A same-site path to return to afterwards.
     pub next: Option<String>,
+    /// Ask the provider to sign the user in again, even if it has a session
+    /// of its own, and refuse the callback unless it did: for "Sign In
+    /// Again" before adding a passkey (ADR-124).
+    #[serde(default)]
+    pub reauthenticate: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -129,7 +139,11 @@ pub async fn start(
 ) -> ApiResult<Response> {
     let started = state
         .sso
-        .start(&body.provider, safe_next(body.next.as_deref()))
+        .start(
+            &body.provider,
+            safe_next(body.next.as_deref()),
+            body.reauthenticate,
+        )
         .await
         .map_err(map_sso)?;
     Ok((

@@ -5,7 +5,15 @@
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { Badge, Button, Card, Field, Input, toast } from '@usehuxley/ui';
-	import { createPasskey, isCancelled, passkeysSupported, postJson } from '#lib/passkey.ts';
+	import { page } from '$app/state';
+	import {
+		createPasskey,
+		isCancelled,
+		passkeysSupported,
+		postJson,
+		signInAgainError,
+		signInAgainHref
+	} from '#lib/passkey.ts';
 	import TokensCard from '#lib/tokens/TokensCard.svelte';
 	import type { PageProps } from './$types';
 
@@ -37,6 +45,10 @@
 	let passkeyPassword = $state('');
 	let addingPasskey = $state(false);
 	let passkeyError = $state<string | null>(null);
+	/** The last try needs a fresher single sign-on: offer "Sign In Again". */
+	let signInAgain = $state(false);
+	/** Back from "Sign In Again": `1`, or why it failed. */
+	let signedInAgain = $derived(page.url.searchParams.get('sign_in_again'));
 	/** Recovery codes issued with a first passkey, shown once. */
 	let passkeyCodes = $state<string[] | null>(null);
 	let shownCodes = $derived(passkeyCodes ?? mfaForm.recoveryCodes ?? null);
@@ -49,13 +61,19 @@
 		event.preventDefault();
 		addingPasskey = true;
 		passkeyError = null;
+		signInAgain = false;
 		try {
-			const start = await postJson<{ ceremony: string; options: never; message?: string }>(
-				'/profile/passkeys/options',
-				{ password: passkeyPassword }
-			);
+			const start = await postJson<{
+				ceremony: string;
+				options: never;
+				message?: string;
+				reason?: string;
+			}>('/profile/passkeys/options', { password: passkeyPassword });
 			if (!start.ok) {
-				passkeyError = start.data.message ?? 'Could not start adding a passkey.';
+				signInAgain = start.data.reason === 'sign-in-too-old' && !!data.user.ssoProvider;
+				passkeyError = signInAgain
+					? 'Adding a passkey needs a sign-in from the last 5 minutes. Sign in again, or enter your password.'
+					: (start.data.message ?? 'Could not start adding a passkey.');
 				return;
 			}
 			const credential = await createPasskey(start.data.options);
@@ -280,8 +298,25 @@
 		description="Your fingerprint, face, device PIN or a security key. Huxley asks for one after your password, and you can also sign in with one alone. Add a second one in case you lose a device."
 	>
 		<div class="flex flex-col gap-4">
-			{#if passkeyError ?? removeError}
-				<p role="alert" class="text-sm text-danger">{passkeyError ?? removeError}</p>
+			{#if passkeyError ?? removeError ?? signInAgainError(signedInAgain)}
+				<p role="alert" class="text-sm text-danger">
+					{passkeyError ?? removeError ?? signInAgainError(signedInAgain)}
+				</p>
+			{:else if signedInAgain === '1'}
+				<p role="status" class="text-sm text-fg">
+					You're signed in again: add your passkey within 5 minutes.
+				</p>
+			{/if}
+			{#if signInAgain && data.user.ssoProvider}
+				<div>
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a server route that redirects to the provider. -->
+					<Button
+						href={signInAgainHref(data.user.ssoProvider, '/profile?sign_in_again=1')}
+						data-sveltekit-reload
+					>
+						Sign In Again
+					</Button>
+				</div>
 			{/if}
 			{#if data.passkeys.length > 0}
 				<ul class="flex flex-col divide-y divide-border">
@@ -317,7 +352,7 @@
 						for="passkeyPassword"
 						hint={data.user.passwordSession
 							? undefined
-							: 'Not needed within 15 minutes of signing in with single sign-on.'}
+							: 'Not needed within 5 minutes of signing in with single sign-on.'}
 					>
 						<Input
 							id="passkeyPassword"

@@ -107,13 +107,15 @@ pub async fn list(
 }
 
 /// Starts adding a passkey (re-checks the password). A single sign-on
-/// session less than 15 minutes old may send an empty password instead: the
-/// identity provider's sign-in stands in for it.
+/// session less than 5 minutes old may send an empty password instead: the
+/// identity provider's sign-in stands in for it. An older one gets
+/// `422 sign-in-too-old`: sign in again (`reauthenticate` on
+/// `/auth/oidc/start`) and retry.
 #[utoipa::path(post, path = "/api/v1/auth/passkeys/options", tag = "auth",
     request_body = PasswordConfirmation,
     responses(
         (status = 200, body = CeremonyView),
-        (status = 422, description = "Wrong password, or a single sign-on that's too old to skip it", body = ApiError, content_type = "application/problem+json"),
+        (status = 422, description = "Wrong password, or `sign-in-too-old`: a single sign-on too old to skip it", body = ApiError, content_type = "application/problem+json"),
         (status = 503, description = "Passkeys aren't configured", body = ApiError, content_type = "application/problem+json"),
     ))]
 pub async fn begin_registration(

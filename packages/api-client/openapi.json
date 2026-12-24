@@ -11160,7 +11160,7 @@
 		"/api/v1/auth/passkeys/options": {
 			"post": {
 				"tags": ["auth"],
-				"summary": "Starts adding a passkey (re-checks the password). A single sign-on\nsession less than 15 minutes old may send an empty password instead: the\nidentity provider's sign-in stands in for it.",
+				"summary": "Starts adding a passkey (re-checks the password). A single sign-on\nsession less than 5 minutes old may send an empty password instead: the\nidentity provider's sign-in stands in for it. An older one gets\n`422 sign-in-too-old`: sign in again (`reauthenticate` on\n`/auth/oidc/start`) and retry.",
 				"operationId": "begin_registration",
 				"requestBody": {
 					"content": {
@@ -11183,7 +11183,7 @@
 						}
 					},
 					"422": {
-						"description": "Wrong password, or a single sign-on that's too old to skip it",
+						"description": "Wrong password, or `sign-in-too-old`: a single sign-on too old to skip it",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -68555,6 +68555,10 @@
 							"setupRequired": {
 								"type": "boolean",
 								"description": "First-run setup isn't complete and this user (a root owner) is the\none to do it: the app takes them to the setup wizard (ADR-119)."
+							},
+							"ssoProvider": {
+								"type": ["string", "null"],
+								"description": "The key of the identity provider this session signed in with, if it\nwas single sign-on: where \"Sign In Again\" goes."
 							}
 						}
 					}
@@ -84795,6 +84799,10 @@
 					"provider": {
 						"type": "string",
 						"description": "The provider's key."
+					},
+					"reauthenticate": {
+						"type": "boolean",
+						"description": "Ask the provider to sign the user in again, even if it has a session\nof its own, and refuse the callback unless it did: for \"Sign In\nAgain\" before adding a passkey (ADR-124)."
 					}
 				}
 			},
