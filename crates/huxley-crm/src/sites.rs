@@ -297,6 +297,69 @@ fn locate(
     })
 }
 
+/// A located site on the all-clients map (sc-295).
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct MappedSite {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub org_name: String,
+    pub name: String,
+    pub address_line1: Option<String>,
+    pub city: Option<String>,
+    pub region: Option<String>,
+    pub postal_code: Option<String>,
+    pub country: Option<String>,
+    pub is_primary: bool,
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+/// The clients' sites with a place on the map, and how many have none yet.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteMap {
+    pub sites: Vec<MappedSite>,
+    /// Active sites with no location yet.
+    pub unlocated: i64,
+    /// More than [`MAP_LIMIT`] are located: the rest aren't listed.
+    pub truncated: bool,
+}
+
+/// The most sites one map shows.
+pub const MAP_LIMIT: i64 = 5000;
+
+/// The active sites of the active client organizations visible in the
+/// caller's transaction (its scope), for one map: those with a location,
+/// by client, primary first.
+pub async fn client_map(conn: &mut PgConnection) -> CrmResult<SiteMap> {
+    let mut sites: Vec<MappedSite> = sqlx::query_as(
+        "SELECT s.id, s.org_id, o.name AS org_name, s.name, s.address_line1, s.city, s.region, \
+                s.postal_code, s.country, s.is_primary, s.latitude, s.longitude \
+           FROM crm_sites s JOIN organizations o ON o.id = s.org_id \
+          WHERE s.archived_at IS NULL AND o.status = 'active' AND o.kind = 'client' \
+            AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL \
+          ORDER BY lower(o.name), s.is_primary DESC, lower(s.name) LIMIT $1",
+    )
+    .bind(MAP_LIMIT + 1)
+    .fetch_all(&mut *conn)
+    .await?;
+    let truncated = sites.len() > usize::try_from(MAP_LIMIT).unwrap_or(usize::MAX);
+    sites.truncate(usize::try_from(MAP_LIMIT).unwrap_or(usize::MAX));
+    let unlocated: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM crm_sites s JOIN organizations o ON o.id = s.org_id \
+          WHERE s.archived_at IS NULL AND o.status = 'active' AND o.kind = 'client' \
+            AND s.latitude IS NULL",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(SiteMap {
+        sites,
+        unlocated,
+        truncated,
+    })
+}
+
 /// The organization's sites, primary first, then by name.
 pub async fn list(
     conn: &mut PgConnection,

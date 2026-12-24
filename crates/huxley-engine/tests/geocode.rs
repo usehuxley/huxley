@@ -30,9 +30,18 @@ async fn search(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    let text = q.get("q").cloned().unwrap_or_default();
+    // Free-form `q`, or a structured query's `street`.
+    let free = q.get("q").cloned();
+    let text = free
+        .clone()
+        .or_else(|| q.get("street").cloned())
+        .unwrap_or_default();
     seen.lock().unwrap().push((q, agent));
     if text.contains("Nowhere") {
+        return Ok(Json(json!([])));
+    }
+    // Found only by parts.
+    if text.contains("Parts") && free.is_some() {
         return Ok(Json(json!([])));
     }
     if text.contains("Broken") {
@@ -75,6 +84,7 @@ fn settings(geocoder: &str, geocoding: bool) -> MapSettingsInput {
         attribution_url: Some(maps::DEFAULT_ATTRIBUTION_URL.into()),
         geocoding_enabled: geocoding,
         geocoder_url: format!("{geocoder}/search?key=k1"),
+        directions_url: None,
     }
 }
 
@@ -163,9 +173,19 @@ async fn saved_addresses_are_looked_up_once_a_second_at_most() {
         assert!(agent.starts_with("Huxley/"), "{agent}");
     }
 
+    // Not found as one line, nor by parts (sc-295): asked twice.
     free_slot(&pools).await;
+    let before = seen.lock().unwrap().len();
     assert!(geocode_next(&engine).await.unwrap());
     assert_eq!(state(&pools, nowhere).await.0.as_deref(), Some("not_found"));
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), before + 2);
+        let (parts, _) = &seen[before + 1];
+        assert_eq!(parts["street"], "Nowhere Lane");
+        assert_eq!(parts["city"], "Leeds");
+        assert!(!parts.contains_key("q"));
+    }
 
     // An error waits and tries again later.
     free_slot(&pools).await;
@@ -181,6 +201,12 @@ async fn saved_addresses_are_looked_up_once_a_second_at_most() {
     .await
     .unwrap();
     assert_eq!((attempts, waiting), (1, true));
+
+    // Found by parts when the line finds nothing.
+    let parts = site(&pools, root, "3 Parts Street").await;
+    free_slot(&pools).await;
+    assert!(geocode_next(&engine).await.unwrap());
+    assert_eq!(state(&pools, parts).await.0.as_deref(), Some("found"));
 
     // Retrying the unlocated queues the one not found again.
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();

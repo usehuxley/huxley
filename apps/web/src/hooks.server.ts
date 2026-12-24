@@ -1,7 +1,8 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { STYLE_NONCE_PLACEHOLDER, styleNonce, withStyleNonce } from '#lib/server/csp.ts';
 import { CUSTOM_CSS_PLACEHOLDER, customCssLink } from '#lib/server/custom-css.ts';
-import { mapTileOrigin, withMapTiles } from '#lib/server/map-tiles.ts';
+import { withMapTiles } from '@usehuxley/maps/csp';
+import { mapTileOrigin } from '#lib/server/map-tiles.ts';
 
 /**
  * Security headers for every response. The Content Security Policy is set by

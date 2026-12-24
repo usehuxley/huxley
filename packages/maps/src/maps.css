@@ -1,0 +1,45 @@
+/* Site maps (sc-259, sc-295): the pin, and darker tiles in dark mode. */
+.hx-map .hx-map-pin {
+	background: none;
+	border: 0;
+}
+.hx-map .hx-map-pin svg {
+	fill: var(--hx-accent, #2f6db3);
+	stroke: white;
+	stroke-width: 1.2;
+	filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+}
+.hx-map .hx-map-pin circle {
+	fill: white;
+	stroke: none;
+}
+.hx-map .leaflet-container,
+.hx-map.leaflet-container {
+	font: inherit;
+}
+
+/* Dark mode: the same tiles, inverted and toned down (any tile server). */
+:root[data-theme='dark'] .hx-map .leaflet-tile-pane {
+	filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9) saturate(0.7);
+}
+:root[data-theme='dark'] .hx-map.leaflet-container {
+	background: #1b1f24;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) .hx-map .leaflet-tile-pane {
+		filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9) saturate(0.7);
+	}
+	:root:not([data-theme='light']) .hx-map.leaflet-container {
+		background: #1b1f24;
+	}
+}
+
+.hx-map .hx-map-popup {
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+	font-size: 0.8125rem;
+}
+.hx-map .hx-map-popup a {
+	text-decoration: underline;
+}
