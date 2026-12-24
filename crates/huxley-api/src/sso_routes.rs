@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::auth_routes::signed_in;
 use crate::authz::Authed;
 use crate::context::ClientInfo;
+use crate::session::CurrentUser;
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn sign_in_routes() -> Router<AppState> {
@@ -76,6 +77,15 @@ pub(crate) fn map_sso(error: SsoError) -> ApiError {
             "Not signed in again",
             "Your identity provider didn't ask you to sign in again. Try again.",
         ),
+        SsoError::NoAuthTime { provider } => failed(
+            "sso-no-auth-time",
+            "Can't confirm you signed in again",
+            &format!(
+                "{provider} didn't say when you signed in (its ID token has no auth_time), so \
+                 Huxley can't confirm it asked you to sign in again. An administrator needs to \
+                 set {provider} to include auth_time in its ID tokens."
+            ),
+        ),
         SsoError::InvalidState | SsoError::Provider(_) | SsoError::MissingEmail => failed(
             "sso-failed",
             "Single sign-on failed",
@@ -105,7 +115,8 @@ pub struct StartSsoRequest {
     pub next: Option<String>,
     /// Ask the provider to sign the user in again, even if it has a session
     /// of its own, and refuse the callback unless it did: for "Sign In
-    /// Again" before adding a passkey (ADR-124).
+    /// Again" before adding a passkey (ADR-124). The signed-in session that
+    /// asks is revoked once the new one starts, if it's the same user's.
     #[serde(default)]
     pub reauthenticate: bool,
 }
@@ -135,14 +146,20 @@ fn safe_next(next: Option<&str>) -> Option<&str> {
     ))]
 pub async fn start(
     State(state): State<AppState>,
+    user: Option<CurrentUser>,
     Json(body): Json<StartSsoRequest>,
 ) -> ApiResult<Response> {
+    // "Sign In Again" replaces the session that asked for it (sc-292).
+    let session = user
+        .filter(|u| u.auth.token.is_none())
+        .map(|u| u.auth.session_id);
     let started = state
         .sso
         .start(
             &body.provider,
             safe_next(body.next.as_deref()),
             body.reauthenticate,
+            session,
         )
         .await
         .map_err(map_sso)?;

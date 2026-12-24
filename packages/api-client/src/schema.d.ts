@@ -26562,6 +26562,8 @@ export interface components {
 			 *     was single sign-on: where "Sign In Again" goes.
 			 */
 			ssoProvider?: string | null;
+			/** @description That identity provider's name, while it's enabled. */
+			ssoProviderName?: string | null;
 		};
 		/** @description A ticket found by meaning. */
 		MeaningHit: {
@@ -33457,7 +33459,8 @@ export interface components {
 			/**
 			 * @description Ask the provider to sign the user in again, even if it has a session
 			 *     of its own, and refuse the callback unless it did: for "Sign In
-			 *     Again" before adding a passkey (ADR-124).
+			 *     Again" before adding a passkey (ADR-124). The signed-in session that
+			 *     asks is revoked once the new one starts, if it's the same user's.
 			 */
 			reauthenticate?: boolean;
 		};

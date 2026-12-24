@@ -62,8 +62,11 @@ export function signInAgainHref(provider: string, next: string): string {
 	return `/login/oidc/start/${encodeURIComponent(provider)}?reauth=1&next=${encodeURIComponent(next)}`;
 }
 
-/** Text for `?sign_in_again=` when signing in again didn't work. */
-export function signInAgainError(reason: string | null): string | null {
+/**
+ * Text for `?sign_in_again=` when signing in again didn't work. `provider`
+ * is the identity provider's name, for problems with its set-up.
+ */
+export function signInAgainError(reason: string | null, provider?: string | null): string | null {
 	switch (reason) {
 		case null:
 		case '1':
@@ -72,6 +75,11 @@ export function signInAgainError(reason: string | null): string | null {
 			return 'Signing in again was cancelled.';
 		case 'not-reauthenticated':
 			return "Your identity provider didn't ask you to sign in again. Try again.";
+		case 'no-auth-time': {
+			// Trying again won't help: the provider must be set up to send it.
+			const name = provider ?? 'Your identity provider';
+			return `${name} didn't say when you signed in, so Huxley can't confirm you signed in again. An administrator needs to set ${provider ?? 'it'} to include auth_time in its sign-in tokens.`;
+		}
 		default:
 			return "Signing in again didn't work. Try again.";
 	}

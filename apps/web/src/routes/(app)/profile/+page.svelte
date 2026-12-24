@@ -298,9 +298,11 @@
 		description="Your fingerprint, face, device PIN or a security key. Huxley asks for one after your password, and you can also sign in with one alone. Add a second one in case you lose a device."
 	>
 		<div class="flex flex-col gap-4">
-			{#if passkeyError ?? removeError ?? signInAgainError(signedInAgain)}
+			{#if passkeyError ?? removeError ?? signInAgainError(signedInAgain, data.user.ssoProviderName)}
 				<p role="alert" class="text-sm text-danger">
-					{passkeyError ?? removeError ?? signInAgainError(signedInAgain)}
+					{passkeyError ??
+						removeError ??
+						signInAgainError(signedInAgain, data.user.ssoProviderName)}
 				</p>
 			{:else if signedInAgain === '1'}
 				<p role="status" class="text-sm text-fg">
