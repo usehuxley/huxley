@@ -131,3 +131,13 @@ Report blocks are included with `{% include "block:<key>" %}` (the `block` block
 - The API binary carries about 830 KB of fonts.
 - Dashboards' "Export as PDF" kept its own small writer at first; since sc-162 it's drawn by this crate's layout pieces (`huxley_reports::dashboard`, ADR-052).
 - `huxley-analytics::export::pdf` is no longer used for records.
+
+## Update: invoice and quote templates (sc-253, sc-254)
+
+Changing how invoices and quotes look meant knowing that the built-in report had to be duplicated in Engine → Reports, published and then chosen. Now:
+
+- **Settings → Billing → Invoice PDF** and **Settings → Sales Pipeline → Quote PDF** show, for each provider, the template in use (built in, customized there, or inherited from above), with **Customize**, **Edit Template**, **Use Another Template** and **Reset to Default**. Changing them needs `report:manage` at the provider, as choosing a default always did.
+- **Customize** is `POST /api/v1/reports/defaults/{record}/customize` (`{ orgId }`): it copies the report the kind uses there now (the built-in one, or the one chosen here or above) as a new report at the organization (its key, or `<key>-2` and so on if taken), publishes it and chooses it there, in one transaction. PDFs look the same until the copy is edited and published, so there's no half-finished state to manage.
+- **Previews** of an invoice or quote report without a record use a made-up one (`huxley_reports::records::sample`), built from the real types so it has every field a real one has (a test checks it against real records), for a made-up client as `org`. `GET /api/v1/reports/builtins` returns it as `sample`; the designer lists its fields (and `org`, `provider`, `brand`), and previews it or one of the latest 25 records of the kind.
+- **Context:** `org` gains `address` (its primary site's, a line each), `addressLines`, `phone` and `website` from its company details, and a new `provider` is the nearest provider organization at or above it with the same fields: who an invoice or quote is from. A `lines` filter shows a multi-line text with line breaks. The built-in invoice and quote show **From** and **Bill to** / **Prepared for** blocks (only when there's an address or, for a quote, a contact) and the invoice's issue and due dates.
+- Tax isn't calculated in Huxley (accounting sync does it), so templates have each line's `taxCode` but no tax amounts.

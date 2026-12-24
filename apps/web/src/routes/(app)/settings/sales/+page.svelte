@@ -4,6 +4,7 @@
 	import { ArrowDown, ArrowUp, Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import PicklistEditor from '#lib/picklists/PicklistEditor.svelte';
+	import RecordPdfCard from '#lib/reports/RecordPdfCard.svelte';
 	import { RULE_KINDS, label } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -186,6 +187,8 @@
 			</ul>
 		{/if}
 	</Card>
+
+	{#if data.pdf}<RecordPdfCard pdf={data.pdf} />{/if}
 
 	<div class="grid gap-6 md:grid-cols-2">
 		{#each ['won', 'lost'] as k (k)}

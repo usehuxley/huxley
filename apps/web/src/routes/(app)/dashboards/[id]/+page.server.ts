@@ -4,6 +4,9 @@ import { problemMessage } from '#lib/server/problems.ts';
 import { api } from '#lib/server/api.ts';
 import { homeOrg } from '#lib/dashboards/server.ts';
 import { RANGES } from '#lib/dashboards/spec.ts';
+import { cellsFor } from '#lib/home/panels.ts';
+import { loadPanels } from '#lib/home/panels.server.ts';
+import { assignTargets, removeHome, setHome } from '#lib/home/assign.server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -54,11 +57,35 @@ export const load: PageServerLoad = async (event) => {
 			: Promise.resolve({ data: undefined })
 	]);
 	const allOrgs = orgs.data ?? [];
+	// Panels (sc-263) show with your own work; those you can't use are left out.
+	cells = cellsFor(cells, user);
+	const panels = cells.some((c) => c.panel) ? await loadPanels(event, user, cells) : null;
+	// Set as Home for… (sc-263): a shared dashboard, by those who manage dashboards.
+	const canAssignHome =
+		!dashboard.ownerUserId && user.grantedPermissions.includes('dashboard:manage');
+	const [homeTargets, homeAssigned] = canAssignHome
+		? await Promise.all([
+				assignTargets(event),
+				client
+					.GET('/api/v1/home-dashboards', { params: { query: { dashboardId: dashboard.id } } })
+					.then((r) => r.data ?? [])
+			])
+		: [null, []];
 	// A built-in dashboard can be customized for an organization below the
 	// root (sc-170): the root changes the built-in itself.
 	const canCustomize =
 		!!dashboard.builtinKey && user.grantedPermissions.includes('dashboard:manage');
 	return {
+		panels,
+		home: homeTargets
+			? {
+					assigned: homeAssigned,
+					orgs: homeTargets.orgs,
+					teams: homeTargets.teams,
+					roles: homeTargets.roles,
+					people: homeTargets.people
+				}
+			: null,
 		canCustomize,
 		customizeOrgs: canCustomize
 			? allOrgs
@@ -81,6 +108,8 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	setHome,
+	removeHome,
 	// Customize for an Organization: its own version of a built-in
 	// dashboard, opened in the designer.
 	customize: async (event) => {

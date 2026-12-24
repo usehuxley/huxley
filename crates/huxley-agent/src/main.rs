@@ -1,4 +1,4 @@
-//! `huxley-agent core | net | exec | status | verify-log`.
+//! `huxley-agent core | net | exec | relay | status | verify-log`.
 
 use std::path::PathBuf;
 
@@ -44,6 +44,21 @@ enum Command {
         #[arg(long)]
         service: bool,
     },
+    /// The relay listener (ADR-138, sc-251): forwards other agents' tunnels
+    /// to this device's gateway when its config has `[relay]`. Its own
+    /// unprivileged account, with no access to the core; idle otherwise.
+    Relay {
+        /// The network process's relay socket (a named pipe on Windows).
+        #[arg(long, default_value = huxley_agent::config::DEFAULT_RELAY_SOCKET)]
+        socket: PathBuf,
+        /// The network process's user: the relay socket must be its, and
+        /// the relay refuses to run as it.
+        #[arg(long, default_value = default_net_user())]
+        net_user: String,
+        /// Run under the Windows service manager (as `HuxleyAgentRelay`).
+        #[arg(long)]
+        service: bool,
+    },
     /// What this device is: enrolment state, organization, certificate,
     /// ceiling, and the pinned CA's fingerprint, for checking out of band.
     Status {
@@ -64,6 +79,14 @@ const fn default_config() -> &'static str {
         "/Library/Application Support/Huxley Agent/agent.toml"
     } else {
         "/etc/huxley-agent/agent.toml"
+    }
+}
+
+const fn default_net_user() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "_huxleyagent"
+    } else {
+        "huxley-agent"
     }
 }
 
@@ -127,6 +150,7 @@ async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()
     let config = huxley_agent::config::AgentConfig::load(&config)?;
     let socket = config.socket.clone();
     let core = std::sync::Arc::new(huxley_agent::core::Core::open(config)?);
+    core.prepare_relay_socket();
     let listener = huxley_agent::core::bind(&socket, core.net_uid(), core.net_gid())?;
     let exec_listener = huxley_agent::transport::bind_exec(&core.exec_socket())?;
     // Everything the core needs is open: from here, no network.
@@ -146,6 +170,33 @@ async fn run_net(socket: PathBuf, stop: CancellationToken) -> anyhow::Result<()>
         anyhow::bail!("the network process must not run as root");
     }
     huxley_agent::net::run(socket, huxley_agent::net::Timing::default(), stop).await
+}
+
+async fn run_relay(
+    socket: PathBuf,
+    net_user: String,
+    stop: CancellationToken,
+) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    let net_uid = {
+        let me = rustix::process::geteuid();
+        if me.is_root() {
+            anyhow::bail!("the relay process must not run as root");
+        }
+        let net_uid = huxley_agent::config::ids_of(&net_user).map(|(uid, _)| uid);
+        if net_uid == Some(me.as_raw()) {
+            anyhow::bail!(
+                "the relay process must not run as the network process's user ({net_user}): give it its own"
+            );
+        }
+        net_uid
+    };
+    #[cfg(not(unix))]
+    let net_uid = {
+        let _ = net_user;
+        None
+    };
+    huxley_agent::relay::run(socket, net_uid, stop).await
 }
 
 async fn run_exec(
@@ -230,6 +281,20 @@ fn main() -> anyhow::Result<()> {
                 interactive(|stop| run_exec(socket, work_dir, stop))
             }
         }
+        Command::Relay {
+            socket,
+            net_user,
+            service,
+        } => {
+            logging();
+            if service {
+                as_service(huxley_agent::transport::RELAY_SERVICE, move |stop| {
+                    run_relay(socket.clone(), net_user.clone(), stop)
+                })
+            } else {
+                interactive(|stop| run_relay(socket, net_user, stop))
+            }
+        }
         Command::Net { socket, service } => {
             logging();
             if service {
@@ -256,7 +321,7 @@ fn status(config: &std::path::Path) -> anyhow::Result<()> {
     println!("routes:    {}", routes.join(", then "));
     if let Some(relay) = &config.relay {
         println!(
-            "relay:     listening on {} (forwards only while Huxley allows it)",
+            "relay:     listening on {} in the relay service (forwards only while Huxley allows it)",
             relay.listen
         );
     }

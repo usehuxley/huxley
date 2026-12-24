@@ -36,6 +36,10 @@ pub struct BuiltinReport {
     pub name: String,
     pub description: String,
     pub spec: ReportSpec,
+    /// A made-up record of its kind (invoices and quotes): what the
+    /// designer previews without a real one, and lists the fields of.
+    #[schema(value_type = Option<Object>)]
+    pub sample: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +70,7 @@ fn parse(record: RecordKind, yaml: &str) -> BuiltinReport {
         name: file.metadata.name,
         description: file.metadata.description,
         spec: file.spec,
+        sample: crate::records::sample(record).map(|r| r.record),
     }
 }
 
@@ -178,6 +183,45 @@ mod tests {
         ] {
             assert!(markup.contains(want), "{want}: {markup}");
         }
+    }
+
+    #[test]
+    fn samples_render_with_addresses() {
+        let provider = json!({"name": "Acme IT", "address": "1 Main St\nLeeds", "addressLines": ["1 Main St", "Leeds"]});
+        for record in [RecordKind::Invoice, RecordKind::Quote] {
+            let b = of(record);
+            let sample = b.sample.clone().expect("a sample");
+            let ctx = json!({"record": sample, "brand": brand(), "org": crate::records::sample_org(),
+                             "provider": provider, "params": {}});
+            let markup =
+                crate::template::render(&b.spec.template(), &BTreeMap::new(), &ctx).unwrap();
+            let out = crate::render_markup(&markup, b.spec.page.setup(), &b.name)
+                .unwrap_or_else(|e| panic!("{e}\n{markup}"));
+            if let Ok(dir) = std::env::var("HUXLEY_REPORT_SAMPLES") {
+                let doc = crate::lay_out(&markup, b.spec.page.setup(), &b.name).unwrap();
+                let svg = &crate::svg::pages(&doc)[0];
+                std::fs::write(format!("{dir}/sample-{}.svg", record.as_str()), svg).unwrap();
+                std::fs::write(format!("{dir}/sample-{}.pdf", record.as_str()), &out.pdf).unwrap();
+            }
+            for want in [
+                "1 Main St<br/>Leeds",
+                "12 Harbour Street<br/>Suite 4",
+                "Northwind Traders",
+            ] {
+                assert!(markup.contains(want), "{want}: {markup}");
+            }
+        }
+        // Without addresses, there's no From or Bill to.
+        let (_, markup) = render(
+            RecordKind::Invoice,
+            &of(RecordKind::Invoice).sample.unwrap(),
+        );
+        assert!(!markup.contains("Bill to"), "{markup}");
+        assert!(markup.contains("Firewall licence"));
+        let quote = of(RecordKind::Quote).sample.unwrap();
+        assert_eq!(quote["options"].as_array().unwrap().len(), 1);
+        assert_eq!(quote["sections"].as_array().unwrap().len(), 2);
+        assert!(quote["lines"][1].get("unitCost").is_none());
     }
 
     #[test]

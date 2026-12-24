@@ -85,9 +85,32 @@ pub struct TextCell {
     pub body: Option<String>,
 }
 
+/// A live panel of the web app (sc-263): each person's own work, drawn by
+/// the page, not an analytics query. Home dashboards are made of them (the
+/// built-in `home` dashboard), and any staff dashboard can place them.
+/// They don't show in the client portal, and exports leave them out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schema(as = DashboardPanel)]
+pub enum Panel {
+    /// Four numbers: tickets needing you, assigned to you, unassigned in
+    /// your queues and teams, and approvals waiting on you (service desk).
+    WorkSummary,
+    /// Your open tickets, what needs you first (service desk).
+    NeedsYou,
+    /// Workflow approvals waiting on you.
+    Approvals,
+    /// Workflow runs you started lately.
+    MyRuns,
+    /// Where to go first: shown to those without the service desk.
+    GetStarted,
+    /// Links (bookmarks) meant for your teams.
+    Links,
+}
+
 /// A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns
 /// wide and `h` rows high, holding exactly one of a library widget (by
-/// key), a one-off widget, or text.
+/// key), a one-off widget, text, or a panel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schema(as = DashboardCell)]
@@ -110,6 +133,9 @@ pub struct Cell {
     pub inline: Option<WidgetSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<TextCell>,
+    /// A live panel of the web app (each viewer's own work).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<Panel>,
 }
 
 fn default_range() -> String {
@@ -375,14 +401,19 @@ pub fn check_cells(cells: &[Cell]) -> AnalyticsResult<()> {
                 format!("it overlaps cell {o} ({})", cells[o].id),
             ));
         }
-        let held = [c.widget.is_some(), c.inline.is_some(), c.text.is_some()]
-            .into_iter()
-            .filter(|b| *b)
-            .count();
+        let held = [
+            c.widget.is_some(),
+            c.inline.is_some(),
+            c.text.is_some(),
+            c.panel.is_some(),
+        ]
+        .into_iter()
+        .filter(|b| *b)
+        .count();
         if held != 1 {
             return Err(bad(
                 at,
-                "a cell holds one of: a library widget, a one-off widget or text",
+                "a cell holds one of: a library widget, a one-off widget, text or a panel",
             ));
         }
         if let Some(t) = &c.title
@@ -443,6 +474,12 @@ pub fn check_portal(
     library: &BTreeMap<String, LibraryWidget>,
 ) -> AnalyticsResult<()> {
     for (i, c) in cells.iter().enumerate() {
+        if c.panel.is_some() {
+            return Err(bad(
+                format!("cells/{i}/panel"),
+                "panels show only on staff pages, not in the client portal",
+            ));
+        }
         if let Some(key) = &c.widget {
             match library.get(key) {
                 Some(w) if w.spec.portal && widgets::check_portal(&w.spec.query.source).is_ok() => {
@@ -1235,6 +1272,7 @@ fn flow(widgets: &[Widget]) -> Vec<Cell> {
                 widget: None,
                 inline: Some(spec),
                 text: None,
+                panel: None,
             };
             x += w.width;
             row_h = row_h.max(h);
@@ -1695,7 +1733,49 @@ pub fn builtin() -> Vec<Dashboard> {
         sales(),
         finance(),
         expenses(),
+        home(),
     ]
+}
+
+/// The key of the built-in Home dashboard (sc-263): what the home page
+/// shows to whoever has no Home dashboard assigned.
+pub const HOME: &str = "home";
+
+/// A panel cell.
+fn panel(id: &str, panel: Panel, x: u8, y: u16, w: u8, h: u8) -> Cell {
+    Cell {
+        id: id.into(),
+        x,
+        y,
+        w,
+        h,
+        title: None,
+        widget: None,
+        inline: None,
+        text: None,
+        panel: Some(panel),
+    }
+}
+
+/// The built-in Home dashboard (sc-263): the home page as it was before
+/// Home dashboards, made of panels. Panels a person can't use are left out
+/// and the rest move up, so those without the service desk get Get Started
+/// where their tickets would be.
+fn home() -> Dashboard {
+    let mut d = prebuilt(
+        HOME,
+        "Home",
+        "Your day: what needs you, what waits on your approval, and the runs you started.",
+        Vec::new(),
+    );
+    d.spec.cells = vec![
+        panel("summary", Panel::WorkSummary, 0, 0, 12, 2),
+        panel("needs-you", Panel::NeedsYou, 0, 2, 7, 6),
+        panel("get-started", Panel::GetStarted, 0, 8, 7, 5),
+        panel("runs", Panel::MyRuns, 7, 2, 5, 4),
+        panel("approvals", Panel::Approvals, 7, 6, 5, 3),
+    ];
+    d
 }
 
 /// The prebuilt expenses dashboard (ADR-084): spent in the range, by
@@ -2028,7 +2108,8 @@ mod tests {
     fn prebuilt_dashboards_are_valid() {
         for d in builtin() {
             check(&d.spec).unwrap_or_else(|e| panic!("{}: {e}", d.id));
-            assert_eq!(d.widgets.len(), d.spec.cells.len(), "{}", d.id);
+            let widgets = d.spec.cells.iter().filter(|c| c.panel.is_none()).count();
+            assert_eq!(d.widgets.len(), widgets, "{}", d.id);
         }
     }
 
@@ -2046,6 +2127,7 @@ mod tests {
                 heading: Some("Hi".into()),
                 body: None,
             }),
+            panel: None,
         }
     }
 
@@ -2073,6 +2155,15 @@ mod tests {
         let mut both = cell("a", 0, 0, 6, 2);
         both.widget = Some("open-tickets".into());
         assert_eq!(at(&[both]), "cells/0");
+        let mut panel_and_text = cell("a", 0, 0, 6, 2);
+        panel_and_text.panel = Some(Panel::NeedsYou);
+        assert_eq!(at(&[panel_and_text]), "cells/0");
+        let mut a_panel = cell("a", 0, 0, 6, 2);
+        a_panel.text = None;
+        a_panel.panel = Some(Panel::NeedsYou);
+        check_cells(std::slice::from_ref(&a_panel)).unwrap();
+        // Never in the portal.
+        assert!(check_portal(&[a_panel], &BTreeMap::new()).is_err());
         let mut nameless = cell("a", 0, 0, 6, 2);
         nameless.text = None;
         nameless.inline = Some(

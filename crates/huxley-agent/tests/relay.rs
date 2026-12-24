@@ -96,9 +96,11 @@ fn config(
 ) -> AgentConfig {
     let text = format!(
         "gateway = \"{gateway}\"\nserver_name = \"localhost\"\nenrollment_token = \"{token}\"\n\
-         {top}\nstate_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca_pem}\"\"\"\n{tables}\n",
+         {top}\nstate_dir = \"{}\"\nsocket = \"{}\"\nrelay_socket = \"{}\"\n\
+         ca_pem = \"\"\"\n{ca_pem}\"\"\"\n{tables}\n",
         dir.join("state").display(),
         dir.join("run/core.sock").display(),
+        dir.join("relay/relay.sock").display(),
     );
     AgentConfig::parse(&text).unwrap()
 }
@@ -165,9 +167,17 @@ fn test_inventory() -> core::InventorySource {
     })
 }
 
-/// Runs a device's core and network process until `stop`.
+/// Runs a device's core and network process (and its relay process, as a
+/// relay) until `stop`.
 fn start(config: AgentConfig, stop: &CancellationToken) {
     let socket = config.socket.clone();
+    if config.relay.is_some() {
+        tokio::spawn(huxley_agent::relay::run(
+            config.relay_socket.clone(),
+            None,
+            stop.clone(),
+        ));
+    }
     let core = Arc::new(
         Core::open(config)
             .unwrap()
@@ -239,8 +249,12 @@ async fn an_agent_enrols_and_checks_in_through_a_relay() {
         device_by_host(&pools, token_id, None)
     })
     .await;
-    // Until it's approved and the gateway says so, it forwards nothing.
-    let mut early = TcpStream::connect(&relay_listen).await.unwrap();
+    // Until it's approved and the gateway says so, it forwards nothing. The
+    // relay process listens once the network process has told it where.
+    let mut early = wait_for("the relay process to listen", || async {
+        TcpStream::connect(&relay_listen).await.ok()
+    })
+    .await;
     early
         .write_all(format!("CONNECT {gateway_address} HTTP/1.1\r\n\r\n").as_bytes())
         .await
@@ -251,11 +265,13 @@ async fn an_agent_enrols_and_checks_in_through_a_relay() {
 
     approve(&pools, relay).await;
     let (enabled, listen): (bool, String) = wait_for("the relay to report itself", || async {
-        sqlx::query_as("SELECT enabled, listen FROM agent_relays WHERE device_id = $1")
-            .bind(relay)
-            .fetch_optional(&pools.owner)
-            .await
-            .unwrap()
+        sqlx::query_as(
+            "SELECT enabled, listen FROM agent_relays WHERE device_id = $1 AND listening",
+        )
+        .bind(relay)
+        .fetch_optional(&pools.owner)
+        .await
+        .unwrap()
     })
     .await;
     assert!(enabled, "a new relay is enabled");

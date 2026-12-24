@@ -1,9 +1,9 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { signInApi, signInPage } from '@usehuxley/e2e';
 
-// Full-stack (ADR-134): widgets placed on the home page, and (where the
-// crm module is on: the service-desk preset) on client pages. Uses workflow
-// runs, a source in every preset.
+// Full-stack (ADR-134): widgets placed on client pages (where the crm
+// module is on: the service-desk preset). Uses workflow runs. The home page
+// shows a Home dashboard instead (home-dashboards.svelte.e2e.ts).
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
@@ -56,36 +56,6 @@ test.describe('page widgets', () => {
 		!ownerEmail || !ownerPassword || !apiUrl,
 		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
 	);
-
-	test('widgets are placed on the home page', async ({ page }) => {
-		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-		const api = await session();
-		const root = await rootOf(api);
-		await runsWidget(api, root, stamp);
-
-		await signIn(page);
-		await page.getByRole('link', { name: /Home Widgets|Widgets to the Home Page/ }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home Page Widgets');
-		await page.getByRole('button', { name: 'Add From Library' }).click();
-		await page
-			.getByRole('list', { name: 'Library widgets' })
-			.getByRole('button', { name: new RegExp(`Runs ${stamp}`) })
-			.click();
-		await page.getByRole('button', { name: 'Close the cell' }).click();
-		await page.getByRole('button', { name: 'Add Text' }).click();
-		await page.locator('#cell-heading').fill(`Today ${stamp}`);
-		await page.getByRole('button', { name: 'Save', exact: true }).click();
-		await expect(page.getByText('Saved.')).toBeVisible();
-
-		await page.goto('/');
-		const home = page.getByRole('list', { name: 'Home widgets' });
-		await expect(home.getByRole('heading', { name: `Today ${stamp}` })).toBeVisible();
-		await expect(home.getByRole('region', { name: `Runs ${stamp}` })).toContainText(/\d/);
-
-		// Taken away again, for the other tests' home pages.
-		expect((await api.delete(`/api/v1/widget-layouts/home?orgId=${root}`)).status()).toBe(204);
-		await api.dispose();
-	});
 
 	test('widgets on client pages show that client’s numbers', async ({ page }) => {
 		test.skip(preset === 'automation', 'client pages need the crm module');

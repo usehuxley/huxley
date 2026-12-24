@@ -64,12 +64,14 @@ You only see the spaces, pages and settings your roles allow and your organizati
 
 ### Home
 
-**Home** is where you start each day. What's on it depends on what you do:
+**Home** is where you start each day. It greets you, and below the greeting shows your **Home dashboard**: a dashboard your administrator chose for you, your team, your role or your organization (see [Home dashboards](analytics.md#home-dashboards)). Until one is chosen, it's the built-in Home dashboard, and what's on it depends on what you do:
 
-- If you work tickets: counters for **Need attention**, **Assigned to you**, **Unassigned** and **Waiting on Your Approval**, then **Needs You Now**: your tickets with a missed SLA, a new reply or a deadline coming up.
+- If you work tickets: counters for **Need attention**, **Assigned to you**, **Unassigned** and **Waiting on your approval**, then **Needs You Now**: your tickets with a missed SLA, a new reply or a deadline coming up.
 - **Waiting on Your Approval**: workflow steps that need you to approve them. They're also under **Home → Approvals**.
 - **Runs You Started**: your recent workflow runs.
-- Any widgets your administrator has added to the Home page.
+- If you don't work tickets: **Get Started**, with where to go first.
+
+A Home dashboard can hold any widgets, with your own numbers, and these panels of your own work.
 
 **Home → My Work** lists the tickets assigned to you, those waiting in your teams, and those in your queues. See [Service desk](servicedesk.md).
 

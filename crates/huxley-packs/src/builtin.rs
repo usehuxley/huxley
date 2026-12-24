@@ -113,6 +113,10 @@ const SOURCES: &[Source] = &[
                 "workflows/write-appointments.yaml",
                 include_str!("../builtin/calendar-sync/workflows/write-appointments.yaml"),
             ),
+            (
+                "workflows/write-meetings.yaml",
+                include_str!("../builtin/calendar-sync/workflows/write-meetings.yaml"),
+            ),
         ],
     },
     Source {

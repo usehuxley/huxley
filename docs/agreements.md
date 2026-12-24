@@ -58,7 +58,11 @@ An agreement can also belong to your MSP (or another provider): it then applies 
    - **Hours included a month** (managed services; leave it empty for unlimited) or **Hours in the block** (block hours).
 4. Under **Rates for billable time (per hour)**, set the **Default rate**. Click **A Rate for a Work Type** to charge a different rate for a particular work type.
 5. Set the **Billing increment (minutes)**. Billable time on each entry rounds up to it, for example to 15 minutes.
-6. Under **Recurring lines (the fee)**, click **Add a Line** for each recurring charge. Pick a **Product** from the catalog or type a **Description**, then set the **Quantity**, the **Unit price** (leave it empty to use the product's price) and how often it's **Billed**: **Monthly**, **Quarterly** or **Annual**.
+6. Under **Recurring lines (the fee)**, add each recurring charge:
+   - **Add from the catalog…** adds a line for a recurring product from the [catalog](catalog.md). The line gets the product's name and billing, and its price is shown in **Unit price**. If you can see costs, the line also shows the product's cost and the margin. One-time products aren't listed here, because they go on a quote or an invoice.
+   - **Add a Line** adds an empty line. Pick a **Product**, or type a **Description** for something that isn't in the catalog.
+
+   Then set the **Quantity**. Leave the **Unit price** empty to use the product's price: the line then follows the catalog when the price changes. Check how often it's **Billed**: **Monthly**, **Quarterly** or **Annual**.
 7. Optionally choose an **SLA** for the client's new tickets (see [SLA](#sla)), a **Priority** (lower goes first when several agreements apply), the **Renewal notice (days)**, and tick **Renews automatically**.
 8. Add any **Notes** and click **Save**.
 

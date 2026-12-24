@@ -173,11 +173,19 @@ Leads and opportunities have an **Activity** card.
 2. Choose the **Kind**:
    - **Task**: what to do, when it's **Due**, and who it's **For** (you by default). The person is told.
    - **Call**: what it was about, how many **Minutes**, and **How it went**.
-   - **Meeting**: when it is. Tick **It's happened** once it has.
+   - **Meeting**: when it **Starts** and **Ends** (an hour later unless you change it), who it's **For** (you by default) and **Where**. Tick **It's happened** once it has.
    - **Note**: anything worth keeping.
 3. Save it.
 
-Open tasks stay at the top until you click **Done** (**Reopen** brings one back).
+Open tasks stay at the top until you click **Done** (**Reopen** brings one back). Meetings still to come are listed under **Coming up**. Click **Change** on one to move it, give it to someone else, or **Delete Meeting**.
+
+### Meetings in calendars {#meetings-in-calendars}
+
+A meeting is time taken, the same as a ticket's appointment:
+
+- It shows on the [dispatch board](servicedesk.md#use-the-dispatch-board) on its owner's row, for the people the board shows. Click it to open the deal or lead. People who can't see the deal see only the time, marked **Meeting**.
+- With [calendar write-back](workforce.md) set up, the Calendar sync pack's **Put sales meetings in calendars** workflow writes the meeting to its owner's Microsoft 365 calendar. The event has the meeting's subject and place, what it's about, its details and a link back. It moves when you change the meeting, moves to the new owner's calendar when it's handed on, and is removed when the meeting is deleted or changed into another kind. Marking a meeting **It's happened** leaves it in the calendar.
+- Huxley's own events aren't counted as extra busy time.
 
 **Sales → Activities** lists your own tasks and meetings: **Overdue**, **Today**, **Coming Up** and **Done Lately**.
 
@@ -225,11 +233,12 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 
 **Turn the module on:** **Settings → Modules**, **Sales and quoting**.
 
-**Settings → Sales Pipeline** (needs **configure sales**, `sales:configure`):
+**Settings → Sales Pipeline** (needs **configure sales**, `sales:configure`; **Quote PDF** needs permission to manage reports):
 
 - **Stages:** **New Stage** adds one with a **Name**, a **Kind** (**Open (worked)**, **Won** or **Lost**) and a **Chance of winning %**. Use the arrows to reorder. A stage with open opportunities can't be removed until they move.
 - **Why deals are won** and **Why deals are lost:** the reasons offered when a deal closes.
 - **Quote review:** **New Rule** sets when a quote needs review and who reviews it. **Needs review when** is one of **Every quote**, **Margin below (%)**, **First year above (amount)**, **A line discounted more than (%)**, **The client's first quote**, **Includes a product category** (list **Categories** separated by commas) or **An expression is true** (an [expression](expressions.md) over the quote). **Reviewed by** takes `role:<key>`, `team:<id>` or `user:<id>`, separated by commas; the first decision counts. Without a matching rule, quotes go straight out.
+- **Quote PDF:** the template quote PDFs use for each provider. **Customize** copies the one in use (Huxley's built-in quote at first), uses the copy and opens it in the [report designer](reports.md#create-a-report); quotes look the same until you publish a change. The designer previews a sample quote, or one of your latest under **Preview With**, and its **Fields** list shows what a template can use: the quote's `record.sections` (lines by heading), `record.options`, `record.scope` (the Scope of Work), `record.intro`, `record.terms`, `record.totals`, the contact, and `org` and `provider` with their addresses. **Edit Template** opens it again, **Use Another Template** picks another published quote report, and **Reset to Default** goes back to the one above or the built-in one. It needs permission to manage reports (`report:manage`). The signature page that [signing](signing.md#quotes) adds follows whichever template is used.
 - **Lead and Opportunity Sources:** the choices for a lead's or opportunity's **Source**. Renaming one renames it on the leads and opportunities that use it. Removing one leaves their value alone (it shows as not on the list).
 
 **Packs that power sales automation** (install them from **Settings → Packs**, then switch on each pack's workflow trigger; see [Packs](packs.md)):
@@ -261,6 +270,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 **Events** for [workflows](workflows.md), for example to tell the account manager when a deal is won or start onboarding:
 
 - Leads and opportunities: `sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`, `sales.activity.created`.
+- Meetings (for calendars): `sales.meeting.booked`, `sales.meeting.moved` and `sales.meeting.cancelled`, each with `activityId`, `subject`, `userId`, `previousUserId`, `opportunityId`, `leadId`, `startsAt` and `endsAt`.
 - Quotes: `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`.
 - Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected`.
 - Orders: `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed`, `sales_order.cancelled`.

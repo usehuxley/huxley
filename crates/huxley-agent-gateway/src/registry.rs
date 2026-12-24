@@ -502,7 +502,10 @@ pub struct RelayView {
     pub max_per_source: i32,
     pub idle_timeout_secs: i32,
     pub active_connections: i32,
-    /// Since the relay's network process started.
+    /// Whether its relay process (sc-251) was running and listening at the
+    /// last check-in.
+    pub listening: bool,
+    /// Since the relay process started.
     pub accepted_connections: i64,
     pub refused_connections: i64,
     /// Devices whose last check-in, in the last 10 minutes, came through it.
@@ -518,7 +521,7 @@ pub struct RelayView {
 
 const RELAY_VIEW: &str = "SELECT r.device_id, r.org_id, d.hostname, d.status AS device_status, \
         r.enabled, r.listen, r.max_connections, r.max_per_source, r.idle_timeout_secs, \
-        r.active_connections, r.accepted_connections, r.refused_connections, \
+        r.active_connections, r.listening, r.accepted_connections, r.refused_connections, \
         (SELECT count(*) FROM agent_devices a WHERE a.via_relay_id = r.device_id \
             AND a.via_relay_at > now() - interval '10 minutes') AS agents, \
         r.first_seen_at, r.last_seen_at, r.changed_at \
@@ -1297,6 +1300,8 @@ pub struct RelayReport {
     pub active_connections: u32,
     pub accepted_connections: u64,
     pub refused_connections: u64,
+    /// Whether its relay process is running and listening.
+    pub listening: bool,
 }
 
 #[cfg(test)]
@@ -1364,7 +1369,7 @@ async fn record_relay(
         sqlx::query(
             "UPDATE agent_relays SET listen = $2, max_connections = $3, max_per_source = $4, \
                     idle_timeout_secs = $5, active_connections = $6, accepted_connections = $7, \
-                    refused_connections = $8, last_seen_at = now() \
+                    refused_connections = $8, listening = $9, last_seen_at = now() \
               WHERE device_id = $1",
         )
         .bind(device.id)
@@ -1375,14 +1380,16 @@ async fn record_relay(
         .bind(numbers.3)
         .bind(numbers.4)
         .bind(numbers.5)
+        .bind(r.listening)
         .execute(&mut *conn)
         .await?;
         return Ok(enabled);
     }
     sqlx::query(
         "INSERT INTO agent_relays (device_id, org_id, listen, max_connections, max_per_source, \
-                idle_timeout_secs, active_connections, accepted_connections, refused_connections) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (device_id) DO NOTHING",
+                idle_timeout_secs, active_connections, accepted_connections, refused_connections, \
+                listening) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (device_id) DO NOTHING",
     )
     .bind(device.id)
     .bind(device.org_id)
@@ -1393,6 +1400,7 @@ async fn record_relay(
     .bind(numbers.3)
     .bind(numbers.4)
     .bind(numbers.5)
+    .bind(r.listening)
     .execute(&mut *conn)
     .await?;
     announce(

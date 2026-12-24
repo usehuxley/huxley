@@ -1,0 +1,27 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: write-meetings
+  name: Put sales meetings in calendars
+  description: >-
+    When a meeting on a deal or lead is booked, moved or cancelled, puts it
+    in (or takes it out of) its owner's Microsoft 365 calendar, if writing
+    appointments back is on under Settings → Calendars.
+spec:
+  triggers:
+    - id: booked
+      type: event
+      event: sales.meeting.booked
+    - id: moved
+      type: event
+      event: sales.meeting.moved
+    - id: cancelled
+      type: event
+      event: sales.meeting.cancelled
+  steps:
+    - id: write
+      type: core.calendar.write
+      with:
+        activity_id: "{{ trigger.subject_id }}"
+  outputs:
+    action: "{{ steps.write.output.action }}"

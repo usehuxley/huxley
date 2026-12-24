@@ -470,6 +470,102 @@ test.describe('quotes', () => {
 		);
 	});
 
+	test("a meeting on a deal goes on its owner's calendar and the dispatch board", async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const module of ['contracts', 'sales']) {
+			await api.put(`/api/v1/modules/${module}`, { data: { enabled: true } });
+		}
+		const me = ((await (await api.get('/api/v1/auth/me')).json()) as { id: string }).id;
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = (await (
+			await api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `Hooli ${stamp}` }
+			})
+		).json()) as { id: string };
+		const opp = (await (
+			await api.post('/api/v1/opportunities', {
+				data: { orgId: client.id, opportunity: { name: `Nucleus ${stamp}` } }
+			})
+		).json()) as { id: string };
+		// Two days on, 09:00 here; booked on a ticket that day too, so I'm on
+		// the dispatch board.
+		const day = new Date();
+		day.setDate(day.getDate() + 2);
+		day.setHours(9, 0, 0, 0);
+		const ticket = (await (
+			await api.post('/api/v1/tickets', { data: { orgId: root, title: `Prep ${stamp}` } })
+		).json()) as { id: string };
+		const booked = await api.post(`/api/v1/tickets/${ticket.id}/appointments`, {
+			data: {
+				userId: me,
+				startsAt: day.toISOString(),
+				endsAt: new Date(day.getTime() + 1_800_000).toISOString()
+			}
+		});
+		expect(booked.status(), await booked.text()).toBe(201);
+		await api.dispose();
+		const pad = (n: number) => String(n).padStart(2, '0');
+		const ymd = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+
+		await signIn(page);
+		await page.goto(`/sales/opportunities/${opp.id}`);
+		await page.getByRole('button', { name: 'Log or Plan Something' }).click();
+		await page.getByLabel('Kind').selectOption('meeting');
+		await page.getByLabel('What').fill(`Demo ${stamp}`);
+		await page.getByLabel('Starts').fill(`${ymd}T10:00`);
+		await page.getByLabel('Starts').blur();
+		// The end follows the start: an hour on.
+		await expect(page.getByLabel('Ends')).toHaveValue(`${ymd}T11:00`);
+		await page.getByLabel('Where').fill('Their office');
+		await page.getByRole('button', { name: 'Add', exact: true }).click();
+		const coming = page.getByRole('list', { name: 'Upcoming meetings' });
+		await expect(coming).toContainText(`Demo ${stamp}`);
+		await expect(coming).toContainText('Their office');
+
+		// Moved to the afternoon.
+		await coming.getByRole('button', { name: 'Change' }).click();
+		const change = page.getByRole('form', { name: `Change Demo ${stamp}` });
+		await change.getByLabel('Starts').fill(`${ymd}T14:00`);
+		await change.getByLabel('Ends').fill(`${ymd}T15:30`);
+		await change.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Meeting changed.')).toBeVisible();
+		await expect(change).toBeHidden();
+
+		// On the dispatch board, that day, linking back to the deal.
+		const monday = new Date(day);
+		monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+		await page.goto(
+			`/dispatch?week=${monday.getFullYear()}-${pad(monday.getMonth() + 1)}-${pad(monday.getDate())}`
+		);
+		const row = page
+			.getByRole('row')
+			.filter({ has: page.getByRole('rowheader', { name: 'E2E User' }) });
+		const meeting = row.getByRole('link', { name: new RegExp(`Demo ${stamp}`) });
+		await expect(meeting).toContainText(`Nucleus ${stamp}`);
+		await meeting.click();
+		await expect(page).toHaveURL(new RegExp(`/sales/opportunities/${opp.id}$`));
+
+		// Deleted: off the deal (and the calendar).
+		await page
+			.getByRole('list', { name: 'Upcoming meetings' })
+			.getByRole('button', { name: 'Change' })
+			.click();
+		await page.getByRole('button', { name: 'Delete Meeting' }).click();
+		await expect(page.getByText('Deleted.')).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Upcoming meetings' })).toHaveCount(0);
+	});
+
 	test('the forecast shows the quarter against quota, and the sales dashboard is there', async ({
 		page
 	}) => {

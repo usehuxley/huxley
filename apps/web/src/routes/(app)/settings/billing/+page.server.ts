@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { loadRecordPdf, recordPdfActions } from '#lib/server/recordPdf.ts';
 import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -27,12 +28,14 @@ export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
 	return {
 		providers: all,
+		pdf: await loadRecordPdf(event, 'invoice', orgs.data ?? [], user.grantedPermissions),
 		rules: rules.data ?? [],
 		canRules: user.grantedPermissions.includes('billing:configure')
 	};
 };
 
 export const actions: Actions = {
+	...recordPdfActions,
 	save: async (event) => {
 		const form = await event.request.formData();
 		const rate = formString(form, 'hourlyRate').trim();
