@@ -90,7 +90,7 @@ permissions! {
     VARIABLE_MANAGE = "variable:manage", Org, "Set organization variables and secrets for workflows, and lock them for sub-organizations";
     CRM_READ = "crm:read", Org, "View company details, contacts and sites";
     CRM_MANAGE = "crm:manage", Org, "Create and change contacts and sites, and edit company details";
-    CRM_CONFIGURE = "crm:configure", Instance, "Keep the list of roles people hold on clients' account teams";
+    CRM_CONFIGURE = "crm:configure", Instance, "Keep the list of roles people hold on clients' account teams, and set up maps: the tile server and site address lookup";
     TICKET_READ = "ticket:read", Org, "View tickets, their notes and activity";
     TICKET_WRITE = "ticket:write", Org, "Create and work tickets: change them, add notes, change status, assign";
     TICKET_ESCALATE = "ticket:escalate", Org, "Escalate tickets to the next support tier, and approve or decline others' escalation requests (without it, people who work tickets ask for escalation)";

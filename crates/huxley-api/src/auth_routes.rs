@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/methods", get(methods))
         .route("/branding", get(staff_branding))
         .route("/custom.css", get(crate::custom_css::staff_custom_css))
+        .route("/map-tiles", get(crate::crm_routes::map_tile_origin))
         .route("/password-reset", post(request_password_reset))
         .route("/password-reset/confirm", post(confirm_password_reset))
         .route("/email/verification", post(request_email_verification))

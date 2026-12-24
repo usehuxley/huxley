@@ -174,6 +174,11 @@ export async function loadCompany(
 			: Promise.resolve({ data: undefined })
 	]);
 	const accountTeam = isClient ? await loadAccountTeam(event, id) : null;
+	// How site maps are drawn (Settings → Maps); none when maps are off.
+	const mapView = await client
+		.GET('/api/v1/maps')
+		.then((r) => (r.data?.enabled ? r.data : null))
+		.catch(() => null);
 	// The client page's widgets (ADR-134), limited to this client.
 	const widgets =
 		isClient && user.grantedPermissions.includes('dashboard:read')
@@ -205,6 +210,7 @@ export async function loadCompany(
 		accountTeam,
 		company: company.data,
 		sites: sites.data,
+		map: mapView,
 		contacts: contacts.data,
 		actions,
 		vault: vault.data ?? null,
@@ -287,7 +293,26 @@ function siteBody(form: FormData) {
 		phone: formString(form, 'phone') || null,
 		isPrimary: form.get('isPrimary') === 'on',
 		hours,
+		...siteLocation(form),
 		...(version ? { version: Number(version) } : {})
+	};
+}
+
+/** The site form's location: from the address, or by hand. Left out when
+ * the form has no location fields (maps are off). */
+function siteLocation(form: FormData) {
+	const source = formString(form, 'locationSource');
+	if (source === 'address') return { locationSource: 'address' as const };
+	if (source !== 'manual') return {};
+	const number = (name: string) => {
+		const text = formString(form, name).trim();
+		const value = text === '' ? NaN : Number(text);
+		return Number.isFinite(value) ? value : null;
+	};
+	return {
+		locationSource: 'manual' as const,
+		latitude: number('latitude'),
+		longitude: number('longitude')
 	};
 }
 

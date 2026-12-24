@@ -10983,6 +10983,25 @@
 				"security": []
 			}
 		},
+		"/api/v1/auth/map-tiles": {
+			"get": {
+				"tags": ["auth"],
+				"summary": "The origin map tiles load from, which the staff app adds to its\nContent Security Policy's `img-src`. Nothing else about the settings.",
+				"operationId": "map_tile_origin",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapTileOrigin"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
 		"/api/v1/auth/me": {
 			"get": {
 				"tags": ["auth"],
@@ -27393,6 +27412,86 @@
 							"application/problem+json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/maps": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "What a page needs to draw a map: the tile server and its attribution.\nNeeds `crm:read` somewhere.",
+				"operationId": "get_map_view",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/maps/settings": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "Settings → Maps: the tile server, and whether and where site addresses\nare looked up. Needs `crm:configure`.",
+				"operationId": "get_map_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapSettingsView"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["crm"],
+				"summary": "Changes the map settings. Turning address lookup on (or pointing it at\nanother geocoder) looks up the sites not located yet. Needs\n`crm:configure`.",
+				"operationId": "update_map_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MapSettingsInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapSettingsView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/maps/settings/relocate": {
+			"post": {
+				"tags": ["crm"],
+				"summary": "Looks up again the sites whose address wasn't found or whose lookup\nfailed. Needs `crm:configure`.",
+				"operationId": "relocate_sites",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapSettingsView"
 								}
 							}
 						}
@@ -63780,6 +63879,33 @@
 				},
 				"additionalProperties": false
 			},
+			"GeocodeCounts": {
+				"type": "object",
+				"description": "How many sites are where in geocoding.",
+				"required": ["pending", "found", "notFound", "failed", "manual"],
+				"properties": {
+					"failed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"found": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"manual": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"notFound": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"pending": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
 			"GitConnection": {
 				"type": "object",
 				"description": "An organization's connection, as it's shown: never its token.",
@@ -67989,6 +68115,11 @@
 					}
 				}
 			},
+			"LocationSource": {
+				"type": "string",
+				"description": "How a site's location is set.",
+				"enum": ["address", "manual"]
+			},
 			"LogInput": {
 				"type": "object",
 				"required": ["categoryId"],
@@ -68351,6 +68482,139 @@
 						"type": "string"
 					},
 					"typeName": {
+						"type": "string"
+					}
+				}
+			},
+			"MapSettings": {
+				"type": "object",
+				"description": "The instance's map settings, as people who set them up see them.",
+				"required": [
+					"enabled",
+					"tileUrl",
+					"tileSubdomains",
+					"attribution",
+					"geocodingEnabled",
+					"geocoderUrl",
+					"updatedAt"
+				],
+				"properties": {
+					"attribution": {
+						"type": "string",
+						"description": "Shown in the map's corner, as the tile provider requires."
+					},
+					"attributionUrl": {
+						"type": ["string", "null"],
+						"description": "Where the attribution links to."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Off: no maps anywhere, and nothing is looked up."
+					},
+					"geocoderUrl": {
+						"type": "string",
+						"description": "A Nominatim-compatible search endpoint. It may carry a query\nstring, such as a commercial geocoder's key."
+					},
+					"geocodingEnabled": {
+						"type": "boolean",
+						"description": "Off: locations are only set by hand."
+					},
+					"tileSubdomains": {
+						"type": "string",
+						"description": "The letters `{s}` takes, e.g. `abc`."
+					},
+					"tileUrl": {
+						"type": "string",
+						"description": "An XYZ raster tile URL with `{z}`, `{x}` and `{y}`, and optionally\n`{s}` (a subdomain) and `{r}` (`@2x` on high-density screens)."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					}
+				}
+			},
+			"MapSettingsInput": {
+				"type": "object",
+				"description": "New map settings.",
+				"required": ["enabled", "tileUrl", "attribution", "geocodingEnabled", "geocoderUrl"],
+				"properties": {
+					"attribution": {
+						"type": "string"
+					},
+					"attributionUrl": {
+						"type": ["string", "null"]
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"geocoderUrl": {
+						"type": "string"
+					},
+					"geocodingEnabled": {
+						"type": "boolean"
+					},
+					"tileSubdomains": {
+						"type": ["string", "null"]
+					},
+					"tileUrl": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"MapSettingsView": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/MapSettings"
+					},
+					{
+						"type": "object",
+						"required": ["sites"],
+						"properties": {
+							"sites": {
+								"$ref": "#/components/schemas/GeocodeCounts"
+							},
+							"tileOrigin": {
+								"type": ["string", "null"],
+								"description": "Where tiles load from, as the Content Security Policy allows it\n(`null` when maps are off)."
+							}
+						}
+					}
+				],
+				"description": "The map settings, with how site lookups stand."
+			},
+			"MapTileOrigin": {
+				"type": "object",
+				"description": "Where map tiles load from (for the staff app's Content Security Policy).",
+				"properties": {
+					"origin": {
+						"type": ["string", "null"],
+						"description": "`null` when maps are off."
+					}
+				}
+			},
+			"MapView": {
+				"type": "object",
+				"description": "What a page needs to draw a map (no geocoder details).",
+				"required": ["enabled", "tileUrl", "tileSubdomains", "attribution", "geocoding"],
+				"properties": {
+					"attribution": {
+						"type": "string"
+					},
+					"attributionUrl": {
+						"type": ["string", "null"]
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"geocoding": {
+						"type": "boolean",
+						"description": "Whether saved addresses are looked up."
+					},
+					"tileSubdomains": {
+						"type": "string"
+					},
+					"tileUrl": {
 						"type": "string"
 					}
 				}
@@ -83968,6 +84232,7 @@
 					"timezone",
 					"hours",
 					"isPrimary",
+					"locationSource",
 					"customFields",
 					"version",
 					"createdAt",
@@ -84002,6 +84267,14 @@
 							"type": "string"
 						}
 					},
+					"geocodeStatus": {
+						"type": ["string", "null"],
+						"description": "For `address` sites: `pending`, `found`, `not_found` or `failed`;\n`null` when there's nothing to look up or lookup is off."
+					},
+					"geocodedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
 					"hours": {
 						"type": "object",
 						"description": "Opening hours per weekday: `{\"mon\": [[\"09:00\", \"17:00\"]], …}`. A\nmissing day is closed.",
@@ -84024,6 +84297,19 @@
 					},
 					"isPrimary": {
 						"type": "boolean"
+					},
+					"latitude": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "Where the site is on a map, once known."
+					},
+					"locationSource": {
+						"$ref": "#/components/schemas/LocationSource",
+						"description": "`address`: found from the address (when address lookup is on);\n`manual`: typed in or picked on the map."
+					},
+					"longitude": {
+						"type": ["number", "null"],
+						"format": "double"
 					},
 					"name": {
 						"type": "string"
@@ -84088,6 +84374,27 @@
 					},
 					"isPrimary": {
 						"type": "boolean"
+					},
+					"latitude": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "With `locationSource: manual`."
+					},
+					"locationSource": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/LocationSource",
+								"description": "How the location is set. Left out: as it was (from the address,\nfor a new site)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"longitude": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "With `locationSource: manual`."
 					},
 					"name": {
 						"type": "string"
