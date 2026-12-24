@@ -315,6 +315,29 @@ The command fetches the statement, source and parameter schema (or, for an ad-ho
 
 The `huxley` command needs to be built with security-key support (`cargo build -p huxley-server --features fido2`, which needs hidapi). The server's container image leaves it out.
 
+## Proxies
+
+The agent reaches the gateway through an HTTP proxy that accepts `CONNECT` (most do, for HTTPS). It works the proxy out in this order, after any [relays](#devices-without-internet-access-relays) and before connecting directly:
+
+1. **The proxy in the config file**, with a username and password if the proxy asks for one (HTTP Basic):
+
+   ```toml
+   proxy = "proxy.corp.example:3128"
+   proxy_username = "huxley-agent"   # optional
+   proxy_password = "…"              # optional
+   ```
+
+   The password goes only to this proxy, never to one the agent finds by itself. Keep the config file readable by administrators only (`chmod 600` on Linux and macOS): the core warns at start if anyone can read a config with a password in it.
+2. **`HTTPS_PROXY`** (or `https_proxy`, then `ALL_PROXY`) in the network process's environment, unless `NO_PROXY` covers the gateway. It may carry its own credentials: `http://user:password@proxy:3128`. On Linux the network service reads `/etc/environment` and `/etc/huxley-agent/environment`; elsewhere set it on the service (`launchctl setenv` doesn't reach daemons: add `EnvironmentVariables` to `com.usehuxley.agent.net.plist`, or on Windows the service's `Environment` registry value).
+3. **The operating system's proxy settings:**
+   - **Windows:** WinHTTP's proxy (`netsh winhttp set proxy`) and the Internet Settings proxy WinHTTP sees for the service, including a proxy auto-config (PAC) script, which WinHTTP fetches and runs itself. Add `proxy_pac = "http://wpad.corp.example/wpad.dat"` to name a PAC file, or `proxy_auto_detect = true` to look for one with WPAD (off by default: anyone on the network can answer a WPAD lookup).
+   - **macOS:** the system's **Secure Web Proxy (HTTPS)** and its bypass list, as `scutil --proxy` shows them. PAC files and auto-discovery aren't supported yet: name the proxy in the config instead.
+   - **Linux:** there's no system-wide setting beyond the environment, so only step 2. PAC files aren't supported (the agent would need a JavaScript engine to run them).
+
+Turn steps 2 and 3 off with `system_proxy = false`. `huxley-agent status` lists the proxies it would try. Proxies that need Kerberos or NTLM (Negotiate) aren't supported yet; give the agent a proxy account with Basic, or let the gateway's address through the proxy without authentication.
+
+Whatever proxy is used, the agent's TLS runs end to end with the gateway inside the tunnel and checks the CA pinned at install, so a wrong or hostile proxy can only stop the connection, not read or change it.
+
 ## Devices without internet access: relays
 
 A device that can't reach the internet can reach the gateway through a **relay**: another device with the agent, on the same network, that can. The relay passes the connection on without opening it: the device's encrypted connection runs all the way to the gateway, so the relay can't read or change anything, and can't run anything on the device. A relay forwards only to your gateway, never anywhere else.
@@ -351,7 +374,7 @@ relays = ["10.20.0.5:8445", "10.20.0.6:8445"]
 direct = false   # optional: never try the gateway directly
 ```
 
-The device tries each relay in turn, then the `proxy` if there is one, then the gateway directly unless `direct = false`. Each try gets 10 seconds. Leave `direct` on for laptops that move between networks.
+The device tries each relay in turn, then the `proxy` if there is one, then any [system proxy](#proxies), then the gateway directly unless `direct = false`. Each try gets 10 seconds. Leave `direct` on for laptops that move between networks.
 
 When you create an enrolment token under **Settings → Huxley Agent**, fill in **Relays (optional)** and the install config it shows includes the `relays` line.
 
@@ -530,8 +553,12 @@ The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dum
 | `state_dir` | Keys, state and the local audit log. Default `/var/lib/huxley-agent`, `/Library/Application Support/Huxley Agent` or `C:\ProgramData\Huxley\Agent`. |
 | `update_root` | The pinned update root. Default `/etc/huxley-agent/update-root.json`, `/Library/Application Support/Huxley Agent/update-root.json` or `C:\ProgramData\Huxley\Agent\update-root.json`. Without it the agent never updates itself. |
 | `relays` | Relays to reach the gateway through, as `host:port`, tried in order. See [Devices without internet access: relays](#devices-without-internet-access-relays). |
-| `proxy` | An HTTP proxy (`host:port`) that accepts `CONNECT`, tried after the relays. Proxies that need a password, PAC files and the system proxy settings aren't supported yet. |
-| `direct` | `true` (the default) to try the gateway directly after the relays and the proxy; `false` to never connect directly. |
+| `proxy` | An HTTP proxy (`host:port`) that accepts `CONNECT`, tried after the relays. See [Proxies](#proxies). |
+| `proxy_username`, `proxy_password` | HTTP Basic credentials for `proxy`, sent only to it. |
+| `system_proxy` | `true` (the default) to also try `HTTPS_PROXY` and the operating system's proxy settings after `proxy`; `false` to not look. |
+| `proxy_pac` | Windows: the URL of a proxy auto-config (PAC) file for WinHTTP to evaluate. |
+| `proxy_auto_detect` | Windows: `true` to look for a PAC file with WPAD. Default `false`. |
+| `direct` | `true` (the default) to try the gateway directly after the relays and the proxies; `false` to never connect directly. |
 | `[relay]` | Makes this device a relay for others: see [Make a device a relay](#make-a-device-a-relay). |
 | `socket`, `exec_socket`, `relay_socket`, `net_user`, `net_uid`, `relay_user` | The local sockets and the network and relay processes' accounts. Leave them at their defaults. |
 
@@ -572,7 +599,7 @@ A device keeps the backing it enrolled with, since its certificate is bound to t
 
 On the device:
 
-- `huxley-agent status` shows the gateway, the routes to it (relays, proxy, direct), whether the device is a relay, the ceiling, enrolment status, device ID, key backing, organization, certificate expiry, the pinned signing root's fingerprint, the policy version and the pinned CAs' SHA-384 fingerprints.
+- `huxley-agent status` shows the gateway, the routes to it (relays, proxies, direct), whether the device is a relay, the ceiling, enrolment status, device ID, key backing, organization, certificate expiry, the pinned signing root's fingerprint, the policy version and the pinned CAs' SHA-384 fingerprints.
 - `huxley-agent verify-log` checks the local audit log's hash chain. The log records the core starting, enrolment, certificates, status changes, every policy and task accepted or refused, updates, and any signing request it refused.
 
 #### What a script sees

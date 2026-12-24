@@ -354,6 +354,14 @@ impl Core {
                     device_id: state.device_id,
                     relays: self.config.relays.clone(),
                     proxy: self.config.proxy.clone(),
+                    proxy_authorization: self
+                        .config
+                        .proxy_credentials
+                        .as_ref()
+                        .map(|c| crate::proxy::basic(&c.username, &c.password)),
+                    system_proxy: self.config.system_proxy,
+                    proxy_pac: self.config.proxy_pac.clone(),
+                    proxy_auto_detect: self.config.proxy_auto_detect,
                     direct: self.config.direct,
                     relay: self.config.relay.clone(),
                     relay_socket: self

@@ -64,6 +64,16 @@ struct Raw {
     #[serde(default)]
     proxy: Option<String>,
     #[serde(default)]
+    proxy_username: Option<String>,
+    #[serde(default)]
+    proxy_password: Option<String>,
+    #[serde(default)]
+    system_proxy: Option<bool>,
+    #[serde(default)]
+    proxy_pac: Option<String>,
+    #[serde(default)]
+    proxy_auto_detect: Option<bool>,
+    #[serde(default)]
     direct: Option<bool>,
     #[serde(default)]
     relay: Option<RelaySettings>,
@@ -162,6 +172,7 @@ pub const DEFAULT_RELAY_SOCKET: &str = r"\\.\pipe\huxley-agent-relay";
 pub const DEFAULT_RELAY_SOCKET: &str = "/run/huxley-agent-relay/relay.sock";
 
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // independent switches in agent.toml
 pub struct AgentConfig {
     /// `host:port` of the agent gateway.
     pub gateway: String,
@@ -200,6 +211,16 @@ pub struct AgentConfig {
     pub relays: Vec<String>,
     /// An HTTP proxy that accepts `CONNECT`, tried after the relays.
     pub proxy: Option<String>,
+    /// HTTP Basic credentials for `proxy` (sc-248), sent only to it.
+    pub proxy_credentials: Option<ProxyCredentials>,
+    /// Whether to look for a proxy in the environment (`HTTPS_PROXY`) and
+    /// the OS settings, tried after `proxy` (default on).
+    pub system_proxy: bool,
+    /// A proxy auto-config (PAC) file's URL, evaluated by WinHTTP
+    /// (Windows only).
+    pub proxy_pac: Option<String>,
+    /// Ask WPAD for a PAC file (Windows only; default off).
+    pub proxy_auto_detect: bool,
     /// Whether to try the gateway directly after the relays and proxy.
     pub direct: bool,
     /// Set when this device is a relay for others.
@@ -209,6 +230,29 @@ pub struct AgentConfig {
     /// The user the relay process runs as (default `huxley-agent-relay`):
     /// the only one, besides the network process's own, that may connect.
     pub relay_user: String,
+}
+
+/// A username and password for the configured proxy. Debug never shows
+/// the password.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ProxyCredentials {
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for ProxyCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProxyCredentials")
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for ProxyCredentials {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.password.zeroize();
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -275,6 +319,16 @@ impl AgentConfig {
         if raw.proxy.as_deref().is_some_and(|p| !host_port(p)) {
             return Err(ConfigError::Invalid("proxy must be host:port".into()));
         }
+        let proxy_credentials = proxy_credentials(&raw)?;
+        if raw
+            .proxy_pac
+            .as_deref()
+            .is_some_and(|u| !(u.starts_with("http://") || u.starts_with("https://")))
+        {
+            return Err(ConfigError::Invalid(
+                "proxy_pac must be an http:// or https:// URL".into(),
+            ));
+        }
         let direct = raw.direct.unwrap_or(true);
         if !direct && raw.relays.is_empty() && raw.proxy.is_none() {
             return Err(ConfigError::Invalid(
@@ -319,6 +373,10 @@ impl AgentConfig {
             net_user: raw.net_user.unwrap_or_else(|| DEFAULT_NET_USER.into()),
             relays: raw.relays,
             proxy: raw.proxy,
+            proxy_credentials,
+            system_proxy: raw.system_proxy.unwrap_or(true),
+            proxy_pac: raw.proxy_pac.filter(|u| !u.trim().is_empty()),
+            proxy_auto_detect: raw.proxy_auto_detect.unwrap_or(false),
             direct,
             relay: raw.relay,
             relay_socket: raw
@@ -326,6 +384,39 @@ impl AgentConfig {
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_RELAY_SOCKET)),
             relay_user: raw.relay_user.unwrap_or_else(|| DEFAULT_RELAY_USER.into()),
         })
+    }
+}
+
+/// The proxy's credentials from agent.toml, checked.
+fn proxy_credentials(raw: &Raw) -> Result<Option<ProxyCredentials>, ConfigError> {
+    match (raw.proxy_username.clone(), raw.proxy_password.clone()) {
+        (None, None) => Ok(None),
+        (Some(username), password) => {
+            if raw.proxy.is_none() {
+                return Err(ConfigError::Invalid(
+                    "proxy_username needs a proxy: credentials go only to it".into(),
+                ));
+            }
+            if username.is_empty() || username.contains(':') {
+                return Err(ConfigError::Invalid(
+                    "proxy_username can't be empty or contain ':'".into(),
+                ));
+            }
+            let password = password.unwrap_or_default();
+            if username
+                .chars()
+                .chain(password.chars())
+                .any(char::is_control)
+            {
+                return Err(ConfigError::Invalid(
+                    "proxy_username and proxy_password can't contain control characters".into(),
+                ));
+            }
+            Ok(Some(ProxyCredentials { username, password }))
+        }
+        (None, Some(_)) => Err(ConfigError::Invalid(
+            "proxy_password needs a proxy_username".into(),
+        )),
     }
 }
 
@@ -420,6 +511,22 @@ pub(crate) mod tests {
             ("proxy = \"proxy:3128\"", true),
             ("proxy = \"proxy\"", false),
             ("direct = false", false),
+            (
+                "proxy = \"p:1\"\nproxy_username = \"u\"\nproxy_password = \"p\"",
+                true,
+            ),
+            ("proxy = \"p:1\"\nproxy_username = \"u\"", true),
+            ("proxy_username = \"u\"\nproxy_password = \"p\"", false),
+            ("proxy = \"p:1\"\nproxy_password = \"p\"", false),
+            ("proxy = \"p:1\"\nproxy_username = \"a:b\"", false),
+            (
+                "proxy = \"p:1\"\nproxy_username = \"u\"\nproxy_password = \"a\\nb\"",
+                false,
+            ),
+            ("system_proxy = false", true),
+            ("proxy_pac = \"http://wpad.corp/wpad.dat\"", true),
+            ("proxy_pac = \"wpad.dat\"", false),
+            ("proxy_auto_detect = true", true),
             ("direct = false\nrelays = [\"r:1\"]", true),
             ("[relay]\nlisten = \"0.0.0.0:8445\"", true),
             ("[relay]\nlisten = \"relay.lan:8445\"", false),
@@ -447,6 +554,22 @@ pub(crate) mod tests {
                 "{extra}"
             );
         }
+        let defaults = AgentConfig::parse(&good).unwrap();
+        assert!(defaults.system_proxy && !defaults.proxy_auto_detect);
+        assert!(defaults.proxy_credentials.is_none() && defaults.proxy_pac.is_none());
+        let with = AgentConfig::parse(&format!(
+            "{good}\nproxy = \"p:1\"\nproxy_username = \"u\"\nproxy_password = \"secret\"\n"
+        ))
+        .unwrap();
+        let creds = with.proxy_credentials.clone().unwrap();
+        assert_eq!(
+            (creds.username.as_str(), creds.password.as_str()),
+            ("u", "secret")
+        );
+        assert!(
+            !format!("{with:?}").contains("secret"),
+            "Debug hides the password"
+        );
         let relayed =
             AgentConfig::parse(&format!("{good}\nrelays = [\"a:1\", \"b:2\"]\n")).unwrap();
         assert_eq!(relayed.relays, ["a:1", "b:2"]);
