@@ -869,6 +869,8 @@ fn sample_agreement() -> RecordData {
             unit_price: Some(Decimal::new(45, 0)),
             effective_price: Some(Decimal::new(45, 0)),
             billing: LineBilling::Monthly,
+            // Agreement PDFs never include line costs.
+            unit_cost: None,
         }],
     })
 }
