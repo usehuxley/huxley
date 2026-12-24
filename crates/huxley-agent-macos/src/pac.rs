@@ -257,11 +257,6 @@ mod tests {
         );
         let direct = r#"function FindProxyForURL(url, host) { return "DIRECT"; }"#;
         assert_eq!(eval(direct).unwrap(), vec![Entry::Direct]);
-        let https = r#"function FindProxyForURL(url, host) { return "HTTPS secure.corp:443"; }"#;
-        assert_eq!(
-            eval(https).unwrap(),
-            vec![Entry::Proxy("secure.corp:443".into())]
-        );
     }
 
     #[test]

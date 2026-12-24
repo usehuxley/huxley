@@ -18,8 +18,8 @@ use std::fmt;
 pub enum Entry {
     /// `DIRECT`.
     Direct,
-    /// `PROXY host:port` (or `HTTPS host:port`, which CFNetwork reports the
-    /// same way): an HTTP proxy.
+    /// `PROXY host:port`: an HTTP proxy. (CFNetwork doesn't take Chrome's
+    /// and Firefox's `HTTPS host:port`.)
     Proxy(String),
     /// `SOCKS host:port`, which the agent doesn't speak.
     Socks(String),

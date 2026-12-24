@@ -192,14 +192,19 @@ pub(crate) fn run(
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    if outcome.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    let status = match outcome {
+        Ok(status) => status,
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            // Not joined: a grandchild may still hold the pipes open. The
+            // threads end when it closes them.
+            return Err(e);
+        }
+    };
     let _ = writer.join();
     let out = reader.join().unwrap_or_default();
     let errors = errors.join().unwrap_or_default();
-    let status = outcome?;
     if out.len() > limit {
         return Err(format!("{program} wrote over {limit} bytes"));
     }
@@ -228,7 +233,7 @@ mod tests {
         let second = Duration::from_secs(1);
         assert_eq!(run(sh("cat"), b"hello", 100, second).unwrap(), b"hello");
         let started = Instant::now();
-        let slow = run(sh("sleep 30"), &[], 100, second).unwrap_err();
+        let slow = run(sh("sleep 30; true"), &[], 100, second).unwrap_err();
         assert!(slow.contains("took over"), "{slow}");
         assert!(
             started.elapsed() < Duration::from_secs(5),
