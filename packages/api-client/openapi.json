@@ -68965,6 +68965,10 @@
 							"ssoProvider": {
 								"type": ["string", "null"],
 								"description": "The key of the identity provider this session signed in with, if it\nwas single sign-on: where \"Sign In Again\" goes."
+							},
+							"ssoProviderName": {
+								"type": ["string", "null"],
+								"description": "That identity provider's name, while it's enabled."
 							}
 						}
 					}
@@ -85358,7 +85362,7 @@
 					},
 					"reauthenticate": {
 						"type": "boolean",
-						"description": "Ask the provider to sign the user in again, even if it has a session\nof its own, and refuse the callback unless it did: for \"Sign In\nAgain\" before adding a passkey (ADR-124)."
+						"description": "Ask the provider to sign the user in again, even if it has a session\nof its own, and refuse the callback unless it did: for \"Sign In\nAgain\" before adding a passkey (ADR-124). The signed-in session that\nasks is revoked once the new one starts, if it's the same user's."
 					}
 				}
 			},

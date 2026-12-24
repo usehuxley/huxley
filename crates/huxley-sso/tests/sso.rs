@@ -307,7 +307,7 @@ impl Setup {
     async fn sign_in(&self, identity: Identity) -> Result<huxley_sso::SignIn, SsoError> {
         let started = self
             .sso
-            .start(&self.provider.key, Some("/after"), false)
+            .start(&self.provider.key, Some("/after"), false, None)
             .await
             .unwrap();
         let code = self.mock.authorize(&started.authorization_url, identity);
@@ -399,7 +399,11 @@ async fn other_domains_and_disabled_users_are_refused() {
 #[tokio::test]
 async fn state_is_single_use_and_bound_to_its_nonce_and_verifier() {
     let Some(s) = setup(|_| {}).await else { return };
-    let started = s.sso.start(&s.provider.key, None, false).await.unwrap();
+    let started = s
+        .sso
+        .start(&s.provider.key, None, false, None)
+        .await
+        .unwrap();
     let code = s
         .mock
         .authorize(&started.authorization_url, s.identity("max"));
@@ -416,8 +420,16 @@ async fn state_is_single_use_and_bound_to_its_nonce_and_verifier() {
 
     // A code issued for another sign-in (other nonce and PKCE challenge)
     // can't complete this one.
-    let a = s.sso.start(&s.provider.key, None, false).await.unwrap();
-    let b = s.sso.start(&s.provider.key, None, false).await.unwrap();
+    let a = s
+        .sso
+        .start(&s.provider.key, None, false, None)
+        .await
+        .unwrap();
+    let b = s
+        .sso
+        .start(&s.provider.key, None, false, None)
+        .await
+        .unwrap();
     let code_for_b = s.mock.authorize(&b.authorization_url, s.identity("max"));
     assert!(matches!(
         s.sso.callback(&ctx(), &a.state, &code_for_b).await,
@@ -607,7 +619,11 @@ async fn signing_in_again_needs_a_fresh_sign_in_at_the_provider() {
             .collect()
     };
     // An ordinary sign-in lets the provider reuse its own session.
-    let plain = s.sso.start(&s.provider.key, None, false).await.unwrap();
+    let plain = s
+        .sso
+        .start(&s.provider.key, None, false, None)
+        .await
+        .unwrap();
     let q = query(&plain.authorization_url);
     assert!(!q.contains_key("prompt") && !q.contains_key("max_age"));
 
@@ -617,7 +633,7 @@ async fn signing_in_again_needs_a_fresh_sign_in_at_the_provider() {
         let mock = &s.mock;
         let key = s.provider.key.clone();
         async move {
-            let started = sso.start(&key, Some("/profile"), true).await.unwrap();
+            let started = sso.start(&key, Some("/profile"), true, None).await.unwrap();
             let q = query(&started.authorization_url);
             assert_eq!(q["prompt"], "login");
             assert_eq!(q["max_age"], "0");
@@ -625,19 +641,95 @@ async fn signing_in_again_needs_a_fresh_sign_in_at_the_provider() {
             sso.callback(&ctx(), &started.state, &code).await
         }
     };
-    // A provider that didn't (an old auth_time, or none) is refused.
+    // A provider that didn't (an old auth_time) is refused.
     let mut stale = s.identity("rio");
     stale.signed_in_ago = Some(chrono::Duration::hours(1));
     assert!(matches!(
         again(stale).await,
         Err(SsoError::NotReauthenticated)
     ));
-    assert!(matches!(
-        again(s.identity("rio")).await,
-        Err(SsoError::NotReauthenticated)
-    ));
+    // One that sends no auth_time never can, and the error names it.
+    match again(s.identity("rio")).await {
+        Err(SsoError::NoAuthTime { provider }) => assert_eq!(provider, s.provider.name),
+        other => panic!("expected NoAuthTime, got {other:?}"),
+    }
     let mut fresh = s.identity("rio");
     fresh.signed_in_ago = Some(chrono::Duration::seconds(5));
     let signed_in = again(fresh).await.unwrap();
     assert_eq!(signed_in.next.as_deref(), Some("/profile"));
+}
+
+/// Whether the session `id` is revoked.
+async fn revoked(s: &Setup, id: Uuid) -> bool {
+    let (revoked,): (bool,) =
+        sqlx::query_as("SELECT revoked_at IS NOT NULL FROM sessions WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.pools.owner)
+            .await
+            .unwrap();
+    revoked
+}
+
+#[tokio::test]
+async fn signing_in_again_replaces_only_the_session_that_asked() {
+    let Some(s) = setup(|_| {}).await else { return };
+    let fresh = |local: &str| {
+        let mut id = s.identity(local);
+        id.signed_in_ago = Some(chrono::Duration::seconds(5));
+        id
+    };
+    // Two devices signed in as the same user, and someone else.
+    let laptop = s.sign_in(s.identity("kim")).await.unwrap().session;
+    let phone = s.sign_in(s.identity("kim")).await.unwrap().session;
+    let other = s.sign_in(s.identity("lee")).await.unwrap().session;
+    let again = |session: Uuid, identity: Identity| {
+        let sso = &s.sso;
+        let mock = &s.mock;
+        let key = s.provider.key.clone();
+        async move {
+            let started = sso
+                .start(&key, Some("/profile"), true, Some(session))
+                .await
+                .unwrap();
+            let code = mock.authorize(&started.authorization_url, identity);
+            sso.callback(&ctx(), &started.state, &code).await
+        }
+    };
+
+    // The laptop signs in again: its old session ends, the phone's doesn't.
+    let replaced = again(laptop.session_id, fresh("kim"))
+        .await
+        .unwrap()
+        .session;
+    assert_eq!(replaced.user.id, laptop.user.id);
+    assert!(revoked(&s, laptop.session_id).await);
+    assert!(!revoked(&s, replaced.session_id).await);
+    assert!(!revoked(&s, phone.session_id).await);
+    let (audited,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM audit_events WHERE action = 'auth.session_revoked' \
+           AND target_id = $1 AND details->>'reason' = 'signed_in_again'",
+    )
+    .bind(laptop.session_id)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+
+    // Signing in again as someone else leaves the asking session alone.
+    let _ = again(other.session_id, fresh("kim")).await.unwrap();
+    assert!(!revoked(&s, other.session_id).await);
+
+    // A failed sign-in again revokes nothing.
+    assert!(again(phone.session_id, s.identity("kim")).await.is_err());
+    assert!(!revoked(&s, phone.session_id).await);
+
+    // An ordinary sign-in never revokes a session.
+    let started = s
+        .sso
+        .start(&s.provider.key, None, false, Some(phone.session_id))
+        .await
+        .unwrap();
+    let code = s.mock.authorize(&started.authorization_url, fresh("kim"));
+    s.sso.callback(&ctx(), &started.state, &code).await.unwrap();
+    assert!(!revoked(&s, phone.session_id).await);
 }

@@ -641,6 +641,20 @@ pub async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<J
             .await
             .map_err(map_auth_error)?
     };
+    // Its display name, for messages about it.
+    let sso_provider_name = match &sso_provider {
+        None => None,
+        Some(key) => {
+            let mut tx = huxley_db::begin_scoped(&state.db, &huxley_db::OrgScope::System)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            let buttons = huxley_sso::providers::buttons(&mut tx)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+            buttons.into_iter().find(|b| &b.key == key).map(|b| b.name)
+        }
+    };
     Ok(Json(MeView {
         setup_required: is_owner && !setup.is_complete(),
         active_modules,
@@ -649,6 +663,7 @@ pub async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<J
         mfa_setup_required: authed.mfa_setup_required(),
         password_session: authed.user.auth.session_local,
         sso_provider,
+        sso_provider_name,
         user: authed.user.auth.user.into(),
     }))
 }
@@ -678,6 +693,8 @@ pub struct MeView {
     /// The key of the identity provider this session signed in with, if it
     /// was single sign-on: where "Sign In Again" goes.
     pub sso_provider: Option<String>,
+    /// That identity provider's name, while it's enabled.
+    pub sso_provider_name: Option<String>,
     /// First-run setup isn't complete and this user (a root owner) is the
     /// one to do it: the app takes them to the setup wizard (ADR-119).
     pub setup_required: bool,

@@ -27,12 +27,15 @@ export const OIDC_COOKIE_OPTIONS = {
  */
 export const OIDC_REAUTH_COOKIE = 'hx_oidc_reauth';
 
-/** `path` (an app path) with `name=value` added to its query. */
+/**
+ * `path` (an app path) with `name=value` in its query, replacing any value
+ * it had: "Sign In Again" returns to a path that already says
+ * `sign_in_again=1`, and a failure must not leave that in place.
+ */
 export function withParam(path: string, name: string, value: string): string {
-	const hash = path.indexOf('#');
-	const [base, fragment] = hash === -1 ? [path, ''] : [path.slice(0, hash), path.slice(hash)];
-	const joiner = base.includes('?') ? '&' : '?';
-	return `${base}${joiner}${encodeURIComponent(name)}=${encodeURIComponent(value)}${fragment}`;
+	const url = new URL(path, 'http://app.invalid');
+	url.searchParams.set(name, value);
+	return `${url.pathname}${url.search}${url.hash}`;
 }
 
 export type MfaMethod = 'passkey' | 'recoveryCode';

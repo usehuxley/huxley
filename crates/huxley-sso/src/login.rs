@@ -179,12 +179,15 @@ impl SsoService {
     /// provider is asked to sign the user in again even if it has a session
     /// (`prompt=login`, `max_age=0`), and the callback refuses an ID token
     /// whose `auth_time` isn't recent: the fresh sign-in that adding a
-    /// passkey without a password needs (ADR-124).
+    /// passkey without a password needs (ADR-124). `session` is the session
+    /// that asked to sign in again: once the new one starts it's revoked,
+    /// if it belongs to the same user (sc-292).
     pub async fn start(
         &self,
         key: &str,
         next: Option<&str>,
         reauthenticate: bool,
+        session: Option<Uuid>,
     ) -> SsoResult<StartedSignIn> {
         let redirect = self.redirect_url()?;
         let mut tx = begin_scoped(self.auth.db(), &OrgScope::System).await?;
@@ -211,8 +214,9 @@ impl SsoService {
             .await?;
         sqlx::query(
             "INSERT INTO oidc_login_states \
-                (id, token_hash, provider_id, nonce, pkce_verifier, next, expires_at, reauthenticate) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                (id, token_hash, provider_id, nonce, pkce_verifier, next, expires_at, reauthenticate, \
+                 reauth_session_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(huxley_core::new_id())
         .bind(&auth.state_hash)
@@ -222,6 +226,7 @@ impl SsoService {
         .bind(next)
         .bind(OffsetDateTime::now_utc() + STATE_TTL)
         .bind(reauthenticate)
+        .bind(session.filter(|_| reauthenticate))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -301,6 +306,20 @@ impl SsoService {
         }
     }
 
+    /// Uses up the sign-in started with `state`, if it hasn't expired.
+    async fn take_state(&self, state: &str) -> SsoResult<Option<LoginState>> {
+        let mut tx = begin_scoped(self.auth.db(), &OrgScope::System).await?;
+        let row: Option<LoginState> = sqlx::query_as(
+            "DELETE FROM oidc_login_states WHERE token_hash = $1 AND expires_at > now() \
+             RETURNING provider_id, nonce, pkce_verifier, next, reauthenticate, reauth_session_id",
+        )
+        .bind(huxley_auth::token::hash(state))
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(row)
+    }
+
     async fn complete(
         &self,
         ctx: &RequestContext,
@@ -313,20 +332,18 @@ impl SsoService {
         }
         let redirect = self.redirect_url().map_err(fail(None))?;
 
-        let mut tx = begin_scoped(self.auth.db(), &OrgScope::System)
+        let LoginState {
+            provider_id,
+            nonce,
+            pkce_verifier: verifier,
+            next,
+            reauthenticate,
+            reauth_session_id: old_session,
+        } = self
+            .take_state(state)
             .await
-            .map_err(|e| (None, e.into()))?;
-        let row: Option<(Uuid, String, String, Option<String>, bool)> = sqlx::query_as(
-            "DELETE FROM oidc_login_states WHERE token_hash = $1 AND expires_at > now() \
-             RETURNING provider_id, nonce, pkce_verifier, next, reauthenticate",
-        )
-        .bind(huxley_auth::token::hash(state))
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| (None, e.into()))?;
-        tx.commit().await.map_err(|e| (None, e.into()))?;
-        let (provider_id, nonce, verifier, next, reauthenticate) =
-            row.ok_or((None, SsoError::InvalidState))?;
+            .map_err(fail(None))?
+            .ok_or((None, SsoError::InvalidState))?;
         let p = Some(provider_id);
 
         let mut tx = begin_scoped(self.auth.db(), &OrgScope::System)
@@ -344,8 +361,9 @@ impl SsoService {
             .verify(&provider, redirect, code, &nonce, verifier)
             .await
             .map_err(fail(p))?;
-        if reauthenticate && !signed_in_recently(&claims.raw, OffsetDateTime::now_utc()) {
-            return Err((p, SsoError::NotReauthenticated));
+        if reauthenticate {
+            check_signed_in_again(&provider, &claims.raw, OffsetDateTime::now_utc())
+                .map_err(fail(p))?;
         }
         let email = claims
             .email
@@ -404,6 +422,11 @@ impl SsoService {
             .start_external_session(&mut tx, ctx, user.id, &method, mfa)
             .await
             .map_err(|e| (p, e.into()))?;
+        if let Some(old) = old_session {
+            revoke_signed_in_again(&mut tx, ctx, old, user.id, session.session_id)
+                .await
+                .map_err(|e| (p, e))?;
+        }
         tx.commit().await.map_err(|e| (p, e.into()))?;
         Ok(SignIn { session, next, mfa })
     }
@@ -672,17 +695,74 @@ fn force_login(url: &str) -> SsoResult<String> {
     Ok(url.to_string())
 }
 
-/// The ID token's `auth_time` (when the user last signed in at the provider)
-/// is within [`huxley_auth::passkey::RECENT_SIGN_IN`] of `now`. A token
-/// without one fails: a provider asked for `max_age` must send it.
-fn signed_in_recently(raw: &Value, now: OffsetDateTime) -> bool {
-    let Some(at) = raw.get("auth_time").and_then(Value::as_i64) else {
-        return false;
+/// A started sign-in, kept until the provider's callback.
+#[derive(sqlx::FromRow)]
+struct LoginState {
+    provider_id: Uuid,
+    nonce: String,
+    pkce_verifier: String,
+    next: Option<String>,
+    reauthenticate: bool,
+    /// The session that asked to sign in again.
+    reauth_session_id: Option<Uuid>,
+}
+
+/// Checks "Sign In Again" worked: the ID token's `auth_time` (when the user
+/// last signed in at the provider) is within
+/// [`huxley_auth::passkey::RECENT_SIGN_IN`] of `now`. A token without one
+/// can't show that the provider asked again, so it fails too, naming the
+/// provider: one asked for `max_age` must send it (OIDC Core §3.1.2.1).
+fn check_signed_in_again(provider: &Provider, raw: &Value, now: OffsetDateTime) -> SsoResult<()> {
+    let Some(at) = raw.get("auth_time") else {
+        return Err(SsoError::NoAuthTime {
+            provider: provider.name.clone(),
+        });
     };
-    let Ok(at) = OffsetDateTime::from_unix_timestamp(at) else {
-        return false;
+    let Some(at) = at
+        .as_i64()
+        .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok())
+    else {
+        return Err(SsoError::NotReauthenticated);
     };
     // A little allowance for clocks that disagree.
     let skew = Duration::seconds(60);
-    at <= now + skew && now - at <= huxley_auth::passkey::RECENT_SIGN_IN
+    if at <= now + skew && now - at <= huxley_auth::passkey::RECENT_SIGN_IN {
+        Ok(())
+    } else {
+        Err(SsoError::NotReauthenticated)
+    }
+}
+
+/// Revokes `old`, the session that started "Sign In Again", now that
+/// `new` replaces it: only if it's `user_id`'s, so a sign-in as someone
+/// else, or a stale reference, never ends another person's session or
+/// another device's (sc-292).
+async fn revoke_signed_in_again(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    old: Uuid,
+    user_id: Uuid,
+    new: Uuid,
+) -> SsoResult<()> {
+    let revoked = sqlx::query(
+        "UPDATE sessions SET revoked_at = now() \
+          WHERE id = $1 AND user_id = $2 AND id <> $3 AND revoked_at IS NULL",
+    )
+    .bind(old)
+    .bind(user_id)
+    .bind(new)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if revoked > 0 {
+        audit::record(
+            conn,
+            ctx,
+            AuditRecord::new("auth.session_revoked")
+                .target("session", old)
+                .details(json!({ "reason": "signed_in_again", "replacedBy": new })),
+        )
+        .await?;
+    }
+    Ok(())
 }

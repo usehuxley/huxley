@@ -225,8 +225,10 @@
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
 					A name helps you tell your passkeys apart later, under your profile.
 				</p>
-				{#if signInAgainError(signedInAgain)}
-					<p role="alert" class="mb-4 text-sm text-danger">{signInAgainError(signedInAgain)}</p>
+				{#if signInAgainError(signedInAgain, data.user.ssoProviderName)}
+					<p role="alert" class="mb-4 text-sm text-danger">
+						{signInAgainError(signedInAgain, data.user.ssoProviderName)}
+					</p>
 				{:else if signedInAgain === '1'}
 					<p role="status" class="mb-4 text-sm text-fg">
 						You’re signed in again: create your passkey within 5 minutes.
