@@ -45,6 +45,9 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
     if crate::ai::is_document(&doc) {
         return crate::ai::import(&doc);
     }
+    if crate::storage::is_document(&doc) {
+        return crate::storage::import(&doc);
+    }
     let (doc, source_format) = if let Some(v) = doc["openapi"].as_str() {
         if !v.starts_with("3.") {
             return Err(ImportError::NotOpenApi(format!("openapi version {v}")));
@@ -85,6 +88,7 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
         events: None,
         tenant: None,
         ai: None,
+        storage: None,
     };
     definition.events = events(&doc, &definition, &mut r);
     definition.tenant = tenant(&doc, &definition, &mut r);

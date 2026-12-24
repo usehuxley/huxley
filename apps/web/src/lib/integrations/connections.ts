@@ -6,7 +6,8 @@ import type { components } from '@usehuxley/api-client';
 
 type AuthScheme = components['schemas']['AuthScheme'];
 
-/** What an AI provider integration says it is (`definition.ai`), if it is one. */
+/** What an AI provider or storage integration says it is
+ * (`definition.ai ?? definition.storage`), if it is one. */
 type AiProfile = { provider?: string } | null | undefined;
 
 /**
@@ -15,6 +16,10 @@ type AiProfile = { provider?: string } | null | undefined;
  * role); with any of the first and last, a role to assume.
  */
 const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock';
+/** S3 storage connections hold an AWS access key in basic auth's fields (ADR-142). */
+const s3Keys = (ai: AiProfile) => ai?.provider === 's3';
+/** Azure Blob Storage: an account key, a SAS token or an Entra ID app (ADR-142). */
+const azureBlob = (ai: AiProfile) => ai?.provider === 'azure_blob';
 
 /** The settings a Bedrock connection may add: a role to assume. */
 const ROLE_FIELDS: ConnectionField[] = [
@@ -41,6 +46,12 @@ export function describeNoAuth(ai?: AiProfile): string {
 export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
 	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
 	if (scheme.type === 'bearer' && awsKeys(ai)) return 'Amazon Bedrock API key';
+	if (scheme.type === 'basic' && s3Keys(ai)) return 'AWS access key (Signature Version 4)';
+	if (azureBlob(ai)) {
+		if (scheme.type === 'apiKey') return 'Account key (Shared Key)';
+		if (scheme.type === 'bearer') return 'SAS token';
+		if (scheme.type === 'oAuth2ClientCredentials') return 'Entra ID app (client credentials)';
+	}
 	switch (scheme.type) {
 		case 'apiKey':
 			return `API key in ${scheme.location} ${scheme.name}`;
@@ -118,6 +129,20 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 		if (scheme.type === 'bearer') return [{ name: 'token', label: 'API Key', secret: true }];
 	}
 	if (!scheme) return [];
+	if (scheme.type === 'basic' && s3Keys(ai)) {
+		return [
+			{ name: 'username', label: 'Access Key ID', secret: false },
+			{ name: 'password', label: 'Secret Access Key', secret: true }
+		];
+	}
+	if (azureBlob(ai) && scheme.type === 'apiKey') {
+		return [{ name: 'key', label: 'Account Key', secret: true, hint: 'Base64, as Azure shows it' }];
+	}
+	if (azureBlob(ai) && scheme.type === 'bearer') {
+		return [
+			{ name: 'token', label: 'SAS Token', secret: true, hint: 'The query string, starting sv=' }
+		];
+	}
 	const fields = kindFields(scheme);
 	for (const name of new Set(Object.values(scheme.extraHeaders ?? {}))) {
 		if (!fields.some((f) => f.name === name)) {

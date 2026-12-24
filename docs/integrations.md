@@ -115,6 +115,47 @@ When the tool reports an error, the step fails like any other: tick **Continue i
 
 AI providers (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, or an OpenAI-compatible server) are integrations too. Click **Add Integration**, then **Add** under **Add an AI Provider**, pick the provider and paste its API key. The key goes in a connection, like any other integration's credentials; add more connections for clients with keys of their own. An AI provider has no actions: AI steps and the features in **Settings → AI** use it. See [Add an AI provider](ai.md#add-an-ai-provider).
 
+## Add storage (S3 or Azure Blob)
+
+Buckets in Amazon S3 or a service that speaks its API (MinIO, Wasabi, Cloudflare R2, Backblaze B2, DigitalOcean Spaces, …) and containers in Azure Blob Storage are integrations too. Workflows list, read, write, copy and delete their objects, and make time-limited links to them, with the **Storage** steps (`storage.list`, `storage.get`, `storage.put`, `storage.head`, `storage.delete`, `storage.copy`, `storage.presign`; see [Storage steps](workflows.md#storage)). The keys go in connections, like any other integration's credentials, and can be shared with the organizations below or set per client.
+
+1. On **Integrations**, click **Add Integration**, then **Add** under **Add Storage**.
+2. Pick the **Provider**: **Amazon S3 or S3-compatible**, or **Azure Blob Storage**.
+3. For S3, leave **Endpoint URL** empty for AWS and give the **Region**; for another service, give its S3 endpoint (the region defaults to `us-east-1`; R2 uses `auto`). Tick **Bucket in the path** for services that need path-style requests, such as MinIO. For Azure, give the **Storage Account**, and a **Blob Endpoint** only for another cloud, a private endpoint or Azurite.
+4. Optionally give a **Default Bucket** (container), used by steps that don't name one.
+5. Under **Credentials**, paste the keys (or choose **Later** and add a connection on its page, which is also where Entra ID apps go), then click **Add Storage**.
+
+The integration's page shows its provider, endpoint and default bucket, and its connections. The same integration can come from a short document, imported like a spec (**Import an API**) or kept in git:
+
+```yaml
+storage:
+  provider: s3                 # s3 or azure_blob
+  title: Client Backups
+  url: https://s3.eu-central-1.wasabisys.com   # S3: the endpoint; leave it out for AWS
+  region: eu-central-1         # S3: the region (required for AWS; default us-east-1 otherwise)
+  path_style: true             # S3: bucket in the path (default with a url) or the host name
+  bucket: acme-backups         # optional: the bucket steps use when they don't name one
+```
+
+```yaml
+storage:
+  provider: azure_blob
+  account: contosoreports      # the storage account; the URL is https://<account>.blob.core.windows.net
+  url: https://contosoreports.blob.core.usgovcloudapi.net   # optional: another cloud, a private endpoint, Azurite
+  bucket: reports              # optional: the default container
+```
+
+Its connections ([add more](#connect-an-integration) for clients with keys of their own):
+
+| Provider | Authentication | Fields |
+|---|---|---|
+| S3 | **Access key** | **Access Key ID** and **Secret Access Key** of an IAM user (or the service's equivalent). Requests are signed (Signature Version 4); the secret is never sent. |
+| Azure | **Account key** | The storage account's **Key** (Shared Key). Needed for presigned links. |
+| Azure | **SAS token** | A SAS token for the account or container (the query string, starting `sv=`). |
+| Azure | **Entra ID app** | An app registration's **Client ID** and **Client secret**, and the directory's **tenant**. Give the app a *Storage Blob Data* role on the account. |
+
+A storage service on your own network (a MinIO server, Azurite) is only reachable if the operator allows private addresses for workflows (`HUXLEY_ENGINE__EGRESS__ALLOW_PRIVATE` or `PRIVATE_HOSTS`; see [Configuration](configuration.md)).
+
 ## Connect an integration
 
 An integration does nothing until it has a connection.
@@ -353,6 +394,16 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 
 An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. A new session starts with `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`) and `notifications/initialized`. When the server gives the session an id, Huxley keeps it open and reuses it for later calls (ADR-141), so a call is one request instead of four. A session is only reused for the same connection, the same organization (a shared connection still gets one per organization) and the same credentials, by one call at a time. Unused sessions are ended after five minutes; if the server has forgotten one, Huxley opens a new one and sends the call again. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). **Find Sign-In Settings** reads the server's protected resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and a connection without a client ID uses Huxley's client ID metadata document where the server accepts one, else registers a client (RFC 7591) on its first sign-in; the registered client's secret and registration access token are sealed like the connection's other secrets, and a replaced or deleted connection's client is deleted at the server where it allows that (RFC 7592), best effort (ADR-141). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
 
+### Calling storage
+
+A storage integration's versions have the source format `storage` and no actions. Its definition says which provider it is (`storage.provider`), its region and path style (S3), its account (Azure) and its default bucket. The `storage.*` steps call it over the services' REST APIs (S3 `ListObjectsV2`, `GetObject`, `PutObject`, `HeadObject`, `DeleteObject`, `CopyObject`; Azure List Blobs, Get Blob, Put Blob, Get Blob Properties, Delete Blob, Copy Blob, version `2023-11-03`), through the same address rules and redirect checks as `http.request`.
+
+- **S3** requests are signed with AWS Signature Version 4 for the document's region and the `s3` service, with the payload's SHA-256. Presigned links are signed in the query string.
+- **Azure** requests are signed with Shared Key (account key connections), carry the SAS token in the URL (SAS connections), or send an Entra ID token for `https://storage.azure.com/.default` fetched with the client credentials (and reused until a minute before it expires). Presigned links are service SAS URLs signed with the account key, so they need an account key connection.
+- Keys are percent-encoded per segment; `.` and `..` segments are refused.
+- Objects are read and written whole, at most 25 MiB a step (reads 5 MiB unless the step says `max_bytes`).
+- Failures carry `status` and the service's error `code`, never the request's URL or headers (a SAS token is in the URL). See [Storage steps](workflows.md#storage) for the kinds.
+
 ### Paging styles
 
 Set in an action's **Pagination** (the overlay's `pagination`). Paths are dot-separated paths in the response body; `items` is where each page's list is (the body itself if left out).
@@ -402,6 +453,8 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `GET /api/v1/connections/oauth-client` | Huxley's client ID metadata document, for servers that accept one (public; 404 until `auth.public_url` is https) |
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
+| `POST /api/v1/integrations/storage` | Add a storage integration (`{ "orgId", "key"?, "provider", "title"?, "description"?, "url"?, "region"?, "pathStyle"?, "account"?, "bucket"?, "credentials"?, "connectionName"?, "shared"? }`); `credentials` makes its first connection: `{ "type": "keys", "accessKeyId", "secretAccessKey" }` (S3), `{ "type": "shared_key", "accountKey" }` or `{ "type": "sas", "token" }` (Azure). Needs `integration:manage`, and `connection:manage` with credentials |
+| `GET /api/v1/integrations/storage/available?orgId=` | The storage integrations an organization's workflows can use, with the connections they'd use (needs `workflow:read` there) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |
 | `PUT /api/v1/integrations/{id}/current` | Make an earlier version current (`{ "version" }`) |
 | `GET`, `POST /api/v1/connections`; `GET`, `PUT`, `DELETE /api/v1/connections/{id}` | Connections (each with `status`, `statusMessage`, `lastUsedAt`) |

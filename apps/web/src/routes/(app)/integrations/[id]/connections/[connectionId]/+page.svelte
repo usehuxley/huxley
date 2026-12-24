@@ -149,7 +149,10 @@
 					<dt class="text-fg-muted">Authentication</dt>
 					<dd class="text-fg">
 						{scheme
-							? describeAuth(scheme, data.integration.definition.ai)
+							? describeAuth(
+									scheme,
+									data.integration.definition.ai ?? data.integration.definition.storage
+								)
 							: describeNoAuth(data.integration.definition.ai)}
 					</dd>
 					<dt class="text-fg-muted">Secrets set</dt>

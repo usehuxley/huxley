@@ -121,6 +121,56 @@ export const actions: Actions = {
 		}
 		redirect(303, `/integrations/${data.integration.id}`);
 	},
+	addStorage: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const provider = formString(form, 'provider');
+		if (!orgId || (provider !== 's3' && provider !== 'azure_blob')) {
+			return fail(400, { storageMessage: 'Choose an organization and a provider.' });
+		}
+		const optional = (name: string) => formString(form, name).trim() || null;
+		const secret = optional('secret');
+		const auth = formString(form, 'auth');
+		const credentials =
+			secret === null
+				? null
+				: auth === 'keys'
+					? {
+							type: 'keys' as const,
+							accessKeyId: formString(form, 'accessKeyId').trim(),
+							secretAccessKey: secret
+						}
+					: auth === 'sas'
+						? { type: 'sas' as const, token: secret }
+						: auth === 'shared_key'
+							? { type: 'shared_key' as const, accountKey: secret }
+							: null;
+		const s3 = provider === 's3';
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/integrations/storage', {
+			body: {
+				orgId,
+				provider,
+				key: optional('key'),
+				title: optional('title'),
+				url: optional('url'),
+				region: s3 ? optional('region') : null,
+				pathStyle: s3 ? form.get('pathStyle') === 'on' : null,
+				account: s3 ? null : optional('account'),
+				bucket: optional('bucket'),
+				credentials
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				storageMessage: problemMessage(problem, 'Could not add the storage.')
+			});
+		}
+		redirect(303, `/integrations/${data.integration.id}`);
+	},
 	addMcp: async (event) => {
 		const form = await event.request.formData();
 		const orgId = formString(form, 'orgId');

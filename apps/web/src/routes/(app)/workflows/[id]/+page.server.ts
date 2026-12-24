@@ -23,11 +23,14 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	if (workflow.response.status === 404) error(404, 'Workflow not found.');
 	if (!workflow.data) error(503, 'Could not load the workflow.');
-	const [actions, mcpServers] = await Promise.all([
+	const [actions, mcpServers, storages] = await Promise.all([
 		client.GET('/api/v1/integrations/actions', {
 			params: { query: { orgId: workflow.data.orgId } }
 		}),
 		client.GET('/api/v1/integrations/mcp/servers', {
+			params: { query: { orgId: workflow.data.orgId } }
+		}),
+		client.GET('/api/v1/integrations/storage/available', {
 			params: { query: { orgId: workflow.data.orgId } }
 		})
 	]);
@@ -78,6 +81,18 @@ export const load: PageServerLoad = async (event) => {
 			key: s.key,
 			name: s.name,
 			description: s.description,
+			connections: s.connections.map((c) => ({
+				key: c.key,
+				name: c.name,
+				shared: c.shared,
+				status: c.status
+			}))
+		})),
+		storages: (storages.data ?? []).map((s) => ({
+			key: s.key,
+			name: s.name,
+			provider: s.profile.provider,
+			bucket: s.profile.bucket,
 			connections: s.connections.map((c) => ({
 				key: c.key,
 				name: c.name,

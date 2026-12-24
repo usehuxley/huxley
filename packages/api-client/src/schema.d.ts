@@ -9371,6 +9371,49 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/storage': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds S3 (or S3-compatible) or Azure Blob storage as an integration,
+		 *     and its first connection when credentials are given. Needs
+		 *     `integration:manage`, and `connection:manage` for the connection.
+		 */
+		post: operations['create_storage_integration'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/storage/available': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The storage integrations an organization's workflows can use (the
+		 *     nearest integration with each key, when it's a storage integration),
+		 *     with their usable connections. For pickers: needs `workflow:read`
+		 *     there.
+		 */
+		get: operations['list_storage_integrations'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/{id}': {
 		parameters: {
 			query?: never;
@@ -23037,6 +23080,7 @@ export interface components {
 			servers: components['schemas']['Server'][];
 			/** @description Which format it came from: `3.1.0`, `3.0.3`, `2.0`, … */
 			sourceFormat: string;
+			storage?: components['schemas']['StorageProfile'] | null;
 			tenant?: components['schemas']['TenantChoice'] | null;
 			title: string;
 			/** @description The API's own version (`info.version`). */
@@ -25710,7 +25754,8 @@ export interface components {
 			authKinds: string[];
 			/**
 			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137) or
-			 *     `ai` (an AI provider, ADR-140).
+			 *     `ai` (an AI provider, ADR-140) or `storage` (S3 or Azure Blob,
+			 *     ADR-142).
 			 */
 			kind: string;
 		};
@@ -34372,6 +34417,116 @@ export interface components {
 		};
 		/** @enum {string} */
 		StepStatus: 'running' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+		StorageConnectionOption: {
+			authScheme?: string | null;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			status: components['schemas']['ConnectionStatus'];
+		};
+		StorageCreated: {
+			connection?: components['schemas']['ConnectionView'] | null;
+			integration: components['schemas']['IntegrationDetail'];
+		};
+		/**
+		 * @description A connection's settings and secrets for the first connection Add
+		 *     Storage makes: S3 keys, or an Azure account key or SAS token.
+		 */
+		StorageCredentials:
+			| {
+					accessKeyId: string;
+					secretAccessKey: string;
+					/** @enum {string} */
+					type: 'keys';
+			  }
+			| {
+					accountKey: string;
+					/** @enum {string} */
+					type: 'shared_key';
+			  }
+			| {
+					token: string;
+					/** @enum {string} */
+					type: 'sas';
+			  };
+		/** @description What Add Storage asks for. */
+		StorageDocument: {
+			/** @description Azure: the storage account (required unless `url` names it). */
+			account?: string | null;
+			/** @description The default bucket or container. */
+			bucket?: string | null;
+			description?: string | null;
+			/** @description S3: the bucket in the path (default: on with `url`, off for AWS). */
+			pathStyle?: boolean | null;
+			provider: components['schemas']['StorageProviderKind'];
+			/** @description S3: the signing region (required without `url`). */
+			region?: string | null;
+			/** @description Default: the provider's name. */
+			title?: string | null;
+			/**
+			 * @description S3: the endpoint (default: AWS for the region). Azure: the blob
+			 *     endpoint (default `https://<account>.blob.core.windows.net`).
+			 */
+			url?: string | null;
+		};
+		/** @description A storage integration some organization can use: for pickers. */
+		StorageOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a step without `connection` uses.
+			 */
+			connections: components['schemas']['StorageConnectionOption'][];
+			/** Format: uuid */
+			id: string;
+			/** @description What a step's `storage` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			profile: components['schemas']['StorageProfile'];
+		};
+		/** @description How to talk to a storage integration (`Definition::storage`). */
+		StorageProfile: {
+			/** @description Azure: the storage account's name. */
+			account?: string | null;
+			/** @description The bucket (container) steps use when they don't name one. */
+			bucket?: string | null;
+			/**
+			 * @description S3: put the bucket in the path (`https://host/bucket/key`) rather
+			 *     than the host name (`https://bucket.host/key`).
+			 */
+			pathStyle?: boolean;
+			provider: components['schemas']['StorageProviderKind'];
+			/** @description S3: the region requests are signed for. */
+			region?: string | null;
+		};
+		/**
+		 * @description Which API a storage integration speaks.
+		 * @enum {string}
+		 */
+		StorageProviderKind: 's3' | 'azure_blob';
+		/**
+		 * @description A new storage integration: its document and, optionally, its first
+		 *     connection's credentials.
+		 */
+		StorageRequest: components['schemas']['StorageDocument'] & {
+			/** @description The first connection's name (default: the integration's). */
+			connectionName?: string | null;
+			credentials?: components['schemas']['StorageCredentials'] | null;
+			/**
+			 * @description The integration's key. Default: one made from the title, or the
+			 *     provider's (`s3`, `azure-blob`).
+			 */
+			key?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** @description Whether the organizations below may use it (default yes). */
+			shared?: boolean | null;
+		};
 		/** @enum {string} */
 		StoryType: 'feature' | 'bug' | 'chore';
 		/** @description A new stream, or changes to one. */
@@ -54195,6 +54350,67 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['IntegrationListItem'][];
+				};
+			};
+		};
+	};
+	create_storage_integration: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorageRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorageCreated'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_storage_integrations: {
+		parameters: {
+			query: {
+				/** @description The organization whose workflows would use them. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorageOption'][];
 				};
 			};
 		};
