@@ -35,6 +35,17 @@ pub const SOURCE_FORMAT: &str = "ai";
 /// The auth scheme key of every AI provider (its connections use it).
 pub const SCHEME_KEY: &str = "key";
 
+/// Amazon Bedrock's second auth scheme: a Bedrock API key, sent as a
+/// bearer token (ADR-140).
+pub const BEDROCK_API_KEY_SCHEME: &str = "api_key";
+
+/// Amazon Bedrock connection settings: an IAM role to assume (STS
+/// `AssumeRole`) with the connection's credentials, and the external ID
+/// its trust policy asks for. A Bedrock connection without an auth scheme
+/// uses the Huxley server's own AWS role, where the server allows it.
+pub const ROLE_ARN: &str = "role_arn";
+pub const EXTERNAL_ID: &str = "external_id";
+
 /// Most models a document may list.
 pub const MAX_MODELS: usize = 200;
 
@@ -51,8 +62,8 @@ pub enum Provider {
     Gemini,
     /// Voyage AI: embeddings only.
     Voyage,
-    /// Amazon Bedrock's Converse API, signed with an IAM access key
-    /// (`SigV4`). Chat only for now.
+    /// Amazon Bedrock: the Converse API for chat and `InvokeModel` for
+    /// embeddings (Titan, Cohere), signed with an IAM access key (`SigV4`).
     Bedrock,
     /// Any server that speaks OpenAI's Chat Completions: Ollama, vLLM,
     /// `LiteLLM`, `OpenRouter`, …
@@ -113,7 +124,7 @@ impl Provider {
     }
 
     pub const fn embeds(self) -> bool {
-        !matches!(self, Self::Anthropic | Self::Bedrock)
+        !matches!(self, Self::Anthropic)
     }
 
     /// Whether it can do `purpose`.
@@ -136,6 +147,7 @@ impl Provider {
             (Self::Openai, Use::Embeddings) => Some("text-embedding-3-small"),
             (Self::Gemini, Use::Embeddings) => Some("gemini-embedding-001"),
             (Self::Voyage, Use::Embeddings) => Some("voyage-3.5"),
+            (Self::Bedrock, Use::Embeddings) => Some("amazon.titan-embed-text-v2:0"),
             _ => None,
         }
     }
@@ -155,6 +167,26 @@ impl Provider {
     /// (`username`) beside the secret access key.
     pub const fn uses_aws_keys(self) -> bool {
         matches!(self, Self::Bedrock)
+    }
+
+    /// The security schemes its connections choose from, as `OpenAPI`
+    /// writes them: `key`, and for Bedrock `api_key` too.
+    fn security_schemes(self) -> Json {
+        let mut schemes = json!({ SCHEME_KEY: self.security_scheme() });
+        if self == Self::Bedrock {
+            schemes[BEDROCK_API_KEY_SCHEME] = json!({ "type": "http", "scheme": "bearer",
+                "description": "Amazon Bedrock API key" });
+        }
+        schemes
+    }
+
+    /// Plain settings its connections may hold besides their auth
+    /// scheme's (Bedrock: a role to assume).
+    pub const fn connection_settings(self) -> &'static [&'static str] {
+        match self {
+            Self::Bedrock => &[ROLE_ARN, EXTERNAL_ID],
+            _ => &[],
+        }
     }
 
     /// The security scheme its connections use, as `OpenAPI` writes it.
@@ -195,6 +227,87 @@ pub fn key_fields(
     }
     secrets.insert(provider.secret_field().to_owned(), key.to_owned());
     (settings, secrets)
+}
+
+/// How an Amazon Bedrock connection signs in (ADR-140).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = BedrockCredentials)]
+pub enum BedrockCredentials {
+    /// An IAM access key ID and secret access key (requests are signed).
+    #[default]
+    AccessKey,
+    /// A Bedrock API key (a bearer token).
+    ApiKey,
+    /// The Huxley server's own AWS role (EC2 instance profile, ECS task
+    /// role, EKS), where the server allows it.
+    ServerRole,
+}
+
+/// A Bedrock connection's auth scheme, settings and secrets: `key` for the
+/// API key or the secret access key, and an optional role to assume.
+pub fn bedrock_fields(
+    credentials: BedrockCredentials,
+    access_key_id: Option<&str>,
+    key: Option<&str>,
+    role_arn: Option<&str>,
+    external_id: Option<&str>,
+) -> (
+    Option<String>,
+    serde_json::Map<String, Json>,
+    std::collections::BTreeMap<String, String>,
+) {
+    let clean = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    let mut settings = serde_json::Map::new();
+    let mut secrets = std::collections::BTreeMap::new();
+    let scheme = match credentials {
+        BedrockCredentials::AccessKey => {
+            if let Some(id) = clean(access_key_id) {
+                settings.insert("username".into(), json!(id));
+            }
+            if let Some(key) = clean(key) {
+                secrets.insert("password".into(), key);
+            }
+            Some(SCHEME_KEY.to_owned())
+        }
+        BedrockCredentials::ApiKey => {
+            if let Some(key) = clean(key) {
+                secrets.insert("token".into(), key);
+            }
+            Some(BEDROCK_API_KEY_SCHEME.to_owned())
+        }
+        BedrockCredentials::ServerRole => None,
+    };
+    if credentials != BedrockCredentials::ApiKey {
+        if let Some(arn) = clean(role_arn) {
+            settings.insert(ROLE_ARN.into(), json!(arn));
+        }
+        if let Some(id) = clean(external_id) {
+            settings.insert(EXTERNAL_ID.into(), json!(id));
+        }
+    }
+    (scheme, settings, secrets)
+}
+
+/// Whether `arn` looks like an IAM role's ARN
+/// (`arn:aws:iam::123456789012:role/name`, other partitions too).
+pub fn valid_role_arn(arn: &str) -> bool {
+    let parts: Vec<&str> = arn.splitn(6, ':').collect();
+    parts.len() == 6
+        && parts[0] == "arn"
+        && parts[1].starts_with("aws")
+        && parts[2] == "iam"
+        && parts[3].is_empty()
+        && parts[4].len() == 12
+        && parts[4].bytes().all(|b| b.is_ascii_digit())
+        && parts[5]
+            .strip_prefix("role/")
+            .is_some_and(|n| !n.is_empty())
+        && arn.len() <= 2048
 }
 
 /// What a model (or a choice) is for.
@@ -496,12 +609,18 @@ pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
             "description": ai["description"],
         },
         "servers": [{ "url": url.trim_end_matches('/') }],
-        "components": { "securitySchemes": { SCHEME_KEY: provider.security_scheme() } },
+        "components": { "securitySchemes": provider.security_schemes() },
         "paths": {},
     });
     let mut imported = crate::import::import_value(openapi)?;
     imported.definition.source_format = SOURCE_FORMAT.into();
     imported.definition.actions.clear();
+    // `key` first: new connections default to the first scheme (a JSON
+    // object's order depends on serde_json's features).
+    imported
+        .definition
+        .auth_schemes
+        .sort_by_key(|s| s.key != SCHEME_KEY);
     imported.definition.ai = Some(Profile {
         provider,
         models,
@@ -836,9 +955,14 @@ mod tests {
         );
         assert_eq!(d.title, "Amazon Bedrock");
         assert!(matches!(d.auth_schemes[0].kind, crate::AuthKind::Basic));
+        assert_eq!(d.auth_schemes[1].key, BEDROCK_API_KEY_SCHEME);
+        assert!(matches!(
+            d.auth_schemes[1].kind,
+            crate::AuthKind::Bearer { .. }
+        ));
         let profile = d.ai.unwrap();
         assert_eq!(profile.region.as_deref(), Some("eu-west-2"));
-        assert!(profile.provider.chats() && !profile.provider.embeds());
+        assert!(profile.provider.chats() && profile.provider.embeds());
         // The region can come from the URL (a FIPS or VPC endpoint too).
         let d = imported(&json!({ "ai": { "provider": "bedrock",
             "url": "https://vpce-0a1b.bedrock-runtime.ap-southeast-2.vpce.amazonaws.com" } }))
@@ -860,9 +984,9 @@ mod tests {
         assert!(
             imported(
                 &json!({ "ai": { "provider": "bedrock", "region": "us-east-1",
-                "default_embedding_model": "amazon.titan-embed-text-v2:0" } })
+                "default_embedding_model": "cohere.embed-v4:0" } })
             )
-            .is_err()
+            .is_ok()
         );
         let (settings, secrets) = key_fields(Provider::Bedrock, Some(" AKIA1 "), "s3cret");
         assert_eq!(settings["username"], "AKIA1");

@@ -1,7 +1,10 @@
 import type { components } from '@usehuxley/api-client';
+import { located } from '@usehuxley/maps';
 
 /** How maps are drawn (Settings → Maps). */
 export type MapView = components['schemas']['MapView'];
+
+export { located };
 
 type Located = {
 	latitude?: number | null;
@@ -9,11 +12,6 @@ type Located = {
 	locationSource: components['schemas']['LocationSource'];
 	geocodeStatus?: string | null;
 };
-
-/** Whether the site has a place on the map. */
-export function located(site: Located): boolean {
-	return typeof site.latitude === 'number' && typeof site.longitude === 'number';
-}
 
 /** Why a site has no pin yet, in a few words (`null` when it has one). */
 export function locationNote(site: Located, map: MapView): string | null {

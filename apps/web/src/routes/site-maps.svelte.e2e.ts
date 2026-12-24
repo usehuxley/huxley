@@ -110,6 +110,44 @@ test.describe('site maps', () => {
 		await edit.getByRole('button', { name: 'Cancel' }).click();
 	});
 
+	test('every client site is on one map, with directions, and tiles darken in dark mode', async ({
+		page
+	}) => {
+		await answerTiles(page);
+		const name = `Mapped All ${Date.now().toString(36)}`;
+		const id = await clientWithSite(name, 'Harbour Office', 50.7192, -1.8808);
+		await signInPage(page, ownerEmail, ownerPassword);
+
+		// A site's Directions open the directions link (OpenStreetMap's by default).
+		await page.goto(`/clients/${id}`);
+		const directions = page.getByRole('link', { name: 'Directions' }).first();
+		await expect(directions).toHaveAttribute(
+			'href',
+			'https://www.openstreetmap.org/directions?to=50.719200%2C-1.880800'
+		);
+		await expect(directions).toHaveAttribute('target', '_blank');
+
+		// Clients → Map: one map of every client's sites.
+		await page.goto('/clients');
+		await page.getByRole('link', { name: 'Map', exact: true }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Client Map');
+		const map = page.getByRole('region', { name: 'Map of client sites' });
+		await expect(map.locator('.leaflet-tile-loaded').first()).toBeVisible();
+		await page.getByLabel('Filter the map').fill(name);
+		await expect(map).toHaveAttribute('data-pins', '1');
+		await map.getByRole('button', { name: `${name}: Harbour Office` }).click();
+		const popup = map.locator('.hx-map-popup');
+		await expect(popup.getByRole('link', { name: `${name}: Harbour Office` })).toHaveAttribute(
+			'href',
+			`/clients/${id}?tab=sites`
+		);
+		await expect(popup.getByRole('link', { name: 'Directions' })).toBeVisible();
+
+		// Dark mode: the tiles are filtered darker.
+		await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+		await expect(map.locator('.leaflet-tile-pane')).toHaveCSS('filter', /invert/);
+	});
+
 	test('maps are set up in Settings', async ({ page }) => {
 		await signInPage(page, ownerEmail, ownerPassword);
 		await page.goto('/settings/maps');

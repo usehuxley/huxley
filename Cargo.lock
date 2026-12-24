@@ -2704,6 +2704,7 @@ dependencies = [
  "aws-sigv4",
  "aws-smithy-runtime-api",
  "axum",
+ "crc32fast",
  "huxley-core",
  "huxley-crypto",
  "huxley-db",

@@ -1565,6 +1565,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/sites': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Your company's sites, the primary one first, and how to draw their map. */
+		get: operations['portal_sites'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/surveys/{token}': {
 		parameters: {
 			query?: never;
@@ -5325,6 +5342,27 @@ export interface paths {
 		 *     for organizations where you may read tickets (with the service desk).
 		 */
 		get: operations['list_companies'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/companies/sites': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Every client's sites on one map (sc-295): those with a location, in
+		 *     the organizations where you hold `crm:read` (with the module on), at
+		 *     most 5000, and how many have no location yet.
+		 */
+		get: operations['client_site_map'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -19393,7 +19431,9 @@ export interface components {
 			 *     servers without a key: send `connection` without a key.)
 			 */
 			apiKey?: string | null;
+			awsCredentials?: components['schemas']['BedrockCredentials'] | null;
 			connection?: components['schemas']['AiProviderFirstConnection'] | null;
+			externalId?: string | null;
 			/**
 			 * @description The integration's key. Default: the provider's (`anthropic`,
 			 *     `openai`, …), or one made from the title.
@@ -19401,6 +19441,11 @@ export interface components {
 			key?: string | null;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * @description Amazon Bedrock: an IAM role to assume with the credentials (STS
+			 *     `AssumeRole`), and the external ID its trust policy asks for.
+			 */
+			roleArn?: string | null;
 		};
 		AiProviderTest: {
 			/** @description The model's reply, or what went wrong. */
@@ -20655,6 +20700,11 @@ export interface components {
 		BTreeMap: {
 			[key: string]: number;
 		};
+		/**
+		 * @description How an Amazon Bedrock connection signs in (ADR-140).
+		 * @enum {string}
+		 */
+		BedrockCredentials: 'access_key' | 'api_key' | 'server_role';
 		/** @description One thing to bill, and the sources it bills. */
 		BillableLine: {
 			currency: string;
@@ -27096,6 +27146,12 @@ export interface components {
 			attribution: string;
 			/** @description Where the attribution links to. */
 			attributionUrl?: string | null;
+			/**
+			 * @description A site's directions link: a URL with `{lat}` and `{lon}`, e.g.
+			 *     `https://www.google.com/maps/dir/?api=1&destination={lat},{lon}`.
+			 *     `null`: no link.
+			 */
+			directionsUrl?: string | null;
 			/** @description Off: no maps anywhere, and nothing is looked up. */
 			enabled: boolean;
 			/**
@@ -27119,6 +27175,8 @@ export interface components {
 		MapSettingsInput: {
 			attribution: string;
 			attributionUrl?: string | null;
+			/** @description Left out or empty: no directions link. */
+			directionsUrl?: string | null;
 			enabled: boolean;
 			geocoderUrl: string;
 			geocodingEnabled: boolean;
@@ -27143,6 +27201,11 @@ export interface components {
 		MapView: {
 			attribution: string;
 			attributionUrl?: string | null;
+			/**
+			 * @description A site's directions link, with `{lat}` and `{lon}` to fill in
+			 *     (`null`: none).
+			 */
+			directionsUrl?: string | null;
 			enabled: boolean;
 			/** @description Whether saved addresses are looked up. */
 			geocoding: boolean;
@@ -27155,6 +27218,25 @@ export interface components {
 			id: string;
 			name: string;
 			ref: string;
+		};
+		/** @description A located site on the all-clients map (sc-295). */
+		MappedSite: {
+			addressLine1?: string | null;
+			city?: string | null;
+			country?: string | null;
+			/** Format: uuid */
+			id: string;
+			isPrimary: boolean;
+			/** Format: double */
+			latitude: number;
+			/** Format: double */
+			longitude: number;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			postalCode?: string | null;
+			region?: string | null;
 		};
 		/** @enum {string} */
 		MappingKind: 'customer' | 'item' | 'tax_code' | 'class' | 'supplier' | 'account';
@@ -29688,12 +29770,34 @@ export interface components {
 		PortalSetPassword: {
 			password: string;
 		};
+		/** @description A site as the portal shows it: no custom fields or bookkeeping. */
+		PortalSite: {
+			addressLine1?: string | null;
+			addressLine2?: string | null;
+			city?: string | null;
+			country?: string | null;
+			/** Format: uuid */
+			id: string;
+			isPrimary: boolean;
+			/** Format: double */
+			latitude?: number | null;
+			/** Format: double */
+			longitude?: number | null;
+			name: string;
+			phone?: string | null;
+			postalCode?: string | null;
+			region?: string | null;
+		};
 		/** @description A site's relay list, read-only. */
 		PortalSiteRelayList: {
 			relays: string[];
 			/** Format: uuid */
 			siteId: string;
 			siteName: string;
+		};
+		PortalSites: {
+			map?: components['schemas']['MapView'] | null;
+			sites: components['schemas']['PortalSite'][];
 		};
 		PortalSsoCallback: {
 			code: string;
@@ -33977,6 +34081,17 @@ export interface components {
 			 * @description The version you read (updates only).
 			 */
 			version?: number | null;
+		};
+		/** @description The clients' sites with a place on the map, and how many have none yet. */
+		SiteMap: {
+			sites: components['schemas']['MappedSite'][];
+			/** @description More than [`MAP_LIMIT`] are located: the rest aren't listed. */
+			truncated: boolean;
+			/**
+			 * Format: int64
+			 * @description Active sites with no location yet.
+			 */
+			unlocated: number;
 		};
 		/**
 		 * @description A site's relay list (sc-288): for the devices at that site (through
@@ -38904,6 +39019,25 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Signed'];
+				};
+			};
+		};
+	};
+	portal_sites: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalSites'];
 				};
 			};
 		};
@@ -46218,6 +46352,25 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	client_site_map: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SiteMap'];
 				};
 			};
 		};

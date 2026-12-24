@@ -11,5 +11,6 @@
 	search={data.search}
 	parents={data.parents}
 	view={data.view}
+	mapsOn={data.mapsOn}
 	createError={form?.create?.message}
 />

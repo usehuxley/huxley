@@ -2056,3 +2056,50 @@ async fn portal_projects_list_the_related_tickets_the_account_sees() {
     assert_eq!(related(&bea).await, ["Cy's printer", "Someone's screen"]);
     assert_eq!(related(&cy).await, ["Cy's printer"]);
 }
+
+/// sc-295: any account sees its own company's sites, with how to draw
+/// their map; never another company's.
+#[tokio::test]
+async fn contacts_see_their_companys_sites_on_a_map() {
+    let Some(db) = isolated("portal_sites").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let (ada, _) = s.portal_user(s.acme, "Ada", "client_user").await;
+    for (org, name) in [(s.acme, "Acme HQ"), (s.globex, "Globex HQ")] {
+        let (status, site, _) = s
+            .call(
+                &s.staff,
+                "POST",
+                &format!("/api/v1/orgs/{org}/sites"),
+                json!({ "name": name, "city": "Leeds", "locationSource": "manual",
+                        "latitude": 53.8, "longitude": -1.55 }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{site}");
+    }
+    let (status, found, _) = s
+        .call(&ada, "GET", "/api/portal/v1/sites", Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    let names: Vec<&str> = found["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Acme HQ"], "{found}");
+    assert_eq!(found["sites"][0]["latitude"], 53.8);
+    assert!(found["sites"][0].get("customFields").is_none(), "{found}");
+    assert!(
+        found["map"]["tileUrl"].as_str().unwrap().contains("{z}"),
+        "{found}"
+    );
+    assert!(found["map"].get("geocoderUrl").is_none(), "{found}");
+    // The portal's nav learns that clients and contacts are on.
+    let (_, me, _) = s.call(&ada, "GET", "/api/portal/v1/me", Value::Null).await;
+    assert!(
+        me["modules"].as_array().unwrap().contains(&json!("crm")),
+        "{me}"
+    );
+}
