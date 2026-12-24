@@ -363,6 +363,8 @@ Restart the agent. The relay service (`huxley-agent-relay`, `com.usehuxley.agent
 - **Linux:** if `agent.toml` already has a `[relay]` section when the package installs, the install prints the port and the `firewall-cmd` or `ufw` command that opens it. Install with `HUXLEY_AGENT_RELAY_FIREWALL=1` (e.g. `sudo HUXLEY_AGENT_RELAY_FIREWALL=1 apt install ./huxley-agent.deb`) and the package opens it itself in `firewalld` or `ufw`, whichever is running. Removing the package doesn't close it. With `nftables` or `iptables` rules of your own, open it there.
 - **macOS:** the installer has an optional choice, **Let Relay Connections Through the Firewall** (off unless you pick it under **Customize**). It allows incoming connections to `huxley-agent` in the application firewall, which works per program, not per port. Of the agent's daemons, only the relay listens. Unattended: `sudo installer -pkg huxley-agent.pkg -target / -applyChoiceChangesXML relay-firewall-choice.xml`, with the file from `packaging/macos/` in the repository. Until the agent is signed with a Developer ID, pick the choice again when you upgrade, because the firewall may treat the new binary as a new program.
 
+The relay reaches the gateway the way the device itself does: through the device's [proxies](#proxies) (the configured `proxy`, then any system proxy), then directly unless `direct = false`. It never goes through another relay, so `relays` in a relay's own config apply only to the device's own connection.
+
 The relay starts forwarding once the device is approved. Only the device's own config can make it a relay: Huxley can't turn a device into one.
 
 ### Point devices at a relay

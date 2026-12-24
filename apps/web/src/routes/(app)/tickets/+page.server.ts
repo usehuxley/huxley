@@ -13,18 +13,24 @@ export const load: PageServerLoad = async (event) => {
 	const view = (VIEWS.find((v) => v.value === params.get('view')) ?? VIEWS[0]).value;
 	const queueId = params.get('queue') || undefined;
 	const orgId = params.get('org') || undefined;
+	const projectId = params.get('project') || undefined;
 	const priority = params.get('priority') || undefined;
 	const search = params.get('q') ?? '';
 	const page = Math.max(1, Number(params.get('page')) || 1);
 	const client = api(event);
-	const canWrite = (await event.parent()).user.grantedPermissions.includes('ticket:write');
-	const [tickets, queues, views, people, types] = await Promise.all([
+	const { user } = await event.parent();
+	const canWrite = user.grantedPermissions.includes('ticket:write');
+	// Projects show (as a column and a filter) to those who read them.
+	const canProjects =
+		user.activeModules.includes('projects') && user.grantedPermissions.includes('project:read');
+	const [tickets, queues, views, people, types, project] = await Promise.all([
 		client.GET('/api/v1/tickets', {
 			params: {
 				query: {
 					...VIEWS.find((v) => v.value === view)!.query,
 					queueId,
 					orgId,
+					projectId,
 					priority,
 					search: search || undefined,
 					limit: PAGE,
@@ -35,7 +41,10 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/queues'),
 		client.GET('/api/v1/ticket-views'),
 		canWrite ? assignees(event) : { people: [], teams: [] },
-		canWrite ? client.GET('/api/v1/servicedesk/types') : null
+		canWrite ? client.GET('/api/v1/servicedesk/types') : null,
+		canProjects && projectId
+			? client.GET('/api/v1/projects/{id}', { params: { path: { id: projectId } } })
+			: null
 	]);
 	// Statuses every type has, for changing many tickets at once.
 	const typeList = types?.data ?? [];
@@ -56,6 +65,9 @@ export const load: PageServerLoad = async (event) => {
 		view,
 		queueId: queueId ?? '',
 		orgId: orgId ?? '',
+		projectId: projectId ?? '',
+		projectName: project?.data?.name ?? '',
+		canProjects,
 		priority: priority ?? '',
 		search,
 		page,
@@ -109,6 +121,7 @@ export const actions: Actions = {
 			view: formString(form, 'view'),
 			queueId: formString(form, 'queueId'),
 			orgId: formString(form, 'orgId'),
+			projectId: formString(form, 'projectId'),
 			search: formString(form, 'search'),
 			priority: formString(form, 'priority')
 		};
@@ -131,6 +144,7 @@ export const actions: Actions = {
 			view: filters.view === 'mine' ? '' : filters.view,
 			queue: filters.queueId,
 			org: filters.orgId,
+			project: filters.projectId,
 			q: filters.search,
 			priority: filters.priority,
 			saved: data.id

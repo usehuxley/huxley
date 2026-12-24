@@ -15,10 +15,6 @@ use crate::provider::{self, AiError, Completion, Endpoint, Request};
 /// embeddings.
 pub use huxley_integrations::ai::Use;
 
-/// The encryption purpose of the keys `ai_providers` (ADR-031) held, for
-/// converting them to connections (ADR-140).
-pub const LEGACY_KEY_PURPOSE: &str = "ai_provider_key";
-
 /// A logged call.
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]

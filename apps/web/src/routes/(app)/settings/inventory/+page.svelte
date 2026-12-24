@@ -126,7 +126,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New location'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New Location'}>
 	<form
 		id="location-form"
 		method="POST"

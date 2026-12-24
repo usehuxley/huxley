@@ -128,7 +128,8 @@ pub struct CompanyListParams {
 
 /// Companies you can see with `crm:read`, by name (at most 500), with
 /// their details and how many contacts and sites they have. Organizations
-/// where the module is turned off are left out.
+/// where the module is turned off are left out. `openTickets` is there only
+/// for organizations where you may read tickets (with the service desk).
 #[utoipa::path(get, path = "/api/v1/companies", tag = "crm", params(CompanyListParams),
     responses((status = 200, body = Vec<CompanySummary>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
 pub async fn list_companies(
@@ -151,11 +152,45 @@ pub async fn list_companies(
         .module_scope(&state, permissions::CRM_READ, MODULE)
         .await?;
     let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let companies = companies::list(&mut tx, params.search.as_deref(), listing)
+    let mut companies = companies::list(&mut tx, params.search.as_deref(), listing)
         .await
         .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
+    open_tickets(&state, &authed, &mut companies).await?;
     Ok(Json(companies))
+}
+
+/// Fills in open-ticket counts (sc-280), counted in the caller's ticket
+/// read scope, and only for organizations in it: no count, not a zero,
+/// where they can't read tickets.
+async fn open_tickets(
+    state: &AppState,
+    authed: &Authed,
+    companies: &mut [CompanySummary],
+) -> ApiResult<()> {
+    let scope = authed
+        .module_scope(state, permissions::TICKET_READ, huxley_servicedesk::MODULE)
+        .await?;
+    let orgs: Vec<Uuid> = companies
+        .iter()
+        .map(|c| c.org_id)
+        .filter(|o| match &scope {
+            OrgScope::System => true,
+            OrgScope::Orgs(readable) => readable.contains(o),
+        })
+        .collect();
+    if orgs.is_empty() {
+        return Ok(());
+    }
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let counts = huxley_servicedesk::tickets::open_counts(&mut tx, &orgs)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(db_err)?;
+    for c in companies.iter_mut().filter(|c| orgs.contains(&c.org_id)) {
+        c.open_tickets = Some(counts.get(&c.org_id).copied().unwrap_or(0));
+    }
+    Ok(())
 }
 
 /// An organization's company details.

@@ -113,7 +113,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New response'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New Response'}>
 	<form
 		method="POST"
 		action="?/save"

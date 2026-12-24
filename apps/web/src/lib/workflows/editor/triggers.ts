@@ -9,6 +9,11 @@ export const TRIGGERS_PATH: Path = ['spec', 'triggers'];
 
 export interface TriggerSpec {
 	type: string;
+	/**
+	 * What the Add list offers it as, when one HWF type has two kinds
+	 * (a poll of an action, or of a feed). Default: its type.
+	 */
+	key?: string;
 	label: string;
 	description: string;
 	/** Fields of a new trigger, besides `type`. */
@@ -132,6 +137,35 @@ export const TRIGGERS: TriggerSpec[] = [
 		switchable: true
 	},
 	{
+		type: 'poll',
+		key: 'poll_feed',
+		label: 'Feed',
+		description:
+			'New items in an RSS, Atom or JSON feed, checked at an interval. Each item starts a run, in trigger.item.',
+		template: { feed: '', interval: '15m' },
+		fields: [
+			{
+				path: 'feed',
+				label: 'Feed address',
+				kind: 'text',
+				kept: true,
+				hint: 'e.g. https://example.com/feed.xml'
+			},
+			{ path: 'interval', label: 'Check every', kind: 'text', hint: 'e.g. 15m (at least 1m)' },
+			{ path: 'item_id', label: 'Item id', kind: 'text', hint: 'Default: id' },
+			{
+				path: 'on',
+				label: 'Start runs for',
+				kind: 'select',
+				options: [
+					{ value: 'new', label: 'New items' },
+					{ value: 'new_or_changed', label: 'New or changed items' }
+				]
+			}
+		],
+		switchable: true
+	},
+	{
 		type: 'integration_event',
 		label: 'Integration event',
 		description:
@@ -190,8 +224,20 @@ export const TRIGGERS: TriggerSpec[] = [
 	}
 ];
 
-export function triggerSpec(type: unknown): TriggerSpec | undefined {
-	return TRIGGERS.find((t) => t.type === type);
+/** The Add list's key for a trigger kind. */
+export function triggerKey(spec: TriggerSpec): string {
+	return spec.key ?? spec.type;
+}
+
+/** A trigger kind by its Add list key (or type). */
+export function triggerSpec(key: unknown): TriggerSpec | undefined {
+	return TRIGGERS.find((t) => triggerKey(t) === key);
+}
+
+/** The kind a trigger is: a poll with `feed` is a feed poll. */
+export function specOf(trigger: Record<string, unknown>): TriggerSpec | undefined {
+	if (trigger.type === 'poll' && 'feed' in trigger) return triggerSpec('poll_feed');
+	return triggerSpec(trigger.type);
 }
 
 /** The id a trigger goes by: its own, else its type. */
@@ -200,11 +246,12 @@ export function triggerId(trigger: Record<string, unknown>): string {
 }
 
 /**
- * A new trigger of `type`. The first of a type needs no id (it goes by its
- * type); later ones get `<type>_<n>`.
+ * A new trigger of a kind (its Add list key). The first of a type needs no
+ * id (it goes by its type); later ones get `<type>_<n>`.
  */
-export function newTrigger(type: string, triggers: unknown[]): Record<string, unknown> {
-	const spec = triggerSpec(type);
+export function newTrigger(key: string, triggers: unknown[]): Record<string, unknown> {
+	const spec = triggerSpec(key);
+	const type = spec?.type ?? key;
 	const taken = new Set(triggers.flatMap((t) => (isStep(t) ? [triggerId(t)] : [])));
 	const trigger: Record<string, unknown> = { type, ...structuredClone(spec?.template ?? {}) };
 	if (taken.has(type)) {
@@ -221,7 +268,7 @@ export function triggerSummary(document: Record<string, unknown>): string {
 	const triggers = Array.isArray(spec.triggers) ? spec.triggers : [];
 	const parts = triggers.flatMap((t) => {
 		if (!isStep(t) || typeof t.type !== 'string') return [];
-		const label = triggerSpec(t.type)?.label ?? t.type;
+		const label = specOf(t)?.label ?? t.type;
 		return [t.disabled === true ? `${label} (off)` : label];
 	});
 	return parts.length > 0 ? parts.join(', ') : 'Manual only';

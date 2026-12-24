@@ -5253,7 +5253,8 @@ export interface paths {
 		/**
 		 * Companies you can see with `crm:read`, by name (at most 500), with
 		 *     their details and how many contacts and sites they have. Organizations
-		 *     where the module is turned off are left out.
+		 *     where the module is turned off are left out. `openTickets` is there only
+		 *     for organizations where you may read tickets (with the service desk).
 		 */
 		get: operations['list_companies'];
 		put?: never;
@@ -21283,6 +21284,12 @@ export interface components {
 			/** @description The organization's kind (`client` or `provider`). */
 			kind: string;
 			name: string;
+			/**
+			 * Format: int64
+			 * @description Its open tickets (sc-280): only where you may read tickets, with the
+			 *     service desk on. Left out elsewhere, so no count is shown.
+			 */
+			openTickets?: number | null;
 			/** Format: uuid */
 			orgId: string;
 			/** Format: uuid */
@@ -28823,6 +28830,11 @@ export interface components {
 			milestones: components['schemas']['Milestone'][];
 			name: string;
 			progress: components['schemas']['Progress'];
+			/**
+			 * @description Support tickets related to it (sc-272) that the account sees: the
+			 *     company's, or only its own (filled in by the API).
+			 */
+			relatedTickets: components['schemas']['PortalTicket'][];
 			/** @description Scope changes sent to the client (not drafts or withdrawn ones). */
 			scopeChanges: components['schemas']['ScopeChange'][];
 			startOn: string;
@@ -34338,6 +34350,11 @@ export interface components {
 			 *     set on a project's own tasks.
 			 */
 			projectId?: string | null;
+			/**
+			 * @description The project's name: in ticket lists, for those who can read the
+			 *     project (else none).
+			 */
+			projectName?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			queueName?: string | null;
@@ -34538,7 +34555,7 @@ export interface components {
 		TicketView: {
 			/**
 			 * @description `view` (a built-in view: `mine`, `unassigned`, `open`, `resolved`
-			 *     or `closed`), `queueId`, `orgId`, `search` and `priority` (e.g.
+			 *     or `closed`), `queueId`, `orgId`, `projectId`, `search` and `priority` (e.g.
 			 *     `p1,p2`); each optional.
 			 */
 			filters: {

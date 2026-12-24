@@ -48,7 +48,7 @@ pub fn action_uses(workflow: &Workflow) -> Vec<ActionUse> {
     // Poll triggers call a list action too.
     for (i, trigger) in workflow.spec.triggers.iter().enumerate() {
         if let huxley_hwf::Trigger::Poll(p) = trigger
-            && let Some((integration, action)) = p.action.split_once('/')
+            && let Some((integration, action)) = p.action.as_deref().and_then(|a| a.split_once('/'))
         {
             out.push(ActionUse {
                 path: format!("spec.triggers[{i}]"),

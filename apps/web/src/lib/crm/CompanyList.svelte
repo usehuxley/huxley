@@ -12,6 +12,7 @@
 		MapPin,
 		Phone,
 		Plus,
+		Ticket,
 		Users
 	} from '@lucide/svelte';
 	import {
@@ -85,6 +86,9 @@
 	let noun = $derived(isClient ? 'clients' : 'providers');
 	let one = $derived(isClient ? 'Client' : 'Provider');
 	let canCreate = $derived(parents.length > 0);
+	// Open tickets come only where you may read tickets (sc-280): the list
+	// has the column when any company has a count.
+	let showTickets = $derived(companies.some((c) => c.openTickets != null));
 	let adding = $state(false);
 	let saving = $state(false);
 	const href = (id: string) =>
@@ -268,6 +272,13 @@
 							{company.sites}
 							{company.sites === 1 ? 'site' : 'sites'}
 						</span>
+						{#if company.openTickets != null}
+							<span class="flex items-center gap-1.5">
+								<Ticket size={13} class="text-fg-subtle" />
+								{company.openTickets} open
+								{company.openTickets === 1 ? 'ticket' : 'tickets'}
+							</span>
+						{/if}
 					</div>
 				</li>
 			{/each}
@@ -284,6 +295,9 @@
 						{/if}
 						<th scope="col" class="{TH} text-right">Contacts</th>
 						<th scope="col" class="{TH} text-right">Sites</th>
+						{#if showTickets}
+							<th scope="col" class="{TH} text-right">Open Tickets</th>
+						{/if}
 					</tr>
 				</thead>
 				<tbody>
@@ -308,6 +322,11 @@
 							<td class="px-2.5 text-right text-[13px] text-fg-muted tabular-nums">
 								{company.sites}
 							</td>
+							{#if showTickets}
+								<td class="px-2.5 text-right text-[13px] text-fg-muted tabular-nums">
+									{company.openTickets ?? ''}
+								</td>
+							{/if}
 						</tr>
 					{/each}
 				</tbody>

@@ -84,7 +84,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open title={editing ? 'Edit category' : 'New category'}>
+<Dialog bind:open title={editing ? 'Edit Category' : 'New Category'}>
 	<form
 		method="POST"
 		action="?/save"

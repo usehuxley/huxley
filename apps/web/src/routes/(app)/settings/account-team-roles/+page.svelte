@@ -71,7 +71,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open title={editing ? `Rename ${editing.name}` : 'New role'}>
+<Dialog bind:open title={editing ? `Rename ${editing.name}` : 'New Role'}>
 	<form
 		method="POST"
 		action="?/save"

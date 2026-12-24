@@ -781,7 +781,7 @@
 {#if viewingPage}
 	<Dialog
 		bind:open={pageViewerOpen}
-		title="Knowledge page: {viewingPage.title}"
+		title="Knowledge Page: {viewingPage.title}"
 		description="As it is in the pack. Nothing is installed until you install the pack."
 		size="wide"
 	>
