@@ -87,7 +87,7 @@ test.describe('sales pipeline', () => {
 
 		// Won, with a reason.
 		await page.getByRole('button', { name: 'Won', exact: true }).click();
-		const won = page.getByRole('dialog', { name: 'Mark it won' });
+		const won = page.getByRole('dialog', { name: 'Mark It Won' });
 		await won.getByLabel('Reason').selectOption({ label: 'Relationship' });
 		await won.getByLabel('Note').fill('They liked our response times');
 		await won.getByRole('button', { name: 'Save' }).click();
@@ -190,7 +190,7 @@ test.describe('quotes', () => {
 		await page.getByRole('button', { name: 'Mark Sent' }).click();
 		await expect(page.getByRole('list', { name: 'Revisions' })).toContainText('Revision 1');
 		await page.getByRole('button', { name: 'Accepted', exact: true }).click();
-		const dialog = page.getByRole('dialog', { name: 'Record the acceptance' });
+		const dialog = page.getByRole('dialog', { name: 'Record the Acceptance' });
 		await dialog.getByLabel('Accepted by').fill('Rosa Park');
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Accepted by Rosa Park')).toBeVisible();
@@ -482,7 +482,6 @@ test.describe('quotes', () => {
 		for (const module of ['contracts', 'sales']) {
 			await api.put(`/api/v1/modules/${module}`, { data: { enabled: true } });
 		}
-		const me = ((await (await api.get('/api/v1/auth/me')).json()) as { id: string }).id;
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;
 			parentId: string | null;
@@ -498,22 +497,11 @@ test.describe('quotes', () => {
 				data: { orgId: client.id, opportunity: { name: `Nucleus ${stamp}` } }
 			})
 		).json()) as { id: string };
-		// Two days on, 09:00 here; booked on a ticket that day too, so I'm on
-		// the dispatch board.
+		// Two days on. No queue or booking of mine is needed: the meeting
+		// gives me a row on the dispatch board (sc-279).
 		const day = new Date();
 		day.setDate(day.getDate() + 2);
 		day.setHours(9, 0, 0, 0);
-		const ticket = (await (
-			await api.post('/api/v1/tickets', { data: { orgId: root, title: `Prep ${stamp}` } })
-		).json()) as { id: string };
-		const booked = await api.post(`/api/v1/tickets/${ticket.id}/appointments`, {
-			data: {
-				userId: me,
-				startsAt: day.toISOString(),
-				endsAt: new Date(day.getTime() + 1_800_000).toISOString()
-			}
-		});
-		expect(booked.status(), await booked.text()).toBe(201);
 		await api.dispose();
 		const pad = (n: number) => String(n).padStart(2, '0');
 		const ymd = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;

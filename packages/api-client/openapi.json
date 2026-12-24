@@ -12910,7 +12910,7 @@
 		"/api/v1/companies": {
 			"get": {
 				"tags": ["crm"],
-				"summary": "Companies you can see with `crm:read`, by name (at most 500), with\ntheir details and how many contacts and sites they have. Organizations\nwhere the module is turned off are left out.",
+				"summary": "Companies you can see with `crm:read`, by name (at most 500), with\ntheir details and how many contacts and sites they have. Organizations\nwhere the module is turned off are left out. `openTickets` is there only\nfor organizations where you may read tickets (with the service desk).",
 				"operationId": "list_companies",
 				"parameters": [
 					{
@@ -16917,7 +16917,7 @@
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
-				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nand anyone booked), with their appointments, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
+				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nanyone booked, and anyone with a sales meeting), with their\nappointments, sales meetings, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
 				"operationId": "dispatch_board",
 				"parameters": [
 					{
@@ -50572,6 +50572,10 @@
 					},
 					"provider": {
 						"$ref": "#/components/schemas/AiProviderKind"
+					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "Amazon Bedrock: the AWS region requests are signed for."
 					}
 				}
 			},
@@ -50617,6 +50621,10 @@
 					"provider": {
 						"$ref": "#/components/schemas/AiProviderKind"
 					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "Amazon Bedrock: the AWS region (e.g. `us-east-1`). Required unless\n`url` names it."
+					},
 					"title": {
 						"type": ["string", "null"],
 						"description": "Default: the provider's name."
@@ -50647,7 +50655,15 @@
 			"AiProviderKind": {
 				"type": "string",
 				"description": "Which API an AI provider speaks.",
-				"enum": ["anthropic", "openai", "azure_openai", "gemini", "voyage", "openai_compatible"]
+				"enum": [
+					"anthropic",
+					"openai",
+					"azure_openai",
+					"gemini",
+					"voyage",
+					"bedrock",
+					"openai_compatible"
+				]
 			},
 			"AiProviderOption": {
 				"type": "object",
@@ -50690,6 +50706,10 @@
 						"type": "object",
 						"required": ["orgId"],
 						"properties": {
+							"accessKeyId": {
+								"type": ["string", "null"],
+								"description": "Amazon Bedrock: the IAM access key ID that goes with `apiKey`, the\nsecret access key."
+							},
 							"apiKey": {
 								"type": ["string", "null"],
 								"description": "The API key for a first connection, shared with the organizations\nbelow. Leave it out to add connections later. (OpenAI-compatible\nservers without a key: send `connection` without a key.)"
@@ -56154,6 +56174,11 @@
 					},
 					"name": {
 						"type": "string"
+					},
+					"openTickets": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Its open tickets (sc-280): only where you may read tickets, with the\nservice desk on. Left out elsewhere, so no count is shown."
 					},
 					"orgId": {
 						"type": "string",
@@ -73402,7 +73427,8 @@
 					"progress",
 					"milestones",
 					"tasks",
-					"scopeChanges"
+					"scopeChanges",
+					"relatedTickets"
 				],
 				"properties": {
 					"description": {
@@ -73437,6 +73463,13 @@
 					},
 					"progress": {
 						"$ref": "#/components/schemas/Progress"
+					},
+					"relatedTickets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalTicket"
+						},
+						"description": "Support tickets related to it (sc-272) that the account sees: the\ncompany's, or only its own (filled in by the API)."
 					},
 					"scopeChanges": {
 						"type": "array",
@@ -86500,6 +86533,10 @@
 						"format": "uuid",
 						"description": "The project it's about (sc-245): one of its client's projects. Not\nset on a project's own tasks."
 					},
+					"projectName": {
+						"type": ["string", "null"],
+						"description": "The project's name: in ticket lists, for those who can read the\nproject (else none)."
+					},
 					"queueId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -86915,7 +86952,7 @@
 				"properties": {
 					"filters": {
 						"type": "object",
-						"description": "`view` (a built-in view: `mine`, `unassigned`, `open`, `resolved`\nor `closed`), `queueId`, `orgId`, `search` and `priority` (e.g.\n`p1,p2`); each optional.",
+						"description": "`view` (a built-in view: `mine`, `unassigned`, `open`, `resolved`\nor `closed`), `queueId`, `orgId`, `projectId`, `search` and `priority` (e.g.\n`p1,p2`); each optional.",
 						"additionalProperties": {
 							"type": "string"
 						},

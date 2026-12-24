@@ -92,4 +92,80 @@ test.describe('tickets and projects', () => {
 		await expect(page.getByText(`removed it from project Office move ${stamp}`)).toBeVisible();
 		await expect(page.getByText(`related it to project Office move ${stamp}`)).toBeVisible();
 	});
+
+	test('the tickets list filters by project, shows it, and saves it in a view', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await api.put('/api/v1/modules/projects', { data: { enabled: true } });
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = (await (
+			await api.post('/api/v1/orgs', {
+				data: { parentId: root, kind: 'client', name: `TL ${stamp}` }
+			})
+		).json()) as { id: string };
+		const project = (await (
+			await api.post('/api/v1/projects', {
+				data: { orgId: client.id, name: `Rollout ${stamp}`, startOn: '2026-12-01' }
+			})
+		).json()) as { id: string };
+		await api.post('/api/v1/tickets', {
+			data: { orgId: client.id, title: `About the rollout ${stamp}`, projectId: project.id }
+		});
+		await api.post('/api/v1/tickets', {
+			data: { orgId: client.id, title: `Something else ${stamp}` }
+		});
+		await api.dispose();
+
+		await signInPage(page, ownerEmail, ownerPassword);
+		await page.goto(`/tickets?view=open&q=${stamp}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const table = page.getByRole('table', { name: 'Tickets' });
+		await expect(table.getByRole('row')).toHaveCount(3);
+		await expect(table.getByRole('columnheader', { name: 'Project' })).toBeVisible();
+		await expect(table.getByRole('link', { name: `Rollout ${stamp}`, exact: true })).toBeVisible();
+
+		// Picking a project narrows the list to its tickets.
+		const finder = page.getByRole('combobox', { name: 'Project' });
+		const results = page.getByRole('listbox', { name: 'Project results' });
+		await expect(async () => {
+			await finder.fill(stamp);
+			await expect(results.getByRole('option', { name: /Rollout/ })).toBeVisible({
+				timeout: 2000
+			});
+		}).toPass({ timeout: 15_000 });
+		await results.getByRole('option', { name: /Rollout/ }).click();
+		await expect(page).toHaveURL(new RegExp(`project=${project.id}`));
+		await expect(page.getByText(`Showing project Rollout ${stamp} · show all`)).toBeVisible();
+		await expect(table.getByRole('row')).toHaveCount(2);
+		await expect(table).toContainText(`About the rollout ${stamp}`);
+
+		// Saved as a view, it keeps the project.
+		await page.getByRole('button', { name: 'Save View' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Save This View' });
+		await expect(dialog).toContainText(`Rollout ${stamp}`);
+		await dialog.getByLabel('Name').fill(`Rollout view ${stamp}`);
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		const tab = page.getByRole('link', { name: `Rollout view ${stamp}` });
+		await expect(tab).toHaveAttribute('aria-current', 'page');
+		await expect(page).toHaveURL(new RegExp(`project=${project.id}`));
+		await page.getByRole('button', { name: 'Delete View' }).click();
+		await expect(tab).toHaveCount(0);
+
+		// The project's Related Tickets opens the same list.
+		await page.goto(`/projects/${project.id}`);
+		await page.getByRole('link', { name: 'Open in Tickets' }).click();
+		await expect(page).toHaveURL(new RegExp(`project=${project.id}`));
+		await expect(page.getByText(`Showing project Rollout ${stamp} · show all`)).toBeVisible();
+		await expect(table).toContainText(`About the rollout ${stamp}`);
+	});
 });

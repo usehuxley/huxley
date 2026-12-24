@@ -337,3 +337,58 @@ async fn email_to_a_sales_mailbox_is_logged_not_ticketed() {
     assert_eq!(e["subject"], "Your backup quote");
     assert_eq!(e["contactName"], "Pat Lee");
 }
+
+/// sc-279: someone with a sales meeting gets a dispatch board row without
+/// a queue, for those who can read tickets or deals where it is.
+#[tokio::test]
+async fn salespeople_with_meetings_get_a_board_row() {
+    let Some(s) = setup().await else { return };
+    let (rep_id, _) = user(&s.pools, Some(("sales", s.provider))).await;
+    let opp = s.opportunity().await;
+    let (status, meeting) = s
+        .activity(
+            &s.owner,
+            json!({ "kind": "meeting", "subject": "Demo", "opportunityId": opp,
+                "ownerId": rep_id, "startsAt": "2099-05-05T09:00:00Z", "endsAt": "2099-05-05T10:00:00Z" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{meeting}");
+    let row = |rows: &Value| {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["userId"] == json!(rep_id))
+            .cloned()
+    };
+    let board = "/api/v1/dispatch/board?from=2099-05-04&days=7";
+    let (status, rows) = s.call(&s.owner, "GET", board, None).await;
+    assert_eq!(status, StatusCode::OK, "{rows}");
+    let rep = row(&rows).expect("the salesperson has a row");
+    assert_eq!(rep["meetings"].as_array().unwrap().len(), 1, "{rep}");
+    assert_eq!(rep["meetings"][0]["subject"], "Demo");
+    // Not in the week before.
+    let (_, rows) = s
+        .call(
+            &s.owner,
+            "GET",
+            "/api/v1/dispatch/board?from=2099-04-27&days=7",
+            None,
+        )
+        .await;
+    assert!(row(&rows).is_none());
+
+    // A technician at Acme reads its tickets: the row shows, only the time.
+    let (_, acme_tech) = user(&s.pools, Some(("technician", s.acme))).await;
+    let acme_tech = login(&s.app, &acme_tech).await;
+    let (status, rows) = s.call(&acme_tech, "GET", board, None).await;
+    assert_eq!(status, StatusCode::OK, "{rows}");
+    let rep = row(&rows).expect("a meeting at Acme");
+    assert!(rep["meetings"][0]["subject"].is_null(), "{rep}");
+    // One at another client sees no row for it.
+    let globex = org(&s.pools, s.provider, huxley_orgs::OrgKind::Client, "Globex").await;
+    let (_, globex_tech) = user(&s.pools, Some(("technician", globex))).await;
+    let globex_tech = login(&s.app, &globex_tech).await;
+    let (status, rows) = s.call(&globex_tech, "GET", board, None).await;
+    assert_eq!(status, StatusCode::OK, "{rows}");
+    assert!(row(&rows).is_none(), "{rows}");
+}

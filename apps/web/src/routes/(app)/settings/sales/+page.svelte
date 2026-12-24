@@ -241,7 +241,7 @@
 	/>
 </div>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New stage'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New Stage'}>
 	<form
 		id="stage-form"
 		method="POST"
@@ -276,7 +276,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={ruleOpen} title={rule ? `Edit ${rule.name}` : 'New review rule'}>
+<Dialog bind:open={ruleOpen} title={rule ? `Edit ${rule.name}` : 'New Review Rule'}>
 	<form
 		id="rule-form"
 		method="POST"

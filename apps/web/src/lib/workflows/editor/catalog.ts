@@ -35,6 +35,11 @@ export interface FieldSpec {
 	options?: { value: string; label: string }[];
 	/** For an expression: how tall its editor grows, in lines. */
 	lines?: number;
+	/**
+	 * A top-level text field that stays (empty) when cleared, rather than
+	 * being taken out: what tells a feed poll from an action poll.
+	 */
+	kept?: boolean;
 }
 
 export interface StepSpec {

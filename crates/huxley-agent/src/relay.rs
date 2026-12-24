@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use huxley_agent_proto::client::Route;
 use huxley_agent_proto::tunnel;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -29,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::config::RelaySettings;
-use crate::ipc::{RelayCounters, RelayRequest, RelayResponse, read_frame, write_frame};
+use crate::ipc::{RelayCounters, RelayProxy, RelayRequest, RelayResponse, read_frame, write_frame};
 
 /// How long the relay waits for the gateway to accept a connection.
 const GATEWAY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -90,6 +91,44 @@ pub struct RelayState {
     accepted: AtomicU64,
     refused: AtomicU64,
     per_source: Mutex<HashMap<IpAddr, u32>>,
+    /// How to reach the gateway (sc-288), from the network process.
+    upstream: Mutex<Upstream>,
+}
+
+/// How the relay reaches the gateway: through these proxies in order, then
+/// directly if `direct`. Never through another relay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Upstream {
+    pub proxies: Vec<RelayProxy>,
+    pub direct: bool,
+}
+
+impl Default for Upstream {
+    fn default() -> Self {
+        Self {
+            proxies: Vec::new(),
+            direct: true,
+        }
+    }
+}
+
+impl Upstream {
+    /// The network process's routes, minus relays.
+    pub fn from_routes(routes: &[Route]) -> Self {
+        Self {
+            proxies: routes
+                .iter()
+                .filter_map(|r| match r {
+                    Route::Proxy(p) => Some(RelayProxy {
+                        address: p.address.clone(),
+                        authorization: p.authorization.clone(),
+                    }),
+                    Route::Relay(_) | Route::Direct => None,
+                })
+                .collect(),
+            direct: routes.contains(&Route::Direct),
+        }
+    }
 }
 
 /// What a relay reports in its heartbeat.
@@ -122,7 +161,26 @@ impl RelayState {
             accepted: AtomicU64::new(0),
             refused: AtomicU64::new(0),
             per_source: Mutex::new(HashMap::new()),
+            upstream: Mutex::new(Upstream::default()),
         })
+    }
+
+    /// How to reach the gateway from now on (open tunnels stay as they are).
+    pub fn set_upstream(&self, upstream: Upstream) {
+        if let Ok(mut u) = self.upstream.lock()
+            && *u != upstream
+        {
+            tracing::info!(
+                proxies = %upstream.proxies.iter().map(|p| p.address.as_str()).collect::<Vec<_>>().join(", "),
+                direct = upstream.direct,
+                "relay reaches the gateway through"
+            );
+            *u = upstream;
+        }
+    }
+
+    fn upstream(&self) -> Upstream {
+        self.upstream.lock().map(|u| u.clone()).unwrap_or_default()
     }
 
     pub fn settings(&self) -> &RelaySettings {
@@ -329,15 +387,11 @@ async fn handle(
         ));
         return refuse(stream, "403 Forbidden").await;
     }
-    let upstream = match tokio::time::timeout(GATEWAY_TIMEOUT, TcpStream::connect(gateway)).await {
-        Ok(Ok(s)) => s,
-        Ok(Err(e)) => {
-            refused(&format!("gateway unreachable: {e}"));
-            return refuse(stream, "502 Bad Gateway").await;
-        }
-        Err(_) => {
-            refused("gateway didn't answer in time");
-            return refuse(stream, "504 Gateway Timeout").await;
+    let upstream = match reach(gateway, &state.upstream()).await {
+        Ok(s) => s,
+        Err((status, why)) => {
+            refused(&why);
+            return refuse(stream, status).await;
         }
     };
     let _ = upstream.set_nodelay(true);
@@ -366,6 +420,57 @@ async fn handle(
         ended = why,
         "relay tunnel closed"
     );
+}
+
+/// Connects to `gateway` through each proxy in turn, then directly if
+/// allowed (sc-288). On failure, the status to answer and why.
+async fn reach(gateway: &str, upstream: &Upstream) -> Result<TcpStream, (&'static str, String)> {
+    let mut failures = Vec::new();
+    // Answer 504 only when every route timed out.
+    let mut timeouts = 0;
+    for proxy in &upstream.proxies {
+        let attempt = tokio::time::timeout(GATEWAY_TIMEOUT, async {
+            let mut tcp = TcpStream::connect(&proxy.address).await?;
+            tunnel::open(&mut tcp, gateway, proxy.authorization.as_deref())
+                .await
+                .map_err(std::io::Error::other)?;
+            Ok::<_, std::io::Error>(tcp)
+        })
+        .await;
+        match attempt {
+            Ok(Ok(tcp)) => return Ok(tcp),
+            Ok(Err(e)) => failures.push(format!("proxy {}: {e}", proxy.address)),
+            Err(_) => {
+                timeouts += 1;
+                failures.push(format!("proxy {}: no answer in time", proxy.address));
+            }
+        }
+    }
+    if upstream.direct {
+        match tokio::time::timeout(GATEWAY_TIMEOUT, TcpStream::connect(gateway)).await {
+            Ok(Ok(tcp)) => return Ok(tcp),
+            Ok(Err(e)) => failures.push(format!("direct: {e}")),
+            Err(_) => {
+                timeouts += 1;
+                failures.push("direct: no answer in time".into());
+            }
+        }
+    }
+    if failures.is_empty() {
+        return Err((
+            "502 Bad Gateway",
+            "no route to the gateway (no proxy, and direct = false)".into(),
+        ));
+    }
+    let status = if timeouts == failures.len() {
+        "504 Gateway Timeout"
+    } else {
+        "502 Bad Gateway"
+    };
+    Err((
+        status,
+        format!("gateway unreachable: {}", failures.join("; ")),
+    ))
 }
 
 /// Copies bytes both ways until either side closes, nothing moves for
@@ -438,6 +543,7 @@ pub struct RelayLink {
     enabled: std::sync::atomic::AtomicBool,
     device_id: Mutex<Option<Uuid>>,
     heard: Mutex<Option<(Instant, RelayCounters)>>,
+    upstream: Mutex<Upstream>,
 }
 
 impl RelayLink {
@@ -448,7 +554,16 @@ impl RelayLink {
             enabled: std::sync::atomic::AtomicBool::new(false),
             device_id: Mutex::new(None),
             heard: Mutex::new(None),
+            upstream: Mutex::new(Upstream::default()),
         })
+    }
+
+    /// The network process's own routes to the gateway, for the relay
+    /// process to use minus the relays (sc-288).
+    pub fn set_routes(&self, routes: &[Route]) {
+        if let Ok(mut u) = self.upstream.lock() {
+            *u = Upstream::from_routes(routes);
+        }
     }
 
     /// Whether the relay may forward (the gateway's say, from the
@@ -493,11 +608,14 @@ impl RelayLink {
     }
 
     fn state(&self) -> RelayResponse {
+        let upstream = self.upstream.lock().map(|u| u.clone()).unwrap_or_default();
         RelayResponse::State {
             settings: self.settings.clone(),
             gateway: self.gateway.clone(),
             device_id: self.device_id.lock().ok().and_then(|d| *d),
             enabled: self.enabled.load(Ordering::Relaxed),
+            proxies: upstream.proxies,
+            direct: upstream.direct,
         }
     }
 }
@@ -621,6 +739,8 @@ async fn talk(
             gateway,
             device_id,
             enabled,
+            proxies,
+            direct,
         } = tokio::time::timeout(Duration::from_secs(10), read_frame(stream))
             .await
             .map_err(|_| anyhow::anyhow!("the network process didn't answer"))??;
@@ -654,6 +774,7 @@ async fn talk(
         }
         if let Some(l) = listening.as_ref() {
             l.state.set_device(device_id);
+            l.state.set_upstream(Upstream { proxies, direct });
             l.state.set_enabled(enabled);
         }
         tokio::select! {
@@ -844,6 +965,119 @@ mod tests {
         let mut answer = String::new();
         let _ = s.read_to_string(&mut answer).await;
         assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+        stop.cancel();
+    }
+
+    /// A `CONNECT` proxy that wants `Basic dTpw` and records the targets
+    /// it was asked for.
+    async fn proxy() -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let seen = seen.clone();
+                tokio::spawn(async move {
+                    let Ok((head, _)) = tunnel::read_head(&mut s).await else {
+                        return;
+                    };
+                    let target = head.split(' ').nth(1).unwrap_or_default().to_owned();
+                    seen.lock().unwrap().push(target.clone());
+                    if !head.contains("Proxy-Authorization: Basic dTpw\r\n") {
+                        let _ = s
+                            .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+                            .await;
+                        return;
+                    }
+                    let mut up = TcpStream::connect(&target).await.unwrap();
+                    s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut s, &mut up).await;
+                });
+            }
+        });
+        (address, asked)
+    }
+
+    #[test]
+    fn the_relay_uses_the_network_process_routes_minus_relays() {
+        let p = |a: &str, auth: Option<&str>| {
+            Route::Proxy(huxley_agent_proto::client::Proxy {
+                address: a.into(),
+                authorization: auth.map(str::to_owned),
+                system: false,
+            })
+        };
+        let up = Upstream::from_routes(&[
+            Route::Relay("r:1".into()),
+            p("p:1", Some("Basic x")),
+            p("q:2", None),
+            Route::Direct,
+        ]);
+        assert_eq!(
+            up.proxies,
+            [
+                RelayProxy {
+                    address: "p:1".into(),
+                    authorization: Some("Basic x".into())
+                },
+                RelayProxy {
+                    address: "q:2".into(),
+                    authorization: None
+                }
+            ]
+        );
+        assert!(up.direct);
+        let up = Upstream::from_routes(&[Route::Relay("r:1".into())]);
+        assert!(up.proxies.is_empty() && !up.direct);
+        assert!(!format!("{:?}", p("p:1", Some("Basic secret"))).contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn the_relay_reaches_the_gateway_through_a_proxy() {
+        let (gateway, connections) = echo().await;
+        let (proxy, asked) = proxy().await;
+        let (relay, state, stop) = start(&gateway, settings(&[], 4)).await;
+        let via = |authorization: Option<&str>, direct| Upstream {
+            proxies: vec![RelayProxy {
+                address: proxy.clone(),
+                authorization: authorization.map(str::to_owned),
+            }],
+            direct,
+        };
+        let connect = format!("CONNECT {gateway} HTTP/1.1\r\n\r\n");
+
+        // The proxy refuses, and there's no direct route: 502.
+        state.set_upstream(via(None, false));
+        let (_, head) = ask(&relay, &connect).await;
+        assert!(head.starts_with("HTTP/1.1 502"), "{head}");
+        assert_eq!(connections.load(Ordering::Relaxed), 0);
+
+        // With credentials, through the proxy.
+        state.set_upstream(via(Some("Basic dTpw"), false));
+        let (mut s, head) = ask(&relay, &connect).await;
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        s.write_all(b"ping").await.unwrap();
+        let mut back = [0u8; 4];
+        s.read_exact(&mut back).await.unwrap();
+        assert_eq!(&back, b"ping");
+        assert_eq!(*asked.lock().unwrap(), [gateway.clone(), gateway.clone()]);
+        drop(s);
+        settle(&state, 0).await;
+
+        // A proxy that refuses falls back to direct when allowed.
+        state.set_upstream(via(None, true));
+        let (_, head) = ask(&relay, &connect).await;
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        assert_eq!(asked.lock().unwrap().len(), 3);
+
+        // No proxies and direct off: nowhere to go.
+        state.set_upstream(Upstream {
+            proxies: Vec::new(),
+            direct: false,
+        });
+        let (_, head) = ask(&relay, &connect).await;
+        assert!(head.starts_with("HTTP/1.1 502"), "{head}");
         stop.cancel();
     }
 

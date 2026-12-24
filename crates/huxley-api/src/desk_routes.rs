@@ -379,9 +379,49 @@ pub async fn list_tickets(
     let scope = authed
         .module_scope(&state, permissions::TICKET_READ, MODULE)
         .await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| tickets::list(tx, &filter).await).await?,
-    ))
+    let mut page = scoped(&state, &scope, async |tx| tickets::list(tx, &filter).await).await?;
+    name_projects(&state, &authed, &mut page.items).await?;
+    Ok(Json(page))
+}
+
+/// Fills in the names of the tickets' projects that the caller can read
+/// (`project:read` where the projects module is on): the rest stay
+/// unnamed.
+async fn name_projects(state: &AppState, authed: &Authed, items: &mut [Ticket]) -> ApiResult<()> {
+    let ids: Vec<Uuid> = items.iter().filter_map(|t| t.project_id).collect();
+    if ids.is_empty()
+        || require_module(state, crate::project_routes::MODULE)
+            .await
+            .is_err()
+    {
+        return Ok(());
+    }
+    let scope = authed
+        .permission_scope(
+            state,
+            permissions::PROJECT_READ,
+            Some(crate::project_routes::MODULE),
+        )
+        .await?;
+    if matches!(&scope, OrgScope::Orgs(orgs) if orgs.is_empty()) {
+        return Ok(());
+    }
+    let names: Vec<(Uuid, String)> = scoped(state, &scope, async |tx| {
+        Ok(
+            sqlx::query_as("SELECT id, name FROM prj_projects WHERE id = ANY($1)")
+                .bind(&ids)
+                .fetch_all(&mut *tx)
+                .await?,
+        )
+    })
+    .await?;
+    for ticket in items {
+        ticket.project_name = ticket
+            .project_id
+            .and_then(|id| names.iter().find(|(p, _)| *p == id))
+            .map(|(_, name)| name.clone());
+    }
+    Ok(())
 }
 
 /// Creates a ticket for an organization.
@@ -1818,7 +1858,8 @@ pub struct BoardPerson {
 }
 
 /// The dispatch board: people (a queue's members, or everyone in a queue,
-/// and anyone booked), with their appointments, working hours and time off
+/// anyone booked, and anyone with a sales meeting), with their
+/// appointments, sales meetings, working hours and time off
 /// over some days. Appointments are those on tickets you can read, and the
 /// queues those in organizations where you may read tickets. Calendar event
 /// titles show only to the person and to dispatchers (`ticket:write`).
@@ -1860,11 +1901,16 @@ pub async fn dispatch_board(
     })
     .await?;
     let workforce = huxley_modules_active(&state, "workforce").await?;
+    // Without a queue, salespeople get a row for their meetings (sc-279).
+    let mut on_board: Vec<Uuid> = booked.iter().map(|a| a.user_id).collect();
+    if params.queue_id.is_none() {
+        on_board.extend(meeting_owners(&state, &authed, readable, (from, to)).await?);
+    }
     let people = board_people(
         &state,
         params.queue_id,
         readable,
-        &booked,
+        &on_board,
         workforce,
         from,
         to,
@@ -1890,19 +1936,9 @@ pub async fn dispatch_board(
         Vec::new()
     };
     let meetings = board_meetings(&state, &authed, &ids, (from, to)).await?;
-    // Why someone's away shows only to those who may see it.
     let mut people = people;
     if workforce {
-        for p in &mut people {
-            if !crate::workforce_routes::sees_reasons(&state, &authed, p.user_id).await? {
-                for t in &mut p.time_off {
-                    if let Some(kind) = t.get_mut("kind") {
-                        *kind =
-                            serde_json::Value::from(huxley_workforce::availability::PRIVATE_KIND);
-                    }
-                }
-            }
-        }
+        hide_reasons(&state, &authed, &mut people).await?;
     }
     Ok(Json(
         people
@@ -1927,6 +1963,49 @@ pub async fn dispatch_board(
             })
             .collect(),
     ))
+}
+
+/// Why someone's away shows only to those who may see it.
+async fn hide_reasons(
+    state: &AppState,
+    authed: &Authed,
+    people: &mut [BoardPerson],
+) -> ApiResult<()> {
+    for p in people {
+        if !crate::workforce_routes::sees_reasons(state, authed, p.user_id).await? {
+            for t in &mut p.time_off {
+                if let Some(kind) = t.get_mut("kind") {
+                    *kind = serde_json::Value::from(huxley_workforce::availability::PRIVATE_KIND);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Who has sales meetings in the range (with the sales module, sc-279):
+/// at organizations where the caller may read tickets or sales records, as
+/// the board's appointments are those on tickets they can read.
+async fn meeting_owners(
+    state: &AppState,
+    authed: &Authed,
+    readable: &[Uuid],
+    (from, to): (time::OffsetDateTime, time::OffsetDateTime),
+) -> ApiResult<Vec<Uuid>> {
+    if !huxley_modules_active(state, huxley_sales::MODULE).await? {
+        return Ok(Vec::new());
+    }
+    let orgs = match authed
+        .module_scope(state, permissions::SALES_READ, huxley_sales::MODULE)
+        .await?
+    {
+        OrgScope::System => None,
+        OrgScope::Orgs(sales) => Some(readable.iter().copied().chain(sales).collect::<Vec<Uuid>>()),
+    };
+    crate::sales_routes::scoped(state, &OrgScope::System, async |tx| {
+        huxley_sales::activities::meeting_owners_between(tx, from, to, orgs.as_deref()).await
+    })
+    .await
 }
 
 /// Sales meetings of the board's people (with the sales module, sc-255):
@@ -1971,16 +2050,16 @@ async fn huxley_modules_active(state: &AppState, key: &str) -> ApiResult<bool> {
 
 /// The board's rows: who, with hours and time off (system scope). Queue
 /// members come only from queues in `orgs` (a queue outside them has none).
+/// Without a queue, `others` (the booked, and salespeople) get rows too.
 async fn board_people(
     state: &AppState,
     queue: Option<Uuid>,
     orgs: &[Uuid],
-    booked: &[Appointment],
+    others: &[Uuid],
     workforce: bool,
     from: time::OffsetDateTime,
     to: time::OffsetDateTime,
 ) -> ApiResult<Vec<BoardPerson>> {
-    let booked_ids: Vec<Uuid> = booked.iter().map(|a| a.user_id).collect();
     scoped(state, &OrgScope::System, async |tx| {
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "WITH members AS ( \
@@ -1997,7 +2076,7 @@ async fn board_people(
               WHERE u.status = 'active' AND u.kind = 'human' ORDER BY lower(u.display_name)",
         )
         .bind(queue)
-        .bind(&booked_ids)
+        .bind(others)
         .bind(orgs)
         .fetch_all(&mut *tx)
         .await?;

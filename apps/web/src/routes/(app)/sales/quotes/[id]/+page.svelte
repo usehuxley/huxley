@@ -761,7 +761,7 @@
 
 <Dialog
 	bind:open={decideOpen}
-	title={deciding === 'yes' ? 'Record the acceptance' : 'Record the decline'}
+	title={deciding === 'yes' ? 'Record the Acceptance' : 'Record the Decline'}
 >
 	<form
 		id="decide-form"
@@ -798,7 +798,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={overrideOpen} title="Send without an approved review?">
+<Dialog bind:open={overrideOpen} title="Send Without an Approved Review?">
 	<form
 		id="override-form"
 		method="POST"

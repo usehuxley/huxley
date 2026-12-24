@@ -5233,7 +5233,8 @@ export interface paths {
 		/**
 		 * Companies you can see with `crm:read`, by name (at most 500), with
 		 *     their details and how many contacts and sites they have. Organizations
-		 *     where the module is turned off are left out.
+		 *     where the module is turned off are left out. `openTickets` is there only
+		 *     for organizations where you may read tickets (with the service desk).
 		 */
 		get: operations['list_companies'];
 		put?: never;
@@ -6610,7 +6611,8 @@ export interface paths {
 		};
 		/**
 		 * The dispatch board: people (a queue's members, or everyone in a queue,
-		 *     and anyone booked), with their appointments, working hours and time off
+		 *     anyone booked, and anyone with a sales meeting), with their
+		 *     appointments, sales meetings, working hours and time off
 		 *     over some days. Appointments are those on tickets you can read, and the
 		 *     queues those in organizations where you may read tickets. Calendar event
 		 *     titles show only to the person and to dispatchers (`ticket:write`).
@@ -18944,6 +18946,8 @@ export interface components {
 			/** @description Models the document lists (the only list for Azure and Voyage). */
 			models?: components['schemas']['AiModel'][];
 			provider: components['schemas']['AiProviderKind'];
+			/** @description Amazon Bedrock: the AWS region requests are signed for. */
+			region?: string | null;
 		};
 		AiProviderCreated: {
 			connection?: components['schemas']['ConnectionView'] | null;
@@ -18956,6 +18960,11 @@ export interface components {
 			description?: string | null;
 			models?: components['schemas']['AiModel'][];
 			provider: components['schemas']['AiProviderKind'];
+			/**
+			 * @description Amazon Bedrock: the AWS region (e.g. `us-east-1`). Required unless
+			 *     `url` names it.
+			 */
+			region?: string | null;
 			/** @description Default: the provider's name. */
 			title?: string | null;
 			/**
@@ -18976,7 +18985,13 @@ export interface components {
 		 * @enum {string}
 		 */
 		AiProviderKind:
-			'anthropic' | 'openai' | 'azure_openai' | 'gemini' | 'voyage' | 'openai_compatible';
+			| 'anthropic'
+			| 'openai'
+			| 'azure_openai'
+			| 'gemini'
+			| 'voyage'
+			| 'bedrock'
+			| 'openai_compatible';
 		/** @description An AI provider some organization can use: for pickers. */
 		AiProviderOption: {
 			/**
@@ -18996,6 +19011,11 @@ export interface components {
 		};
 		/** @description A new AI provider: its document and, optionally, its first connection. */
 		AiProviderRequest: components['schemas']['AiProviderDocument'] & {
+			/**
+			 * @description Amazon Bedrock: the IAM access key ID that goes with `apiKey`, the
+			 *     secret access key.
+			 */
+			accessKeyId?: string | null;
 			/**
 			 * @description The API key for a first connection, shared with the organizations
 			 *     below. Leave it out to add connections later. (OpenAI-compatible
@@ -21214,6 +21234,12 @@ export interface components {
 			/** @description The organization's kind (`client` or `provider`). */
 			kind: string;
 			name: string;
+			/**
+			 * Format: int64
+			 * @description Its open tickets (sc-280): only where you may read tickets, with the
+			 *     service desk on. Left out elsewhere, so no count is shown.
+			 */
+			openTickets?: number | null;
 			/** Format: uuid */
 			orgId: string;
 			/** Format: uuid */
@@ -28677,6 +28703,11 @@ export interface components {
 			milestones: components['schemas']['Milestone'][];
 			name: string;
 			progress: components['schemas']['Progress'];
+			/**
+			 * @description Support tickets related to it (sc-272) that the account sees: the
+			 *     company's, or only its own (filled in by the API).
+			 */
+			relatedTickets: components['schemas']['PortalTicket'][];
 			/** @description Scope changes sent to the client (not drafts or withdrawn ones). */
 			scopeChanges: components['schemas']['ScopeChange'][];
 			startOn: string;
@@ -34162,6 +34193,11 @@ export interface components {
 			 *     set on a project's own tasks.
 			 */
 			projectId?: string | null;
+			/**
+			 * @description The project's name: in ticket lists, for those who can read the
+			 *     project (else none).
+			 */
+			projectName?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			queueName?: string | null;
@@ -34362,7 +34398,7 @@ export interface components {
 		TicketView: {
 			/**
 			 * @description `view` (a built-in view: `mine`, `unassigned`, `open`, `resolved`
-			 *     or `closed`), `queueId`, `orgId`, `search` and `priority` (e.g.
+			 *     or `closed`), `queueId`, `orgId`, `projectId`, `search` and `priority` (e.g.
 			 *     `p1,p2`); each optional.
 			 */
 			filters: {

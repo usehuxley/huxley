@@ -113,6 +113,25 @@ fn yaml_and_json_round_trip() {
 }
 
 #[test]
+fn null_in_an_update_is_kept_apart_from_a_field_left_out() {
+    let yaml = with_steps(
+        "    - id: clear\n      type: core.ticket.update\n      with:\n        ticket_id: \"{{ inputs.id }}\"\n        project_id: null\n        assignee_user_id: ~\n    - id: company\n      type: core.company.update\n      with: { phone: null }\n",
+    );
+    let workflow = parse_yaml(&yaml).unwrap();
+    let json = serde_json::to_value(&workflow).unwrap();
+    let with = &json["spec"]["steps"][0]["with"];
+    assert_eq!(with["project_id"], serde_json::Value::Null);
+    assert!(with.as_object().unwrap().contains_key("project_id"));
+    assert!(with.as_object().unwrap().contains_key("assignee_user_id"));
+    assert!(!with.as_object().unwrap().contains_key("title"));
+    let company = json["spec"]["steps"][1]["with"].as_object().unwrap();
+    assert!(company.contains_key("phone") && !company.contains_key("website"));
+    // And it survives being written back out.
+    assert_eq!(parse_yaml(&to_yaml(&workflow)).unwrap(), workflow);
+    assert_eq!(parse_json(&json.to_string()).unwrap(), workflow);
+}
+
+#[test]
 fn unknown_fields_and_types_are_errors() {
     let typo =
         with_steps("    - { id: a, type: transform, output: 1, retyr: { max_attempts: 2 } }\n");
@@ -211,6 +230,44 @@ spec:
         "spec.triggers[1].timezone: only applies to cron",
         "spec.triggers[2].timeout: at most 5m",
         "spec.steps: a workflow needs at least one step",
+    ];
+    for want in expected {
+        assert!(
+            found.iter().any(|f| f.starts_with(want)),
+            "missing {want:?} in {found:#?}"
+        );
+    }
+    assert_eq!(found.len(), expected.len(), "{found:#?}");
+}
+
+#[test]
+fn poll_triggers_list_an_action_or_read_a_feed() {
+    let doc = |triggers: &str| {
+        format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: w, name: W }}\nspec:\n  triggers:\n{triggers}  steps:\n    - {{ id: a, type: transform, output: 1 }}\n"
+        )
+    };
+    let fine = parse_yaml(&doc(
+        "    - { type: poll, feed: \"https://status.example/feed.xml\", interval: 15m }\n    - { id: list, type: poll, action: psa/listTickets, interval: 5m }\n",
+    ))
+    .unwrap();
+    let Trigger::Poll(feed) = &fine.spec.triggers[0] else {
+        panic!()
+    };
+    assert_eq!(
+        feed.feed.as_deref(),
+        Some("https://status.example/feed.xml")
+    );
+    assert_eq!(feed.action, None);
+
+    let found = diagnostics(&doc(
+        "    - { type: poll, interval: 5m }\n    - { id: both, type: poll, action: psa/list, feed: \"https://x.example/f\", interval: 5m }\n    - { id: ftp, type: poll, feed: \"ftp://x.example/f\", interval: 5m }\n    - { id: extra, type: poll, feed: \"https://x.example/f\", items: value, interval: 5m }\n",
+    ));
+    let expected = [
+        "spec.triggers[0].action: an action",
+        "spec.triggers[1].feed: set action or feed, not both",
+        "spec.triggers[2].feed: an http(s) address",
+        "spec.triggers[3].items: only for an action",
     ];
     for want in expected {
         assert!(

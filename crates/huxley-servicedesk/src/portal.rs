@@ -93,6 +93,40 @@ pub async fn list(
     .await?)
 }
 
+#[derive(sqlx::FromRow)]
+struct Related {
+    project_id: Uuid,
+    #[sqlx(flatten)]
+    ticket: PortalTicket,
+}
+
+/// The tickets related to these projects of the company (sc-272) that the
+/// account sees, newest activity first: each with its project's id.
+pub async fn for_projects(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    seen: Seen,
+    projects: &[Uuid],
+) -> DeskResult<Vec<(Uuid, PortalTicket)>> {
+    let own = match seen {
+        Seen::Company => None,
+        Seen::Own(contact) => Some(contact),
+    };
+    let columns = SELECT.trim_start_matches("SELECT ");
+    let rows: Vec<Related> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT t.project_id, {columns} \
+          WHERE t.org_id = $1 AND ($2::uuid IS NULL OR t.requester_id = $2) \
+            AND t.project_id = ANY($3) \
+          ORDER BY t.updated_at DESC LIMIT 500"
+    )))
+    .bind(org_id)
+    .bind(own)
+    .bind(projects)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.project_id, r.ticket)).collect())
+}
+
 /// One ticket, if the account sees it (else not found).
 pub async fn get(
     conn: &mut PgConnection,

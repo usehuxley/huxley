@@ -342,7 +342,7 @@
 
 <Dialog
 	bind:open={removing}
-	title="Delete this risk?"
+	title="Delete This Risk?"
 	description="Its history goes with it. To keep a record, close it instead."
 >
 	<form id="remove-form" method="POST" action="?/remove" use:enhance={toasted()}></form>

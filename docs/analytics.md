@@ -237,7 +237,7 @@ Each source is a curated view of one kind of record. You can query a source wher
 
 | Source | What it is | Module | Permission | Fields |
 |---|---|---|---|---|
-| `tickets` | Service desk tickets, with their status, queue, assignee and SLA outcome. | servicedesk | `ticket:read` | `client` (text), `status` (text), `status_category` (text), `open` (bool), `priority` (text), `type` (text), `queue` (text), `assignee` (text), `team` (text), `source` (text), `created_at` (time), `first_response_at` (time), `resolved_at` (time), `closed_at` (time), `response_minutes` (number), `resolution_hours` (number), `response_met` (bool), `resolution_met` (bool) |
+| `tickets` | Service desk tickets, with their status, queue, assignee and SLA outcome. | servicedesk | `ticket:read` | `client` (text), `status` (text), `status_category` (text), `open` (bool), `priority` (text), `type` (text), `queue` (text), `assignee` (text), `team` (text), `source` (text), `project` (text, needs `project:read`), `created_at` (time), `first_response_at` (time), `resolved_at` (time), `closed_at` (time), `response_minutes` (number), `resolution_hours` (number), `response_met` (bool), `resolution_met` (bool) |
 | `time_entries` | Time logged on tickets: who, for which client, what kind of work, and whether it's billable. | servicedesk | `ticket:read` | `client` (text), `technician` (text), `work_type` (text), `worked_on` (date), `hours` (number), `minutes` (number), `billable` (bool), `billed` (bool), `ticket` (text) |
 | `assets` | Configuration items: devices and other assets, with their type, status and warranty. | cmdb | `asset:read` | `client` (text), `type` (text), `status` (text), `manufacturer` (text), `model` (text), `site` (text), `purchased_on` (date), `warranty_ends_on` (date), `in_warranty` (bool), `created_at` (time) |
 | `runs` | Workflow runs: which workflow, how it was triggered, how it ended and how long it took. | (none) | `workflow:read` | `organization` (text), `workflow` (text), `status` (text), `trigger` (text), `created_at` (time), `finished_at` (time), `duration_seconds` (number) |
@@ -258,6 +258,8 @@ Each source is a curated view of one kind of record. You can query a source wher
 | `recommendations` | Advisory recommendations: priority, cost, target quarter and the client's decision. | advisory | `advisory:read` | `client` (text), `title` (text), `initiative` (text), `category` (text), `source` (text), `priority` (text), `status` (text), `target_quarter` (text), `one_time_cost` (number), `recurring_cost` (number), `currency` (text), `decided_at` (time), `created_at` (time) |
 
 Only `tickets`, `time_entries` and `assets` can be shown in the client portal.
+
+A field marked "needs" a second permission names another module's records: the ticket's `project` is the project's name, so it's there only for those who hold `project:read` (with the projects module on) in every organization they read tickets in. Others don't see the field, and queries that use it are refused.
 
 #### Datasets
 

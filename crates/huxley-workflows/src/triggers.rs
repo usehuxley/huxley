@@ -132,6 +132,9 @@ pub async fn sync(
                     last_run_at = CASE \
                         WHEN workflow_triggers.config IS DISTINCT FROM EXCLUDED.config THEN NULL \
                         ELSE workflow_triggers.last_run_at END, \
+                    poll_state = CASE \
+                        WHEN workflow_triggers.config IS DISTINCT FROM EXCLUDED.config THEN NULL \
+                        ELSE workflow_triggers.poll_state END, \
                     updated_at = now()",
         )
         .bind(huxley_core::new_id())

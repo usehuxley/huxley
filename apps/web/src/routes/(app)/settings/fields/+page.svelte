@@ -1,11 +1,14 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { Badge, Button, Card, Field, Input, Select, toast } from '@usehuxley/ui';
+	import { Plus } from '@lucide/svelte';
+	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let fieldType = $state('text');
+	let creating = $state(false);
+	let createError = $state('');
 	let orgName = (id: string | null | undefined) => data.orgs.find((o) => o.id === id)?.name;
 
 	const types = [
@@ -20,6 +23,26 @@
 		{ value: 'email', label: 'Email address' }
 	];
 	const typeLabel = (t: string) => types.find((x) => x.value === t)?.label ?? t;
+
+	function startCreate() {
+		createError = '';
+		fieldType = 'text';
+		creating = true;
+	}
+
+	/** Creating: errors stay in the dialog; on success it closes. */
+	const created: SubmitFunction =
+		() =>
+		async ({ result, update }) => {
+			await update({ reset: false });
+			if (result.type === 'success') {
+				toast.push({ title: 'Field added.', tone: 'success' });
+				creating = false;
+			} else if (result.type === 'failure') {
+				const failed = result.data as { message?: string } | undefined;
+				createError = failed?.message ?? 'Something went wrong.';
+			}
+		};
 
 	const notify: SubmitFunction = () => {
 		return async ({ result, update }) => {
@@ -38,6 +61,9 @@
 
 <div class="flex flex-col gap-6">
 	<Card title="Organization Fields" description="Extra details you track for each organization.">
+		{#snippet actions()}
+			<Button onclick={startCreate}><Plus size={16} /> New Field</Button>
+		{/snippet}
 		{#if data.fields.length === 0}
 			<p class="text-sm text-fg-muted">No custom fields yet.</p>
 		{:else}
@@ -72,54 +98,60 @@
 				{/each}
 			</ul>
 		{/if}
-		<form
-			method="POST"
-			action="?/createField"
-			class="mt-6 flex flex-col gap-4 border-t border-border pt-4"
-			use:enhance={notify}
-		>
-			<div class="grid gap-4 sm:grid-cols-2">
-				<Field label="Field label" for="fieldLabel">
-					<Input
-						id="fieldLabel"
-						name="label"
-						required
-						maxlength={100}
-						placeholder="e.g. Contract renewal"
-					/>
-				</Field>
-				<Field label="Type" for="fieldType">
-					<Select id="fieldType" name="fieldType" bind:value={fieldType} options={types} />
-				</Field>
-				<Field label="Help text" for="fieldHelp">
-					<Input id="fieldHelp" name="help" maxlength={500} />
-				</Field>
-				<Field label="Only for" for="scopeOrgId" hint="Leave empty to apply to every organization.">
-					<Select
-						id="scopeOrgId"
-						name="scopeOrgId"
-						options={[
-							{ value: '', label: 'Every organization' },
-							...data.orgs.map((o) => ({ value: o.id, label: o.name }))
-						]}
-					/>
-				</Field>
-				{#if fieldType === 'select' || fieldType === 'multi_select'}
-					<Field label="Options" for="fieldOptions" hint="One per line.">
-						<textarea
-							id="fieldOptions"
-							name="options"
-							rows="3"
-							required
-							class="w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg"
-						></textarea>
-					</Field>
-				{/if}
-			</div>
-			<label class="flex items-center gap-2 text-sm text-fg">
-				<input type="checkbox" name="required" /> Required
-			</label>
-			<div><Button type="submit" variant="primary">Add Field</Button></div>
-		</form>
 	</Card>
 </div>
+
+<Dialog
+	bind:open={creating}
+	title="New Field"
+	description="A field every organization has, or only one client's part of the tree."
+>
+	<form method="POST" action="?/createField" class="flex flex-col gap-4" use:enhance={created}>
+		{#if createError}
+			<p role="alert" class="text-sm text-danger">{createError}</p>
+		{/if}
+		<Field label="Field label" for="fieldLabel">
+			<Input
+				id="fieldLabel"
+				name="label"
+				required
+				maxlength={100}
+				placeholder="e.g. Contract renewal"
+			/>
+		</Field>
+		<Field label="Type" for="fieldType">
+			<Select id="fieldType" name="fieldType" bind:value={fieldType} options={types} />
+		</Field>
+		{#if fieldType === 'select' || fieldType === 'multi_select'}
+			<Field label="Options" for="fieldOptions" hint="One per line.">
+				<textarea
+					id="fieldOptions"
+					name="options"
+					rows="3"
+					required
+					class="w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg"
+				></textarea>
+			</Field>
+		{/if}
+		<Field label="Help text" for="fieldHelp">
+			<Input id="fieldHelp" name="help" maxlength={500} />
+		</Field>
+		<Field label="Only for" for="scopeOrgId" hint="Leave empty to apply to every organization.">
+			<Select
+				id="scopeOrgId"
+				name="scopeOrgId"
+				options={[
+					{ value: '', label: 'Every organization' },
+					...data.orgs.map((o) => ({ value: o.id, label: o.name }))
+				]}
+			/>
+		</Field>
+		<label class="flex items-center gap-2 text-sm text-fg">
+			<input type="checkbox" name="required" /> Required
+		</label>
+		<div class="flex justify-end gap-2">
+			<Button onclick={() => (creating = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Add Field</Button>
+		</div>
+	</form>
+</Dialog>

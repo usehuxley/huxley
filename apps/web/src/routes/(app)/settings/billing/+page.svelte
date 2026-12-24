@@ -237,7 +237,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open={ruleOpen} title={rule ? `Edit ${rule.name}` : 'New invoice review rule'}>
+<Dialog bind:open={ruleOpen} title={rule ? `Edit ${rule.name}` : 'New Invoice Review Rule'}>
 	<form
 		id="rule-form"
 		method="POST"

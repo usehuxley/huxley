@@ -728,3 +728,165 @@ async fn azure_and_voyage_through_provisioned_integrations() {
     assert_eq!(seen[1].1["authorization"], "Bearer pa-key");
     assert_eq!(seen[1].2["input_type"], "document");
 }
+
+/// A stand-in for Bedrock: Converse (with a forced `answer` tool for
+/// structured output) and the control plane's lists, each request's path,
+/// headers and body kept.
+async fn bedrock_converse(
+    State(seen): State<Seen>,
+    axum::extract::Path(model): axum::extract::Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    seen.lock()
+        .unwrap()
+        .push((format!("converse:{model}"), headers, body.clone()));
+    let content = if body["toolConfig"]["toolChoice"]["tool"]["name"] == "answer" {
+        json!([{ "toolUse": { "toolUseId": "t1", "name": "answer", "input": { "label": "billing" } } }])
+    } else {
+        json!([{ "text": "hi from bedrock" }])
+    };
+    Json(
+        json!({ "output": { "message": { "role": "assistant", "content": content } },
+                 "stopReason": "end_turn", "usage": { "inputTokens": 11, "outputTokens": 4, "totalTokens": 15 } }),
+    )
+}
+
+async fn bedrock_models(State(seen): State<Seen>, headers: HeaderMap) -> Json<Value> {
+    seen.lock()
+        .unwrap()
+        .push(("foundation-models".into(), headers, Value::Null));
+    Json(json!({ "modelSummaries": [
+        { "modelId": "amazon.nova-pro-v1:0", "modelName": "Nova Pro",
+          "outputModalities": ["TEXT"], "inferenceTypesSupported": ["ON_DEMAND"] }
+    ] }))
+}
+
+async fn bedrock_profiles() -> Json<Value> {
+    Json(json!({ "inferenceProfileSummaries": [
+        { "inferenceProfileId": "us.anthropic.claude-opus-5-5-v1:0", "inferenceProfileName": "US Claude Opus 5.5" }
+    ] }))
+}
+
+/// Bedrock (ADR-140): requests are signed with the connection's access key
+/// for its region, prompts and structured answers go through Converse, and
+/// models are listed from the control plane.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn bedrock_signs_converse_calls_and_lists_models() {
+    let Some(pools) = pools().await else { return };
+    let seen: Seen = Arc::default();
+    let app = axum::Router::new()
+        .route("/model/{model}/converse", post(bedrock_converse))
+        .route("/foundation-models", get(bedrock_models))
+        .route("/inference-profiles", get(bedrock_profiles))
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let root = ensure_root(&pools).await;
+    let msp = org(
+        &pools,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        "AI bedrock MSP",
+    )
+    .await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let bedrock = integration(
+        &pools,
+        msp,
+        "bedrock",
+        &json!({ "ai": { "provider": "bedrock", "region": "us-west-2", "url": url } }),
+    )
+    .await;
+    crypto
+        .encrypt(
+            msp,
+            huxley_crypto::Binding {
+                purpose: "test",
+                record: msp,
+            },
+            b"x",
+        )
+        .await
+        .unwrap();
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let (settings, secrets) = huxley_integrations::ai::key_fields(
+        huxley_ai::ProviderKind::Bedrock,
+        Some("AKIATESTBEDROCK"),
+        "secret/test+key",
+    );
+    let input = ConnectionInput {
+        name: "AWS".into(),
+        key: Some("aws".into()),
+        auth_scheme: Some("key".into()),
+        settings,
+        secrets,
+        shared: true,
+        ..ConnectionInput::default()
+    };
+    connections::create(&mut tx, &crypto, &ctx, msp, bedrock, &input)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let ai = Ai::new(pools.app.clone(), crypto.clone(), reqwest::Client::new());
+    let model = "us.anthropic.claude-opus-5-5-v1:0";
+
+    let done = ai
+        .complete_with(
+            msp,
+            PURPOSE,
+            &choice("bedrock", None, Some(model)),
+            &request("Hello"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(done.text, "hi from bedrock");
+    assert_eq!((done.input_tokens, done.output_tokens), (11, 4));
+    let mut structured = request("Sort this");
+    structured.schema =
+        Some(json!({ "type": "object", "properties": { "label": { "type": "string" } } }));
+    let sorted = ai
+        .complete_with(
+            msp,
+            PURPOSE,
+            &choice("bedrock", None, Some(model)),
+            &structured,
+        )
+        .await
+        .unwrap();
+    assert_eq!(sorted.data, Some(json!({ "label": "billing" })));
+
+    let listed = ai
+        .models(msp, "bedrock", None, Fetch::Always)
+        .await
+        .unwrap();
+    assert_eq!(listed.error, None);
+    let ids: Vec<&str> = listed.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["amazon.nova-pro-v1:0", model]);
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0].0, format!("converse:{model}"));
+    assert_eq!(seen[0].2["messages"][0]["content"][0]["text"], "Hello");
+    for (_, headers, _) in seen.iter() {
+        let auth = headers["authorization"].to_str().unwrap();
+        assert!(
+            auth.starts_with("AWS4-HMAC-SHA256 Credential=AKIATESTBEDROCK/")
+                && auth.contains("/us-west-2/bedrock/aws4_request")
+                && auth.contains("Signature="),
+            "{auth}"
+        );
+        assert!(headers.contains_key("x-amz-date"));
+        // The secret never travels.
+        assert!(!format!("{headers:?}").contains("secret/test+key"));
+    }
+    assert!(
+        seen[0].1["authorization"]
+            .to_str()
+            .unwrap()
+            .contains("SignedHeaders=content-type;host;x-amz-date")
+    );
+    assert_eq!(seen[2].0, "foundation-models");
+}

@@ -45,6 +45,11 @@ pub(crate) fn build(
         ProviderKind::Anthropic => {
             return Err(AiError::Invalid("Anthropic has no embeddings API".into()));
         }
+        ProviderKind::Bedrock => {
+            return Err(AiError::Invalid(
+                "Amazon Bedrock embeddings aren't supported yet".into(),
+            ));
+        }
         ProviderKind::Openai => (
             format!(
                 "{}/v1/embeddings",
@@ -186,6 +191,7 @@ mod tests {
             model: "m".into(),
             base_url: Some("https://example.test".into()),
             deployment: Some("d".into()),
+            region: None,
         }
     }
 

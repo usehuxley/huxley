@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { listText, listValue } from './catalog.ts';
-import { TRIGGERS, newTrigger, triggerId, triggerSummary } from './triggers.ts';
+import { TRIGGERS, newTrigger, specOf, triggerId, triggerKey, triggerSummary } from './triggers.ts';
 
 describe('triggers', () => {
 	it('knows every trigger type HWF has', () => {
-		expect(TRIGGERS.map((t) => t.type).sort()).toEqual(
+		expect([...new Set(TRIGGERS.map((t) => t.type))].sort()).toEqual(
 			[
 				'event',
 				'form',
@@ -17,6 +17,19 @@ describe('triggers', () => {
 			].sort()
 		);
 		expect(TRIGGERS.filter((t) => !t.switchable).map((t) => t.type)).toEqual(['manual']);
+	});
+
+	it('tells a feed poll from an action poll', () => {
+		expect(new Set(TRIGGERS.map(triggerKey)).size).toBe(TRIGGERS.length);
+		const feed = newTrigger('poll_feed', []);
+		expect(feed).toEqual({ type: 'poll', feed: '', interval: '15m' });
+		expect(specOf(feed)?.label).toBe('Feed');
+		expect(specOf({ type: 'poll', action: 'psa/list' })?.label).toBe('Poll');
+		// A second poll of either kind gets its own id.
+		expect(newTrigger('poll', [feed]).id).toBe('poll_2');
+		expect(
+			triggerSummary({ spec: { triggers: [feed, { type: 'poll', action: 'psa/list' }] } })
+		).toBe('Feed, Poll');
 	});
 
 	it('gives a second trigger of a type its own id', () => {
