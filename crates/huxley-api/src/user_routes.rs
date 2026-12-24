@@ -67,6 +67,8 @@ pub struct UserListParams {
     pub cursor: Option<String>,
     /// `human` or `service`. Omit for both.
     pub kind: Option<String>,
+    /// Only those whose name or email contains this.
+    pub q: Option<String>,
 }
 
 /// Lists users (people and service accounts; filter with `kind`).
@@ -95,7 +97,7 @@ pub async fn list_users(
     let after: Option<Uuid> = page.cursor.as_ref().map(Cursor::decode).transpose()?;
     let limit = page.limit();
     let mut conn = state.db.acquire().await.map_err(db_err)?;
-    let users = huxley_auth::list_users(&mut conn, after, limit, kind)
+    let users = huxley_auth::list_users(&mut conn, after, limit, kind, params.q.as_deref())
         .await
         .map_err(map_auth)?;
     let page = huxley_core::Page::from_overfetch(users, limit, |u| u.id);

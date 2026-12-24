@@ -99,6 +99,15 @@ pub async fn resolve(
 /// The key a connection's auth gives (an empty one for none).
 fn key_of(auth: &ResolvedAuth, optional: bool) -> Result<String, AiError> {
     match auth {
+        // An AWS access key (Bedrock): `<access key ID>:<secret access key>`.
+        ResolvedAuth::Basic { username, password }
+            if !username.trim().is_empty() && !password.is_empty() =>
+        {
+            Ok(format!("{}:{password}", username.trim()))
+        }
+        ResolvedAuth::Basic { .. } => Err(choice_error(
+            "the AI provider's connection needs an access key ID and a secret access key: set them in Integrations",
+        )),
         ResolvedAuth::ApiKey { value, .. } if !value.is_empty() => Ok(value.clone()),
         ResolvedAuth::Bearer { token } if !token.is_empty() => Ok(token.clone()),
         ResolvedAuth::None | ResolvedAuth::ApiKey { .. } | ResolvedAuth::Bearer { .. }
@@ -112,6 +121,17 @@ fn key_of(auth: &ResolvedAuth, optional: bool) -> Result<String, AiError> {
         _ => Err(choice_error(
             "AI provider connections authenticate with an API key",
         )),
+    }
+}
+
+/// Where to call a resolved choice, through a connection with `base_url`.
+fn endpoint(resolved: &Resolved, base_url: &str, model: String) -> Endpoint {
+    Endpoint {
+        kind: resolved.profile.provider,
+        model,
+        base_url: Some(base_url.to_owned()),
+        deployment: None,
+        region: resolved.profile.region.clone(),
     }
 }
 
@@ -222,12 +242,7 @@ impl Ai {
         }
         let ready = key_of(&connection.auth, resolved.profile.provider.key_optional()).map(|key| {
             (
-                Endpoint {
-                    kind: resolved.profile.provider,
-                    model: resolved.model.clone(),
-                    base_url: Some(connection.base_url.clone()),
-                    deployment: None,
-                },
+                endpoint(&resolved, &connection.base_url, resolved.model.clone()),
                 key,
             )
         });
@@ -355,12 +370,7 @@ impl Ai {
                 Ok(connection) => {
                     match key_of(&connection.auth, resolved.profile.provider.key_optional()) {
                         Ok(api_key) => {
-                            let endpoint = Endpoint {
-                                kind: resolved.profile.provider,
-                                model: String::new(),
-                                base_url: Some(connection.base_url.clone()),
-                                deployment: None,
-                            };
+                            let endpoint = endpoint(&resolved, &connection.base_url, String::new());
                             crate::models::list(&self.http, &endpoint, &api_key).await
                         }
                         Err(e) => Err(e),

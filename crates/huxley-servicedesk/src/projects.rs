@@ -1772,6 +1772,9 @@ pub struct PortalProject {
     pub scope_changes: Vec<ScopeChange>,
     /// The latest status report shared with the client.
     pub latest_report: Option<StatusReport>,
+    /// Support tickets related to it (sc-272) that the account sees: the
+    /// company's, or only its own (filled in by the API).
+    pub related_tickets: Vec<crate::portal::PortalTicket>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -1822,6 +1825,7 @@ pub async fn for_portal(conn: &mut PgConnection, org_id: Uuid) -> DeskResult<Vec
                     status_name: t.status_name,
                 })
                 .collect(),
+            related_tickets: Vec::new(),
         });
     }
     Ok(out)

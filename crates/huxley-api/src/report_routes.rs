@@ -657,6 +657,8 @@ pub struct RecordReport {
     pub chosen: Option<ReportDefault>,
     /// Chosen at this organization (not inherited from above).
     pub here: bool,
+    /// You may change it here (`report:manage` at the organization).
+    pub can_manage: bool,
 }
 
 /// Which report each record kind's PDFs use at an organization.
@@ -670,6 +672,10 @@ pub async fn list_report_defaults(
     authed
         .require_at(&state, permissions::REPORT_READ, p.org_id)
         .await?;
+    let can_manage = authed
+        .require_at(&state, permissions::REPORT_MANAGE, p.org_id)
+        .await
+        .is_ok();
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
@@ -683,6 +689,7 @@ pub async fn list_report_defaults(
             label: record.label().to_owned(),
             here: chosen.as_ref().is_some_and(|c| c.org_id == p.org_id),
             chosen,
+            can_manage,
         });
     }
     tx.commit().await.map_err(db_err)?;
@@ -936,8 +943,7 @@ async fn render_spec(
 ) -> ApiResult<(huxley_reports::pdf::Document, String)> {
     let params = huxley_reports::params::resolve(&spec.parameters, &body.params)
         .map_err(|(k, m)| ApiError::validation().with_field_error(format!("/params/{k}"), m))?;
-    // Without a record: a made-up one (invoices and quotes) for a made-up
-    // client, else an empty one.
+    // Without a record: a made-up one for a made-up client.
     let mut sample_org = None;
     let (org_id, record, title) = match (spec.record, body.record_id) {
         (Some(kind), Some(rid)) => {

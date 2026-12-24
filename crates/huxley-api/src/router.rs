@@ -132,6 +132,7 @@ pub fn router(state: AppState) -> Router {
                 .merge(desk_routes::org_routes()),
         )
         .merge(crm_routes::record_routes())
+        .merge(crm_routes::map_routes())
         .merge(desk_routes::routes())
         .merge(cmdb_routes::routes())
         .nest("/catalog/products", crate::catalog_routes::routes())

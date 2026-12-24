@@ -1989,3 +1989,70 @@ async fn clients_sign_quotes_in_the_portal() {
     assert_eq!(status, StatusCode::OK, "{declined}");
     assert_eq!(declined["status"], "declined");
 }
+
+#[tokio::test]
+async fn portal_projects_list_the_related_tickets_the_account_sees() {
+    let Some(db) = isolated("portal_project_tickets").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "projects", true, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (bea, _) = s.portal_user(s.acme, "Bea", "client_admin").await;
+    let (cy, cy_contact) = s.portal_user(s.acme, "Cy", "client_approver").await;
+    let (status, project, _) = s
+        .call(
+            &s.staff,
+            "POST",
+            "/api/v1/projects",
+            json!({ "orgId": s.acme, "name": "Office move", "startOn": "2026-12-01" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    let (status, shown, _) = s
+        .call(
+            &s.staff,
+            "PATCH",
+            &format!("/api/v1/projects/{}", project["id"].as_str().unwrap()),
+            json!({ "version": project["version"], "portalVisible": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    let ticket = async |title: &str, requester: Option<&str>, project: Option<&Value>| {
+        let (status, t, _) = s
+            .call(
+                &s.staff,
+                "POST",
+                "/api/v1/tickets",
+                json!({ "orgId": s.acme, "title": title, "requesterId": requester, "projectId": project }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{t}");
+        t
+    };
+    ticket("Cy's printer", Some(&cy_contact), Some(&project["id"])).await;
+    ticket("Someone's screen", None, Some(&project["id"])).await;
+    ticket("Not about it", Some(&cy_contact), None).await;
+
+    let related = async |cookie: &str| -> Vec<String> {
+        let (status, all, _) = s
+            .call(cookie, "GET", "/api/portal/v1/projects", Value::Null)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{all}");
+        let mut titles: Vec<String> = all[0]["relatedTickets"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{all}"))
+            .iter()
+            .map(|t| t["title"].as_str().unwrap().to_owned())
+            .collect();
+        titles.sort();
+        titles
+    };
+    // A client admin sees the company's; an approver only their own.
+    assert_eq!(related(&bea).await, ["Cy's printer", "Someone's screen"]);
+    assert_eq!(related(&cy).await, ["Cy's printer"]);
+}

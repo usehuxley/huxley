@@ -55,10 +55,41 @@
 		c === 'kms' ? 'In a key service (KMS)' : 'Offline, on hardware security keys';
 	const policyHref = (orgId: string) =>
 		`${resolve('/(app)/settings/agents/policy')}?${new URLSearchParams({ orgId })}`;
-	// Relay lists pushed to each client's devices (sc-249).
-	let listOrg = $state('');
+	// Relay lists pushed to each client's devices (sc-249), or to the
+	// devices at one of its sites (sc-288), which then get the site's.
+	let listTarget = $state('');
 	const listFor = (orgId: string) => data.relayLists.find((l) => l.orgId === orgId);
-	const listOrgs = $derived(data.orgs.filter((o) => !listFor(o.id)));
+	const lists = $derived([
+		...data.relayLists.map((l) => ({
+			key: `org:${l.orgId}`,
+			name: orgName(l.orgId),
+			site: null as string | null,
+			orgId: l.orgId,
+			siteId: '',
+			relays: l.relays,
+			changedAt: l.changedAt
+		})),
+		...data.siteRelayLists.map((l) => ({
+			key: `site:${l.siteId}`,
+			name: orgName(l.orgId),
+			site: l.siteName,
+			orgId: '',
+			siteId: l.siteId,
+			relays: l.relays,
+			changedAt: l.changedAt
+		}))
+	]);
+	const listTargets = $derived([
+		...data.orgs
+			.filter((o) => !listFor(o.id))
+			.map((o) => ({ value: `org:${o.id}`, label: o.name })),
+		...data.sites
+			.filter((s) => !data.siteRelayLists.some((l) => l.siteId === s.siteId))
+			.map((s) => ({
+				value: `site:${s.siteId}`,
+				label: `${orgName(s.orgId)} · ${s.name} (${plural(s.devices, 'device', 'devices')})`
+			}))
+	]);
 	const needsAction = $derived(
 		data.devices.filter((d) => d.status === 'pending' || d.status === 'quarantined')
 	);
@@ -193,13 +224,16 @@
 
 		<Card
 			title="Relay Lists"
-			description="Relays a client's devices try after the ones in their own config file, so you can point a site at its relay without touching each device. A device's own relays come first, and a device whose config says pushed_relays = false ignores the list."
+			description="Relays a client's devices try after the ones in their own config file, so you can point a site at its relay without touching each device. A list for a site goes to the devices whose asset is at that site, in place of the client's list. A device's own relays come first, and a device whose config says pushed_relays = false ignores the list."
 		>
-			{#if data.relayLists.length}
+			{#if lists.length}
 				<ul class="flex flex-col divide-y divide-border" aria-label="Relay lists">
-					{#each data.relayLists as list (list.orgId)}
+					{#each lists as list (list.key)}
 						<li class="flex flex-col gap-2 py-2.5 text-sm">
-							<p class="font-medium text-fg">{orgName(list.orgId)}</p>
+							<p class="font-medium text-fg">
+								{list.name}{#if list.site}&nbsp;· {list.site}
+									<Badge tone="neutral">Site</Badge>{/if}
+							</p>
 							{#if canManage}
 								<form
 									method="POST"
@@ -208,9 +242,10 @@
 									class="flex flex-wrap items-end gap-2"
 								>
 									<input type="hidden" name="orgId" value={list.orgId} />
-									<Field label="Relays" for="relay-list-{list.orgId}" hint="host:port, in order">
+									<input type="hidden" name="siteId" value={list.siteId} />
+									<Field label="Relays" for="relay-list-{list.key}" hint="host:port, in order">
 										<Input
-											id="relay-list-{list.orgId}"
+											id="relay-list-{list.key}"
 											name="relays"
 											value={list.relays.join(', ')}
 											required
@@ -240,29 +275,30 @@
 					No relay lists. Devices use the relays in their own config.
 				</p>
 			{/if}
-			{#if canManage && listOrgs.length}
+			{#if canManage && listTargets.length}
 				<form
 					method="POST"
 					action="?/setRelayList"
 					use:enhance
 					class="mt-3 flex flex-wrap items-end gap-2"
 				>
-					<Field label="Organization" for="relay-list-org">
+					<Field
+						label="Applies To"
+						for="relay-list-org"
+						hint="A client, or one of its sites with devices"
+					>
 						<Select
 							id="relay-list-org"
-							name="orgId"
+							name="target"
 							required
-							bind:value={listOrg}
-							options={[
-								{ value: '', label: 'Choose…' },
-								...listOrgs.map((o) => ({ value: o.id, label: o.name }))
-							]}
+							bind:value={listTarget}
+							options={[{ value: '', label: 'Choose…' }, ...listTargets]}
 						/>
 					</Field>
 					<Field label="Relays" for="relay-list-new" hint="e.g. 10.0.0.5:8445, 10.0.0.6:8445">
 						<Input id="relay-list-new" name="relays" required />
 					</Field>
-					<Button type="submit" size="sm" disabled={!listOrg}>Add Relay List</Button>
+					<Button type="submit" size="sm" disabled={!listTarget}>Add Relay List</Button>
 				</form>
 			{/if}
 		</Card>

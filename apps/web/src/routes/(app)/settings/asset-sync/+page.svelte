@@ -216,7 +216,7 @@
 	{/if}
 </Card>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New mapping'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New Mapping'}>
 	<form
 		method="POST"
 		action="?/save"

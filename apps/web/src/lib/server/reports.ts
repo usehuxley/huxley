@@ -66,19 +66,7 @@ export async function loadReportItem(event: RequestEvent, kind: ReportKind) {
 		samples = Object.fromEntries(
 			(builtins.data ?? []).filter((b) => b.sample).map((b) => [b.record, b.sample])
 		);
-		if (item.data.record === 'invoice') {
-			const { data } = await client.GET('/api/v1/invoices');
-			records = (data ?? []).slice(0, 25).map((i) => ({
-				value: i.id,
-				label: `INV-${i.number} · ${i.orgName}${i.issuedOn ? ` · ${i.issuedOn}` : ''}`
-			}));
-		} else if (item.data.record === 'quote') {
-			const { data } = await client.GET('/api/v1/quotes');
-			records = (data ?? []).slice(0, 25).map((q) => ({
-				value: q.id,
-				label: `Q-${q.number} · ${q.title} · ${q.orgName}`
-			}));
-		}
+		records = await recentRecords(client, item.data.record ?? null);
 	}
 	return {
 		item: item.data,
@@ -264,3 +252,68 @@ export const reportDefaultActions = {
 		return { message: 'Record PDFs use the built-in report again.' };
 	}
 };
+
+/**
+ * Up to 25 recent records of a kind to preview a record report with
+ * (sc-253, sc-254, sc-285), each as you'd find it: number or reference,
+ * then what it is and whose. None you can't see, and none for a kind
+ * whose module is off (the list is refused).
+ */
+async function recentRecords(
+	client: ReturnType<typeof api>,
+	record: string | null
+): Promise<{ value: string; label: string }[]> {
+	const take = <T>(list: T[] | undefined, label: (t: T) => string, id: (t: T) => string) =>
+		(list ?? []).slice(0, 25).map((t) => ({ value: id(t), label: label(t) }));
+	const quiet = <T>(p: Promise<{ data?: T }>) => p.then((r) => r.data).catch(() => undefined);
+	switch (record) {
+		case 'invoice':
+			return take(
+				await quiet(client.GET('/api/v1/invoices')),
+				(i) => `INV-${i.number} · ${i.orgName}${i.issuedOn ? ` · ${i.issuedOn}` : ''}`,
+				(i) => i.id
+			);
+		case 'quote':
+			return take(
+				await quiet(client.GET('/api/v1/quotes')),
+				(q) => `Q-${q.number} · ${q.title} · ${q.orgName}`,
+				(q) => q.id
+			);
+		case 'purchase_order':
+			return take(
+				await quiet(client.GET('/api/v1/purchase-orders')),
+				(o) => `PO-${o.number} · ${o.vendorName}`,
+				(o) => o.id
+			);
+		case 'ticket': {
+			const page = await quiet(
+				client.GET('/api/v1/tickets', { params: { query: { state: 'all', limit: 25 } } })
+			);
+			return take(
+				page?.items,
+				(t) => `${t.reference} · ${t.title} · ${t.orgName}`,
+				(t) => t.id
+			);
+		}
+		case 'agreement':
+			return take(
+				await quiet(client.GET('/api/v1/agreements')),
+				(a) => `${a.name} · ${a.orgName}`,
+				(a) => a.id
+			);
+		case 'policy':
+			return take(
+				await quiet(client.GET('/api/v1/grc/policies')),
+				(p) => `${p.title} · ${p.orgName}`,
+				(p) => p.id
+			);
+		case 'business_review':
+			return take(
+				await quiet(client.GET('/api/v1/advisory/business-reviews')),
+				(r) => `${r.title} · ${r.orgName}`,
+				(r) => r.id
+			);
+		default:
+			return [];
+	}
+}

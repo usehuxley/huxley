@@ -7,6 +7,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Button, Field, Input, Select } from '@usehuxley/ui';
+	import PersonSearchField from '#lib/people/PersonSearchField.svelte';
 
 	type Option = { value: string; label: string };
 	let {
@@ -16,7 +17,6 @@
 		dashboards = [],
 		teams,
 		roles,
-		people,
 		problem = null,
 		action = '?/setHome',
 		onsubmit,
@@ -30,7 +30,6 @@
 		dashboards?: Option[];
 		teams: Option[];
 		roles: Option[];
-		people: Option[];
 		problem?: string | null;
 		action?: string;
 		onsubmit?: SubmitFunction;
@@ -45,9 +44,10 @@
 		if (!pickedOrg) pickedOrg = orgs[0]?.value ?? '';
 		if (!pickedDashboard) pickedDashboard = dashboards[0]?.value ?? '';
 	});
-	let choices = $derived(target === 'role' ? roles : target === 'team' ? teams : people);
+	let choices = $derived(target === 'role' ? roles : teams);
+	let personId = $state('');
 	$effect(() => {
-		if (target !== 'org' && !choices.some((c) => c.value === targetId)) {
+		if ((target === 'role' || target === 'team') && !choices.some((c) => c.value === targetId)) {
 			targetId = choices[0]?.value ?? '';
 		}
 	});
@@ -82,11 +82,12 @@
 	<Field label="For" for="home-target">
 		<Select id="home-target" name="target" bind:value={target} options={FOR} />
 	</Field>
-	{#if target !== 'org'}
-		<Field
-			label={target === 'role' ? 'Role' : target === 'team' ? 'Team' : 'Person'}
-			for="home-target-id"
-		>
+	{#if target === 'user'}
+		<Field label="Person" for="home-target-person" hint="Search by name or email.">
+			<PersonSearchField id="home-target-person" name="targetId" bind:value={personId} inline />
+		</Field>
+	{:else if target !== 'org'}
+		<Field label={target === 'role' ? 'Role' : 'Team'} for="home-target-id">
 			<Select id="home-target-id" name="targetId" bind:value={targetId} options={choices} />
 		</Field>
 	{/if}

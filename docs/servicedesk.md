@@ -60,8 +60,9 @@ Under the tabs you can narrow the list:
 - **Search:** type words from the title, or a reference such as `T-1042`, and click **Search**.
 - **Priority:** for example **P1 and P2**.
 - **Queue:** one queue, or **All queues**.
+- **Project:** type a project's name and pick it, to see the tickets related to that project. Click **show all** to drop it. You need to read projects (`project:read`) to have this filter.
 
-Each row shows the ticket's client, status, priority, assignee, a bar for its SLA, and when it last changed. An **SLA missed** badge marks tickets that are already late.
+Each row shows the ticket's client, status, priority, assignee, a bar for its SLA, and when it last changed. When a ticket on the page is related to a project you can read, a **Project** column shows it. An **SLA missed** badge marks tickets that are already late.
 
 <Screenshot alt="Desk → Tickets with the Assigned to Me view selected, the search box, the priority and queue filters, Save View on the right, and a list of tickets with their status, priority, assignee and SLA bar" />
 
@@ -215,6 +216,8 @@ The project's name links to the project, and the ticket shows under **Related Ti
 
 You need to be able to change tickets and to see projects at the client, with the Projects module on. Without project access the **Project** section doesn't show. Project tasks don't have it either: they're in their project already.
 
+To see every ticket related to a project, filter the Tickets list by **Project**, or click **Open in Tickets** under the project's **Related Tickets**. Reports and dashboards can group and filter tickets by `project` too (see [analytics](analytics.md)).
+
 Workflows can set it too: `project_id` on [`core.ticket.create` and `core.ticket.update`](workflows.md), and `core.ticket.find` finds a project's related tickets. Ticket events carry `projectId`.
 
 ### Merge a duplicate
@@ -320,7 +323,7 @@ Some sections can't move or be hidden: the **Description** always comes first, a
 **Desk → Dispatch** shows who's booked, away or off for the week, one row per person.
 
 - Each day shows the person's appointments (click one to open its ticket), their [sales meetings](sales.md#meetings-in-calendars) (click one to open its deal or lead), and, with the [Workforce](workforce.md) module, their working hours ("Off" on days they don't work) and their time off.
-- People appear once they're members of a queue or are booked on a ticket. Choose a **Queue** to see only its members.
+- People appear once they're members of a queue, are booked on a ticket, or have a sales meeting that week (with the **Sales** module, so salespeople get a row without a queue). Choose a **Queue** to see only its members.
 - Use the arrows to move between weeks.
 
 You see appointments on tickets you can see. Titles from people's calendars show only to the person themselves and to dispatchers (who can work tickets); everyone else sees the time as busy.

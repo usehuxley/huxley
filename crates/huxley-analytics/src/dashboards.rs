@@ -20,8 +20,12 @@ use crate::query::{QuerySpec, ranges};
 use crate::widgets::{self, Chart, Visual, WidgetSpec};
 use crate::{AnalyticsError, AnalyticsResult};
 
-/// Most cells a dashboard (or a page layout) may have.
+/// Most widget and text cells a dashboard (or a page layout) may have.
 pub const MAX_CELLS: usize = 40;
+/// Most panel cells a dashboard may have, on top of [`MAX_CELLS`]
+/// (sc-284): a home layout that already had 40 cells became a Home
+/// dashboard with the panels added (migration 371).
+pub const MAX_PANELS: usize = 12;
 /// Grid columns.
 pub const COLUMNS: u8 = 12;
 /// The lowest row a cell may start at.
@@ -365,8 +369,15 @@ fn check_name(name: &str, description: Option<&str>) -> AnalyticsResult<()> {
 /// # Errors
 /// The first problem, at its path.
 pub fn check_cells(cells: &[Cell]) -> AnalyticsResult<()> {
-    if cells.len() > MAX_CELLS {
-        return Err(bad("cells", format!("at most {MAX_CELLS} cells")));
+    let panels = cells.iter().filter(|c| c.panel.is_some()).count();
+    if cells.len() - panels > MAX_CELLS {
+        return Err(bad(
+            "cells",
+            format!("at most {MAX_CELLS} widget and text cells"),
+        ));
+    }
+    if panels > MAX_PANELS {
+        return Err(bad("cells", format!("at most {MAX_PANELS} panels")));
     }
     let mut ids: Vec<&str> = Vec::new();
     for (i, c) in cells.iter().enumerate() {
@@ -2174,6 +2185,48 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(at(&[nameless]), "cells/0/title");
+    }
+
+    #[test]
+    fn panels_dont_count_toward_the_cell_limit() {
+        // 40 text cells, one row each, then the five Home panels below:
+        // what migration 371 makes of a full home layout (sc-284).
+        let mut cells: Vec<Cell> = (0..40u16)
+            .map(|i| cell(&format!("c{i}"), 0, i, 12, 1))
+            .collect();
+        for (i, p) in [
+            Panel::WorkSummary,
+            Panel::NeedsYou,
+            Panel::MyRuns,
+            Panel::Approvals,
+            Panel::GetStarted,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut c = cell(
+                &format!("p{i}"),
+                0,
+                40 + 2 * u16::try_from(i).unwrap(),
+                12,
+                2,
+            );
+            c.text = None;
+            c.panel = Some(p);
+            cells.push(c);
+        }
+        check_cells(&cells).unwrap();
+        let mut more = cells.clone();
+        more.push(cell("c40", 0, 60, 12, 1));
+        assert!(check_cells(&more).is_err(), "41 widget and text cells");
+        let mut panels = cells;
+        for i in 5..=MAX_PANELS {
+            let mut c = cell(&format!("p{i}"), 0, 60 + u16::try_from(i).unwrap(), 12, 1);
+            c.text = None;
+            c.panel = Some(Panel::Links);
+            panels.push(c);
+        }
+        assert!(check_cells(&panels).is_err(), "too many panels");
     }
 
     #[test]

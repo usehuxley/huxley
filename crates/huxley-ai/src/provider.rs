@@ -1,7 +1,8 @@
-//! Calling AI providers over HTTP: one request shape, four providers.
-//! Anthropic's Messages API; OpenAI's Chat Completions (also Azure OpenAI
-//! and OpenAI-compatible servers). Structured output uses each provider's
-//! JSON-schema mode.
+//! Calling AI providers over HTTP: one request shape for every provider.
+//! Anthropic's Messages API; OpenAI's Chat Completions (also Azure OpenAI,
+//! Gemini and OpenAI-compatible servers); Amazon Bedrock's Converse API
+//! (`crate::bedrock`). Structured output uses each provider's JSON-schema
+//! mode (Bedrock: a forced tool call).
 
 use std::time::Duration;
 
@@ -34,6 +35,9 @@ pub struct Endpoint {
     /// Azure OpenAI: the deployment's name (default: the model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployment: Option<String>,
+    /// Amazon Bedrock: the AWS region requests are signed for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 /// One request: instructions, the input, and optionally a JSON Schema the
@@ -137,6 +141,7 @@ fn name(kind: ProviderKind) -> &'static str {
         ProviderKind::Gemini => "Google Gemini",
         ProviderKind::OpenaiCompatible => "the AI provider",
         ProviderKind::Voyage => "Voyage AI",
+        ProviderKind::Bedrock => "Amazon Bedrock",
     }
 }
 
@@ -207,6 +212,7 @@ pub(crate) fn build(endpoint: &Endpoint, key: &str, request: &Request) -> Result
             Ok(Http { url, headers, body })
         }
         ProviderKind::Voyage => Err(AiError::Invalid("Voyage AI only makes embeddings".into())),
+        ProviderKind::Bedrock => crate::bedrock::build(endpoint, request, max_tokens),
         kind => {
             let mut messages = Vec::new();
             if let Some(system) = &request.system {
@@ -257,6 +263,26 @@ pub(crate) fn build(endpoint: &Endpoint, key: &str, request: &Request) -> Result
     }
 }
 
+/// A POST of `body` to a provider: with `headers`, or for Bedrock signed
+/// with the connection's access key.
+pub(crate) fn post(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+    url: &str,
+    headers: Vec<(&'static str, String)>,
+    body: &Json,
+) -> Result<reqwest::RequestBuilder, AiError> {
+    if endpoint.kind == ProviderKind::Bedrock {
+        return crate::bedrock::signed(http, endpoint, key, reqwest::Method::POST, url, Some(body));
+    }
+    let mut call = http.post(url).json(body);
+    for (name, value) in headers {
+        call = call.header(name, value);
+    }
+    Ok(call)
+}
+
 /// The error a failed HTTP response means.
 pub(crate) fn failure(kind: ProviderKind, status: u16, body: &Json) -> AiError {
     let message = body["error"]["message"]
@@ -284,6 +310,9 @@ fn parse_data(text: &str, wanted: bool) -> Result<Option<Json>, AiError> {
 
 /// A successful response's completion.
 fn read(endpoint: &Endpoint, body: &Json, wanted: bool) -> Result<Completion, AiError> {
+    if endpoint.kind == ProviderKind::Bedrock {
+        return crate::bedrock::read(endpoint, body, wanted);
+    }
     if endpoint.kind == ProviderKind::Anthropic {
         {
             match body["stop_reason"].as_str() {
@@ -351,10 +380,7 @@ pub async fn complete(
         return Err(AiError::Invalid("the prompt is empty".into()));
     }
     let Http { url, headers, body } = build(endpoint, key, request)?;
-    let mut call = http.post(&url).timeout(TIMEOUT).json(&body);
-    for (name, value) in headers {
-        call = call.header(name, value);
-    }
+    let call = post(http, endpoint, key, &url, headers, &body)?.timeout(TIMEOUT);
     let response = call
         .send()
         .await
@@ -377,6 +403,7 @@ mod tests {
             model: "m".into(),
             base_url: Some("https://example.test".into()),
             deployment: Some("d".into()),
+            region: None,
         }
     }
 

@@ -15,19 +15,24 @@ interface Org {
 
 /**
  * The template (report, ADR-133) a record kind's PDFs use at each provider
- * organization: chosen there, inherited from above, or the built-in one;
- * and the published reports for the kind each could use instead (its own
- * and those above it). Nothing when the person can't see reports.
+ * organization (or, with `only`, at that one organization: a client's page,
+ * sc-285): chosen there, inherited from above, or the built-in one; and the
+ * published reports for the kind each could use instead (its own and those
+ * above it). Nothing when the person can't see reports; each organization
+ * says whether they may change it there (`report:manage` at it).
  */
 export async function loadRecordPdf(
 	event: RequestEvent,
 	record: PdfRecord,
 	orgs: Org[],
-	granted: string[]
+	granted: string[],
+	only?: string
 ) {
 	if (!granted.includes('report:read')) return null;
 	const client = api(event);
-	const providers = orgs.filter((o) => o.kind === 'provider');
+	const providers = only
+		? orgs.filter((o) => o.id === only)
+		: orgs.filter((o) => o.kind === 'provider');
 	const [reports, ...defaults] = await Promise.all([
 		client.GET('/api/v1/reports'),
 		...providers.map((o) =>
@@ -47,12 +52,14 @@ export async function loadRecordPdf(
 		record,
 		label: record === 'invoice' ? 'Invoice' : 'Quote',
 		canManage: granted.includes('report:manage'),
+		client: !!only,
 		orgs: providers.map((o, i) => {
 			const d = defaults[i]?.data?.find((r) => r.record === record);
 			const mine = above(o.id);
 			return {
 				orgId: o.id,
 				name: o.name,
+				canManage: d?.canManage ?? false,
 				chosen: d?.chosen ?? null,
 				here: d?.here ?? false,
 				from: d?.chosen && !d.here ? (byId.get(d.chosen.orgId)?.name ?? null) : null,

@@ -82,8 +82,7 @@ export const load: PageServerLoad = async (event) => {
 					assigned: homeAssigned,
 					orgs: homeTargets.orgs,
 					teams: homeTargets.teams,
-					roles: homeTargets.roles,
-					people: homeTargets.people
+					roles: homeTargets.roles
 				}
 			: null,
 		canCustomize,

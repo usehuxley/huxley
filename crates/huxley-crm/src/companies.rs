@@ -169,6 +169,11 @@ pub struct CompanySummary {
     pub phone: Option<String>,
     pub contacts: i64,
     pub sites: i64,
+    /// Its open tickets (sc-280): only where you may read tickets, with the
+    /// service desk on. Left out elsewhere, so no count is shown.
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_tickets: Option<i64>,
 }
 
 /// Which organizations [`list`] lists.

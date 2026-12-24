@@ -59,6 +59,11 @@ pub enum SsoError {
     /// a fresh sign-in (`auth_time`).
     #[error("the identity provider didn't sign the user in again")]
     NotReauthenticated,
+    /// A sign-in started to re-authenticate, and the provider (named) sent
+    /// no `auth_time`, so nothing shows it asked for the sign-in again. It
+    /// never will: it must be set to send `auth_time` (sc-292).
+    #[error("{provider} didn't send auth_time, so the sign-in can't be confirmed as fresh")]
+    NoAuthTime { provider: String },
     #[error(transparent)]
     Auth(#[from] AuthError),
     #[error(transparent)]
@@ -88,6 +93,7 @@ impl SsoError {
             Self::NoAccount => "no_account",
             Self::Disabled => "disabled",
             Self::NotReauthenticated => "not_reauthenticated",
+            Self::NoAuthTime { .. } => "no_auth_time",
             Self::Auth(_) | Self::Crypto(_) | Self::Db(_) => "internal",
         }
     }

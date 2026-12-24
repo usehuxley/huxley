@@ -126,6 +126,12 @@ fn spawn_scheduler(
             Ok(())
         });
     }
+    // Site address lookup for maps (sc-259), one request a second at most.
+    let (geo_engine, geo_stop) = (engine.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_engine::run_geocoder(geo_engine, geo_stop).await;
+        Ok(())
+    });
     let (retention_engine, retention_stop) = (engine.clone(), shutdown.clone());
     tasks.spawn(async move {
         huxley_engine::retention::run_sweeper(retention_engine, retention_stop).await;
@@ -223,8 +229,6 @@ async fn spawn_api(
     if let Err(e) = huxley_api::builtin_dashboards::ensure(db).await {
         tracing::warn!(error = %e, "couldn't install the built-in dashboards");
     }
-    // AI providers set up before ADR-140 become integrations, once.
-    Box::pin(huxley_api::ai_upgrade::convert(db, crypto)).await;
     // The built-in packs Billing and Expenses rely on, once (sc-197).
     Box::pin(huxley_api::finance_packs::ensure(db)).await;
     let state =

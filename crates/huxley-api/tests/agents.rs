@@ -483,6 +483,7 @@ async fn client_admins_see_their_company_s_agent_devices_in_the_portal() {
     assert!(relays[0]["lastSeenAt"].is_string());
     assert!(relays[0].get("refusedConnections").is_none());
     assert_eq!(agents["relayList"], json!(["10.1.0.5:8445"]));
+    assert_eq!(agents["siteRelayLists"], json!([]));
     // Nothing about keys or enrolment secrets reaches the portal.
     let text = agents.to_string();
     for secret in ["kemFingerprint", "pollSecret", "identityKey", "hxae_"] {
@@ -3769,4 +3770,105 @@ async fn relay_lists_are_set_per_client_with_agent_manage() {
             "{expected} in {actions:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn site_relay_lists_need_agent_manage_at_the_site() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let acme = org(&pools, root, "Acme").await;
+    let globex = org(&pools, root, "Globex").await;
+    let owner = huxley_testkit::sign_in(&app, &user(&pools, "owner", None).await, PASSWORD).await;
+    let tech_acme = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "technician", Some(acme)).await,
+        PASSWORD,
+    )
+    .await;
+    let site = |org: Uuid, name: &'static str| {
+        let pools = pools.clone();
+        async move {
+            let id = Uuid::now_v7();
+            sqlx::query("INSERT INTO crm_sites (id, org_id, name) VALUES ($1, $2, $3)")
+                .bind(id)
+                .bind(org)
+                .bind(name)
+                .execute(&pools.owner)
+                .await
+                .unwrap();
+            id
+        }
+    };
+    let plant = site(acme, "Plant 2").await;
+    let other = site(globex, "Globex HQ").await;
+    let uri = format!("/api/v1/agents/site-relay-lists/{plant}");
+    let body = json!({ "relays": ["10.2.0.9:8445"] });
+
+    // Without agent:manage there, the site isn't found.
+    let (status, _) = call(&app, "PUT", &uri, &tech_acme, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, list) = call(&app, "PUT", &uri, &owner, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["siteName"], "Plant 2");
+    assert_eq!(list["orgId"], acme.to_string());
+    let (status, _) = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/agents/site-relay-lists/{}", Uuid::now_v7()),
+        &owner,
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&app, "PUT", &uri, &owner, Some(json!({ "relays": ["x"] }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/agents/site-relay-lists/{other}"),
+        &owner,
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Acme's technician sees Acme's site list only.
+    let (status, lists) = call(
+        &app,
+        "GET",
+        "/api/v1/agents/site-relay-lists",
+        &tech_acme,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{lists}");
+    let sites: Vec<&str> = lists
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["siteName"].as_str().unwrap())
+        .collect();
+    assert_eq!(sites, ["Plant 2"]);
+    let (status, sites) = call(&app, "GET", "/api/v1/agents/sites", &tech_acme, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(sites, json!([]), "no devices at any site");
+
+    let (status, _) = call(&app, "DELETE", &uri, &tech_acme, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&app, "DELETE", &uri, &owner, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, "DELETE", &uri, &owner, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE target_id = $1 ORDER BY id")
+            .bind(plant)
+            .fetch_all(&pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(
+        actions,
+        ["agent.site_relay_list_set", "agent.site_relay_list_removed"]
+    );
 }

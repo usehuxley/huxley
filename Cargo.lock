@@ -2658,6 +2658,9 @@ dependencies = [
 name = "huxley-ai"
 version = "0.1.0"
 dependencies = [
+ "aws-credential-types",
+ "aws-sigv4",
+ "aws-smithy-runtime-api",
  "axum",
  "huxley-core",
  "huxley-crypto",
@@ -2672,6 +2675,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "url",
  "utoipa",
  "uuid",
 ]
@@ -2937,6 +2941,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "url",
  "utoipa",
  "uuid",
 ]

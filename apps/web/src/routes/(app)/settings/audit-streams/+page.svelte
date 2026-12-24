@@ -99,7 +99,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open title={editing ? editing.name : 'New stream'}>
+<Dialog bind:open title={editing ? editing.name : 'New Stream'}>
 	{#key editing?.id ?? 'new'}
 		<form method="POST" action="?/save" class="flex flex-col gap-4" use:enhance={said}>
 			{#if editing}<input type="hidden" name="id" value={editing.id} />{/if}

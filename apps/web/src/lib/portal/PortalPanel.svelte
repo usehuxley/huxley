@@ -172,7 +172,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'Add a sign-in provider'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'Add a Sign-In Provider'}>
 	<form
 		method="POST"
 		action="?tab=portal&/providerSave"

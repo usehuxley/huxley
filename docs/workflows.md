@@ -347,7 +347,7 @@ spec:
 | `schedule` | A five-field `cron` (in `timezone`, else the organization's time zone, else UTC) or an `interval` like `15m` comes round. `inputs` are given to each run. Missed times run once, then the schedule continues. |
 | `webhook` | `POST /hooks/{id}` arrives (the address is in the workflow's Overview and stays the same across versions). Auth: `hmac` (signature header, SHA-256/512/1, optional prefix and signed timestamp), `bearer`, or `basic`. The body becomes the inputs. `response: sync` waits (up to `timeout`, at most 5m) and answers with the outputs; `async` answers 202 with the run id. With a signed timestamp (`timestamp_header`), requests more than 5 minutes old are refused, and a request already received in that window starts no run: it gets `200 {"duplicate": true}`. Without one, a captured request can be replayed, so use a timestamp when the sender supports it. The run gets the request's headers (`trigger.headers`, without `Authorization` and cookies) and query (`trigger.query`); values whose names look like credentials are kept as `«redacted»`. |
 | `event` | A domain event matches `event` (e.g. `org.created`, or `org.*`) in the workflow's organization or below, and the `filter` expression is true. The run happens in the event's organization. |
-| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the Overview's triggers. |
+| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the Overview's triggers. Or `feed` (an http(s) address) instead of `action`: each new item of that RSS, Atom or JSON feed starts a run, keyed on its `id`, with the feed's details in `trigger.feed`; see [Feeds](#feeds). |
 | `integration_event` | A callback from an integration's vendor arrives on a connection's address (see [Integrations](integrations.md)): `integration` (its key), `event` (a type, `prefix.*`, `*`, or a list), optional `connection` (default: any connection to it in the workflow's organization or below) and `filter`. The run happens in the connection's organization. `trigger` holds `type`, `payload`, `connection` (`id`, `key`, `name`), `integration`, `id` and `received_at`. The workflow can't need inputs. Only events received after the trigger was first published count; **Replay Event** in the connection's inbox sends an older one again. |
 | `form` | Someone submits the form with this `form` key, in the workflow's organization. The answers are the inputs (`inputs.<name>`), the run happens in the organization the form was submitted for, and it acts as the person who submitted it. `trigger` holds `form`, `submission` and `context` (the record, for a form run as an Action). A submission that doesn't fit the workflow's inputs doesn't start it. See [Forms](forms.md). |
 | `mcp_tool` | Offers the published workflow as a tool to the [MCP server](mcp.md) and [the assistant](assistant.md), named `run_<key>`, with its inputs as the tool's input schema. Optional `description` (default: the workflow's). |
@@ -519,7 +519,7 @@ These need the [Service desk](servicedesk.md) module.
 | `core.ticket.create` | Opens a ticket at `org_id` (default the run's organization) with `title` and optionally `description`, `type`, `impact`, `urgency`, `priority`, `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`, `project_id` (a project of the same organization the ticket is about) and `source` (default `workflow`). The SLA applies as usual. Output: `{ ticket }`. |
 | `core.ticket.get` | Reads a ticket (`ticket_id`), with its notes if `notes` is true. Output: `{ ticket, notes }`. |
 | `core.ticket.find` | Finds tickets at the run's organization and below (or `org_id`'s) by `queue_id`, `assignee` (an id, or `none`), `state` (`open`, the default, `resolved`, `closed` or `all`), `search`, `priority` (e.g. `p1,p2`) and `project_id` (tickets related to that project), most urgent first, at most `limit` (default 50). Output: `{ tickets, total }`. |
-| `core.ticket.update` | Changes `title`, `description`, `impact`, `urgency`, `priority` (or `auto`), `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`, `project_id` (`null` clears), then `status`, with `resolution` where the status needs one. What's left out stays. Output: `{ ticket }`. |
+| `core.ticket.update` | Changes `title`, `description`, `impact`, `urgency`, `priority` (or `auto`), `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`, `project_id` (`null` clears these and `description`; `""` also clears an id), then `status`, with `resolution` where the status needs one. What's left out stays. Output: `{ ticket }`. |
 | `core.ticket.note` | Adds a note (`body`) of `kind` `internal` (default), `public` or `resolution`. Notes from workflows aren't emailed to the requester. Output: `{ note }`. |
 | `core.ticket.dispatch` | Assigns a ticket (`ticket_id`) by its queue's dispatch setting, or by `strategy` (`round_robin`, `load` or `skills`). An assigned ticket is left alone unless `reassign` is true. Output: `{ assigned, assignee, strategy, reason, considered }`; `reason` is `dispatched`, or why nobody was chosen: `assigned`, `no_queue`, `manual` or `nobody_available`. |
 | `core.ticket.escalate` | Escalates a ticket (`ticket_id`) to the next support tier: it takes that tier's queue and team and loses its assignee, with `reason` on its activity. An escalation request waiting on it is approved. At the top tier, without tiers or once it's closed, the step fails, unless `if_possible` is true: then the ticket is left alone. Output: `{ escalated, ticket, reason }`; `reason` says why when it wasn't escalated. A step that runs again in the same run (after a restart or a retry) doesn't escalate a second time: it returns its first result. |
@@ -541,7 +541,7 @@ These need the [Service desk](servicedesk.md) module.
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` (`{ entra: "<object id>" }`) among the run's organization and below. Output: `{ contacts, total }`. Needs [Clients and contacts](crm.md). |
 | `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id`, or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values. Output: `{ contact, created }`. |
 | `core.company.get` | An organization's company details, sites and account team (`org_id`, default the run's). Output: `{ company, sites }`. |
-| `core.company.update` | Changes `status`, `relationship`, `website`, `phone` or `notes`; the rest stays. Output: `{ company }`. |
+| `core.company.update` | Changes `status`, `relationship`, `website`, `phone` or `notes`; the rest stays, and `null` clears `website`, `phone` or `notes`. Output: `{ company }`. |
 | `core.csat.survey` | Asks a resolved ticket's requester (`ticket`) how it went, unless their company opted out or sampling leaves it out (see [Satisfaction and NPS](csat.md)). Output: `{sent, skipped, survey, emailed}`. |
 | `core.nps.send` | Asks contacts who raised a ticket lately how likely they are to recommend you; optional `campaign`, `limit`. Output: `{asked, emailed, campaign}`. |
 | `core.health.compute` | Scores client companies of the run's organization and below for today (see [Client health](health.md)); declining ones raise `client.health_declining`, and falling sentiment `client.sentiment_declining`. Output: `{companies, declining}`. |
@@ -687,7 +687,29 @@ Each page's fetch is a step attempt of its own (`computers#page[0]`, `[1]`, … 
 
 ### Feeds
 
-`feed.read` gets a feed's items, whatever its format: RSS 2.0, RSS 1.0 (RDF), Atom or JSON Feed. To act only on new items, run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
+`feed.read` gets a feed's items, whatever its format: RSS 2.0, RSS 1.0 (RDF), Atom or JSON Feed. To start a run for each new item, use a **Poll** trigger with `feed` in place of `action`. It needs no other steps:
+
+```yaml
+triggers:
+  - type: poll
+    feed: https://vendor.example.com/advisories.xml
+    interval: 30m
+steps:
+  - id: tell
+    type: core.notify
+    with:
+      to: role:admin
+      title: "{{ trigger.item.title }}"
+      message: "{{ trigger.item.summary }} {{ trigger.item.link }}"
+```
+
+- **Each run** has the item in `trigger.item` (the same fields as `feed.read`'s items), the feed's details in `trigger.feed`, and `trigger.change`.
+- **New items** are told apart by their `id`. `feed.read` makes that stable even when a feed has no ids, so undated items work too. `item_id` picks another field, and `on: new_or_changed` also starts runs for items whose content changed.
+- **The first check** only records what's there, as for any poll; so does the first after the trigger changes.
+- **Unchanged feeds** aren't downloaded again: the feed's `etag` and `last_modified` are kept between checks and sent back, and a `304 Not Modified` ends the check.
+- **Limits:** a check reads up to 500 items. The feed is fetched with the same address rules and size limit as `http.request`. A feed that needs headers (such as a token) needs the pattern below.
+
+To read a feed in a step instead (for example to send a digest, or with headers), run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
 
 ```yaml
 triggers:

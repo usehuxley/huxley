@@ -70,6 +70,7 @@ const AI_PROVIDERS = [
 	'azure_openai',
 	'gemini',
 	'voyage',
+	'bedrock',
 	'openai_compatible'
 ] as const;
 type AiProviderKind = (typeof AI_PROVIDERS)[number];
@@ -94,8 +95,10 @@ export const actions: Actions = {
 				provider: kind as AiProviderKind,
 				title: optional('title'),
 				url: optional('url'),
+				region: kind === 'bedrock' ? optional('region') : null,
 				key: optional('key'),
 				apiKey,
+				accessKeyId: kind === 'bedrock' ? optional('accessKeyId') : null,
 				// A server without a key still gets a connection.
 				connection: apiKey ? null : {}
 			}

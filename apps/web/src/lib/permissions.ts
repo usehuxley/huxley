@@ -51,6 +51,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Clients'
 	},
 	{
+		key: 'maps',
+		label: 'Maps',
+		permission: 'crm:configure',
+		module: 'crm',
+		group: 'Clients'
+	},
+	{
 		key: 'queues',
 		label: 'Service Queues',
 		permission: 'servicedesk:configure',

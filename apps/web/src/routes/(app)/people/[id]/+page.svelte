@@ -344,7 +344,7 @@
 
 <Dialog
 	bind:open={timeOffOpen}
-	title={self ? 'Request time off' : `Book time off for ${person.name}`}
+	title={self ? 'Request Time Off' : `Book Time Off for ${person.name}`}
 >
 	<form
 		method="POST"
@@ -376,7 +376,7 @@
 
 <Dialog
 	bind:open={certOpen}
-	title={editing ? `Renew or correct ${editing.name}` : 'Add a certification'}
+	title={editing ? `Renew or Correct ${editing.name}` : 'Add a Certification'}
 >
 	<form
 		method="POST"

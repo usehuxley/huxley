@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use huxley_analytics::catalog::Requires;
 use huxley_analytics::{Answer, QuerySpec, Scope, Source};
 use huxley_db::{OrgScope, begin_scoped};
 use serde::Serialize;
@@ -61,8 +62,48 @@ pub(crate) async fn source_and_scope(
     } else {
         let source = huxley_analytics::catalog::source(key).ok_or_else(no_source)?;
         let scope = scope_for(state, authed, source).await?;
-        Ok((source.clone(), scope))
+        let mut source = source.clone();
+        restrict(state, authed, &mut source, &scope).await?;
+        Ok((source, scope))
     }
+}
+
+/// Drops the fields of `source` that need another permission (such as a
+/// ticket's project, which needs `project:read`) that the caller doesn't
+/// hold everywhere in `scope`.
+pub(crate) async fn restrict(
+    state: &AppState,
+    authed: &Authed,
+    source: &mut Source,
+    scope: &Scope,
+) -> ApiResult<()> {
+    let mut needs: Vec<Requires> = Vec::new();
+    for need in source.fields.iter().filter_map(|f| f.requires) {
+        if !needs.contains(&need) {
+            needs.push(need);
+        }
+    }
+    for need in needs {
+        let on = match need.module {
+            None => true,
+            Some(module) => crate::module_routes::require_module(state, module)
+                .await
+                .is_ok(),
+        };
+        let held = authed
+            .permission_scope(state, need.permission, need.module)
+            .await?;
+        let covered = on
+            && match (held, scope) {
+                (OrgScope::System, _) => true,
+                (OrgScope::Orgs(_), Scope::All) => false,
+                (OrgScope::Orgs(held), Scope::Orgs(want)) => want.iter().all(|o| held.contains(o)),
+            };
+        if !covered {
+            source.fields.to_mut().retain(|f| f.requires != Some(need));
+        }
+    }
+    Ok(())
 }
 
 /// The organizations where the caller can read datasets.
@@ -102,8 +143,10 @@ pub async fn list_sources(
 ) -> ApiResult<Json<AnalyticsCatalog>> {
     let mut sources = Vec::new();
     for source in huxley_analytics::SOURCES {
-        if scope_for(&state, &authed, source).await.is_ok() {
-            sources.push(source.clone());
+        if let Ok(scope) = scope_for(&state, &authed, source).await {
+            let mut source = source.clone();
+            restrict(&state, &authed, &mut source, &scope).await?;
+            sources.push(source);
         }
     }
     if let Ok(scope) = dataset_scope(&state, &authed).await {

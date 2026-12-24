@@ -279,7 +279,20 @@ async fn invoice_templates_are_customized_and_chosen_per_organization() {
             .clone()
     };
     assert_covers(&sample("invoice"), &real, "record");
-    assert_eq!(sample("ticket"), Value::Null);
+    // Every other kind has one too (sc-285), with what its template adds.
+    for (record, key) in [
+        ("ticket", "comments"),
+        ("purchase_order", "lines"),
+        ("agreement", "facts"),
+        ("policy", "paragraphs"),
+        ("business_review", "sections"),
+    ] {
+        assert!(
+            sample(record)[key].is_array(),
+            "{record}: {}",
+            sample(record)
+        );
+    }
 
     // Customized at the provider: a published copy, chosen there, so
     // nothing changes until it's edited.
@@ -363,6 +376,58 @@ async fn invoice_templates_are_customized_and_chosen_per_organization() {
         .unwrap();
     let res = s.app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+    // The client page's card (sc-285) shows its actions only to those who
+    // may manage reports at that client: the API says so per organization.
+    assert!(
+        s.chosen(s.acme, "invoice").await["canManage"]
+            .as_bool()
+            .unwrap()
+    );
+    let email = format!("{}@example.com", unique("rt").replace(' ', "."));
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let reader = huxley_auth::create_user(&mut tx, &ctx, &email, "Reader", PASSWORD)
+        .await
+        .unwrap();
+    let role = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO roles (id, key, name, permissions) VALUES ($1, $2, 'Report reader', $3)",
+    )
+    .bind(role)
+    .bind(format!("report_reader_{}", role.simple()))
+    .bind(vec!["report:read"])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO role_assignments (id, user_id, role_id, org_id) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(reader.id)
+    .bind(role)
+    .bind(s.acme)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let reader = huxley_testkit::sign_in(&s.app, &email, PASSWORD).await;
+    let req = Request::get(format!("/api/v1/reports/defaults?orgId={}", s.acme))
+        .header("x-requested-with", "huxley")
+        .header("cookie", reader)
+        .body(Body::empty())
+        .unwrap();
+    let res = s.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let defaults: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(
+        defaults
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["canManage"] == false),
+        "{defaults}"
+    );
 }
 
 #[tokio::test]

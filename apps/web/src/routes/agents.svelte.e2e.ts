@@ -717,4 +717,60 @@ test.describe('Huxley Agent relays', () => {
 			sql(`DELETE FROM agent_relay_lists WHERE org_id = ${literal(provider)}`);
 		}
 	});
+
+	test('a relay list is set and removed for a site with devices', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const siteName = `Plant ${stamp}`;
+		const host = `plc-${stamp}`;
+		const provider = sql(
+			`SELECT id FROM organizations WHERE kind = 'provider' ORDER BY created_at LIMIT 1`
+		);
+		const name = sql(`SELECT name FROM organizations WHERE id = ${literal(provider)}`);
+		// A device at the site through its asset (sc-288).
+		const site = sql(`
+			INSERT INTO crm_sites (id, org_id, name) VALUES (gen_random_uuid(), ${literal(provider)},
+			       ${literal(siteName)}) RETURNING id`);
+		const cleanup = () => {
+			sql(`DELETE FROM agent_devices WHERE hostname = ${literal(host)}`);
+			sql(`DELETE FROM assets WHERE site_id = ${literal(site)}`);
+			sql(`DELETE FROM crm_sites WHERE id = ${literal(site)}`);
+		};
+		try {
+			sql(`
+				WITH a AS (
+				  INSERT INTO assets (id, org_id, type_id, name, site_id)
+				  SELECT gen_random_uuid(), ${literal(provider)}, id, ${literal(host)}, ${literal(site)}
+				    FROM cmdb_asset_types ORDER BY position LIMIT 1 RETURNING id)
+				INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint,
+				                           identity_key_hash, ceiling, last_seen_at, asset_id)
+				SELECT gen_random_uuid(), ${literal(provider)}, 'active', ${literal(host)}, 'windows',
+				       '\\x00', 'seeded', '\\x00', 'inventory', now(), a.id FROM a`);
+			await signInPage(page, email, password);
+			await page.goto('/settings/agents');
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await page
+				.locator('#relay-list-org')
+				.selectOption({ label: `${name} · ${siteName} (1 device)` });
+			await page.locator('#relay-list-new').fill('10.2.0.9:8445');
+			await page.getByRole('button', { name: 'Add Relay List' }).click();
+			await expect(page.getByText(`Saved the relay list for ${siteName}.`)).toBeVisible();
+			const row = page
+				.getByRole('list', { name: 'Relay lists' })
+				.locator('li', { hasText: siteName });
+			await expect(row).toContainText('Site');
+			await expect(row.getByLabel('Relays')).toHaveValue('10.2.0.9:8445');
+			expect(
+				sql(`SELECT array_to_string(relays, ' ') FROM agent_site_relay_lists
+				     WHERE site_id = ${literal(site)}`)
+			).toBe('10.2.0.9:8445');
+
+			await row.getByRole('button', { name: 'Remove' }).click();
+			await expect(page.getByText(/^Removed the site's relay list/)).toBeVisible();
+			expect(
+				sql(`SELECT count(*) FROM agent_site_relay_lists WHERE site_id = ${literal(site)}`)
+			).toBe('0');
+		} finally {
+			cleanup();
+		}
+	});
 });
