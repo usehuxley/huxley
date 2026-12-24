@@ -89,7 +89,8 @@ test.describe('integrations', () => {
 		await page.getByRole('button', { name: 'Add a step after greet' }).click();
 		await page.getByRole('menuitem', { name: /^Integration action/ }).click();
 		const settings = page.getByLabel('Step settings');
-		await settings.getByLabel('Action').selectOption({ label: 'List devices' });
+		await settings.getByLabel('Integration', { exact: true }).selectOption({ label: title });
+		await settings.getByLabel('Action', { exact: true }).selectOption({ label: 'List devices' });
 		await expect(settings).toContainText('GET /devices');
 		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();

@@ -8,6 +8,7 @@
 	import { GripVertical, MoveDiagonal2 } from '@lucide/svelte';
 	import { TextBlock, Widget, type Answer } from '@usehuxley/widgets';
 	import { clamp, GAP, ROW, settle, type Cell, type RenderedCell } from '../grid.ts';
+	import Panel from '#lib/home/Panel.svelte';
 
 	let {
 		cells = $bindable(),
@@ -130,7 +131,9 @@
 				onkeydown={(e) => onkeydown(e, c)}
 			>
 				<div class="pointer-events-none h-full">
-					{#if c.text}
+					{#if c.panel}
+						<Panel panel={c.panel} title={c.title} />
+					{:else if c.text}
 						<div
 							class="h-full rounded-card border border-dashed border-border bg-surface px-4 py-2"
 						>

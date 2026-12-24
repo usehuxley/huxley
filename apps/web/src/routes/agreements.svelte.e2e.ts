@@ -181,4 +181,76 @@ test.describe('agreements', () => {
 		await expect(row).toContainText(`Covered ${stamp}`);
 		await expect(row).toContainText('Draft');
 	});
+
+	test('a new agreement adds a recurring product from the catalog', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const { clientId } = await setUp(stamp);
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const product = await api.post('/api/v1/catalog/products', {
+			data: {
+				orgId: orgs.find((o) => o.parentId === null)!.id,
+				product: {
+					sku: `BK-${stamp}`,
+					name: `Backup seat ${stamp}`,
+					kind: 'service',
+					cost: '4',
+					price: '10',
+					billing: 'quarterly'
+				}
+			}
+		});
+		expect(product.status(), await product.text()).toBe(201);
+		const { id: productId } = (await product.json()) as { id: string };
+
+		await signIn(page);
+		await page.goto('/agreements');
+		await expect(async () => {
+			await page.getByRole('button', { name: 'New Agreement' }).click();
+			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
+		}).toPass({ timeout: 15_000 });
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Organization').selectOption({ label: `Covered ${stamp}` });
+		await dialog.locator('#ag-name').fill(`Backups ${stamp}`);
+		await dialog.locator('#ag-kind').selectOption('time_materials');
+		// Picked from the catalog: a line with its name, its billing and its
+		// price (the line follows the catalog's), and its cost and margin.
+		await dialog.getByLabel('Add from the catalog').selectOption({ value: productId });
+		const line = dialog.getByRole('group', { name: 'Line 1' });
+		await expect(line.getByLabel('Product')).toHaveValue(productId);
+		await expect(line.getByLabel('Description')).toHaveValue(`Backup seat ${stamp}`);
+		await expect(line.getByLabel('Billed')).toHaveValue('quarterly');
+		await expect(line.getByLabel('Unit price')).toHaveAttribute('placeholder', '10');
+		await expect(line).toContainText('60% margin');
+		await line.getByLabel('Quantity').fill('12');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Agreement added.')).toBeVisible();
+
+		const list = (await (await api.get(`/api/v1/agreements?orgId=${clientId}`)).json()) as {
+			name: string;
+			lines: {
+				productId: string | null;
+				quantity: string;
+				billing: string;
+				effectivePrice: string;
+			}[];
+		}[];
+		const saved = list.find((a) => a.name === `Backups ${stamp}`)!;
+		expect(saved.lines).toEqual([
+			expect.objectContaining({
+				productId,
+				quantity: '12',
+				billing: 'quarterly',
+				effectivePrice: '10'
+			})
+		]);
+		await api.dispose();
+	});
 });

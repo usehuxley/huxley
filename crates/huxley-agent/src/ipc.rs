@@ -128,6 +128,14 @@ pub enum Response {
         /// Set when this device relays for others.
         #[serde(default)]
         relay: Option<crate::config::RelaySettings>,
+        /// Where to listen for the relay process, when this device is a
+        /// relay (sc-251).
+        #[serde(default)]
+        relay_socket: Option<std::path::PathBuf>,
+        /// The relay process's uid (Unix): the one other uid that may
+        /// connect to it.
+        #[serde(default)]
+        relay_uid: Option<u32>,
     },
     EnrollRequest {
         token: String,
@@ -312,6 +320,41 @@ pub enum ExecResponse {
     Ok,
     Error {
         message: String,
+    },
+}
+
+/// The relay process's counters, sent to the network process (sc-251).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelayCounters {
+    /// Whether it's listening on the relay port.
+    pub listening: bool,
+    pub active: u32,
+    pub accepted: u64,
+    pub refused: u64,
+}
+
+/// From the relay process to the network process, over the relay socket.
+/// The network process trusts none of it: counters go into the heartbeat,
+/// nothing else.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RelayRequest {
+    /// What to do now; carries the counters since the relay process started.
+    Poll { counters: RelayCounters },
+}
+
+/// The network process's answer: what to listen on, where the gateway is,
+/// and whether the gateway lets this device relay.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RelayResponse {
+    State {
+        settings: crate::config::RelaySettings,
+        /// This device's gateway (`host:port`): the only place to forward to.
+        gateway: String,
+        device_id: Option<Uuid>,
+        enabled: bool,
     },
 }
 

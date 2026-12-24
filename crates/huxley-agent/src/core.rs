@@ -49,6 +49,9 @@ pub struct Core {
     net_uid: Option<u32>,
     /// `net_user`'s primary group, which the core's socket belongs to.
     net_gid: Option<u32>,
+    /// The relay process's uid (Unix), when this device is a relay: the
+    /// network process lets it (and only it) connect to the relay socket.
+    relay_uid: Option<u32>,
     store: Store,
     identity: crate::identity::Identity,
     kem_public: Vec<u8>,
@@ -193,9 +196,15 @@ impl Core {
         };
         let net_uid = config.net_uid.or(ids.map(|(uid, _)| uid));
         let net_gid = ids.map(|(_, gid)| gid);
+        let relay_uid = if cfg!(unix) && config.relay.is_some() {
+            crate::config::ids_of(&config.relay_user).map(|(uid, _)| uid)
+        } else {
+            None
+        };
         Ok(Self {
             net_uid,
             net_gid,
+            relay_uid,
             config,
             store,
             identity,
@@ -355,6 +364,12 @@ impl Core {
                     proxy_auto_detect: self.config.proxy_auto_detect,
                     direct: self.config.direct,
                     relay: self.config.relay.clone(),
+                    relay_socket: self
+                        .config
+                        .relay
+                        .as_ref()
+                        .map(|_| self.config.relay_socket.clone()),
+                    relay_uid: self.relay_uid,
                 }
             }
             Request::EnrollRequest => {
@@ -1179,6 +1194,38 @@ impl Core {
     /// The network process's group (Unix), which the socket belongs to.
     pub fn net_gid(&self) -> Option<u32> {
         self.net_gid
+    }
+
+    /// Makes the directory for the relay socket, owned by the network
+    /// process, when this device is a relay and the directory isn't there
+    /// yet (macOS clears `/var/run` at boot; on Linux the network service's
+    /// `RuntimeDirectory` makes it instead). Best effort: the network
+    /// process says so if it can't listen.
+    #[cfg_attr(not(unix), allow(clippy::unused_self))] // nothing to make on Windows
+    pub fn prepare_relay_socket(&self) {
+        #[cfg(unix)]
+        if self.config.relay.is_some()
+            && let Some(dir) = self.config.relay_socket.parent()
+            && !dir.exists()
+            && rustix::process::geteuid().is_root()
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let made = std::fs::create_dir_all(dir)
+                .and_then(|()| {
+                    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))
+                })
+                .and_then(|()| {
+                    rustix::fs::chown(
+                        dir,
+                        self.net_uid.map(rustix::fs::Uid::from_raw),
+                        self.net_gid.map(rustix::fs::Gid::from_raw),
+                    )
+                    .map_err(std::io::Error::from)
+                });
+            if let Err(e) = made {
+                tracing::debug!(dir = %dir.display(), error = %e, "couldn't make the relay socket's directory");
+            }
+        }
     }
 }
 

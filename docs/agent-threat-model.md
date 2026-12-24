@@ -32,7 +32,7 @@ The trust boundaries are:
 5. **CLI ↔ security key** (CTAP2): root ceremonies and CLI approvals. The CLI computes and shows what it signs itself.
 6. **net ↔ core** on the endpoint: a local socket or named pipe with peer credentials checked. Core trusts nothing net says.
 7. **core ↔ exec** on the endpoint: a root-only socket (a SYSTEM-only pipe on Windows) that net can't open.
-8. **Agent ↔ relay** (LAN, optional, ADR-138): plain HTTP `CONNECT` to a relay, an enrolled agent with relaying switched on in its local config. The agent's TLS to the gateway (boundary 1) runs inside the tunnel unchanged, so the relay sees only ciphertext.
+8. **Agent ↔ relay** (LAN, optional, ADR-138): plain HTTP `CONNECT` to a relay, an enrolled agent with relaying switched on in its local config, whose relay process (its own account, sc-251) takes the connection. The agent's TLS to the gateway (boundary 1) runs inside the tunnel unchanged, so the relay sees only ciphertext.
 
 ## STRIDE per component
 
@@ -75,7 +75,7 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 
 ### Agent relay
 
-A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its network process also listens on the LAN and forwards `CONNECT` tunnels to its own configured gateway, without terminating TLS.
+A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its relay process listens on the LAN and forwards `CONNECT` tunnels to its own configured gateway, without terminating TLS. The relay process runs under its own account (`huxley-agent-relay`, `_huxleyagentrelay`, `NT SERVICE\HuxleyAgentRelay`), apart from the network process (sc-251). It can't open the core's socket or pipe, and reads none of the agent's files; it talks only to the network process, over a relay socket that admits only the relay's account. The network process tells it where to listen, the gateway's address, and whether it may forward, and takes back only its connection counts, which go into the heartbeat.
 
 | Threat | Example | Control |
 |---|---|---|
@@ -87,7 +87,9 @@ A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its n
 | **I**nformation disclosure | A compromised relay recording traffic | It sees ciphertext (X25519MLKEM768 key exchange, so recordings stay safe against a future quantum attacker), the `CONNECT` line (the gateway's name), timing, sizes and the source addresses of the devices using it |
 | **D**enial of service | A relay dropping or delaying traffic | Not prevented: that's what a relay can always do. Agents fall back to the next relay, the proxy, or a direct connection, as their config allows |
 | | A connection flood against the relay | At most `max_connections` (512) tunnels, `max_per_source` (16) per source address, an optional `allow` list of source networks, a 4 KiB request head read within 10 seconds, and an idle timeout (300 seconds) |
-| **E**levation | A LAN attacker exploiting the relay listener | It runs in the unprivileged network process, which holds no keys, and parses only one bounded request head before copying bytes blindly. A compromised network process can get the core to sign TLS handshakes, so it can act as the relay device towards the gateway, which can't make any device run code |
+| **E**levation | A LAN attacker exploiting the relay listener | It runs in the relay process: unprivileged, under its own account, holding no keys, and unable to reach the core, so it can't get TLS handshakes signed or act as the device towards the gateway. It parses only one bounded request head before copying bytes blindly. A compromised relay process can forward or drop tunnels (as below) and send the network process made-up counters, which only change the numbers Huxley shows |
+| | A compromised relay process attacking the network process | The relay socket carries one request type (counters, length-prefixed JSON, unknown fields refused); the network process answers with what to do and nothing else |
+| | Another local user posing as the network process to the relay (Unix) | The relay checks that the relay socket's peer is the network process's uid, and that it isn't running as that uid itself. On Windows the relay pipe's access list names only SYSTEM and the two services |
 | | Turning any device into a relay remotely | Relaying is switched on only in the local `agent.toml`; Huxley can switch a relay off but never on. A revoked, quarantined or disabled relay stops forwarding at its next heartbeat |
 
 ### Agent gateway
@@ -152,6 +154,7 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 - An attacker who controls both the server and its KMS access can sign policies in KMS mode. That's why offline mode is recommended.
 - A device installed while the server is compromised can be given an attacker's root. To avoid this, deploy the root fingerprint through the MSP's own channel and check it out of band.
 - The server-side guards (blast radius, quotas) don't hold against a compromised server.
+- On Windows, a local process that creates the `\\.\pipe\huxley-agent-relay` pipe before the network service does could tell the relay where to forward. It needs code running on the relay device already, and the agents' TLS to the gateway still fails against anything but the gateway; the core's own pipe has the same limit.
 - A compromised relay that ignores being disabled keeps forwarding. It gains nothing by it (it still sees only ciphertext it can't change), but Huxley can't force it to stop: revoke the device and remove the relay from the agents' config.
 
 ## Protocol

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Huxley agent's relay listener (ADR-138, sc-251): forwards other
+  agents' tunnels to this device's gateway when agent.toml has a [relay]
+  section, and idles otherwise. Its own account (_huxleyagentrelay), apart
+  from the network process, so it can't reach the core's socket.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.usehuxley.agent.relay</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/libexec/huxley-agent</string>
+    <string>relay</string>
+    <string>--socket</string>
+    <string>/var/run/huxley-agent-relay/relay.sock</string>
+  </array>
+  <key>UserName</key>
+  <string>_huxleyagentrelay</string>
+  <key>GroupName</key>
+  <string>_huxleyagentrelay</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/var/log/huxley-agent/relay.log</string>
+</dict>
+</plist>

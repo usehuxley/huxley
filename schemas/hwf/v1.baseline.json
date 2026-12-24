@@ -344,13 +344,11 @@
     },
     "CalendarWrite": {
       "additionalProperties": false,
-      "description": "An appointment to write to its person's calendar\n(`core.calendar.write`): `appointment_id`. When writing back is on (and\ntheir calendar is Microsoft 365) the event is created, kept in step when\nthe appointment moves or changes hands, and removed when it's cancelled.\nOutput: `{ written, action, event_id }` or `{ written: false, reason }`.",
+      "description": "An appointment or a sales meeting to write to its person's calendar\n(`core.calendar.write`): `appointment_id` (a ticket's appointment) or\n`activity_id` (a meeting on a deal or lead), one of them. When writing\nback is on (and their calendar is Microsoft 365) the event is created,\nkept in step when it moves or changes hands, and removed when it's\ncancelled. Output: `{ written, action, event_id }` or `{ written: false,\nreason }`.",
       "properties": {
+        "activity_id": true,
         "appointment_id": true
       },
-      "required": [
-        "appointment_id"
-      ],
       "type": "object"
     },
     "CallbackSend": {
@@ -7966,7 +7964,7 @@
     },
     "TicketCreate": {
       "additionalProperties": false,
-      "description": "A ticket to open (`core.ticket.create`): at `org_id` (default: the run's\norganization), with `title` and optionally `description`, `type` (a\nticket type's key, default `incident`), `impact` and `urgency` (1 high …\n3 low), `priority` (`p1`…`p4`, instead of the matrix), `queue_id`,\n`requester_id` (a contact there), `assignee_user_id`,\n`assignee_team_id` and `source` (default `workflow`). The SLA applies as\nusual. Output: `{ ticket }`.",
+      "description": "A ticket to open (`core.ticket.create`): at `org_id` (default: the run's\norganization), with `title` and optionally `description`, `type` (a\nticket type's key, default `incident`), `impact` and `urgency` (1 high …\n3 low), `priority` (`p1`…`p4`, instead of the matrix), `queue_id`,\n`requester_id` (a contact there), `assignee_user_id`,\n`assignee_team_id`, `project_id` (a project of the same organization the\nticket is about) and `source` (default `workflow`). The SLA applies as\nusual. Output: `{ ticket }`.",
       "properties": {
         "assignee_team_id": true,
         "assignee_user_id": true,
@@ -7979,6 +7977,7 @@
           ]
         },
         "priority": true,
+        "project_id": true,
         "queue_id": true,
         "requester_id": true,
         "source": true,
@@ -8040,7 +8039,7 @@
     },
     "TicketFind": {
       "additionalProperties": false,
-      "description": "Tickets to find (`core.ticket.find`) among the run's organization and\nthose below it (or `org_id`'s): by `queue_id`, `assignee` (a person's\nid, or `none`), `state` (`open`, the default, `resolved`, `closed` or\n`all`), `search` (title or number) and `priority` (e.g. `p1,p2`), most\nurgent first, at most\n`limit` (default 50). Output: `{ tickets, total }`.",
+      "description": "Tickets to find (`core.ticket.find`) among the run's organization and\nthose below it (or `org_id`'s): by `queue_id`, `assignee` (a person's\nid, or `none`), `state` (`open`, the default, `resolved`, `closed` or\n`all`), `search` (title or number), `priority` (e.g. `p1,p2`) and\n`project_id` (tickets related to that project), most urgent first, at most\n`limit` (default 50). Output: `{ tickets, total }`.",
       "properties": {
         "assignee": true,
         "limit": true,
@@ -8052,6 +8051,9 @@
         },
         "priority": {
           "description": "Only these priorities, comma-separated: e.g. `p1,p2`."
+        },
+        "project_id": {
+          "description": "Only tickets related to this project."
         },
         "queue_id": true,
         "search": true,
@@ -8115,13 +8117,14 @@
     },
     "TicketUpdate": {
       "additionalProperties": false,
-      "description": "Changes to a ticket (`core.ticket.update`): any of `title`,\n`description`, `impact`, `urgency`, `priority` (or `auto`), and\n`queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`\n(`null` clears); then `status` (a status's key), with `resolution` where\nthe status needs one. Applied to the ticket as it is now. Output:\n`{ ticket }`.",
+      "description": "Changes to a ticket (`core.ticket.update`): any of `title`,\n`description`, `impact`, `urgency`, `priority` (or `auto`), and\n`queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,\n`project_id` (`null` clears); then `status` (a status's key), with `resolution` where\nthe status needs one. Applied to the ticket as it is now. Output:\n`{ ticket }`.",
       "properties": {
         "assignee_team_id": true,
         "assignee_user_id": true,
         "description": true,
         "impact": true,
         "priority": true,
+        "project_id": true,
         "queue_id": true,
         "requester_id": true,
         "resolution": true,

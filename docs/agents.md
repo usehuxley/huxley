@@ -357,11 +357,11 @@ listen = "0.0.0.0:8445"           # the address and port other devices connect t
 # allow = ["10.20.0.0/16"]        # only these networks may connect (default: any)
 ```
 
-Restart the agent. Then let the other devices in through the device's firewall on that port:
+Restart the agent. The relay service (`huxley-agent-relay`, `com.usehuxley.agent.relay` or `HuxleyAgentRelay`) then listens on that port: it's installed on every device and does nothing until the config has a `[relay]` section. Let the other devices in through the device's firewall on that port:
 
-- **Windows:** `New-NetFirewallRule -DisplayName "Huxley agent relay" -Direction Inbound -Service HuxleyAgentNet -Protocol TCP -LocalPort 8445 -Action Allow`
-- **Linux:** open the port in your firewall (`firewalld`, `ufw` or `nftables`), if one is on.
-- **macOS:** allow incoming connections for `huxley-agent` if the application firewall is on.
+- **Windows:** install with `msiexec /i huxley-agent.msi RELAY_PORT=8445` (or `install.ps1 -RelayPort 8445`). The installer adds an inbound Windows Firewall rule, **Huxley agent relay (in)**, for that TCP port and the relay service only. An upgrade without `RELAY_PORT` keeps the rule, and uninstalling removes it. By hand: `New-NetFirewallRule -DisplayName "Huxley agent relay (in)" -Direction Inbound -Service HuxleyAgentRelay -Protocol TCP -LocalPort 8445 -Action Allow`.
+- **Linux:** if `agent.toml` already has a `[relay]` section when the package installs, the install prints the port and the `firewall-cmd` or `ufw` command that opens it. Install with `HUXLEY_AGENT_RELAY_FIREWALL=1` (e.g. `sudo HUXLEY_AGENT_RELAY_FIREWALL=1 apt install ./huxley-agent.deb`) and the package opens it itself in `firewalld` or `ufw`, whichever is running. Removing the package doesn't close it. With `nftables` or `iptables` rules of your own, open it there.
+- **macOS:** the installer has an optional choice, **Let Relay Connections Through the Firewall** (off unless you pick it under **Customize**). It allows incoming connections to `huxley-agent` in the application firewall, which works per program, not per port. Of the agent's daemons, only the relay listens. Unattended: `sudo installer -pkg huxley-agent.pkg -target / -applyChoiceChangesXML relay-firewall-choice.xml`, with the file from `packaging/macos/` in the repository. Until the agent is signed with a Developer ID, pick the choice again when you upgrade, because the firewall may treat the new binary as a new program.
 
 The relay starts forwarding once the device is approved. Only the device's own config can make it a relay: Huxley can't turn a device into one.
 
@@ -380,7 +380,7 @@ When you create an enrolment token under **Settings → Huxley Agent**, fill in 
 
 ### See and switch off relays
 
-**Settings → Huxley Agent → Relays** lists every relay: its status (**Forwarding**, **Switched Off**, **Offline** after 10 minutes without a check-in, or **Device Not Active**), the address it listens on, how many devices checked in through it in the last 10 minutes, and its connection counts. A device's page under **Engine → Endpoints** shows **Connected via** with the relay its last check-in came through.
+**Settings → Huxley Agent → Relays** lists every relay: its status (**Forwarding**, **Switched Off**, **Offline** after 10 minutes without a check-in, **Not Listening** when the device checks in but its relay service isn't running or can't open the port, or **Device Not Active**), the address it listens on, how many devices checked in through it in the last 10 minutes, and its connection counts. A device's page under **Engine → Endpoints** shows **Connected via** with the relay its last check-in came through.
 
 With *Create enrolment tokens, and approve and revoke Huxley Agent devices* (`agent:manage`), **Switch Off** stops a relay within a minute: it closes its open connections and refuses new ones. **Switch On** undoes it. Both are in the audit log (`agent.relay_disabled`, `agent.relay_enabled`). Revoking the relay's device also stops the relay. Huxley can't make a device a relay; that takes the device's own config. The trigger event `agent.relay_added` fires when a device first reports itself as a relay.
 
@@ -560,7 +560,7 @@ The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dum
 | `proxy_auto_detect` | Windows: `true` to look for a PAC file with WPAD. Default `false`. |
 | `direct` | `true` (the default) to try the gateway directly after the relays and the proxies; `false` to never connect directly. |
 | `[relay]` | Makes this device a relay for others: see [Make a device a relay](#make-a-device-a-relay). |
-| `socket`, `exec_socket`, `net_user`, `net_uid` | The local sockets and the network process's account. Leave them at their defaults. |
+| `socket`, `exec_socket`, `relay_socket`, `net_user`, `net_uid`, `relay_user` | The local sockets and the network and relay processes' accounts. Leave them at their defaults. |
 
 ```toml
 gateway = "agents.example.com:8444"
@@ -576,16 +576,18 @@ ca_pem = """
 
 ### The agent's processes
 
-The agent is one binary, `huxley-agent`, run as three services:
+The agent is one binary, `huxley-agent`, run as four services:
 
-| | Core | Network | Exec |
-|---|---|---|---|
-| Does | Holds the identity key, the key for sealed secrets, the state and the local audit log. Checks every task. **No network.** | The only part on the network. Holds no keys: the core signs its TLS handshakes. | Runs the scripts the core has verified, with the device's network. Holds no keys. |
-| Linux (systemd) | `huxley-agent-core`, root; seccomp and Landlock (Linux 6.7+) refuse IP sockets, and the unit adds `IPAddressDeny=any` | `huxley-agent-net`, user `huxley-agent`; refuses to run as root | `huxley-agent-exec`, root; runs from `/run/huxley-agent/exec.sock` (0600), each run in `/var/lib/huxley-agent-exec` |
-| macOS (launchd) | `com.usehuxley.agent.core`, root, under a launchd sandbox profile that refuses IP traffic | `com.usehuxley.agent.net`, user `_huxleyagent` | `com.usehuxley.agent.exec`, root; runs from `/var/run/huxley-agent/exec.sock` |
-| Windows (services) | `HuxleyAgentCore`, LocalSystem; Windows Firewall blocks its service SID both ways; keys encrypted with DPAPI | `HuxleyAgentNet`, `NT SERVICE\HuxleyAgentNet` | `HuxleyAgentExec`, LocalSystem; runs from the pipe `\\.\pipe\huxley-agent-exec`, which admits only SYSTEM; each run in `C:\ProgramData\Huxley\Agent\runs` |
+| | Core | Network | Exec | Relay |
+|---|---|---|---|---|
+| Does | Holds the identity key, the key for sealed secrets, the state and the local audit log. Checks every task. **No network.** | Talks to the gateway. Holds no keys: the core signs its TLS handshakes. | Runs the scripts the core has verified, with the device's network. Holds no keys. | Only on a relay: takes other devices' connections on the LAN and passes them to the gateway. Holds no keys and can't reach the core. Idle otherwise. |
+| Linux (systemd) | `huxley-agent-core`, root; seccomp and Landlock (Linux 6.7+) refuse IP sockets, and the unit adds `IPAddressDeny=any` | `huxley-agent-net`, user `huxley-agent`; refuses to run as root | `huxley-agent-exec`, root; runs from `/run/huxley-agent/exec.sock` (0600), each run in `/var/lib/huxley-agent-exec` | `huxley-agent-relay`, user `huxley-agent-relay`; refuses to run as root or as `huxley-agent` |
+| macOS (launchd) | `com.usehuxley.agent.core`, root, under a launchd sandbox profile that refuses IP traffic | `com.usehuxley.agent.net`, user `_huxleyagent` | `com.usehuxley.agent.exec`, root; runs from `/var/run/huxley-agent/exec.sock` | `com.usehuxley.agent.relay`, user `_huxleyagentrelay` |
+| Windows (services) | `HuxleyAgentCore`, LocalSystem; Windows Firewall blocks its service SID both ways; keys encrypted with DPAPI | `HuxleyAgentNet`, `NT SERVICE\HuxleyAgentNet` | `HuxleyAgentExec`, LocalSystem; runs from the pipe `\\.\pipe\huxley-agent-exec`, which admits only SYSTEM; each run in `C:\ProgramData\Huxley\Agent\runs` | `HuxleyAgentRelay`, `NT SERVICE\HuxleyAgentRelay` |
 
 The core and the network process talk over `/run/huxley-agent/core.sock` (macOS: `/var/run/huxley-agent/core.sock`; Windows: `\\.\pipe\huxley-agent-core`), and each checks who's on the other end. The core checks everything the network process brings back: a certificate must chain to a pinned CA, carry this device's key and name this device. Why a third process? Anything the core started would inherit its no-network sandbox, which can't be undone. A compromised exec process can run code as root on its own device, but can't sign anything, open secrets or approve a script.
+
+Why a fourth? The relay is the only part that takes connections from the LAN. It runs under its own account, which can't open the core's socket, and talks only to the network process, over `/run/huxley-agent-relay/relay.sock` (macOS: `/var/run/huxley-agent-relay/relay.sock`; Windows: `\\.\pipe\huxley-agent-relay`). The network process tells it where to listen and whether the gateway lets it forward, and passes its connection counts on in the heartbeat. A bug in the relay's listener can't get the device's TLS handshakes signed.
 
 **The identity key** is ECDSA P-256:
 

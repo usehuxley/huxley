@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod dashboards;
 pub mod datasets;
 pub mod export;
+pub mod home;
 pub mod placements;
 pub mod publishing;
 pub mod query;

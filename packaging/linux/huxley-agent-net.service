@@ -19,6 +19,10 @@ Group=huxley-agent
 # system's environment file, or from one of the agent's own.
 EnvironmentFile=-/etc/environment
 EnvironmentFile=-/etc/huxley-agent/environment
+# The relay socket's directory (sc-251): the relay process (its own user)
+# connects here, never to the core's socket.
+RuntimeDirectory=huxley-agent-relay
+RuntimeDirectoryMode=0755
 Restart=always
 RestartSec=5
 

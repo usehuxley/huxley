@@ -27,7 +27,7 @@ use tonic::transport::Channel;
 
 use crate::config::RelaySettings;
 use crate::ipc::{CoreClient, Phase, Request, Response};
-use crate::relay::RelayState;
+use crate::relay::RelayLink;
 use crate::signer::CoreCertResolver;
 
 /// How often the agent does things. Shorter in tests.
@@ -101,6 +101,8 @@ struct Hello {
     /// How to reach the gateway, in order (ADR-138).
     routes: Vec<Route>,
     relay: Option<RelaySettings>,
+    relay_socket: Option<PathBuf>,
+    relay_uid: Option<u32>,
 }
 
 /// Relays first, then the configured proxy, then the system's proxies,
@@ -188,6 +190,8 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             proxy_auto_detect,
             direct,
             relay,
+            relay_socket,
+            relay_uid,
         } => {
             let system = system_proxies(
                 &gateway,
@@ -214,6 +218,8 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
                 device_id,
                 routes: routes(relays, proxy, system, direct),
                 relay,
+                relay_socket,
+                relay_uid,
             })
         }
         other => anyhow::bail!("unexpected answer from the core: {other:?}"),
@@ -325,9 +331,10 @@ async fn device_client(h: &Hello, socket: &std::path::Path) -> anyhow::Result<cl
     Ok(client::connect_via(&h.gateway, &h.server_name, config, &h.routes).await?)
 }
 
-fn relay_status(relay: &RelayState) -> RelayStatus {
+fn relay_status(relay: &RelayLink) -> RelayStatus {
     let r = relay.report();
     RelayStatus {
+        listening: r.listening,
         listen: r.listen,
         max_connections: r.max_connections,
         max_per_source: r.max_per_source,
@@ -481,7 +488,7 @@ async fn check_in(
     h: &Hello,
     socket: &std::path::Path,
     timing: Timing,
-    relay: Option<&RelayState>,
+    relay: Option<&RelayLink>,
     stop: &CancellationToken,
 ) -> anyhow::Result<()> {
     let connection = device_client(h, socket).await?;
@@ -656,13 +663,13 @@ async fn update(
 /// Runs the network process until `stop`.
 pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> anyhow::Result<()> {
     let mut backoff = timing.backoff_min;
-    let mut relay: Option<Arc<RelayState>> = None;
+    let mut relay: Option<Arc<RelayLink>> = None;
     while !stop.is_cancelled() {
         let outcome = async {
             let mut core = CoreClient::connect(&socket).await?;
             let h = hello(&mut core).await?;
             if relay.is_none() {
-                relay = start_relay(&h, &stop).await;
+                relay = start_relay(&h, &stop);
             }
             if let Some(relay) = &relay {
                 relay.set_device(h.device_id);
@@ -700,26 +707,28 @@ pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> an
     Ok(())
 }
 
-/// Starts the relay listener when the config asks for one (ADR-138). It
-/// forwards nothing until the gateway says it may. A port that can't be
-/// bound is tried again on the next round.
-async fn start_relay(h: &Hello, stop: &CancellationToken) -> Option<Arc<RelayState>> {
+/// Opens the relay socket for the relay process when the config makes
+/// this device a relay (ADR-138, sc-251). The relay forwards nothing until
+/// the gateway says it may. A socket that can't be opened is tried again
+/// on the next round.
+fn start_relay(h: &Hello, stop: &CancellationToken) -> Option<Arc<RelayLink>> {
     let settings = h.relay.clone()?;
-    let listener = match tokio::net::TcpListener::bind(&settings.listen).await {
+    let path = h.relay_socket.clone()?;
+    let listener = match crate::transport::bind_relay(&path, h.relay_uid) {
         Ok(l) => l,
         Err(e) => {
-            tracing::error!(listen = %settings.listen, error = %e, "the relay can't listen");
+            tracing::error!(socket = %path.display(), error = %e, "can't open the relay socket");
             return None;
         }
     };
-    let state = RelayState::new(settings);
-    tokio::spawn(crate::relay::serve(
+    tracing::info!(socket = %path.display(), listen = %settings.listen, "waiting for the relay process");
+    let link = RelayLink::new(settings, h.gateway.clone());
+    tokio::spawn(crate::relay::serve_link(
         listener,
-        h.gateway.clone(),
-        state.clone(),
+        link.clone(),
         stop.clone(),
     ));
-    Some(state)
+    Some(link)
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ export { default as PieChart } from './charts/PieChart.svelte';
 export { default as TableView } from './charts/TableView.svelte';
 export {
 	color,
+	compact,
 	formatNumber,
 	formatValue,
 	maxOf,

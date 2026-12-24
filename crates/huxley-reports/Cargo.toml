@@ -27,6 +27,7 @@ minijinja = { workspace = true, features = ["multi_template"] }
 minijinja-contrib.workspace = true
 pulldown-cmark.workspace = true
 quick-xml.workspace = true
+rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true

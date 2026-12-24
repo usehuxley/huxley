@@ -3,6 +3,7 @@
 //! it in step as it moves and changes hands, and removes it when it's
 //! cancelled; `core.calendar.sync` reports busy time that clashes with an
 //! appointment once, and doesn't count Huxley's own events as busy time.
+//! Sales meetings (sc-255) go the same way.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -18,6 +19,8 @@ use huxley_db::{OrgScope, begin_scoped};
 use huxley_engine::{EgressConfig, Engine, EngineConfig, RunStatus, StartRun};
 use huxley_integrations::connections::{self, ConnectionInput};
 use huxley_integrations::store;
+use huxley_sales::activities::{self, ActivityInput};
+use huxley_sales::opportunities;
 use huxley_servicedesk::appointments::{self, AppointmentInput};
 use huxley_workforce::calendar;
 use serde_json::{Map, Value as Json, json};
@@ -479,4 +482,239 @@ async fn conflicts(
     assert_eq!(busy.len(), 1, "{busy:?}");
     assert_eq!(busy[0].starts_at, tomorrow(15));
     assert_eq!(busy[0].ends_at, tomorrow(16));
+}
+
+/// A sales meeting at `org` for `owner` (sc-255): `{ kind, subject, ... }`.
+fn meeting(owner: Uuid, opportunity: Uuid, from: OffsetDateTime, hours: i64) -> ActivityInput {
+    serde_json::from_value(json!({
+        "kind": "meeting",
+        "subject": "Pricing review",
+        "body": "Bring the proposal",
+        "opportunityId": opportunity,
+        "ownerId": owner,
+        "startsAt": from.format(&time::format_description::well_known::Rfc3339).unwrap(),
+        "endsAt": (from + time::Duration::hours(hours))
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap(),
+        "location": "Their office",
+    }))
+    .unwrap()
+}
+
+async fn events(pools: &huxley_db::testing::TestPools, id: Uuid) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT event_type FROM events_outbox WHERE subject_id = $1 AND event_type LIKE 'sales.meeting.%' \
+          ORDER BY occurred_at, id",
+    )
+    .bind(id)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn sales_meetings_are_written_to_calendars_and_kept_in_step() {
+    let Some(db) = isolated("calendar_write_meetings").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let state: Shared = Arc::default();
+    let port = mock(state.clone()).await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let (root, ada, bob, ticket) = world(&pools, &crypto, port).await;
+    let config = EngineConfig {
+        egress: EgressConfig {
+            private_hosts: vec!["localhost".into()],
+            ..EgressConfig::default()
+        },
+        ..EngineConfig::default()
+    };
+    let engine = Engine::with_config(pools.app.clone(), crypto, &config)
+        .with_public_url(Some("https://huxley.example".into()));
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["contracts", "sales"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    let opportunity = opportunities::create(
+        &mut tx,
+        &ctx,
+        ticket.org_id,
+        &serde_json::from_value(json!({ "name": "Firewall refresh" })).unwrap(),
+        None,
+    )
+    .await
+    .unwrap();
+    let booked = activities::create(
+        &mut tx,
+        &ctx,
+        ticket.org_id,
+        &meeting(ada, opportunity.id, tomorrow(9), 1),
+    )
+    .await
+    .unwrap();
+    // A task isn't a meeting: nothing for calendars.
+    let task: ActivityInput = serde_json::from_value(json!({
+        "kind": "task", "subject": "Send pricing", "opportunityId": opportunity.id, "ownerId": ada,
+    }))
+    .unwrap();
+    let task = activities::create(&mut tx, &ctx, ticket.org_id, &task)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(events(&pools, task.id).await, Vec::<String>::new());
+    assert_eq!(events(&pools, booked.id).await, ["sales.meeting.booked"]);
+
+    // Booked: in Ada's calendar, linking the opportunity.
+    let first = meeting_write(&engine, &pools, root, booked.id).await;
+    assert_eq!(first["action"], "created", "{first}");
+    {
+        let c = state.lock().unwrap();
+        let (who, body) = &c.events["evt-1"];
+        assert_eq!(who, "ada@contoso.example");
+        assert_eq!(body["subject"], "Pricing review");
+        assert_eq!(body["location"]["displayName"], "Their office");
+        assert_eq!(body["start"], graph_at(tomorrow(9)));
+        assert_eq!(body["end"], graph_at(tomorrow(10)));
+        let content = body["body"]["content"].as_str().unwrap();
+        assert!(content.contains("Firewall refresh"), "{content}");
+        assert!(
+            content.contains(&format!(
+                "https://huxley.example/sales/opportunities/{}",
+                opportunity.id
+            )),
+            "{content}"
+        );
+    }
+
+    moved_and_handed_on(
+        &engine,
+        &pools,
+        &state,
+        root,
+        (ada, bob),
+        opportunity.id,
+        booked.id,
+    )
+    .await;
+
+    board_then_deleted(&engine, &pools, &state, root, (ada, bob), booked.id).await;
+}
+
+/// On the board (Bob's), then deleted: out of the calendar, and forgotten.
+async fn board_then_deleted(
+    engine: &Engine,
+    pools: &huxley_db::testing::TestPools,
+    state: &Shared,
+    root: Uuid,
+    (ada, bob): (Uuid, Uuid),
+    id: Uuid,
+) {
+    let ctx = RequestContext::system(Via::System);
+    // On the board: Bob's, with what it's about.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let found = activities::meetings_between(&mut tx, &[ada, bob], tomorrow(0), tomorrow(24))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].user_id, found[0].about.as_deref()),
+        (bob, Some("Firewall refresh"))
+    );
+
+    // Deleted: out of the calendar, and forgotten.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    activities::delete(&mut tx, &ctx, id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        events(pools, id).await,
+        [
+            "sales.meeting.booked",
+            "sales.meeting.moved",
+            "sales.meeting.moved",
+            "sales.meeting.cancelled"
+        ]
+    );
+    assert_eq!(
+        meeting_write(engine, pools, root, id).await["action"],
+        "removed"
+    );
+    assert!(state.lock().unwrap().events.is_empty());
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM wf_calendar_writes")
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Moved, then handed to Bob (and marked done, which leaves it).
+async fn moved_and_handed_on(
+    engine: &Engine,
+    pools: &huxley_db::testing::TestPools,
+    state: &Shared,
+    root: Uuid,
+    (ada, bob): (Uuid, Uuid),
+    opportunity: Uuid,
+    id: Uuid,
+) {
+    let ctx = RequestContext::system(Via::System);
+    // Moved, then handed to Bob.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    activities::update(
+        &mut tx,
+        &ctx,
+        id,
+        &meeting(ada, opportunity, tomorrow(13), 2),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        meeting_write(engine, pools, root, id).await["action"],
+        "updated"
+    );
+    assert_eq!(
+        state.lock().unwrap().events["evt-1"].1["end"],
+        graph_at(tomorrow(15))
+    );
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    activities::update(
+        &mut tx,
+        &ctx,
+        id,
+        &meeting(bob, opportunity, tomorrow(13), 2),
+    )
+    .await
+    .unwrap();
+    // Done: it happened, so it stays on the calendar (no event).
+    activities::set_done(&mut tx, &ctx, id, true, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        meeting_write(engine, pools, root, id).await["action"],
+        "created"
+    );
+    assert_eq!(
+        state.lock().unwrap().events.keys().collect::<Vec<_>>(),
+        ["evt-2"]
+    );
+}
+
+async fn meeting_write(
+    engine: &Engine,
+    pools: &huxley_db::testing::TestPools,
+    org: Uuid,
+    activity: Uuid,
+) -> Json {
+    step(
+        engine,
+        pools,
+        org,
+        &format!("      type: core.calendar.write\n      with: {{ activity_id: \"{activity}\" }}"),
+    )
+    .await
 }

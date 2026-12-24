@@ -8795,6 +8795,73 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/home': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Your Home dashboard: the one assigned to you, your teams, your roles or
+		 *     your organization (in that order), else the built-in Home dashboard;
+		 *     each widget run with your own access.
+		 */
+		get: operations['view_home'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home-dashboards': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Home dashboard assignments: those that apply at an organization (its
+		 *     own, then those above it, nearest first), or those naming a dashboard.
+		 */
+		get: operations['list_home_dashboards'];
+		put?: never;
+		/**
+		 * Sets a Home dashboard for a person, a team, a role or everyone at an
+		 *     organization (and those below it), replacing the one set there for the
+		 *     same target. The dashboard is a shared one of that organization or
+		 *     above it (or a built-in one).
+		 */
+		post: operations['set_home_dashboard'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home-dashboards/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Removes a Home dashboard assignment: the next one that applies shows
+		 *     instead.
+		 */
+		delete: operations['remove_home_dashboard'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations': {
 		parameters: {
 			query?: never;
@@ -12512,6 +12579,28 @@ export interface paths {
 		post?: never;
 		/** Goes back to the report above (or the built-in one) for a record kind. */
 		delete: operations['clear_report_default'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/defaults/{record}/customize': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts a custom report for a record kind at an organization: a copy of
+		 *     the one its PDFs use there now (the built-in one, or one chosen here or
+		 *     above), published as version 1 and chosen for the kind's PDFs here, so
+		 *     nothing changes until the copy is edited and published again.
+		 */
+		post: operations['customize_report_default'];
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -16500,7 +16589,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * A place's layout (`home`, `company` or `portal`) for an organization:
+		 * A place's layout (`company` or `portal`) for an organization:
 		 *     its own, or the nearest above it.
 		 */
 		get: operations['get_widget_layout'];
@@ -19906,6 +19995,11 @@ export interface components {
 			hours?: {
 				[key: string]: string[][];
 			} | null;
+			/**
+			 * @description Their sales meetings (with the sales module, sc-255). Only the time
+			 *     shows where you can't read the deal or lead.
+			 */
+			meetings: components['schemas']['SalesMeeting'][];
 			name: string;
 			/** @description Approved time off overlapping the range: `[{ startsOn, endsOn, kind }]`. */
 			timeOff: {
@@ -20008,6 +20102,11 @@ export interface components {
 			key: string;
 			name: string;
 			record: components['schemas']['RecordKind'];
+			/**
+			 * @description A made-up record of its kind (invoices and quotes): what the
+			 *     designer previews without a real one, and lists the fields of.
+			 */
+			sample?: Record<string, never> | null;
 			spec: components['schemas']['ReportSpec'];
 		};
 		/**
@@ -21849,6 +21948,10 @@ export interface components {
 			ticketId: string;
 			title: string;
 		};
+		CustomizeReportRequest: {
+			/** Format: uuid */
+			orgId: string;
+		};
 		Dashboard: {
 			audienceRoles: string[];
 			/**
@@ -21942,7 +22045,7 @@ export interface components {
 		/**
 		 * @description A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns
 		 *     wide and `h` rows high, holding exactly one of a library widget (by
-		 *     key), a one-off widget, or text.
+		 *     key), a one-off widget, text, or a panel.
 		 */
 		DashboardCell: {
 			/** Format: int32 */
@@ -21950,6 +22053,7 @@ export interface components {
 			/** @description Unique in the layout. */
 			id: string;
 			inline?: components['schemas']['WidgetSpec'] | null;
+			panel?: components['schemas']['DashboardPanel'] | null;
 			text?: components['schemas']['TextCell'] | null;
 			/**
 			 * @description The widget's title here (a one-off widget's, or a library widget's
@@ -22007,6 +22111,15 @@ export interface components {
 			orgId: string;
 			orgName: string;
 		};
+		/**
+		 * @description A live panel of the web app (sc-263): each person's own work, drawn by
+		 *     the page, not an analytics query. Home dashboards are made of them (the
+		 *     built-in `home` dashboard), and any staff dashboard can place them.
+		 *     They don't show in the client portal, and exports leave them out.
+		 * @enum {string}
+		 */
+		DashboardPanel:
+			'work-summary' | 'needs-you' | 'approvals' | 'my-runs' | 'get-started' | 'links';
 		/** @description A grid that isn't published (a draft, a submission), rendered. */
 		DashboardPreview: {
 			cells: components['schemas']['RenderedCell'][];
@@ -24372,6 +24485,74 @@ export interface components {
 			date: string;
 			name?: string;
 		};
+		/** @description A Home dashboard assignment. */
+		HomeDashboard: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			dashboardId: string;
+			dashboardName: string;
+			/** Format: uuid */
+			id: string;
+			/**
+			 * Format: uuid
+			 * @description Where it's set: for this organization and those below.
+			 */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: int32
+			 * @description Among one person's teams (or roles), lower comes first.
+			 */
+			priority: number;
+			target: components['schemas']['TargetText'];
+			/**
+			 * Format: uuid
+			 * @description The role, team or person (none for an organization default).
+			 */
+			targetId?: string | null;
+			targetName?: string | null;
+		};
+		/**
+		 * @description An assignment to set: for `target` at `org_id`, replacing the one there
+		 *     for the same target.
+		 */
+		HomeDashboardInput: {
+			/**
+			 * Format: uuid
+			 * @description A shared dashboard of the organization or one above it (or a
+			 *     built-in one).
+			 */
+			dashboardId: string;
+			/** Format: uuid */
+			orgId: string;
+			/**
+			 * Format: int32
+			 * @description 0 to 1000 (default 0): among one person's teams (or roles), lower
+			 *     comes first.
+			 */
+			priority?: number;
+			target: components['schemas']['HomeTarget'];
+			/**
+			 * Format: uuid
+			 * @description The role, team or person (leave out for the organization default).
+			 */
+			targetId?: string | null;
+		};
+		/** @description Why this dashboard is your Home dashboard. */
+		HomeFrom: {
+			/** Format: uuid */
+			assignmentId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Where the assignment is set.
+			 */
+			orgId?: string | null;
+			orgName?: string | null;
+			target?: components['schemas']['HomeTarget'] | null;
+			/** @description The role or team's name, or yours. */
+			targetName?: string | null;
+		};
 		HomeLink: {
 			/**
 			 * @description Who sees it: members of these teams (empty: everyone who can see
@@ -24408,6 +24589,24 @@ export interface components {
 			 * @description The version read, to change it only if nobody else has meanwhile.
 			 */
 			version?: number | null;
+		};
+		/**
+		 * @description Who an assignment is for.
+		 * @enum {string}
+		 */
+		HomeTarget: 'org' | 'role' | 'team' | 'user';
+		/** @description Your home page's dashboard, rendered for you. */
+		HomeView: {
+			/** @description You may change this dashboard (open it in the designer). */
+			canEdit: boolean;
+			/**
+			 * @description In reading order. Panels carry no result: the page draws them with
+			 *     your own work.
+			 */
+			cells: components['schemas']['RenderedCell'][];
+			dashboard: components['schemas']['Dashboard'];
+			from: components['schemas']['HomeFrom'];
+			range: string;
 		};
 		/** @description Where an IMAP mailbox fetches from. */
 		ImapSettings: {
@@ -28423,7 +28622,8 @@ export interface components {
 			params?: Record<string, never>;
 			/**
 			 * Format: uuid
-			 * @description For a record report: a record to show (default: an empty one).
+			 * @description For a record report: a record to show (default: a made-up invoice or
+			 *     quote for a made-up client; an empty record for the other kinds).
 			 */
 			recordId?: string | null;
 			spec: Record<string, never>;
@@ -29617,7 +29817,7 @@ export interface components {
 		RelayView: {
 			/**
 			 * Format: int64
-			 * @description Since the relay's network process started.
+			 * @description Since the relay process started.
 			 */
 			acceptedConnections: number;
 			/** Format: int32 */
@@ -29649,6 +29849,11 @@ export interface components {
 			/** Format: date-time */
 			lastSeenAt: string;
 			listen: string;
+			/**
+			 * @description Whether its relay process (sc-251) was running and listening at the
+			 *     last check-in.
+			 */
+			listening: boolean;
 			/** Format: int32 */
 			maxConnections: number;
 			/** Format: int32 */
@@ -29719,6 +29924,7 @@ export interface components {
 			/** Format: int32 */
 			h: number;
 			id: string;
+			panel?: components['schemas']['DashboardPanel'] | null;
 			result?: components['schemas']['WidgetResult'] | null;
 			text?: components['schemas']['TextCell'] | null;
 			/** @description The widget's title (none for text). */
@@ -30899,6 +31105,28 @@ export interface components {
 		};
 		/** @enum {string} */
 		SalesActivityKind: 'task' | 'call' | 'meeting' | 'note' | 'email';
+		/** @description A sales meeting on someone's calendar, for the dispatch board. */
+		SalesMeeting: {
+			/** @description The opportunity's name, or the lead's company. */
+			about?: string | null;
+			/** Format: date-time */
+			endsAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			leadId?: string | null;
+			location?: string | null;
+			/** Format: uuid */
+			opportunityId?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			startsAt: string;
+			/** @description None when you can't read the deal (it still shows as busy). */
+			subject?: string | null;
+			/** Format: uuid */
+			userId: string;
+		};
 		SalesOrder: {
 			/** Format: uuid */
 			agreementId?: string | null;
@@ -33217,6 +33445,8 @@ export interface components {
 			/** Format: int32 */
 			response?: number | null;
 		};
+		/** @description A target read from its column. */
+		TargetText: components['schemas']['HomeTarget'];
 		/**
 		 * @description Changes to a task's place in its project (send what changes; an empty
 		 *     date clears it).
@@ -34743,7 +34973,7 @@ export interface components {
 		 * @description Where a layout shows.
 		 * @enum {string}
 		 */
-		WidgetPlace: 'home' | 'company' | 'portal';
+		WidgetPlace: 'company' | 'portal';
 		/** @description A widget's answer, or why there's none. */
 		WidgetResult: {
 			answer?: components['schemas']['AnalyticsResult'] | null;
@@ -51807,6 +52037,108 @@ export interface operations {
 			};
 		};
 	};
+	view_home: {
+		parameters: {
+			query?: {
+				/** @description A named range (default: the dashboard's). */
+				range?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeView'];
+				};
+			};
+		};
+	};
+	list_home_dashboards: {
+		parameters: {
+			query?: {
+				/**
+				 * @description The assignments that apply at this organization: its own and those
+				 *     above it (`dashboard:manage` there).
+				 */
+				orgId?: string;
+				/**
+				 * @description Or: the assignments naming this dashboard, where you manage
+				 *     dashboards.
+				 */
+				dashboardId?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeDashboard'][];
+				};
+			};
+		};
+	};
+	set_home_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['HomeDashboardInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeDashboard'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_home_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
 	list_integrations: {
 		parameters: {
 			query?: never;
@@ -59484,6 +59816,39 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	customize_report_default: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				record: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CustomizeReportRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
 			};
 		};
 	};

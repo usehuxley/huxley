@@ -1,6 +1,12 @@
-//! The relay (ADR-138): on a device with `[relay]` in its config, the
-//! network process also accepts HTTP `CONNECT` tunnels on the LAN and
-//! forwards them to this device's own gateway, and nowhere else.
+//! The relay (ADR-138): on a device with `[relay]` in its config, the relay
+//! process (`huxley-agent relay`) accepts HTTP `CONNECT` tunnels on the LAN
+//! and forwards them to this device's own gateway, and nowhere else.
+//!
+//! It runs as its own account (sc-251), apart from the network process: it
+//! can't reach the core, so a bug in the code that faces the LAN can't get
+//! the device's TLS handshakes signed. It learns what to do from the
+//! network process over the relay socket ([`RelayLink`] on that side):
+//! where to listen, the gateway, and whether the gateway lets it forward.
 //!
 //! It never terminates TLS: agents do their TLS handshake with the gateway
 //! through the tunnel, so the relay sees only ciphertext. It reads one
@@ -10,6 +16,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -22,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::config::RelaySettings;
+use crate::ipc::{RelayCounters, RelayRequest, RelayResponse, read_frame, write_frame};
 
 /// How long the relay waits for the gateway to accept a connection.
 const GATEWAY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -91,6 +99,8 @@ pub struct RelayReport {
     pub max_connections: u32,
     pub max_per_source: u32,
     pub idle_timeout_secs: u32,
+    /// Whether the relay process is running and listening.
+    pub listening: bool,
     pub active: u32,
     pub accepted: u64,
     pub refused: u64,
@@ -150,11 +160,13 @@ impl RelayState {
     }
 
     pub fn report(&self) -> RelayReport {
-        RelayReport {
-            listen: self.settings.listen.clone(),
-            max_connections: self.settings.max_connections,
-            max_per_source: self.settings.max_per_source,
-            idle_timeout_secs: self.settings.idle_timeout_secs,
+        report(&self.settings, self.counters())
+    }
+
+    /// The counters, for the network process.
+    pub fn counters(&self) -> RelayCounters {
+        RelayCounters {
+            listening: true,
             active: self.active.load(Ordering::Relaxed),
             accepted: self.accepted.load(Ordering::Relaxed),
             refused: self.refused.load(Ordering::Relaxed),
@@ -180,6 +192,19 @@ impl RelayState {
             state: self.clone(),
             ip,
         })
+    }
+}
+
+fn report(settings: &RelaySettings, c: RelayCounters) -> RelayReport {
+    RelayReport {
+        listen: settings.listen.clone(),
+        max_connections: settings.max_connections,
+        max_per_source: settings.max_per_source,
+        idle_timeout_secs: settings.idle_timeout_secs,
+        listening: c.listening,
+        active: c.active,
+        accepted: c.accepted,
+        refused: c.refused,
     }
 }
 
@@ -397,6 +422,247 @@ async fn pipe(
     (up, down, why)
 }
 
+/// How often the relay process asks the network process what to do: also
+/// how soon it stops forwarding once the gateway says so.
+const POLL: Duration = Duration::from_secs(2);
+
+/// Counters older than this mean the relay process isn't running.
+const STALE: Duration = Duration::from_secs(30);
+
+/// The network process's side of the relay (sc-251): what the relay
+/// process should do, and what it last reported.
+#[derive(Debug)]
+pub struct RelayLink {
+    settings: RelaySettings,
+    gateway: String,
+    enabled: std::sync::atomic::AtomicBool,
+    device_id: Mutex<Option<Uuid>>,
+    heard: Mutex<Option<(Instant, RelayCounters)>>,
+}
+
+impl RelayLink {
+    pub fn new(settings: RelaySettings, gateway: String) -> Arc<Self> {
+        Arc::new(Self {
+            settings,
+            gateway,
+            enabled: std::sync::atomic::AtomicBool::new(false),
+            device_id: Mutex::new(None),
+            heard: Mutex::new(None),
+        })
+    }
+
+    /// Whether the relay may forward (the gateway's say, from the
+    /// heartbeat). The relay process picks it up within [`POLL`].
+    pub fn set_enabled(&self, on: bool) {
+        if self.enabled.swap(on, Ordering::Relaxed) != on {
+            tracing::info!(
+                enabled = on,
+                "relay switched {}",
+                if on { "on" } else { "off" }
+            );
+        }
+    }
+
+    pub fn set_device(&self, id: Option<Uuid>) {
+        if let Ok(mut d) = self.device_id.lock() {
+            *d = id;
+        }
+    }
+
+    /// What to put in the heartbeat: the settings from the config, and the
+    /// relay process's counters (not listening, if it hasn't been heard
+    /// from lately).
+    pub fn report(&self) -> RelayReport {
+        let heard = self.heard.lock().ok().and_then(|h| *h);
+        let counters = match heard {
+            Some((at, c)) if at.elapsed() < STALE => c,
+            Some((_, c)) => RelayCounters {
+                listening: false,
+                active: 0,
+                ..c
+            },
+            None => RelayCounters::default(),
+        };
+        report(&self.settings, counters)
+    }
+
+    fn heard(&self, counters: RelayCounters) {
+        if let Ok(mut h) = self.heard.lock() {
+            *h = Some((Instant::now(), counters));
+        }
+    }
+
+    fn state(&self) -> RelayResponse {
+        RelayResponse::State {
+            settings: self.settings.clone(),
+            gateway: self.gateway.clone(),
+            device_id: self.device_id.lock().ok().and_then(|d| *d),
+            enabled: self.enabled.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// Answers the relay process on `listener` until `stop` (the network
+/// process's side). Anyone else who connects is dropped.
+pub async fn serve_link(
+    mut listener: crate::transport::Listener,
+    link: Arc<RelayLink>,
+    stop: CancellationToken,
+) {
+    loop {
+        let accepted = tokio::select! {
+            () = stop.cancelled() => return,
+            accepted = listener.accept() => accepted,
+        };
+        let (mut stream, allowed) = match accepted {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::warn!(error = %e, "relay socket accept failed");
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                continue;
+            }
+        };
+        if !allowed {
+            tracing::warn!("refused a connection to the relay socket from another user");
+            continue;
+        }
+        let link = link.clone();
+        let stop = stop.clone();
+        tokio::spawn(async move {
+            loop {
+                let request = tokio::select! {
+                    () = stop.cancelled() => return,
+                    r = tokio::time::timeout(STALE, read_frame::<RelayRequest>(&mut stream)) => r,
+                };
+                let Ok(Ok(RelayRequest::Poll { counters })) = request else {
+                    return;
+                };
+                link.heard(counters);
+                if write_frame(&mut stream, &link.state()).await.is_err() {
+                    return;
+                }
+            }
+        });
+    }
+}
+
+/// The listener the relay process has open.
+struct Listening {
+    settings: RelaySettings,
+    gateway: String,
+    state: Arc<RelayState>,
+    stop: CancellationToken,
+}
+
+/// `huxley-agent relay`: asks the network process (on `socket`) what to do,
+/// and listens and forwards accordingly, until `stop`. `net_uid` is the
+/// network process's uid (Unix): the socket must be its (or ours).
+pub async fn run(
+    socket: PathBuf,
+    net_uid: Option<u32>,
+    stop: CancellationToken,
+) -> anyhow::Result<()> {
+    let mut listening: Option<Listening> = None;
+    let mut said_waiting = false;
+    let mut backoff = Duration::from_secs(1);
+    while !stop.is_cancelled() {
+        match crate::transport::connect(&socket).await {
+            Err(e) => {
+                if !said_waiting {
+                    tracing::info!(socket = %socket.display(), error = %e,
+                        "waiting for the network process (is [relay] in the agent's config?)");
+                    said_waiting = true;
+                }
+            }
+            Ok(mut stream) => {
+                if crate::transport::peer_is(&stream, net_uid) {
+                    said_waiting = false;
+                    backoff = Duration::from_secs(1);
+                    if let Err(e) = talk(&mut stream, &mut listening, &stop).await {
+                        tracing::warn!(error = %e, "lost the network process");
+                    }
+                } else {
+                    tracing::error!(socket = %socket.display(),
+                        "the relay socket isn't the network process's: not using it");
+                }
+                // Without the network process, nothing says it may forward.
+                if let Some(l) = &listening {
+                    l.state.set_enabled(false);
+                }
+            }
+        }
+        tokio::select! {
+            () = stop.cancelled() => break,
+            () = tokio::time::sleep(backoff) => {}
+        }
+        backoff = (backoff * 2).min(Duration::from_secs(30));
+    }
+    if let Some(l) = listening {
+        l.stop.cancel();
+    }
+    Ok(())
+}
+
+/// Polls the network process until the connection fails or `stop`.
+async fn talk(
+    stream: &mut crate::transport::Stream,
+    listening: &mut Option<Listening>,
+    stop: &CancellationToken,
+) -> anyhow::Result<()> {
+    let mut bind_tried: Option<Instant> = None;
+    loop {
+        let counters = listening
+            .as_ref()
+            .map(|l| l.state.counters())
+            .unwrap_or_default();
+        write_frame(stream, &RelayRequest::Poll { counters }).await?;
+        let RelayResponse::State {
+            settings,
+            gateway,
+            device_id,
+            enabled,
+        } = tokio::time::timeout(Duration::from_secs(10), read_frame(stream))
+            .await
+            .map_err(|_| anyhow::anyhow!("the network process didn't answer"))??;
+        settings.check()?;
+        let current = listening
+            .as_ref()
+            .is_some_and(|l| l.settings == settings && l.gateway == gateway);
+        if !current {
+            if let Some(old) = listening.take() {
+                old.stop.cancel();
+            }
+            if bind_tried.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+                bind_tried = Some(Instant::now());
+                match TcpListener::bind(&settings.listen).await {
+                    Ok(listener) => {
+                        let state = RelayState::new(settings.clone());
+                        let own = stop.child_token();
+                        tokio::spawn(serve(listener, gateway.clone(), state.clone(), own.clone()));
+                        *listening = Some(Listening {
+                            settings,
+                            gateway,
+                            state,
+                            stop: own,
+                        });
+                    }
+                    Err(e) => {
+                        tracing::error!(listen = %settings.listen, error = %e, "the relay can't listen");
+                    }
+                }
+            }
+        }
+        if let Some(l) = listening.as_ref() {
+            l.state.set_device(device_id);
+            l.state.set_enabled(enabled);
+        }
+        tokio::select! {
+            () = stop.cancelled() => return Ok(()),
+            () = tokio::time::sleep(POLL) => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -574,6 +840,81 @@ mod tests {
         let mut answer = String::new();
         let _ = s.read_to_string(&mut answer).await;
         assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+        stop.cancel();
+    }
+
+    /// The relay process and the network process's side of it (sc-251):
+    /// the listener opens when the network process says where, forwards
+    /// only while it says so, and its counters come back for the heartbeat.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_relay_process_does_what_the_network_process_says() {
+        let (gateway, _) = echo().await;
+        let listen = {
+            let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap().to_string()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("relay/relay.sock");
+        let mut s = settings(&[], 4);
+        s.listen.clone_from(&listen);
+        let link = RelayLink::new(s, gateway.clone());
+        link.set_device(Some(Uuid::nil()));
+        let stop = CancellationToken::new();
+        let listener = crate::transport::bind_relay(&socket, None).unwrap();
+        tokio::spawn(serve_link(listener, link.clone(), stop.clone()));
+        assert!(!link.report().listening, "not heard from yet");
+        tokio::spawn(run(socket, None, stop.clone()));
+
+        let connect = format!("CONNECT {gateway} HTTP/1.1\r\n\r\n");
+        let wait = |want: &'static str| {
+            let (listen, connect) = (listen.clone(), connect.clone());
+            async move {
+                for _ in 0..100 {
+                    if let Ok(mut s) = TcpStream::connect(&listen).await {
+                        s.write_all(connect.as_bytes()).await.unwrap();
+                        let mut head = Vec::new();
+                        let mut b = [0u8; 1];
+                        while !head.ends_with(b"\r\n\r\n") && s.read(&mut b).await.unwrap_or(0) == 1
+                        {
+                            head.push(b[0]);
+                        }
+                        if String::from_utf8_lossy(&head).starts_with(want) {
+                            return s;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                panic!("the relay never answered {want}");
+            }
+        };
+        // Listening, but not allowed to forward yet.
+        drop(wait("HTTP/1.1 503").await);
+        link.set_enabled(true);
+        let mut tunnel = wait("HTTP/1.1 200").await;
+        tunnel.write_all(b"ping").await.unwrap();
+        let mut back = [0u8; 4];
+        tunnel.read_exact(&mut back).await.unwrap();
+        assert_eq!(&back, b"ping");
+        for _ in 0..100 {
+            let r = link.report();
+            if r.listening && r.accepted >= 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let r = link.report();
+        assert!(r.listening && r.accepted >= 1, "{r:?}");
+        assert_eq!(r.listen, listen);
+
+        // Switched off: the tunnel closes within a poll or two.
+        link.set_enabled(false);
+        let mut rest = Vec::new();
+        let n = tokio::time::timeout(Duration::from_secs(10), tunnel.read_to_end(&mut rest))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(n, 0);
         stop.cancel();
     }
 }
