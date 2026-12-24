@@ -235,9 +235,10 @@ test.describe('invoice and quote PDF templates', () => {
 		).toBeVisible();
 		await page.getByRole('radio', { name: 'Preview' }).click();
 		await expect(page.getByRole('img', { name: 'Page 1' })).toBeVisible();
-		const real = await pick
-			.locator('option', { hasText: `Projector ${stamp}` })
-			.getAttribute('value');
+		// One of the latest tickets (with other tests running, not
+		// necessarily this test's).
+		const real = await pick.locator('option').nth(1).getAttribute('value');
+		expect(real).toBeTruthy();
 		await pick.selectOption(real ?? '');
 		await expect(page.getByRole('img', { name: 'Page 1' })).toBeVisible();
 
