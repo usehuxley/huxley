@@ -22,6 +22,7 @@ pub mod mcp;
 pub mod oauth;
 pub mod overlay;
 mod refs;
+pub mod storage;
 pub mod store;
 mod swagger;
 pub mod usage;
@@ -54,6 +55,8 @@ pub enum ImportError {
     NotAi(String),
     #[error("not a valid MCP server document: {0}")]
     NotMcp(String),
+    #[error("not a valid storage document: {0}")]
+    NotStorage(String),
 }
 
 /// An API, as Huxley uses it.
@@ -82,6 +85,10 @@ pub struct Definition {
     /// it is and its models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<ai::Profile>,
+    /// For a storage integration (`source_format: storage`, ADR-142): S3
+    /// or Azure Blob, and how to reach it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<storage::Profile>,
 }
 
 /// How a connection's tenant is chosen (`x-huxley-tenant`): a read-only

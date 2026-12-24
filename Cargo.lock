@@ -3082,6 +3082,10 @@ dependencies = [
 name = "huxley-engine"
 version = "0.1.0"
 dependencies = [
+ "aws-credential-types",
+ "aws-lc-rs",
+ "aws-sigv4",
+ "aws-smithy-runtime-api",
  "axum",
  "base64 0.23.1",
  "bytes",
@@ -3131,6 +3135,7 @@ dependencies = [
  "jiff 0.2.46",
  "jsonschema",
  "opentelemetry",
+ "quick-xml 0.41.0",
  "reqwest 0.13.5",
  "secrecy",
  "serde",

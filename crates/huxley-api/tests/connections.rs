@@ -754,3 +754,139 @@ async fn mcp_sign_in_discovery_and_registration_urls_are_checked() {
     assert_eq!(status, StatusCode::CREATED, "{connection}");
     assert_eq!(connection["status"], "needs_auth");
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn storage_integrations_come_with_their_first_connection() {
+    let Some(pools) = pools().await else { return };
+    let app = app(&pools);
+    let msp = provider_org(&pools).await;
+    let client = child_org(&pools, msp, huxley_orgs::OrgKind::Client).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let key = format!("files-{}", &Uuid::now_v7().simple().to_string()[24..]);
+
+    // Checked before anything is saved.
+    for (body, field) in [
+        (json!({ "provider": "s3" }), "region"),
+        (json!({ "provider": "s3", "url": "ftp://x" }), "url"),
+        (json!({ "provider": "azure_blob" }), "account"),
+        (
+            json!({ "provider": "azure_blob", "account": "contoso",
+                    "credentials": { "type": "keys", "accessKeyId": "a", "secretAccessKey": "b" } }),
+            "credentials",
+        ),
+    ] {
+        let mut body = body;
+        body["orgId"] = json!(msp);
+        let (status, problem) = call(
+            &app,
+            "POST",
+            "/api/v1/integrations/storage",
+            &owner,
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["pointer"], field, "{problem}");
+    }
+
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/storage",
+        &owner,
+        Some(
+            json!({ "orgId": msp, "key": key, "provider": "s3", "title": "Wasabi",
+                     "url": "https://s3.eu-central-1.wasabisys.com", "region": "eu-central-1",
+                     "bucket": "acme",
+                     "credentials": { "type": "keys", "accessKeyId": "AKIA1",
+                                      "secretAccessKey": "never-shown" } }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let definition = &created["integration"]["definition"];
+    assert_eq!(definition["sourceFormat"], "storage");
+    assert_eq!(definition["storage"]["provider"], "s3");
+    assert_eq!(definition["storage"]["pathStyle"], true);
+    assert_eq!(definition["storage"]["bucket"], "acme");
+    assert_eq!(created["connection"]["authScheme"], "keys");
+    assert_eq!(created["connection"]["settings"]["username"], "AKIA1");
+    assert_eq!(created["connection"]["shared"], true);
+    assert!(!created.to_string().contains("never-shown"));
+
+    let (_, overview) = call(&app, "GET", "/api/v1/integrations/overview", &owner, None).await;
+    let listed = overview
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["key"] == key.as_str())
+        .unwrap();
+    assert_eq!(listed["kind"], "storage");
+
+    // The client's workflows can use it through the shared connection.
+    let (status, available) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/storage/available?orgId={client}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{available}");
+    let found = available
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == key.as_str())
+        .unwrap();
+    assert_eq!(found["profile"]["region"], "eu-central-1");
+    assert_eq!(found["connections"][0]["authScheme"], "keys");
+
+    // Azure with a SAS token.
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/storage",
+        &owner,
+        Some(
+            json!({ "orgId": msp, "key": format!("{key}-az"), "provider": "azure_blob",
+                     "account": "contoso",
+                     "credentials": { "type": "sas", "token": "?sv=2022-11-02&sig=x" } }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(
+        created["integration"]["definition"]["servers"][0]["url"],
+        "https://contoso.blob.core.windows.net"
+    );
+    assert_eq!(created["connection"]["authScheme"], "sas");
+
+    // Workflows naming one that isn't there, or isn't storage, get problems.
+    let doc = json!({
+        "apiVersion": "usehuxley.io/v1", "kind": "Workflow",
+        "metadata": { "key": format!("put-{key}"), "name": "Put" },
+        "spec": { "steps": [
+            { "id": "ok", "type": "storage.put", "storage": key,
+              "with": { "key": "a.txt", "text": "hi" } },
+            { "id": "missing", "type": "storage.list", "storage": "nowhere-at-all" }
+        ] }
+    });
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/workflows",
+        &owner,
+        Some(json!({ "orgId": client, "document": doc })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let problems: Vec<&str> = created["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert_eq!(problems, ["spec.steps[1].storage"], "{created}");
+}

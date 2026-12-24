@@ -464,6 +464,42 @@ fn mcp_call_steps_are_checked() {
 }
 
 #[test]
+fn storage_steps_are_checked() {
+    let ok = with_steps(
+        "    - { id: a, type: storage.list, storage: backups }\n    - { id: b, type: storage.put, storage: backups, connection: acme, with: { key: \"x/{{ run.id }}.txt\", text: hi, overwrite: false } }\n    - { id: c, type: storage.get, storage: backups, with: { key: k, as: json, max_bytes: 1024 } }\n    - { id: d, type: storage.presign, storage: backups, with: { key: k, method: put, expires: 2h } }\n    - { id: e, type: storage.copy, storage: backups, with: { key: a, to_key: b } }\n    - { id: f, type: storage.head, storage: backups, with: { key: k } }\n    - { id: g, type: storage.delete, storage: backups, with: { key: k } }\n    - { id: h, type: storage.list, storage: backups, with: { limit: \"{{ inputs.n }}\" } }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    assert_eq!(workflow.spec.steps[1].type_name(), "storage.put");
+    assert_eq!(
+        workflow.spec.steps[1].storage_target(),
+        Some(("backups", Some("acme")))
+    );
+    let bad = with_steps(
+        "    - { id: a, type: storage.put, storage: \"{{ x }}\", connection: Bad, with: { key: k, text: a, json: 1 } }\n    - { id: b, type: storage.get, storage: s, with: { key: k, as: xml, max_bytes: 999999999 } }\n    - { id: c, type: storage.presign, storage: s, with: { key: k, method: post, expires: 8d } }\n    - { id: d, type: storage.list, storage: s, with: { limit: 0 } }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in [
+        "steps[0].storage",
+        "steps[0].connection",
+        "steps[0].with",
+        "steps[1].with.as",
+        "steps[1].with.max_bytes",
+        "steps[2].with.method",
+        "steps[2].with.expires",
+        "steps[3].with.limit",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+    // Unknown fields are refused, as for every step.
+    assert!(
+        parse_yaml(&with_steps(
+            "    - { id: a, type: storage.head, storage: s, with: { key: k, nope: 1 } }\n"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
 fn mcp_calls_read_resources_and_get_prompts() {
     let ok = with_steps(
         "    - { id: a, type: mcp.call, server: docs, resource: \"docs://guides/{{ inputs.guide }}\" }\n    - { id: b, type: mcp.call, server: docs, prompt: triage, with: { subject: \"{{ trigger.subject }}\" } }\n",

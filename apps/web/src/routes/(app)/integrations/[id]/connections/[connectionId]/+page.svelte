@@ -148,7 +148,12 @@
 				<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
 					<dt class="text-fg-muted">Authentication</dt>
 					<dd class="text-fg">
-						{scheme ? describeAuth(scheme, data.integration.definition.ai) : 'None'}
+						{scheme
+							? describeAuth(
+									scheme,
+									data.integration.definition.ai ?? data.integration.definition.storage
+								)
+							: 'None'}
 					</dd>
 					<dt class="text-fg-muted">Secrets set</dt>
 					<dd class="text-fg">{connection.secretFields.join(', ') || 'None'}</dd>

@@ -28,7 +28,7 @@
 	let schemeOptions = $derived([
 		...definition.authSchemes.map((s) => ({
 			value: s.key,
-			label: `${describeAuth(s, definition.ai)} (${s.key})`
+			label: `${describeAuth(s, definition.ai ?? definition.storage)} (${s.key})`
 		})),
 		{ value: '', label: 'No authentication' }
 	]);
@@ -36,7 +36,7 @@
 	let fields = $derived(
 		fieldsFor(
 			definition.authSchemes.find((s) => s.key === schemeKey),
-			definition.ai
+			definition.ai ?? definition.storage
 		)
 	);
 	let eventField = $derived(

@@ -473,6 +473,34 @@ pub enum Step {
     /// server) through a connection (ADR-137).
     #[serde(rename = "mcp.call")]
     McpCall(McpCallStep),
+    /// List objects in a bucket or container. (a storage integration: S3, S3-compatible or Azure Blob;
+    /// ADR-142).
+    #[serde(rename = "storage.list")]
+    StorageList(StorageListStep),
+    /// Read an object. (a storage integration: S3, S3-compatible or Azure Blob;
+    /// ADR-142).
+    #[serde(rename = "storage.get")]
+    StorageGet(StorageGetStep),
+    /// Write an object. (a storage integration: S3, S3-compatible or Azure Blob;
+    /// ADR-142).
+    #[serde(rename = "storage.put")]
+    StoragePut(StoragePutStep),
+    /// Read an object's size and metadata (or that it isn't there). (a storage integration: S3, S3-compatible or Azure Blob;
+    /// ADR-142).
+    #[serde(rename = "storage.head")]
+    StorageHead(StorageHeadStep),
+    /// Delete an object. (a storage integration: S3, S3-compatible or Azure Blob;
+    /// ADR-142).
+    #[serde(rename = "storage.delete")]
+    StorageDelete(StorageDeleteStep),
+    /// Copy an object within a storage connection. (a storage integration: S3, S3-compatible or Azure Blob;
+    /// ADR-142).
+    #[serde(rename = "storage.copy")]
+    StorageCopy(StorageCopyStep),
+    /// Make a time-limited URL to download or upload an object. (a storage integration: S3, S3-compatible or Azure Blob;
+    /// ADR-142).
+    #[serde(rename = "storage.presign")]
+    StoragePresign(StoragePresignStep),
     /// Run `then` or `else` depending on a condition.
     #[serde(rename = "if")]
     If(IfStep),
@@ -930,6 +958,90 @@ step!(McpCallStep {
     /// expressions). A prompt's are sent as text.
     #[serde(default, rename = "with", skip_serializing_if = "Option::is_none")]
     pub arguments: Option<Value>,
+});
+
+step!(StorageListStep {
+    /// The storage integration's key, e.g. `client-backups` (this
+    /// organization's or the nearest one above that has it).
+    pub storage: String,
+    /// A connection key. Default: the nearest connection to the
+    /// integration that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(default, rename = "with")]
+    pub object: StorageList,
+});
+
+step!(StorageGetStep {
+    /// The storage integration's key, e.g. `client-backups` (this
+    /// organization's or the nearest one above that has it).
+    pub storage: String,
+    /// A connection key. Default: the nearest connection to the
+    /// integration that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(rename = "with")]
+    pub object: StorageGet,
+});
+
+step!(StoragePutStep {
+    /// The storage integration's key, e.g. `client-backups` (this
+    /// organization's or the nearest one above that has it).
+    pub storage: String,
+    /// A connection key. Default: the nearest connection to the
+    /// integration that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(rename = "with")]
+    pub object: StoragePut,
+});
+
+step!(StorageHeadStep {
+    /// The storage integration's key, e.g. `client-backups` (this
+    /// organization's or the nearest one above that has it).
+    pub storage: String,
+    /// A connection key. Default: the nearest connection to the
+    /// integration that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(rename = "with")]
+    pub object: StorageHead,
+});
+
+step!(StorageDeleteStep {
+    /// The storage integration's key, e.g. `client-backups` (this
+    /// organization's or the nearest one above that has it).
+    pub storage: String,
+    /// A connection key. Default: the nearest connection to the
+    /// integration that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(rename = "with")]
+    pub object: StorageDelete,
+});
+
+step!(StorageCopyStep {
+    /// The storage integration's key, e.g. `client-backups` (this
+    /// organization's or the nearest one above that has it).
+    pub storage: String,
+    /// A connection key. Default: the nearest connection to the
+    /// integration that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(rename = "with")]
+    pub object: StorageCopy,
+});
+
+step!(StoragePresignStep {
+    /// The storage integration's key, e.g. `client-backups` (this
+    /// organization's or the nearest one above that has it).
+    pub storage: String,
+    /// A connection key. Default: the nearest connection to the
+    /// integration that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(rename = "with")]
+    pub object: StoragePresign,
 });
 
 step!(WaitForCallbackStep {
@@ -1423,6 +1535,22 @@ impl Step {
         Some((integration.as_deref(), connection.as_deref()))
     }
 
+    /// For storage steps (ADR-142): the storage integration and the
+    /// connection they name. `None` for other steps.
+    pub fn storage_target(&self) -> Option<(&str, Option<&str>)> {
+        let (storage, connection) = match self {
+            Self::StorageList(s) => (&s.storage, &s.connection),
+            Self::StorageGet(s) => (&s.storage, &s.connection),
+            Self::StoragePut(s) => (&s.storage, &s.connection),
+            Self::StorageHead(s) => (&s.storage, &s.connection),
+            Self::StorageDelete(s) => (&s.storage, &s.connection),
+            Self::StorageCopy(s) => (&s.storage, &s.connection),
+            Self::StoragePresign(s) => (&s.storage, &s.connection),
+            _ => return None,
+        };
+        Some((storage.as_str(), connection.as_deref()))
+    }
+
     /// The fields every step has.
     #[allow(clippy::too_many_lines)] // one line per kind of step
     pub fn common(&self) -> Common<'_> {
@@ -1448,6 +1576,13 @@ impl Step {
             FeedRead,
             IntegrationAction,
             McpCall,
+            StorageList,
+            StorageGet,
+            StoragePut,
+            StorageHead,
+            StorageDelete,
+            StorageCopy,
+            StoragePresign,
             If,
             Switch,
             Foreach,
@@ -1542,6 +1677,7 @@ impl Step {
     }
 
     /// The `type` as written in HWF.
+    #[allow(clippy::too_many_lines)] // one line per kind of step
     pub const fn type_name(&self) -> &'static str {
         match self {
             Self::Transform(_) => "transform",
@@ -1551,6 +1687,13 @@ impl Step {
             Self::FeedRead(_) => "feed.read",
             Self::IntegrationAction(_) => "integration.action",
             Self::McpCall(_) => "mcp.call",
+            Self::StorageList(_) => "storage.list",
+            Self::StorageGet(_) => "storage.get",
+            Self::StoragePut(_) => "storage.put",
+            Self::StorageHead(_) => "storage.head",
+            Self::StorageDelete(_) => "storage.delete",
+            Self::StorageCopy(_) => "storage.copy",
+            Self::StoragePresign(_) => "storage.presign",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
             Self::Foreach(_) => "foreach",
@@ -1971,6 +2114,124 @@ pub struct TicketCreate {
     pub project_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Value>,
+}
+
+/// What a storage step lists (`storage.list`, ADR-142): objects in
+/// `bucket` (default: the integration's) whose keys start with `prefix`.
+/// With a `delimiter` (usually `/`), keys below it are folded into
+/// `prefixes` (folders). At most `limit` objects (default 1000, at most
+/// 10000); `cursor` is the previous output's, for the next page. Output:
+/// `{ objects: [{key, size, modified, etag}], prefixes, cursor, truncated }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorageList {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delimiter: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<Value>,
+}
+
+/// An object to read (`storage.get`). `as`: `auto` (the default: UTF-8
+/// as text, anything else as base64), `text`, `base64` or `json`. At most
+/// `max_bytes` (default 5 MiB, at most 25 MiB). Output: `{ key, size,
+/// content_type, etag, modified, metadata, encoding, content }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorageGet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<Value>,
+    pub key: Value,
+    #[serde(default, rename = "as", skip_serializing_if = "Option::is_none")]
+    pub read_as: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<Value>,
+}
+
+/// An object to write (`storage.put`): one of `text`, `base64` (decoded
+/// before upload) or `json` (any value, sent as JSON), at most 25 MiB.
+/// `metadata` is an object of text values. With `overwrite: false` the
+/// step fails (`kind: exists`) if the object is already there. Output:
+/// `{ key, size, etag }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoragePut {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<Value>,
+    pub key: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base64: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub json: Option<Value>,
+    /// Default: `text/plain; charset=utf-8` for text, `application/json`
+    /// for JSON, `application/octet-stream` for base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overwrite: Option<Value>,
+}
+
+/// An object to look at (`storage.head`). Output: `{ exists, key, size,
+/// content_type, etag, modified, metadata }`; a missing object is
+/// `exists: false`, not a failure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorageHead {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<Value>,
+    pub key: Value,
+}
+
+/// An object to delete (`storage.delete`). Output: `{ key, deleted }`
+/// (`deleted: false` when it wasn't there, where the service says so).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorageDelete {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<Value>,
+    pub key: Value,
+}
+
+/// An object to copy (`storage.copy`) to `to_key` in `to_bucket`
+/// (default: the same bucket), through the same connection. Output:
+/// `{ bucket, key, etag, status }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorageCopy {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<Value>,
+    pub key: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_bucket: Option<Value>,
+    pub to_key: Value,
+}
+
+/// A time-limited URL for an object (`storage.presign`): `method` `get`
+/// (the default) or `put`, valid for `expires` (default `1h`, at most
+/// `7d`). Azure needs a Shared Key connection. Output: `{ url, method,
+/// expires_at }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoragePresign {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<Value>,
+    pub key: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<Value>,
+    /// For `put`: the content type the upload must send.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<Value>,
 }
 
 /// A ticket to read (`core.ticket.get`), with its notes if `notes` is

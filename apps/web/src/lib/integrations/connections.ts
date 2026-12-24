@@ -6,15 +6,23 @@ import type { components } from '@usehuxley/api-client';
 
 type AuthScheme = components['schemas']['AuthScheme'];
 
-/** What an AI provider integration says it is (`definition.ai`), if it is one. */
+/** What an AI provider or storage integration says it is
+ * (`definition.ai ?? definition.storage`), if it is one. */
 type AiProfile = { provider?: string } | null | undefined;
 
-/** Amazon Bedrock connections hold an AWS access key in basic auth's fields. */
-const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock';
+/** Amazon Bedrock and S3 connections hold an AWS access key in basic auth's fields. */
+const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock' || ai?.provider === 's3';
+/** Azure Blob Storage: an account key, a SAS token or an Entra ID app (ADR-142). */
+const azureBlob = (ai: AiProfile) => ai?.provider === 'azure_blob';
 
 /** How an auth scheme reads to a person. */
 export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
 	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
+	if (azureBlob(ai)) {
+		if (scheme.type === 'apiKey') return 'Account key (Shared Key)';
+		if (scheme.type === 'bearer') return 'SAS token';
+		if (scheme.type === 'oAuth2ClientCredentials') return 'Entra ID app (client credentials)';
+	}
 	switch (scheme.type) {
 		case 'apiKey':
 			return `API key in ${scheme.location} ${scheme.name}`;
@@ -82,6 +90,14 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 		return [
 			{ name: 'username', label: 'Access Key ID', secret: false },
 			{ name: 'password', label: 'Secret Access Key', secret: true }
+		];
+	}
+	if (azureBlob(ai) && scheme.type === 'apiKey') {
+		return [{ name: 'key', label: 'Account Key', secret: true, hint: 'Base64, as Azure shows it' }];
+	}
+	if (azureBlob(ai) && scheme.type === 'bearer') {
+		return [
+			{ name: 'token', label: 'SAS Token', secret: true, hint: 'The query string, starting sv=' }
 		];
 	}
 	const fields = kindFields(scheme);

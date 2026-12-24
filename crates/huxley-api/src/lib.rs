@@ -138,6 +138,7 @@ pub mod sign_routes;
 pub mod sign_sources;
 mod snippet_routes;
 pub mod sso_routes;
+mod storage_routes;
 pub mod suggestion_routes;
 pub mod team_routes;
 mod template_routes;
