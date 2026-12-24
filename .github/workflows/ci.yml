@@ -109,8 +109,16 @@ jobs:
           swtpm socket --tpm2 --tpmstate dir="$RUNNER_TEMP/tpm" \
             --server type=tcp,port=2321,bindaddr=127.0.0.1 --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 \
             --flags not-need-init,startup-clear --daemon
+      # Docker, not rootless podman: the image runs Squid as uid 584792,
+      # past the runner's subordinate uid range.
+      - name: Sign in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Start Squid
-        run: ENGINE=podman crates/huxley-agent/tests/proxies/squid.sh 3128
+        run: crates/huxley-agent/tests/proxies/squid.sh 3128
       - run: cargo nextest run --workspace --locked --profile ci
       - run: cargo test --workspace --locked --doc
 

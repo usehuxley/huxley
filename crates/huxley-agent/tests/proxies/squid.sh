@@ -5,7 +5,7 @@
 #
 #   HUXLEY_TEST_SQUID=127.0.0.1:PORT cargo test -p huxley-agent --test relay through_a_real_squid_proxy
 #
-# Stop it with `$ENGINE stop NAME`. ENGINE is docker unless set (CI: podman).
+# Stop it with `$ENGINE stop NAME`. ENGINE is docker unless set.
 set -eu
 port=${1:-3128}
 name=${2:-huxley-test-squid}
