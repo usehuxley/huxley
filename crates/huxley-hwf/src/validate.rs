@@ -225,18 +225,47 @@ fn integration_event_trigger(c: &mut Checker, path: &str, e: &crate::Integration
 const MIN_POLL_SECS: u64 = 60;
 
 fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
-    let fixed = p
-        .action
-        .split_once('/')
-        .is_some_and(|(integration, action)| {
-            is_valid_key(integration)
-                && !action.is_empty()
-                && action
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
-        });
-    if !fixed {
-        c.error(format!("{path}.action"), "<integration key>/<action key>");
+    match (&p.action, &p.feed) {
+        (Some(_), Some(_)) => c.error(format!("{path}.feed"), "set action or feed, not both"),
+        (None, None) => c.error(
+            format!("{path}.action"),
+            "an action (<integration key>/<action key>) or a feed's address",
+        ),
+        (Some(action), None) => {
+            let fixed = action.split_once('/').is_some_and(|(integration, action)| {
+                is_valid_key(integration)
+                    && !action.is_empty()
+                    && action
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+            if !fixed {
+                c.error(format!("{path}.action"), "<integration key>/<action key>");
+            }
+        }
+        (None, Some(feed)) => {
+            let feed = feed.trim();
+            let web = ["https://", "http://"]
+                .iter()
+                .find_map(|scheme| feed.strip_prefix(scheme))
+                .is_some_and(|rest| {
+                    !rest.is_empty()
+                        && !rest.starts_with('/')
+                        && !rest.contains(char::is_whitespace)
+                });
+            if !web {
+                c.error(format!("{path}.feed"), "an http(s) address");
+            }
+            for (field, given) in [
+                ("connection", p.connection.is_some()),
+                ("with", p.inputs.is_some()),
+                ("items", p.items.is_some()),
+            ] {
+                if given {
+                    c.error(format!("{path}.{field}"), "only for an action, not a feed");
+                }
+            }
+        }
     }
     if p.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
         c.error(format!("{path}.connection"), "a connection key");

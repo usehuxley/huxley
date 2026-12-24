@@ -12910,7 +12910,7 @@
 		"/api/v1/companies": {
 			"get": {
 				"tags": ["crm"],
-				"summary": "Companies you can see with `crm:read`, by name (at most 500), with\ntheir details and how many contacts and sites they have. Organizations\nwhere the module is turned off are left out.",
+				"summary": "Companies you can see with `crm:read`, by name (at most 500), with\ntheir details and how many contacts and sites they have. Organizations\nwhere the module is turned off are left out. `openTickets` is there only\nfor organizations where you may read tickets (with the service desk).",
 				"operationId": "list_companies",
 				"parameters": [
 					{
@@ -16917,7 +16917,7 @@
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
-				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nand anyone booked), with their appointments, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
+				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nanyone booked, and anyone with a sales meeting), with their\nappointments, sales meetings, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
 				"operationId": "dispatch_board",
 				"parameters": [
 					{
@@ -56161,6 +56161,11 @@
 					},
 					"name": {
 						"type": "string"
+					},
+					"openTickets": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Its open tickets (sc-280): only where you may read tickets, with the\nservice desk on. Left out elsewhere, so no count is shown."
 					},
 					"orgId": {
 						"type": "string",

@@ -5233,7 +5233,8 @@ export interface paths {
 		/**
 		 * Companies you can see with `crm:read`, by name (at most 500), with
 		 *     their details and how many contacts and sites they have. Organizations
-		 *     where the module is turned off are left out.
+		 *     where the module is turned off are left out. `openTickets` is there only
+		 *     for organizations where you may read tickets (with the service desk).
 		 */
 		get: operations['list_companies'];
 		put?: never;
@@ -6610,7 +6611,8 @@ export interface paths {
 		};
 		/**
 		 * The dispatch board: people (a queue's members, or everyone in a queue,
-		 *     and anyone booked), with their appointments, working hours and time off
+		 *     anyone booked, and anyone with a sales meeting), with their
+		 *     appointments, sales meetings, working hours and time off
 		 *     over some days. Appointments are those on tickets you can read, and the
 		 *     queues those in organizations where you may read tickets. Calendar event
 		 *     titles show only to the person and to dispatchers (`ticket:write`).
@@ -21216,6 +21218,12 @@ export interface components {
 			/** @description The organization's kind (`client` or `provider`). */
 			kind: string;
 			name: string;
+			/**
+			 * Format: int64
+			 * @description Its open tickets (sc-280): only where you may read tickets, with the
+			 *     service desk on. Left out elsewhere, so no count is shown.
+			 */
+			openTickets?: number | null;
 			/** Format: uuid */
 			orgId: string;
 			/** Format: uuid */

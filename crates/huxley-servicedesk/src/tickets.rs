@@ -210,6 +210,23 @@ pub struct TicketChanges {
     pub project_id: Option<Option<Uuid>>,
 }
 
+/// How many open (not resolved or closed) tickets each of these
+/// organizations has, of those the transaction's scope can read. Ones
+/// without any aren't in the map.
+pub async fn open_counts(
+    conn: &mut PgConnection,
+    orgs: &[Uuid],
+) -> DeskResult<std::collections::HashMap<Uuid, i64>> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT org_id, count(*) FROM sd_tickets \
+          WHERE org_id = ANY($1) AND resolved_at IS NULL AND closed_at IS NULL GROUP BY org_id",
+    )
+    .bind(orgs)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> DeskResult<Ticket> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE t.id = $1")))
         .bind(id)

@@ -131,7 +131,7 @@ Every AI step has an **AI Model** section with three choices:
 
 - **Workflow Default** (the usual choice): the `ai_model` variable from **Settings → AI**. Optionally type **Another model** of the same provider for this step.
 - **Choose Here**: pick an **AI Provider**, optionally a **Connection**, and a **Model**. Click the refresh button by **Model** to ask the vendor for its current list.
-- **From a Variable**: an **AI Model** variable, for example `{{ vars.ai_fast }}`. Add one in **Variables** with the type **AI Model** (say, a fast, cheap model for simple sorting) and point steps at it; change the variable to move them all.
+- **From a Variable**: an **AI Model** variable, for example `{{ vars.ai_fast }}`. Add one in **Variables** (or an organization's **Workflow Variables** in **Settings → Organizations**) with the type **AI Model** (say, a fast, cheap model for simple sorting) and point steps at it; change the variable to move them all.
 
 How the steps behave:
 
