@@ -406,3 +406,166 @@ pub async fn remove(
     .map_err(audit_err)?;
     Ok(true)
 }
+
+/// Whether people at an organization may choose their own Home dashboard
+/// (sc-284), and where that's set.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = HomeChoiceSetting)]
+pub struct ChoiceSetting {
+    /// The organization asked about.
+    pub org_id: Uuid,
+    /// People there may choose their own (from the dashboards they can see).
+    pub self_choice: bool,
+    /// Where it's set: here, or the nearest organization above (none: never
+    /// set, so they may not).
+    pub set_at: Option<Uuid>,
+    pub set_at_name: Option<String>,
+}
+
+/// Whether people at `org` may choose their own Home dashboard: the
+/// nearest setting at or above it (none: they may not). Read as the
+/// transaction's scope allows (the home page reads it as the system).
+pub async fn choice_setting(conn: &mut PgConnection, org: Uuid) -> AnalyticsResult<ChoiceSetting> {
+    let found: Option<(bool, Uuid, String)> = sqlx::query_as(
+        "SELECT s.self_choice, o.id, o.name FROM home_dashboard_settings s \
+           JOIN organizations o ON o.id = s.org_id \
+          WHERE o.path @> (SELECT path FROM organizations WHERE id = $1) \
+          ORDER BY nlevel(o.path) DESC LIMIT 1",
+    )
+    .bind(org)
+    .fetch_optional(conn)
+    .await?;
+    Ok(match found {
+        Some((self_choice, at, name)) => ChoiceSetting {
+            org_id: org,
+            self_choice,
+            set_at: Some(at),
+            set_at_name: Some(name),
+        },
+        None => ChoiceSetting {
+            org_id: org,
+            self_choice: false,
+            set_at: None,
+            set_at_name: None,
+        },
+    })
+}
+
+/// Sets whether people at `org` (and below, unless one nearer says
+/// otherwise) may choose their own Home dashboard; `None` removes the
+/// setting here, so the one above applies. The transaction is scoped to
+/// `org`.
+pub async fn set_choice_setting(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org: Uuid,
+    self_choice: Option<bool>,
+) -> AnalyticsResult<()> {
+    match self_choice {
+        Some(on) => {
+            sqlx::query(
+                "INSERT INTO home_dashboard_settings (org_id, self_choice, updated_by) \
+                 VALUES ($1, $2, $3) \
+                 ON CONFLICT (org_id) DO UPDATE SET self_choice = $2, updated_by = $3, updated_at = now()",
+            )
+            .bind(org)
+            .bind(on)
+            .bind(ctx.actor.id())
+            .execute(&mut *conn)
+            .await?;
+        }
+        None => {
+            sqlx::query("DELETE FROM home_dashboard_settings WHERE org_id = $1")
+                .bind(org)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("home_dashboard.self_choice")
+            .org(org)
+            .details(json!({ "selfChoice": self_choice })),
+    )
+    .await
+    .map_err(audit_err)?;
+    Ok(())
+}
+
+/// A person's own Home dashboard choice: the dashboard and its name.
+pub async fn choice(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> AnalyticsResult<Option<(Uuid, String)>> {
+    let prev = dashboards::widen(&mut *conn).await?;
+    let found = sqlx::query_as(
+        "SELECT c.dashboard_id, d.name FROM home_dashboard_choices c \
+           JOIN dashboards d ON d.id = c.dashboard_id WHERE c.user_id = $1",
+    )
+    .bind(user)
+    .fetch_optional(&mut *conn)
+    .await;
+    dashboards::restore(&mut *conn, prev).await?;
+    Ok(found?)
+}
+
+/// The dashboard to store for a choice: a built-in dashboard, or an
+/// organization's version of one, is stored as the built-in (each person
+/// sees their organization's version). The caller has checked the person
+/// can see `dashboard_id`.
+pub async fn choosable(conn: &mut PgConnection, dashboard_id: Uuid) -> AnalyticsResult<Uuid> {
+    let prev = dashboards::widen(&mut *conn).await?;
+    let found: Result<Option<Option<Uuid>>, _> = sqlx::query_scalar(
+        "SELECT (SELECT b.id FROM dashboards b WHERE b.builtin = coalesce(d.builtin, d.override_of)) \
+           FROM dashboards d WHERE d.id = $1",
+    )
+    .bind(dashboard_id)
+    .fetch_optional(&mut *conn)
+    .await;
+    dashboards::restore(&mut *conn, prev).await?;
+    match found? {
+        None => Err(bad("dashboardId", "there's no such dashboard")),
+        Some(builtin) => Ok(builtin.unwrap_or(dashboard_id)),
+    }
+}
+
+/// Sets (or with `None`, clears) the signed-in person's own Home dashboard.
+pub async fn set_choice(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    user: Uuid,
+    dashboard_id: Option<Uuid>,
+) -> AnalyticsResult<()> {
+    match dashboard_id {
+        Some(d) => {
+            sqlx::query(
+                "INSERT INTO home_dashboard_choices (user_id, dashboard_id) VALUES ($1, $2) \
+                 ON CONFLICT (user_id) DO UPDATE SET dashboard_id = $2, chosen_at = now()",
+            )
+            .bind(user)
+            .bind(d)
+            .execute(&mut *conn)
+            .await?;
+        }
+        None => {
+            sqlx::query("DELETE FROM home_dashboard_choices WHERE user_id = $1")
+                .bind(user)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    let mut record = AuditRecord::new("home_dashboard.chosen");
+    if let Some(d) = dashboard_id {
+        record = record.target("dashboard", d);
+    }
+    audit::record(
+        &mut *conn,
+        ctx,
+        record.details(json!({ "dashboard": dashboard_id })),
+    )
+    .await
+    .map_err(audit_err)?;
+    Ok(())
+}

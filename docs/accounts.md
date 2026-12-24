@@ -540,7 +540,7 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 
 For scripts and integrations, the same tasks are in the API (see the [API reference](https://docs.usehuxley.io/api/reference/)):
 
-- Users: `GET /api/v1/users`, `PATCH /api/v1/users/{id}` (for example `displayName`), and `POST /api/v1/users/{id}/password-reset`.
+- Users: `GET /api/v1/users` (`?q=` finds people by name or email, `?kind=human|service`), `PATCH /api/v1/users/{id}` (for example `displayName`), and `POST /api/v1/users/{id}/password-reset`.
 - Organization settings: `PUT` and `DELETE /api/v1/orgs/{id}/settings/{key}`.
 - Announcements: `POST /api/v1/announcements`, and `GET` for the history.
 

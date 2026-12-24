@@ -78,6 +78,8 @@ You only see the spaces, pages and settings your roles allow and your organizati
 
 A Home dashboard can hold any widgets, with your own numbers, and these panels of your own work.
 
+If your administrator allows it, **Choose My Home Dashboard** (top right of Home) lets you pick any dashboard you can see instead, or go back to the one assigned to you.
+
 **Home → My Work** lists the tickets assigned to you, those waiting in your teams, and those in your queues. See [Service desk](servicedesk.md).
 
 ### Tabs

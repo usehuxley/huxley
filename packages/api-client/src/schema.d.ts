@@ -8921,6 +8921,52 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/home-dashboards/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Who sees what: which Home dashboard a person's home page shows, which
+		 *     assignment won and what applied before and after it. For those who
+		 *     manage dashboards at the person's organization; it names the dashboard,
+		 *     it doesn't render it as them.
+		 */
+		get: operations['preview_home'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home-dashboards/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Whether people at an organization may choose their own Home dashboard
+		 *     (sc-284): the nearest setting at or above it.
+		 */
+		get: operations['home_choice_setting'];
+		/**
+		 * Lets people at an organization (and those below, unless one nearer says
+		 *     otherwise) choose their own Home dashboard, or stops them.
+		 */
+		put: operations['set_home_choice_setting'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/home-dashboards/{id}': {
 		parameters: {
 			query?: never;
@@ -8936,6 +8982,27 @@ export interface paths {
 		 *     instead.
 		 */
 		delete: operations['remove_home_dashboard'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home/choice': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Chooses your own Home dashboard (sc-284), from the dashboards you can
+		 *     see, where an admin lets people at your organization choose. Clearing
+		 *     your choice is always allowed.
+		 */
+		put: operations['choose_home'];
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -24792,6 +24859,61 @@ export interface components {
 			date: string;
 			name?: string;
 		};
+		/** @description An assignment that applies to a person, and what came of it. */
+		HomeCandidate: {
+			assignment: components['schemas']['HomeDashboard'];
+			/**
+			 * @description `won` (the one shown), `passed-over` (one before it won), or
+			 *     `unavailable` (its dashboard is gone, or its module is off).
+			 */
+			outcome: string;
+		};
+		/** @description A person's own choice of Home dashboard (sc-284). */
+		HomeChoice: {
+			/** @description An admin lets people at their organization choose their own. */
+			allowed: boolean;
+			/**
+			 * Format: uuid
+			 * @description What they chose (kept, but not used, while choosing isn't allowed).
+			 */
+			dashboardId?: string | null;
+			dashboardName?: string | null;
+		};
+		/**
+		 * @description Your own Home dashboard: one you can see, or none to go back to the one
+		 *     assigned to you.
+		 */
+		HomeChoiceInput: {
+			/** Format: uuid */
+			dashboardId?: string | null;
+		};
+		/**
+		 * @description Whether people at an organization may choose their own Home dashboard
+		 *     (sc-284), and where that's set.
+		 */
+		HomeChoiceSetting: {
+			/**
+			 * Format: uuid
+			 * @description The organization asked about.
+			 */
+			orgId: string;
+			/** @description People there may choose their own (from the dashboards they can see). */
+			selfChoice: boolean;
+			/**
+			 * Format: uuid
+			 * @description Where it's set: here, or the nearest organization above (none: never
+			 *     set, so they may not).
+			 */
+			setAt?: string | null;
+			setAtName?: string | null;
+		};
+		/** @description Whether people at an organization (and below) may choose their own. */
+		HomeChoiceSettingInput: {
+			/** Format: uuid */
+			orgId: string;
+			/** @description True or false; none to use the setting above (by default, no). */
+			selfChoice?: boolean | null;
+		};
 		/** @description A Home dashboard assignment. */
 		HomeDashboard: {
 			/** Format: date-time */
@@ -24850,6 +24972,8 @@ export interface components {
 		HomeFrom: {
 			/** Format: uuid */
 			assignmentId?: string | null;
+			/** @description You chose it yourself (sc-284): no assignment is used. */
+			chosen: boolean;
 			/**
 			 * Format: uuid
 			 * @description Where the assignment is set.
@@ -24897,6 +25021,36 @@ export interface components {
 			 */
 			version?: number | null;
 		};
+		/** @description Which Home dashboard one person gets, and why (sc-284). */
+		HomePreview: {
+			/** @description The assignments that apply to them, best first. */
+			candidates: components['schemas']['HomeCandidate'][];
+			choice: components['schemas']['HomeChoice'];
+			dashboard: components['schemas']['HomePreviewDashboard'];
+			from: components['schemas']['HomeFrom'];
+			/**
+			 * Format: uuid
+			 * @description Their organization: the deepest one at or above every one where they
+			 *     hold a role.
+			 */
+			orgId?: string | null;
+			orgName?: string | null;
+			/** Format: uuid */
+			userId: string;
+			userName: string;
+		};
+		/** @description The dashboard a Home dashboard preview found. */
+		HomePreviewDashboard: {
+			id: string;
+			/** @description A built-in dashboard's key. */
+			key?: string | null;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The organization it's stored at (a built-in one's version).
+			 */
+			orgId?: string | null;
+		};
 		/**
 		 * @description Who an assignment is for.
 		 * @enum {string}
@@ -24911,6 +25065,8 @@ export interface components {
 			 *     your own work.
 			 */
 			cells: components['schemas']['RenderedCell'][];
+			/** @description Whether you may choose your own, and what you chose. */
+			choice: components['schemas']['HomeChoice'];
 			dashboard: components['schemas']['Dashboard'];
 			from: components['schemas']['HomeFrom'];
 			range: string;
@@ -52657,6 +52813,88 @@ export interface operations {
 			};
 		};
 	};
+	preview_home: {
+		parameters: {
+			query: {
+				userId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomePreview'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	home_choice_setting: {
+		parameters: {
+			query: {
+				/** @description The organization (`dashboard:manage` there). */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeChoiceSetting'];
+				};
+			};
+		};
+	};
+	set_home_choice_setting: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['HomeChoiceSettingInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeChoiceSetting'];
+				};
+			};
+		};
+	};
 	remove_home_dashboard: {
 		parameters: {
 			query?: never;
@@ -52673,6 +52911,45 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	choose_home: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['HomeChoiceInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeChoice'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
 			};
 		};
 	};
@@ -67619,6 +67896,8 @@ export interface operations {
 				cursor?: string | null;
 				/** @description `human` or `service`. Omit for both. */
 				kind?: string | null;
+				/** @description Only those whose name or email contains this. */
+				q?: string | null;
 			};
 			header?: never;
 			path?: never;
