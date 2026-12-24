@@ -498,7 +498,17 @@
 						<div class="flex items-center gap-2">
 							<Badge tone={statusTone(connection.status)}>{statusLabel(connection.status)}</Badge>
 							{#if canConnect && connection.status === 'needs_auth'}
-								<form method="POST" action="?/signIn">
+								<!-- Enhanced: the page's form-action CSP would block a plain
+								     form whose answer redirects to the provider. -->
+								<form
+									method="POST"
+									action="?/signIn"
+									use:enhance={() =>
+										async ({ result, update }) => {
+											if (result.type === 'redirect') window.location.assign(result.location);
+											else await update();
+										}}
+								>
 									<input type="hidden" name="connectionId" value={connection.id} />
 									<Button type="submit" size="sm">Sign In</Button>
 								</form>

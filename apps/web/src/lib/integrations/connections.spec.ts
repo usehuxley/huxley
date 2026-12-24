@@ -10,6 +10,14 @@ describe('connections', () => {
 		expect(fieldsFor(undefined)).toEqual([]);
 	});
 
+	it('marks the client optional when Huxley can register itself', () => {
+		const scheme = { type: 'oAuth2AuthorizationCode', registrationUrl: 'https://a/register' };
+		const fields = fieldsFor(scheme);
+		expect(fields.find((f) => f.name === 'client_id')?.hint).toMatch(/registers itself/);
+		expect(fields.find((f) => f.name === 'scopes')?.hint).toBe('Separated by spaces');
+		expect(fieldsFor({ type: 'oAuth2AuthorizationCode' })[0].hint).toBeUndefined();
+	});
+
 	it('adds the settings a scheme sends as headers', () => {
 		const scheme = { type: 'basic', extraHeaders: { clientId: 'client_id' } };
 		expect(fieldsFor(scheme)).toEqual([

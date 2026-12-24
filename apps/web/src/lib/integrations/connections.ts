@@ -56,6 +56,9 @@ export interface SchemeShape {
 	optional?: string[];
 	/** Headers sent with every call, each from a plain setting (`x-huxley-headers`). */
 	extraHeaders?: Record<string, string>;
+	/** Where Huxley registers itself as a client (ADR-141): then the
+	 * client ID and secret are optional. */
+	registrationUrl?: string | null;
 }
 
 /** A field's label from its name: `client_id` → `Client ID`. */
@@ -90,6 +93,10 @@ function kindFields(scheme: SchemeShape): ConnectionField[] {
 			secret: (scheme.secrets ?? []).includes(name),
 			hint: (scheme.optional ?? []).includes(name) ? 'Optional' : undefined
 		}));
+	}
+	if (scheme.type === 'oAuth2AuthorizationCode' && scheme.registrationUrl) {
+		const hint = 'Optional; Huxley registers itself when you sign in';
+		return FIELDS.oauth.map((f) => (f.name === 'scopes' ? f : { ...f, hint }));
 	}
 	return [...FIELDS.oauth];
 }

@@ -13509,6 +13509,15 @@
 								}
 							}
 						}
+					},
+					"502": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
 					}
 				}
 			}
@@ -23771,6 +23780,43 @@
 							"application/problem+json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/mcp/discover": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Finds how an MCP server's connections sign in (ADR-141): its protected\nresource metadata (RFC 9728), its authorization server's metadata\n(RFC 8414), and whether Huxley can register itself there (RFC 7591).\nAsks the server, so it needs `integration:manage` where it would go.",
+				"operationId": "discover_mcp_auth",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/McpDiscoverRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/McpAuthDiscovery"
 								}
 							}
 						}
@@ -53626,6 +53672,10 @@
 							"refreshUrl": {
 								"type": ["string", "null"]
 							},
+							"registrationUrl": {
+								"type": ["string", "null"],
+								"description": "Where Huxley registers itself as a client (RFC 7591), when the\nprovider allows that (`x-huxley-registration-url` on the flow,\nADR-141). Connections then need no client ID of their own."
+							},
 							"scopes": {
 								"type": "array",
 								"items": {
@@ -68483,6 +68533,10 @@
 							"authorizationUrl": {
 								"type": "string"
 							},
+							"registrationUrl": {
+								"type": ["string", "null"],
+								"description": "Where Huxley registers itself as a client (RFC 7591), as\ndiscovered: connections then need no client ID (ADR-141)."
+							},
 							"scopes": {
 								"type": "array",
 								"items": {
@@ -68500,6 +68554,49 @@
 					}
 				],
 				"description": "How a new MCP server's connections authenticate (Add MCP Server)."
+			},
+			"McpAuthDiscovery": {
+				"type": "object",
+				"description": "What discovery found: enough to fill in Add MCP Server's OAuth fields.",
+				"required": ["resource", "issuer", "authorizationUrl", "tokenUrl", "scopes", "notes"],
+				"properties": {
+					"authorizationUrl": {
+						"type": "string"
+					},
+					"issuer": {
+						"type": "string",
+						"description": "The authorization server's issuer."
+					},
+					"notes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Things worth knowing that didn't stop discovery."
+					},
+					"registrationUrl": {
+						"type": ["string", "null"],
+						"description": "Where Huxley can register itself; none when the server doesn't\nallow dynamic registration (then connections need a client ID)."
+					},
+					"resource": {
+						"type": "string",
+						"description": "The protected resource the metadata is about."
+					},
+					"resourceName": {
+						"type": ["string", "null"],
+						"description": "Its `resource_name`, if it gave one."
+					},
+					"scopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The scopes to ask for: from the server's 401, else the ones the\nresource lists."
+					},
+					"tokenUrl": {
+						"type": "string"
+					}
+				}
 			},
 			"McpConnectionOption": {
 				"type": "object",
@@ -68526,6 +68623,23 @@
 						"$ref": "#/components/schemas/ConnectionStatus"
 					}
 				}
+			},
+			"McpDiscoverRequest": {
+				"type": "object",
+				"description": "An MCP server to find the OAuth sign-in of.",
+				"required": ["orgId", "url"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization the server would be added to."
+					},
+					"url": {
+						"type": "string",
+						"description": "The server's Streamable HTTP endpoint."
+					}
+				},
+				"additionalProperties": false
 			},
 			"McpServerOption": {
 				"type": "object",

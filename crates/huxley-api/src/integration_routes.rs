@@ -28,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/", get(list).post(create))
         .route("/actions", get(actions))
         .route("/mcp", post(create_mcp))
+        .route("/mcp/discover", post(discover_mcp_auth))
         .route("/mcp/servers", get(mcp_servers))
         .route("/mcp/tools", get(mcp_tools))
         .route("/overview", get(overview))
@@ -607,10 +608,19 @@ fn check_mcp_request(body: &McpServerRequest) -> ApiResult<()> {
         McpAuth::OAuth2 {
             authorization_url,
             token_url,
+            registration_url,
             ..
         } => {
             https("auth.authorizationUrl", authorization_url)?;
             https("auth.tokenUrl", token_url)?;
+            // Registration sends Huxley's redirect URI: https only (ADR-141).
+            if let Some(url) = registration_url.as_deref().filter(|u| !u.trim().is_empty())
+                && !huxley_integrations::client_registration::is_secure_url(url.trim())
+            {
+                return Err(
+                    ApiError::validation().with_field_error("auth.registrationUrl", "an https URL")
+                );
+            }
         }
     }
     Ok(())
@@ -657,6 +667,53 @@ pub async fn create_mcp(
     .map_err(map_store)?;
     tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(detail)))
+}
+
+/// An MCP server to find the OAuth sign-in of.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpDiscoverRequest {
+    /// The organization the server would be added to.
+    pub org_id: Uuid,
+    /// The server's Streamable HTTP endpoint.
+    pub url: String,
+}
+
+/// Finds how an MCP server's connections sign in (ADR-141): its protected
+/// resource metadata (RFC 9728), its authorization server's metadata
+/// (RFC 8414), and whether Huxley can register itself there (RFC 7591).
+/// Asks the server, so it needs `integration:manage` where it would go.
+#[utoipa::path(post, path = "/api/v1/integrations/mcp/discover", operation_id = "discover_mcp_auth", tag = "integrations",
+    request_body = McpDiscoverRequest,
+    responses((status = 200, body = huxley_engine::McpAuthDiscovery),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn discover_mcp_auth(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<McpDiscoverRequest>,
+) -> ApiResult<Json<huxley_engine::McpAuthDiscovery>> {
+    authed
+        .require_at(&state, permissions::INTEGRATION_MANAGE, body.org_id)
+        .await?;
+    match url::Url::parse(body.url.trim()) {
+        Ok(u) if matches!(u.scheme(), "https" | "http") => {}
+        _ => {
+            return Err(ApiError::validation().with_field_error("url", "an http or https URL"));
+        }
+    }
+    let found = state
+        .engine
+        .discover_mcp_auth(&body.url)
+        .await
+        .map_err(|message| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "mcp-discovery-failed",
+                "Couldn't find how the server signs in",
+            )
+            .with_detail(message)
+        })?;
+    Ok(Json(found))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

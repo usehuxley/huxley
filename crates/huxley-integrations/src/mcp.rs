@@ -114,6 +114,10 @@ pub enum McpAuth {
         token_url: String,
         #[serde(default)]
         scopes: Vec<String>,
+        /// Where Huxley registers itself as a client (RFC 7591), as
+        /// discovered: connections then need no client ID (ADR-141).
+        #[serde(default)]
+        registration_url: Option<String>,
     },
 }
 
@@ -129,16 +133,25 @@ pub fn document(url: &str, title: &str, description: Option<&str>, auth: &McpAut
             authorization_url,
             token_url,
             scopes,
+            registration_url,
         } => {
             let scopes: Map<String, Json> = scopes
                 .iter()
                 .map(|s| (s.clone(), Json::String(String::new())))
                 .collect();
-            json!({ "oauth": { "type": "oauth2", "flows": { "authorizationCode": {
+            let mut flow = json!({
                 "authorizationUrl": authorization_url.trim(),
                 "tokenUrl": token_url.trim(),
                 "scopes": scopes,
-            } } } })
+            });
+            if let Some(url) = registration_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+            {
+                flow["x-huxley-registration-url"] = json!(url);
+            }
+            json!({ "oauth": { "type": "oauth2", "flows": { "authorizationCode": flow } } })
         }
     };
     let mut mcp = json!({ "url": url.trim(), "title": title.trim() });
@@ -340,15 +353,26 @@ mod tests {
                 authorization_url: "https://auth.example/authorize".into(),
                 token_url: "https://auth.example/token".into(),
                 scopes: vec!["read".into()],
+                registration_url: Some("https://auth.example/register".into()),
             },
         ))
         .unwrap();
-        let AuthKind::OAuth2AuthorizationCode { scopes, .. } =
-            &oauth.definition.auth_schemes[0].kind
+        let AuthKind::OAuth2AuthorizationCode {
+            scopes,
+            registration_url,
+            ..
+        } = &oauth.definition.auth_schemes[0].kind
         else {
             panic!("{:?}", oauth.definition.auth_schemes);
         };
         assert_eq!(scopes, &["read".to_owned()]);
+        assert_eq!(
+            registration_url.as_deref(),
+            Some("https://auth.example/register")
+        );
+        // Registration makes the client ID and secret optional.
+        let fields = crate::connections::fields(&oauth.definition.auth_schemes[0].kind);
+        assert_eq!(fields.optional, ["client_id", "client_secret"]);
         let none =
             crate::import_value(document("https://x.example/mcp", "X", None, &McpAuth::None))
                 .unwrap();

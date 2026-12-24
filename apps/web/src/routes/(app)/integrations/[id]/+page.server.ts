@@ -205,7 +205,8 @@ export const actions: Actions = {
 				connectMessage: problemMessage(problem, 'Could not start the sign-in.')
 			});
 		}
-		redirect(303, data.authorizeUrl);
+		// The provider's sign-in page: another site by design.
+		redirect(303, data.authorizeUrl, { external: true });
 	},
 	/** Lists the tenants a signed-in connection reaches, to choose one. */
 	tenants: async (event) => {

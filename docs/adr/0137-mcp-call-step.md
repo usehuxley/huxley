@@ -103,4 +103,4 @@ In the workflow editor, the **Call an MCP tool** step's panel has a server picke
 - Workflows can use any Streamable HTTP MCP server with the credentials, sharing and sign-in integrations already have.
 - `Definition` gains no new fields; MCP servers are told apart by `source_format`. Code that walks actions sees none for them.
 - A call costs three or four round trips (initialize, initialized, call, close). Fine for automation; session reuse is a possible optimization.
-- Follow-ups: OAuth dynamic client registration and metadata discovery; MCP resources and prompts (only tools now); session reuse; showing a tool's `outputSchema` to expression autocomplete.
+- Follow-ups, done in [ADR-141](0141-mcp-client-oauth-sessions-resources.md): OAuth dynamic client registration and metadata discovery; MCP resources and prompts; session reuse; a tool's `outputSchema` in expression autocomplete.
