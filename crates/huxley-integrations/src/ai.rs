@@ -51,8 +51,8 @@ pub enum Provider {
     Gemini,
     /// Voyage AI: embeddings only.
     Voyage,
-    /// Amazon Bedrock's Converse API, signed with an IAM access key
-    /// (`SigV4`). Chat only for now.
+    /// Amazon Bedrock: the Converse API for chat and `InvokeModel` for
+    /// embeddings (Titan, Cohere), signed with an IAM access key (`SigV4`).
     Bedrock,
     /// Any server that speaks OpenAI's Chat Completions: Ollama, vLLM,
     /// `LiteLLM`, `OpenRouter`, …
@@ -113,7 +113,7 @@ impl Provider {
     }
 
     pub const fn embeds(self) -> bool {
-        !matches!(self, Self::Anthropic | Self::Bedrock)
+        !matches!(self, Self::Anthropic)
     }
 
     /// Whether it can do `purpose`.
@@ -136,6 +136,7 @@ impl Provider {
             (Self::Openai, Use::Embeddings) => Some("text-embedding-3-small"),
             (Self::Gemini, Use::Embeddings) => Some("gemini-embedding-001"),
             (Self::Voyage, Use::Embeddings) => Some("voyage-3.5"),
+            (Self::Bedrock, Use::Embeddings) => Some("amazon.titan-embed-text-v2:0"),
             _ => None,
         }
     }
@@ -838,7 +839,7 @@ mod tests {
         assert!(matches!(d.auth_schemes[0].kind, crate::AuthKind::Basic));
         let profile = d.ai.unwrap();
         assert_eq!(profile.region.as_deref(), Some("eu-west-2"));
-        assert!(profile.provider.chats() && !profile.provider.embeds());
+        assert!(profile.provider.chats() && profile.provider.embeds());
         // The region can come from the URL (a FIPS or VPC endpoint too).
         let d = imported(&json!({ "ai": { "provider": "bedrock",
             "url": "https://vpce-0a1b.bedrock-runtime.ap-southeast-2.vpce.amazonaws.com" } }))
@@ -860,9 +861,9 @@ mod tests {
         assert!(
             imported(
                 &json!({ "ai": { "provider": "bedrock", "region": "us-east-1",
-                "default_embedding_model": "amazon.titan-embed-text-v2:0" } })
+                "default_embedding_model": "cohere.embed-v4:0" } })
             )
-            .is_err()
+            .is_ok()
         );
         let (settings, secrets) = key_fields(Provider::Bedrock, Some(" AKIA1 "), "s3cret");
         assert_eq!(settings["username"], "AKIA1");

@@ -752,14 +752,112 @@ async fn bedrock_converse(
     )
 }
 
-async fn bedrock_models(State(seen): State<Seen>, headers: HeaderMap) -> Json<Value> {
+async fn bedrock_models(
+    State(seen): State<Seen>,
+    axum::extract::Query(query): axum::extract::Query<BTreeMap<String, String>>,
+    headers: HeaderMap,
+) -> Json<Value> {
     seen.lock()
         .unwrap()
         .push(("foundation-models".into(), headers, Value::Null));
+    if query.get("byOutputModality").map(String::as_str) == Some("EMBEDDING") {
+        return Json(json!({ "modelSummaries": [
+            { "modelId": "amazon.titan-embed-text-v2:0", "modelName": "Titan Text Embeddings V2",
+              "outputModalities": ["EMBEDDING"], "inferenceTypesSupported": ["ON_DEMAND"] }
+        ] }));
+    }
     Json(json!({ "modelSummaries": [
         { "modelId": "amazon.nova-pro-v1:0", "modelName": "Nova Pro",
           "outputModalities": ["TEXT"], "inferenceTypesSupported": ["ON_DEMAND"] }
     ] }))
+}
+
+/// An AWS event stream message with string headers.
+fn event_message(headers: &[(&str, &str)], payload: &[u8]) -> Vec<u8> {
+    let mut head = Vec::new();
+    for (name, value) in headers {
+        head.push(u8::try_from(name.len()).unwrap());
+        head.extend_from_slice(name.as_bytes());
+        head.push(7);
+        head.extend_from_slice(&u16::try_from(value.len()).unwrap().to_be_bytes());
+        head.extend_from_slice(value.as_bytes());
+    }
+    let total = u32::try_from(16 + head.len() + payload.len()).unwrap();
+    let mut out = total.to_be_bytes().to_vec();
+    out.extend_from_slice(&u32::try_from(head.len()).unwrap().to_be_bytes());
+    out.extend_from_slice(&crc32fast::hash(&out).to_be_bytes());
+    out.extend_from_slice(&head);
+    out.extend_from_slice(payload);
+    out.extend_from_slice(&crc32fast::hash(&out).to_be_bytes());
+    out
+}
+
+/// `ConverseStream`: text in two pieces, then the stop and usage.
+async fn bedrock_converse_stream(
+    State(seen): State<Seen>,
+    axum::extract::Path(model): axum::extract::Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> impl axum::response::IntoResponse {
+    seen.lock()
+        .unwrap()
+        .push((format!("converse-stream:{model}"), headers, body));
+    let mut wire = Vec::new();
+    for (kind, payload) in [
+        ("messageStart", json!({ "role": "assistant" })),
+        (
+            "contentBlockDelta",
+            json!({ "contentBlockIndex": 0, "delta": { "text": "streamed " } }),
+        ),
+        (
+            "contentBlockDelta",
+            json!({ "contentBlockIndex": 0, "delta": { "text": "from bedrock" } }),
+        ),
+        ("contentBlockStop", json!({ "contentBlockIndex": 0 })),
+        ("messageStop", json!({ "stopReason": "end_turn" })),
+        (
+            "metadata",
+            json!({ "usage": { "inputTokens": 21, "outputTokens": 6 } }),
+        ),
+    ] {
+        wire.extend(event_message(
+            &[
+                (":event-type", kind),
+                (":content-type", "application/json"),
+                (":message-type", "event"),
+            ],
+            payload.to_string().as_bytes(),
+        ));
+    }
+    (
+        [("content-type", "application/vnd.amazon.eventstream")],
+        wire,
+    )
+}
+
+/// `InvokeModel` for Titan (one text) and Cohere (many) embeddings.
+async fn bedrock_invoke(
+    State(seen): State<Seen>,
+    axum::extract::Path(model): axum::extract::Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    seen.lock()
+        .unwrap()
+        .push((format!("invoke:{model}"), headers, body.clone()));
+    if model.contains("cohere") {
+        let n = body["texts"].as_array().map_or(0, Vec::len);
+        let vectors: Vec<Value> = (0..n).map(|i| json!([i, 1.0])).collect();
+        return (
+            [("x-amzn-bedrock-input-token-count", "8")],
+            Json(json!({ "id": "e1", "response_type": "embeddings_by_type",
+                         "embeddings": { "float": vectors } })),
+        )
+            .into_response();
+    }
+    let len = body["inputText"].as_str().map_or(0, str::len);
+    Json(json!({ "embedding": [len, 0.5], "inputTextTokenCount": 2 })).into_response()
 }
 
 async fn bedrock_profiles() -> Json<Value> {
@@ -778,6 +876,11 @@ async fn bedrock_signs_converse_calls_and_lists_models() {
     let seen: Seen = Arc::default();
     let app = axum::Router::new()
         .route("/model/{model}/converse", post(bedrock_converse))
+        .route(
+            "/model/{model}/converse-stream",
+            post(bedrock_converse_stream),
+        )
+        .route("/model/{model}/invoke", post(bedrock_invoke))
         .route("/foundation-models", get(bedrock_models))
         .route("/inference-profiles", get(bedrock_profiles))
         .with_state(seen.clone());
@@ -864,8 +967,67 @@ async fn bedrock_signs_converse_calls_and_lists_models() {
         .await
         .unwrap();
     assert_eq!(listed.error, None);
-    let ids: Vec<&str> = listed.models.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, ["amazon.nova-pro-v1:0", model]);
+    let ids: Vec<(&str, huxley_ai::Use)> = listed
+        .models
+        .iter()
+        .map(|m| (m.id.as_str(), m.purpose))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("amazon.nova-pro-v1:0", huxley_ai::Use::Chat),
+            ("amazon.titan-embed-text-v2:0", huxley_ai::Use::Embeddings),
+            (model, huxley_ai::Use::Chat)
+        ]
+    );
+
+    // Streamed turns come through ConverseStream, piece by piece.
+    let pieces = Mutex::new(Vec::<String>::new());
+    let on_text = |piece: &str| pieces.lock().unwrap().push(piece.to_owned());
+    let turn = ai
+        .turn_with(
+            msp,
+            PURPOSE,
+            &choice("bedrock", None, Some(model)),
+            Some("Help."),
+            &[huxley_ai::chat::Message::User { text: "Hi".into() }],
+            &[],
+            Some(&on_text),
+        )
+        .await
+        .unwrap();
+    assert_eq!(*pieces.lock().unwrap(), ["streamed ", "from bedrock"]);
+    assert!(matches!(&turn.message,
+        huxley_ai::chat::Message::Assistant { text, .. } if text == "streamed from bedrock"));
+    assert_eq!((turn.input_tokens, turn.output_tokens), (21, 6));
+
+    // Embeddings through InvokeModel: Titan one text a call, Cohere all at once.
+    let texts = vec!["printer".to_owned(), "vpn".to_owned()];
+    let titan = ai
+        .embed_with(
+            msp,
+            PURPOSE,
+            &choice("bedrock", None, None),
+            &texts,
+            InputType::Document,
+        )
+        .await
+        .unwrap();
+    assert_eq!(titan.model, "amazon.titan-embed-text-v2:0");
+    assert_eq!(titan.vectors, vec![vec![7.0, 0.5], vec![3.0, 0.5]]);
+    assert_eq!(titan.tokens, 4);
+    let cohere = ai
+        .embed_with(
+            msp,
+            PURPOSE,
+            &choice("bedrock", None, Some("cohere.embed-v4:0")),
+            &texts,
+            InputType::Query,
+        )
+        .await
+        .unwrap();
+    assert_eq!(cohere.vectors, vec![vec![0.0, 1.0], vec![1.0, 1.0]]);
+    assert_eq!(cohere.tokens, 8);
 
     let seen = seen.lock().unwrap();
     assert_eq!(seen[0].0, format!("converse:{model}"));
@@ -889,4 +1051,20 @@ async fn bedrock_signs_converse_calls_and_lists_models() {
             .contains("SignedHeaders=content-type;host;x-amz-date")
     );
     assert_eq!(seen[2].0, "foundation-models");
+    let stream = seen
+        .iter()
+        .find(|(path, ..)| path.starts_with("converse-stream:"))
+        .unwrap();
+    assert_eq!(stream.2["system"][0]["text"], "Help.");
+    let cohere = seen
+        .iter()
+        .find(|(path, ..)| path == "invoke:cohere.embed-v4:0")
+        .unwrap();
+    assert_eq!(cohere.2["input_type"], "search_query");
+    assert_eq!(
+        seen.iter()
+            .filter(|(path, ..)| path == "invoke:amazon.titan-embed-text-v2:0")
+            .count(),
+        2
+    );
 }

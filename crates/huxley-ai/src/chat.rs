@@ -309,16 +309,11 @@ pub async fn turn_streaming(
 ) -> Result<Turn, AiError> {
     use crate::stream::{AnthropicStream, OpenAiStream, SseParser, Step};
 
-    // Bedrock streams in AWS's binary event stream: not read yet, so the
-    // turn comes whole.
     if endpoint.kind == ProviderKind::Bedrock {
-        let turn = turn(http, endpoint, key, system, messages, tools, max_tokens).await?;
-        if let Message::Assistant { text, .. } = &turn.message
-            && !text.is_empty()
-        {
-            on_text(text);
-        }
-        return Ok(turn);
+        return bedrock_streaming(
+            http, endpoint, key, system, messages, tools, max_tokens, on_text,
+        )
+        .await;
     }
 
     let Http {
@@ -374,6 +369,60 @@ pub async fn turn_streaming(
         openai.finish(endpoint)
     };
     read(endpoint, &body)
+}
+
+/// A Bedrock turn through `ConverseStream`: AWS's binary event stream,
+/// folded back into the body `Converse` returns.
+#[allow(clippy::too_many_arguments)]
+async fn bedrock_streaming(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+    system: Option<&str>,
+    messages: &[Message],
+    tools: &[ToolDef],
+    max_tokens: u32,
+    on_text: &(dyn Fn(&str) + Send + Sync),
+) -> Result<Turn, AiError> {
+    use crate::stream::{BedrockStream, Step};
+
+    let Http { url, headers, body } = build(endpoint, key, system, messages, tools, max_tokens)?;
+    let url = crate::bedrock::stream_url(&url);
+    let call = crate::provider::post(http, endpoint, key, &url, headers, &body)?;
+    let mut response = tokio::time::timeout(TIMEOUT, call.send())
+        .await
+        .map_err(|_| AiError::Network("the provider didn't answer in time".into()))?
+        .map_err(|e| AiError::Network(e.to_string()))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        let body: Json = response.json().await.unwrap_or(Json::Null);
+        return Err(failure(endpoint.kind, status, &body));
+    }
+    let mut decoder = crate::eventstream::Decoder::default();
+    let mut stream = BedrockStream::default();
+    let deadline = tokio::time::Instant::now() + STREAM_LIMIT;
+    loop {
+        let idle = STREAM_IDLE.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
+        let chunk = tokio::time::timeout(idle, response.chunk())
+            .await
+            .map_err(|_| AiError::Network("the provider stopped answering".into()))?
+            .map_err(|e| AiError::Network(e.to_string()))?;
+        let Some(bytes) = chunk else { break };
+        let messages = decoder
+            .push(&bytes)
+            .map_err(|e| AiError::Network(e.to_string()))?;
+        for message in messages {
+            match stream.message(&message) {
+                Ok(Step::Text(piece)) => on_text(&piece),
+                Ok(_) => {}
+                Err((status, error)) => return Err(failure(endpoint.kind, status, &error)),
+            }
+        }
+    }
+    if decoder.has_partial() {
+        return Err(AiError::Network("the stream ended mid-message".into()));
+    }
+    read(endpoint, &stream.finish())
 }
 
 #[cfg(test)]
@@ -612,5 +661,110 @@ mod tests {
             read(&endpoint, &body).unwrap(),
             read(&endpoint, &plain).unwrap()
         );
+    }
+
+    #[test]
+    fn a_streamed_bedrock_turn_is_the_turn_the_plain_request_gives() {
+        use crate::eventstream::{Decoder, encode};
+        let event = |kind: &str, payload: Json| {
+            encode(
+                &[
+                    (":event-type", kind),
+                    (":content-type", "application/json"),
+                    (":message-type", "event"),
+                ],
+                payload.to_string().as_bytes(),
+            )
+        };
+        let mut wire = Vec::new();
+        for (kind, payload) in [
+            ("messageStart", json!({ "role": "assistant", "p": "abc" })),
+            (
+                "contentBlockDelta",
+                json!({ "contentBlockIndex": 0,
+                "delta": { "reasoningContent": { "text": "Hmm." } } }),
+            ),
+            (
+                "contentBlockDelta",
+                json!({ "contentBlockIndex": 0,
+                "delta": { "reasoningContent": { "signature": "sig-1" } } }),
+            ),
+            ("contentBlockStop", json!({ "contentBlockIndex": 0 })),
+            (
+                "contentBlockDelta",
+                json!({ "contentBlockIndex": 1, "delta": { "text": "Let me " } }),
+            ),
+            (
+                "contentBlockDelta",
+                json!({ "contentBlockIndex": 1, "delta": { "text": "look." } }),
+            ),
+            ("contentBlockStop", json!({ "contentBlockIndex": 1 })),
+            (
+                "contentBlockStart",
+                json!({ "contentBlockIndex": 2,
+                "start": { "toolUse": { "toolUseId": "tu9", "name": "get_run" } } }),
+            ),
+            (
+                "contentBlockDelta",
+                json!({ "contentBlockIndex": 2,
+                "delta": { "toolUse": { "input": "{\"id\": \"r" } } }),
+            ),
+            (
+                "contentBlockDelta",
+                json!({ "contentBlockIndex": 2,
+                "delta": { "toolUse": { "input": "1\"}" } } }),
+            ),
+            ("contentBlockStop", json!({ "contentBlockIndex": 2 })),
+            ("messageStop", json!({ "stopReason": "tool_use" })),
+            (
+                "metadata",
+                json!({ "usage": { "inputTokens": 40, "outputTokens": 25, "totalTokens": 65 },
+                "metrics": { "latencyMs": 900 } }),
+            ),
+        ] {
+            wire.extend(event(kind, payload));
+        }
+        let mut decoder = Decoder::default();
+        let mut stream = crate::stream::BedrockStream::default();
+        let mut streamed = String::new();
+        for chunk in wire.chunks(13) {
+            for message in decoder.push(chunk).unwrap() {
+                if let Ok(crate::stream::Step::Text(piece)) = stream.message(&message) {
+                    streamed.push_str(&piece);
+                }
+            }
+        }
+        assert_eq!(streamed, "Let me look.");
+        let plain = json!({ "output": { "message": { "role": "assistant", "content": [
+                { "reasoningContent": { "reasoningText": { "text": "Hmm.", "signature": "sig-1" } } },
+                { "text": "Let me look." },
+                { "toolUse": { "toolUseId": "tu9", "name": "get_run", "input": { "id": "r1" } } }
+            ] } },
+            "stopReason": "tool_use",
+            "usage": { "inputTokens": 40, "outputTokens": 25, "totalTokens": 65 } });
+        let endpoint = endpoint(ProviderKind::Bedrock);
+        assert_eq!(
+            read(&endpoint, &stream.finish()).unwrap(),
+            read(&endpoint, &plain).unwrap()
+        );
+
+        // An exception in the stream is the provider's error.
+        let mut stream = crate::stream::BedrockStream::default();
+        let exception = encode(
+            &[
+                (":message-type", "exception"),
+                (":exception-type", "throttlingException"),
+            ],
+            br#"{"message":"Too many requests"}"#,
+        );
+        let message = &Decoder::default().push(&exception).unwrap()[0];
+        let Err((status, body)) = stream.message(message) else {
+            panic!("an error");
+        };
+        assert_eq!(status, 429);
+        assert!(matches!(
+            failure(ProviderKind::Bedrock, status, &body),
+            AiError::Provider { retryable: true, ref message, .. } if message == "Too many requests"
+        ));
     }
 }

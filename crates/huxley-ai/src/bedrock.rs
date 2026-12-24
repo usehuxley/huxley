@@ -1,5 +1,7 @@
-//! Amazon Bedrock (ADR-140): the Converse API, signed with an IAM access
-//! key (AWS Signature Version 4, by the `aws-sigv4` crate).
+//! Amazon Bedrock (ADR-140): the Converse API (and `ConverseStream`, read
+//! by `crate::eventstream`) for chat, `InvokeModel` for embeddings, signed
+//! with an IAM access key (AWS Signature Version 4, by the `aws-sigv4`
+//! crate).
 //!
 //! A Bedrock connection holds the access key ID (`username`) and the
 //! secret access key (`password`); they reach here as one key,
@@ -174,6 +176,11 @@ fn converse_url(endpoint: &Endpoint) -> Result<String, AiError> {
     ))
 }
 
+/// The `ConverseStream` URL for a `Converse` one.
+pub(crate) fn stream_url(converse: &str) -> String {
+    format!("{converse}-stream")
+}
+
 /// The Converse request for one prompt.
 pub(crate) fn build(
     endpoint: &Endpoint,
@@ -340,6 +347,191 @@ pub(crate) fn read_turn(endpoint: &Endpoint, body: &Json) -> Result<Turn, AiErro
     })
 }
 
+/// An embeddings model family: each has its own `InvokeModel` body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EmbedFamily {
+    /// Amazon Titan Text Embeddings (v1, v2) and Titan Multimodal: one
+    /// text per call, `{"inputText": …}`.
+    Titan,
+    /// Cohere Embed v3 (English, Multilingual): up to 96 texts per call,
+    /// at most 2,048 characters each.
+    CohereV3,
+    /// Cohere Embed v4: like v3, with longer texts.
+    CohereV4,
+}
+
+/// The family of an embeddings model id (a foundation model, an inference
+/// profile such as `us.cohere.embed-v4:0`, or an ARN naming one).
+pub(crate) fn embed_family(model: &str) -> Option<EmbedFamily> {
+    let model = model.trim().to_ascii_lowercase();
+    if model.contains("amazon.titan-embed") {
+        Some(EmbedFamily::Titan)
+    } else if model.contains("cohere.embed-v4") {
+        Some(EmbedFamily::CohereV4)
+    } else if model.contains("cohere.embed-") {
+        Some(EmbedFamily::CohereV3)
+    } else {
+        None
+    }
+}
+
+/// The longest text sent, in characters (Titan v2 takes 50,000; Cohere v3
+/// 2,048; v4 128k tokens). Longer texts are cut, as other providers'
+/// token limits cut them.
+const fn embed_chars(family: EmbedFamily) -> usize {
+    match family {
+        EmbedFamily::Titan => 50_000,
+        EmbedFamily::CohereV3 => 2_048,
+        EmbedFamily::CohereV4 => 200_000,
+    }
+}
+
+fn cut(text: &str, chars: usize) -> &str {
+    text.char_indices()
+        .nth(chars)
+        .map_or(text, |(i, _)| &text[..i])
+}
+
+/// The `InvokeModel` requests embedding `inputs`: one per text for Titan,
+/// one for all of them for Cohere.
+pub(crate) fn embed_requests(
+    endpoint: &Endpoint,
+    inputs: &[String],
+    input_type: crate::embed::InputType,
+) -> Result<Vec<Http>, AiError> {
+    let model = endpoint.model.trim();
+    if model.is_empty() {
+        return Err(AiError::Invalid("choose a Bedrock embeddings model".into()));
+    }
+    let family = embed_family(model).ok_or_else(|| {
+        AiError::Invalid(format!(
+            "{model:?} isn't an embeddings model Huxley can call on Bedrock: use Amazon Titan Text Embeddings or Cohere Embed"
+        ))
+    })?;
+    let url = format!("{}/model/{}/invoke", base(endpoint, "")?, segment(model));
+    let limit = embed_chars(family);
+    let request = |body: Json| Http {
+        url: url.clone(),
+        headers: Vec::new(),
+        body,
+    };
+    Ok(match family {
+        EmbedFamily::Titan => inputs
+            .iter()
+            .map(|text| request(json!({ "inputText": cut(text, limit) })))
+            .collect(),
+        EmbedFamily::CohereV3 | EmbedFamily::CohereV4 => {
+            let texts: Vec<&str> = inputs.iter().map(|t| cut(t, limit)).collect();
+            vec![request(json!({
+                "texts": texts,
+                "input_type": match input_type {
+                    crate::embed::InputType::Document => "search_document",
+                    crate::embed::InputType::Query => "search_query",
+                },
+                "truncate": "END",
+                "embedding_types": ["float"],
+            }))]
+        }
+    })
+}
+
+fn floats(value: &Json) -> Option<Vec<f32>> {
+    let values = value.as_array()?;
+    let out: Vec<f32> = values
+        .iter()
+        .filter_map(Json::as_f64)
+        .map(|v| {
+            #[allow(clippy::cast_possible_truncation)]
+            let v = v as f32;
+            v
+        })
+        .collect();
+    (!out.is_empty() && out.len() == values.len()).then_some(out)
+}
+
+/// The vectors in an `InvokeModel` embeddings response, and the input
+/// tokens it reports (`header_tokens`: Bedrock's
+/// `x-amzn-bedrock-input-token-count`, for models whose body doesn't say).
+pub(crate) fn read_embeddings(
+    body: &Json,
+    header_tokens: Option<i64>,
+) -> Result<(Vec<Vec<f32>>, i64), AiError> {
+    let bad = || AiError::Invalid("an embedding wasn't a list of numbers".into());
+    if !body["embedding"].is_null() {
+        let vector = floats(&body["embedding"]).ok_or_else(bad)?;
+        let tokens = body["inputTextTokenCount"]
+            .as_i64()
+            .or(header_tokens)
+            .unwrap_or(0);
+        return Ok((vec![vector], tokens));
+    }
+    // Cohere: a list of vectors, or by type (`embedding_types`).
+    let list = if body["embeddings"].is_array() {
+        &body["embeddings"]
+    } else {
+        &body["embeddings"]["float"]
+    };
+    let vectors = list
+        .as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .map(|v| floats(v).ok_or_else(bad))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((vectors, header_tokens.unwrap_or(0)))
+}
+
+/// Embeds `inputs` through `InvokeModel`, signed with `key`.
+pub(crate) async fn embed(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+    inputs: &[String],
+    input_type: crate::embed::InputType,
+) -> Result<crate::embed::Embeddings, AiError> {
+    let mut vectors = Vec::with_capacity(inputs.len());
+    let mut tokens = 0;
+    for request in embed_requests(endpoint, inputs, input_type)? {
+        let call = signed(
+            http,
+            endpoint,
+            key,
+            reqwest::Method::POST,
+            &request.url,
+            Some(&request.body),
+        )?
+        .timeout(crate::provider::TIMEOUT);
+        let response = call
+            .send()
+            .await
+            .map_err(|e| AiError::Network(e.to_string()))?;
+        let status = response.status().as_u16();
+        let header_tokens = response
+            .headers()
+            .get("x-amzn-bedrock-input-token-count")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok());
+        let body: Json = response.json().await.unwrap_or(Json::Null);
+        if !(200..300).contains(&status) {
+            return Err(crate::provider::failure(endpoint.kind, status, &body));
+        }
+        let (got, used) = read_embeddings(&body, header_tokens)?;
+        vectors.extend(got);
+        tokens += used;
+    }
+    if vectors.len() != inputs.len() {
+        return Err(AiError::Invalid(format!(
+            "asked for {} embeddings, got {}",
+            inputs.len(),
+            vectors.len()
+        )));
+    }
+    Ok(crate::embed::Embeddings {
+        vectors,
+        model: endpoint.model.clone(),
+        tokens,
+    })
+}
+
 /// Bedrock's control plane, where models are listed: the runtime host's
 /// `bedrock-runtime` swapped for `bedrock` (another URL, such as a proxy
 /// or a test server, is used as it is).
@@ -366,34 +558,45 @@ fn control_plane(endpoint: &Endpoint) -> Result<String, AiError> {
     })
 }
 
-/// The list requests: foundation models, then inference profiles.
-pub(crate) fn list_urls(endpoint: &Endpoint) -> Result<[String; 2], AiError> {
+/// The list requests: chat and embeddings foundation models, then
+/// inference profiles.
+pub(crate) fn list_urls(endpoint: &Endpoint) -> Result<[String; 3], AiError> {
     let at = control_plane(endpoint)?;
     Ok([
         format!("{at}/foundation-models?byOutputModality=TEXT"),
+        format!("{at}/foundation-models?byOutputModality=EMBEDDING"),
         format!("{at}/inference-profiles?maxResults=1000"),
     ])
 }
 
-/// The chat models in a list response: foundation models callable on
-/// demand, and inference profiles (newer models are called only through
-/// one, e.g. `us.anthropic.…`).
+/// The models in a list response: foundation models callable on demand,
+/// and inference profiles (newer models are called only through one, e.g.
+/// `us.anthropic.…`). Embeddings models are listed only from the families
+/// Huxley can call ([`embed_family`]).
 pub(crate) fn read_models(body: &Json) -> Vec<Model> {
     let mut out = Vec::new();
     for m in body["modelSummaries"].as_array().into_iter().flatten() {
         let on_demand = m["inferenceTypesSupported"]
             .as_array()
             .is_some_and(|t| t.iter().any(|t| t == "ON_DEMAND"));
-        let chats = m["outputModalities"]
-            .as_array()
-            .is_none_or(|o| o.iter().any(|o| o == "TEXT"));
-        if let Some(id) = m["modelId"].as_str().filter(|_| on_demand && chats) {
-            out.push(Model {
-                id: id.to_owned(),
-                purpose: Use::Chat,
-                label: m["modelName"].as_str().map(str::to_owned),
-            });
-        }
+        let outputs = m["outputModalities"].as_array();
+        let embeds = outputs.is_some_and(|o| o.iter().any(|o| o == "EMBEDDING"));
+        let chats = !embeds && outputs.is_none_or(|o| o.iter().any(|o| o == "TEXT"));
+        let Some(id) = m["modelId"].as_str().filter(|_| on_demand) else {
+            continue;
+        };
+        let purpose = if chats {
+            Use::Chat
+        } else if embeds && embed_family(id).is_some() {
+            Use::Embeddings
+        } else {
+            continue;
+        };
+        out.push(Model {
+            id: id.to_owned(),
+            purpose,
+            label: m["modelName"].as_str().map(str::to_owned),
+        });
     }
     for p in body["inferenceProfileSummaries"]
         .as_array()
@@ -401,9 +604,16 @@ pub(crate) fn read_models(body: &Json) -> Vec<Model> {
         .flatten()
     {
         if let Some(id) = p["inferenceProfileId"].as_str() {
+            let purpose = if embed_family(id).is_some() {
+                Use::Embeddings
+            } else if id.contains("embed") {
+                continue;
+            } else {
+                Use::Chat
+            };
             out.push(Model {
                 id: id.to_owned(),
-                purpose: Use::Chat,
+                purpose,
                 label: p["inferenceProfileName"].as_str().map(str::to_owned),
             });
         }
@@ -578,7 +788,8 @@ mod tests {
 
     #[test]
     fn models_are_listed_from_the_control_plane() {
-        let [models, profiles] = list_urls(&endpoint()).unwrap();
+        let [models, embeddings, profiles] = list_urls(&endpoint()).unwrap();
+        assert!(embeddings.ends_with("byOutputModality=EMBEDDING"));
         assert_eq!(
             models,
             "https://bedrock.eu-west-2.amazonaws.com/foundation-models?byOutputModality=TEXT"
@@ -602,5 +813,88 @@ mod tests {
             { "inferenceProfileId": "us.anthropic.claude-opus-5-5-v1:0", "inferenceProfileName": "US Claude Opus" }
         ] }));
         assert_eq!(listed[0].id, "us.anthropic.claude-opus-5-5-v1:0");
+    }
+
+    #[test]
+    fn embeddings_take_each_model_familys_body() {
+        use crate::embed::InputType;
+        let texts = vec!["printer jam".to_owned(), "vpn down".to_owned()];
+        let mut titan = endpoint();
+        titan.model = "amazon.titan-embed-text-v2:0".into();
+        let requests = embed_requests(&titan, &texts, InputType::Query).unwrap();
+        assert_eq!(requests.len(), 2, "Titan embeds one text per call");
+        assert_eq!(
+            requests[0].url,
+            "https://bedrock-runtime.eu-west-2.amazonaws.com/model/amazon.titan-embed-text-v2%3A0/invoke"
+        );
+        assert_eq!(requests[1].body, json!({ "inputText": "vpn down" }));
+
+        let mut cohere = endpoint();
+        cohere.model = "us.cohere.embed-v4:0".into();
+        let requests = embed_requests(&cohere, &texts, InputType::Document).unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].body["texts"], json!(texts));
+        assert_eq!(requests[0].body["input_type"], "search_document");
+        assert_eq!(requests[0].body["embedding_types"], json!(["float"]));
+        cohere.model = "cohere.embed-multilingual-v3".into();
+        let long = vec!["é".repeat(3000)];
+        let requests = embed_requests(&cohere, &long, InputType::Query).unwrap();
+        assert_eq!(requests[0].body["input_type"], "search_query");
+        assert_eq!(
+            requests[0].body["texts"][0]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            2048,
+            "Cohere v3 texts are cut to 2,048 characters"
+        );
+
+        let mut other = endpoint();
+        other.model = "amazon.nova-pro-v1:0".into();
+        assert!(embed_requests(&other, &texts, InputType::Query).is_err());
+    }
+
+    #[test]
+    fn embeddings_responses_are_read() {
+        let (vectors, tokens) = read_embeddings(
+            &json!({ "embedding": [0.5, -0.25], "inputTextTokenCount": 3 }),
+            None,
+        )
+        .unwrap();
+        assert_eq!((vectors, tokens), (vec![vec![0.5, -0.25]], 3));
+        let (vectors, tokens) = read_embeddings(
+            &json!({ "id": "x", "response_type": "embeddings_by_type",
+                     "embeddings": { "float": [[1.0, 0.0], [0.0, 1.0]] } }),
+            Some(9),
+        )
+        .unwrap();
+        assert_eq!(vectors.len(), 2);
+        assert_eq!(tokens, 9);
+        let (vectors, _) = read_embeddings(&json!({ "embeddings": [[1.0], [2.0]] }), None).unwrap();
+        assert_eq!(vectors, vec![vec![1.0], vec![2.0]]);
+        assert!(read_embeddings(&json!({ "embedding": ["x"] }), None).is_err());
+        assert!(read_embeddings(&json!({}), None).is_err());
+    }
+
+    #[test]
+    fn embeddings_models_are_listed_by_family() {
+        let listed = read_models(&json!({ "modelSummaries": [
+            { "modelId": "amazon.titan-embed-text-v2:0", "outputModalities": ["EMBEDDING"],
+              "inferenceTypesSupported": ["ON_DEMAND"] },
+            { "modelId": "amazon.nova-2-multimodal-embeddings-v1:0", "outputModalities": ["EMBEDDING"],
+              "inferenceTypesSupported": ["ON_DEMAND"] }
+        ], "inferenceProfileSummaries": [
+            { "inferenceProfileId": "us.cohere.embed-v4:0" },
+            { "inferenceProfileId": "us.twelvelabs.marengo-embed-2-7-v1:0" }
+        ] }));
+        let got: Vec<(&str, Use)> = listed.iter().map(|m| (m.id.as_str(), m.purpose)).collect();
+        assert_eq!(
+            got,
+            [
+                ("amazon.titan-embed-text-v2:0", Use::Embeddings),
+                ("us.cohere.embed-v4:0", Use::Embeddings)
+            ]
+        );
     }
 }

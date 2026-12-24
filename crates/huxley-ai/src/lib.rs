@@ -6,6 +6,7 @@ pub mod bedrock;
 pub mod chat;
 pub mod choice;
 pub mod embed;
+mod eventstream;
 pub mod models;
 pub mod provider;
 pub mod settings;

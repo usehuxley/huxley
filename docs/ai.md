@@ -22,7 +22,7 @@ Anything AI writes for people to read, such as a ticket summary, a receipt readi
 **Before you start:**
 
 - To add a provider you need permission to manage integrations (`integration:manage`) and connections (`connection:manage`). To choose models in **Settings → AI** you need `ai:manage`. Owners and Administrators have all three.
-- An account and API key with one of the supported vendors: **Anthropic**, **OpenAI**, **Azure OpenAI**, **Google Gemini**, **Voyage AI** (embeddings only), **Amazon Bedrock** (chat only; an IAM access key allowed to call `bedrock:InvokeModel` and to list models), or any **OpenAI-compatible** server (for example Ollama, vLLM or LiteLLM that you host yourself).
+- An account and API key with one of the supported vendors: **Anthropic**, **OpenAI**, **Azure OpenAI**, **Google Gemini**, **Voyage AI** (embeddings only), **Amazon Bedrock** (an IAM access key allowed to call `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream`, and to list models), or any **OpenAI-compatible** server (for example Ollama, vLLM or LiteLLM that you host yourself).
 
 ### How it fits together
 
@@ -49,7 +49,7 @@ Change the workflow default when a new model comes out, and every workflow that 
 
 <Screenshot alt="The Add an AI Provider dialog: Provider set to Anthropic, Name, Base URL empty with the hint 'Default: https://api.anthropic.com', API key, and the Add AI Provider button" />
 
-On the provider's page, **Models** lists the models you can choose. Click **Refresh Models** to ask the vendor for its current list (Azure OpenAI and Voyage AI don't list theirs: type the model or deployment name when you choose it). Amazon Bedrock lists its on-demand models and its inference profiles; newer models, such as Claude's, are used through a profile like `us.anthropic.…`. The assistant's answers from Bedrock arrive whole rather than word by word. To add another key, add a connection as for any [integration](integrations.md#connect-an-integration).
+On the provider's page, **Models** lists the models you can choose. Click **Refresh Models** to ask the vendor for its current list (Azure OpenAI and Voyage AI don't list theirs: type the model or deployment name when you choose it). Amazon Bedrock lists its on-demand models (chat, and the embeddings models Huxley can call) and its inference profiles; newer models, such as Claude's, are used through a profile like `us.anthropic.…`. To add another key, add a connection as for any [integration](integrations.md#connect-an-integration).
 
 ### Choose the models
 
@@ -73,7 +73,7 @@ The top of each card shows the choice in effect and where it's set (for example 
 
 ### Embeddings
 
-Search by meaning finds tickets and knowledge articles about the same thing even when they use different words. It works by turning text into *embeddings*: lists of numbers that are close together for texts with similar meaning. Anthropic doesn't offer embeddings, so this is often a different provider from the one that answers prompts: **OpenAI** (default model `text-embedding-3-small`), **Voyage AI** (default `voyage-3.5`), **Google Gemini** (default `gemini-embedding-001`), **Azure OpenAI** or an **OpenAI-compatible** server.
+Search by meaning finds tickets and knowledge articles about the same thing even when they use different words. It works by turning text into *embeddings*: lists of numbers that are close together for texts with similar meaning. Anthropic doesn't offer embeddings, so this is often a different provider from the one that answers prompts: **OpenAI** (default model `text-embedding-3-small`), **Voyage AI** (default `voyage-3.5`), **Google Gemini** (default `gemini-embedding-001`), **Amazon Bedrock** (default `amazon.titan-embed-text-v2:0`; Amazon Titan Text Embeddings and Cohere Embed models work, including through an inference profile such as `us.cohere.embed-v4:0`), **Azure OpenAI** or an **OpenAI-compatible** server.
 
 Choose it on the **Embeddings** card in **Settings → AI**. **Test** embeds one word and shows how many dimensions the model returns. It's shared down the organization tree like the other choices.
 
