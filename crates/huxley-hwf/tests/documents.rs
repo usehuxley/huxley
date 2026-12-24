@@ -113,6 +113,25 @@ fn yaml_and_json_round_trip() {
 }
 
 #[test]
+fn null_in_an_update_is_kept_apart_from_a_field_left_out() {
+    let yaml = with_steps(
+        "    - id: clear\n      type: core.ticket.update\n      with:\n        ticket_id: \"{{ inputs.id }}\"\n        project_id: null\n        assignee_user_id: ~\n    - id: company\n      type: core.company.update\n      with: { phone: null }\n",
+    );
+    let workflow = parse_yaml(&yaml).unwrap();
+    let json = serde_json::to_value(&workflow).unwrap();
+    let with = &json["spec"]["steps"][0]["with"];
+    assert_eq!(with["project_id"], serde_json::Value::Null);
+    assert!(with.as_object().unwrap().contains_key("project_id"));
+    assert!(with.as_object().unwrap().contains_key("assignee_user_id"));
+    assert!(!with.as_object().unwrap().contains_key("title"));
+    let company = json["spec"]["steps"][1]["with"].as_object().unwrap();
+    assert!(company.contains_key("phone") && !company.contains_key("website"));
+    // And it survives being written back out.
+    assert_eq!(parse_yaml(&to_yaml(&workflow)).unwrap(), workflow);
+    assert_eq!(parse_json(&json.to_string()).unwrap(), workflow);
+}
+
+#[test]
 fn unknown_fields_and_types_are_errors() {
     let typo =
         with_steps("    - { id: a, type: transform, output: 1, retyr: { max_attempts: 2 } }\n");

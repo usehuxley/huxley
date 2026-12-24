@@ -1384,7 +1384,12 @@ async fn contact_steps_create_update_and_find() {
       with: { external_id: { entra: obj-2 } }
     - id: details
       type: core.company.update
-      with: { status: onboarding, website: "https://msp.example" }
+      with: { status: onboarding, website: "https://msp.example", phone: "+1 555 0100" }
+    - id: cleared
+      type: core.company.update
+      with:
+        status: null
+        phone: null
     - id: read
       type: core.company.get
   outputs:
@@ -1398,6 +1403,8 @@ async fn contact_steps_create_update_and_find() {
     bob_org: "{{ steps.by_entra.output.contacts[0].orgId == inputs.client }}"
     status: "{{ steps.read.output.company.status }}"
     relationship: "{{ steps.read.output.company.relationship }}"
+    website: "{{ steps.read.output.company.website }}"
+    company_phone: "{{ steps.read.output.company.phone }}"
     role: "{{ steps.read.output.team[0].roleName }}"
     person: "{{ steps.read.output.team[0].userName }}"
 "#,
@@ -1418,6 +1425,9 @@ async fn contact_steps_create_update_and_find() {
             "bob_org": true,
             "status": "onboarding",
             "relationship": "client",
+            // `null` clears an optional field; a required one stays.
+            "website": "https://msp.example",
+            "company_phone": null,
             "role": "Account Manager",
             "person": "Grace Hopper",
         })
