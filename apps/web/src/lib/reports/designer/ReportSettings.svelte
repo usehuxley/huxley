@@ -1,20 +1,24 @@
 <!--
 	The report designer's side panel with nothing selected: the report's
 	page, the record it's the PDF of, its parameters and data queries (YAML),
-	and what the preview shows (parameter values, a record).
+	what the preview shows (parameter values, a record) and, for a record
+	report, the fields its template can use.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { CodeEditor, Field, Input, Select } from '@usehuxley/ui';
+	import { CodeEditor, Field, Input, Select, toast } from '@usehuxley/ui';
 	import { parse, stringify } from 'yaml';
 	import SidePanel from '#lib/workflows/editor/SidePanel.svelte';
-	import { FileText } from '@lucide/svelte';
-	import { RECORD_OPTIONS, type ReportSpec } from '../blocks.ts';
+	import { Copy, FileText } from '@lucide/svelte';
+	import { RECORD_OPTIONS, recordLabel, type ReportSpec } from '../blocks.ts';
+	import { contextFields } from '../fields.ts';
 
 	let {
 		spec = $bindable(),
 		params = $bindable({}),
 		recordId = $bindable(''),
+		sample = null,
+		records = [],
 		readonly = false,
 		inBlock = false,
 		kicker,
@@ -25,6 +29,10 @@
 		params?: Record<string, string>;
 		/** A record for the preview (record reports). */
 		recordId?: string;
+		/** A made-up record of the report's kind (invoices and quotes): previewed without a real one. */
+		sample?: unknown;
+		/** Recent records of the report's kind to preview with. */
+		records?: { value: string; label: string }[];
 		readonly?: boolean;
 		inBlock?: boolean;
 		kicker: string;
@@ -66,6 +74,20 @@
 		}
 	}
 	const page = () => (spec.page ??= { size: 'a4', orientation: 'portrait' });
+
+	let fieldFilter = $state('');
+	let fields = $derived(spec.record ? contextFields(sample) : []);
+	let shown = $derived(
+		fields.filter((f) => !fieldFilter || f.path.toLowerCase().includes(fieldFilter.toLowerCase()))
+	);
+	async function copy(text: string) {
+		try {
+			await navigator.clipboard.writeText(text);
+			toast.push({ title: `Copied ${text}`, tone: 'success' });
+		} catch {
+			toast.push({ title: 'Could not copy it.', tone: 'danger' });
+		}
+	}
 </script>
 
 <SidePanel
@@ -179,7 +201,23 @@
 						/>
 					</Field>
 				{/each}
-				{#if spec.record}
+				{#if spec.record && sample}
+					<Field
+						label={recordLabel(spec.record)}
+						for="preview-record"
+						hint="A made-up one, or one of the latest."
+					>
+						<Select
+							id="preview-record"
+							value={recordId}
+							options={[
+								{ value: '', label: `A sample ${recordLabel(spec.record).toLowerCase()}` },
+								...records
+							]}
+							onchange={(e: SelectEvent) => (recordId = e.currentTarget.value)}
+						/>
+					</Field>
+				{:else if spec.record}
 					<Field
 						label="Record ID"
 						for="preview-record"
@@ -191,6 +229,38 @@
 					<p class="text-[13px] text-fg-muted">Nothing to choose: no parameters.</p>
 				{/if}
 			</section>
+
+			{#if fields.length}
+				<section class="flex flex-col gap-2" aria-label="Fields">
+					<h3 class="text-[11px] font-bold tracking-[0.07em] text-fg-subtle uppercase">Fields</h3>
+					<p class="text-[13px] text-fg-muted">
+						Use them in text as <code class="font-mono text-xs">{'{{ record.number }}'}</code>. A
+						table of <code class="font-mono text-xs">record.lines</code> reads each line's as
+						<code class="font-mono text-xs">{'{{ row.description }}'}</code>. Click one to copy it.
+					</p>
+					<Input aria-label="Filter fields" placeholder="Filter fields" bind:value={fieldFilter} />
+					<ul class="flex max-h-80 flex-col overflow-y-auto rounded-md border border-border">
+						{#each shown as f (f.path)}
+							<li class="border-b border-border last:border-b-0">
+								<button
+									type="button"
+									class="flex w-full items-start gap-2 px-2 py-1.5 text-left hover:bg-surface-sunken"
+									title="Copy {f.copy}"
+									onclick={() => copy(f.copy)}
+								>
+									<span class="min-w-0 flex-1">
+										<span class="block font-mono text-xs break-all text-fg">{f.path}</span>
+										{#if f.example}
+											<span class="block truncate text-xs text-fg-muted">{f.example}</span>
+										{/if}
+									</span>
+									<Copy size={13} class="mt-0.5 shrink-0 text-fg-subtle" />
+								</button>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 		{/if}
 	</div>
 </SidePanel>

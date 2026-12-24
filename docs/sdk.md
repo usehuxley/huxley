@@ -6,16 +6,47 @@ The TypeScript SDK lets developers write Huxley workflows as code, with an edito
 
 **Before you start:**
 
-- Node.js 24 or later. It runs TypeScript directly, so there's no compile step or bundler.
+- Node.js 24 or later. It runs your TypeScript directly, so there's no compile step or bundler.
 - The `huxley` command-line tool, for validating, testing and publishing.
 - An API token (your profile → **API Tokens**) with **view workflows** (`workflow:read`), **edit workflows** (`workflow:write`) and, to publish, **publish workflows** (`workflow:publish`).
-- The SDK package, `@usehuxley/sdk`, lives in the Huxley repository under `packages/sdk`. It isn't published to npm yet, so reference it from a checkout of the repository.
+- The SDK package, `@usehuxley/sdk` (see [Install the SDK](#install-the-sdk)).
 
 ## How it fits together
 
 Huxley runs workflows written in **HWF**, the Huxley Workflow Format (`usehuxley.io/v1`), a YAML or JSON document. The SDK is a set of TypeScript functions that produce HWF. You write `*.workflow.ts` files, build them to HWF, and publish the result with `huxley workflows push`, just like hand-written HWF files (see [Workflows as code](workflows.md#workflows-as-code)).
 
 HWF `usehuxley.io/v1` is frozen: later changes only add to it (ADR-042). The SDK's types are generated from the published schema, so a workflow that compiles today keeps compiling and running.
+
+## Install the SDK
+
+Once the SDK is published to npm, add it to your project:
+
+```sh
+npm install --save-dev @usehuxley/sdk typescript
+```
+
+**Until then, use it from the repository.** The package lives in the Huxley repository under [`packages/sdk`](https://github.com/usehuxley/huxley/tree/main/packages/sdk). Pack it from a checkout and install the file:
+
+```sh
+git clone https://github.com/usehuxley/huxley && cd huxley
+pnpm install
+pnpm --filter @usehuxley/sdk pack --pack-destination ~/huxley-sdk   # builds, then writes usehuxley-sdk-<version>.tgz
+cd ~/my-workflows
+npm install --save-dev ~/huxley-sdk/usehuxley-sdk-0.1.0.tgz typescript
+```
+
+That installs exactly what npm will serve, `huxley-sdk` command included. Inside the Huxley repository itself (as in [`examples/sdk`](#example-project)), depend on it as `"@usehuxley/sdk": "workspace:*"` instead.
+
+### Versions
+
+The SDK has its own [semantic version](https://semver.org), starting at 0.1.0. It doesn't follow Huxley's version or the HWF version:
+
+- **HWF stays `usehuxley.io/v1`.** Every SDK version writes it, and v1 only ever gains fields (ADR-042), so a workflow built with an older SDK keeps running on newer servers. A new HWF version would come with a new major SDK version.
+- **Before 1.0,** a minor release (0.2.0) can change the SDK's functions in ways that need edits to your code; a patch release (0.1.1) only adds (new step types and fields from the schema) or fixes.
+- **From 1.0,** the usual rules: major for breaking changes, minor for additions, patch for fixes.
+- **Match your server.** An SDK newer than your Huxley server can offer step types or fields the server doesn't have yet, so use one released no later than your server.
+
+Releases are published by the repository's **Publish SDK** workflow (`.github/workflows/sdk-publish.yml`), with npm provenance, after a maintainer approves.
 
 ## Write a workflow
 
@@ -64,7 +95,7 @@ huxley workflows push dist --publish                 # save and publish them
 
 ## Example project
 
-[`examples/sdk`](https://github.com/usehuxley/huxley/tree/main/examples/sdk) has the built-in timesheet reminders pack rewritten with the SDK. A test checks that they compile to exactly the pack's YAML. Copy the folder to start a repository of your own.
+[`examples/sdk`](https://github.com/usehuxley/huxley/tree/main/examples/sdk) has the built-in timesheet reminders pack rewritten with the SDK. A test checks that they compile to exactly the pack's YAML. Copy the folder to start a repository of your own, and change its `@usehuxley/sdk` dependency from `workspace:*` to the SDK's version (or, until it's on npm, to the packed file: see [Install the SDK](#install-the-sdk)).
 
 ## Reference
 

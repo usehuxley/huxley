@@ -27,6 +27,12 @@ Both open the same kind of page. A client's page adds its **Account Team**, agre
 2. Type in **Search by name**, or narrow the list with the **Status** and **Relationship** filters.
 3. Click the client's name to open its page.
 
+### List or cards
+
+**List** and **Cards** at the top right switch how the clients (or providers) are shown. Cards show each one's initials, name, status, relationship, website, phone, and how many contacts and sites it has; click a card to open its page. Search and the filters work the same in both.
+
+Huxley remembers your choice for you, on any browser, and separately for **Clients** and **Providers**.
+
 You can also press `Ctrl+K` and type the client's name: see [Search and shortcuts](search.md).
 
 ## Add a client

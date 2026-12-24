@@ -6,7 +6,12 @@ import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
 import { picklist } from '#lib/picklists/server.ts';
 import { assignees } from '#lib/tickets/server.ts';
-import { addActivity, completeActivity } from '#lib/sales/activities.ts';
+import {
+	addActivity,
+	completeActivity,
+	deleteActivity,
+	updateMeeting
+} from '#lib/sales/activities.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -38,6 +43,8 @@ export const load: PageServerLoad = async (event) => {
 export const actions: Actions = {
 	addActivity: (event) => addActivity(event, { leadId: event.params.id }),
 	completeActivity: (event) => completeActivity(event),
+	updateMeeting: (event) => updateMeeting(event),
+	deleteActivity: (event) => deleteActivity(event),
 	save: async (event) => {
 		const form = await event.request.formData();
 		const {

@@ -3,7 +3,7 @@ kind: Report
 metadata:
   key: invoice
   name: Invoice
-  description: The built-in invoice and credit memo. Duplicate it to make your own.
+  description: The built-in invoice and credit memo. Customize it from Settings → Billing → Invoice PDF, or duplicate it.
 spec:
   record: invoice
   page: { size: a4, orientation: portrait }
@@ -24,6 +24,23 @@ spec:
       style: { size: 16 }
     - type: text
       text: "{{ record.orgName }}{% if record.periodStart and record.periodEnd %} · {{ record.periodStart }} to {{ record.periodEnd }}{% endif %}{% if record.dueOn %} · due {{ record.dueOn }}{% endif %}"
+    - type: section
+      if: provider.address or org.address
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - type: section
+                  if: provider.address
+                  blocks:
+                    - { type: text, text: "**From**\n{{ provider.name }}\n{{ provider.address | lines }}", style: { size: 9 } }
+            - blocks:
+                - type: section
+                  if: org.address
+                  blocks:
+                    - { type: text, text: "**Bill to**\n{{ org.name }}\n{{ org.address | lines }}", style: { size: 9 } }
+            - blocks:
+                - { type: text, text: "{% if record.issuedOn %}**Issued** {{ record.issuedOn }}{% endif %}{% if record.dueOn %}\n**Due** {{ record.dueOn }}{% endif %}", style: { size: 9, align: right } }
     - type: heading
       level: 2
       text: "{{ 'Credit memo' if record.kind == 'credit_memo' else 'Invoice' }}"

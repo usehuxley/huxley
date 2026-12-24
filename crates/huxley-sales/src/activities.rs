@@ -6,6 +6,11 @@
 //! the client. Tasks have an owner and a due time, and are done or not; a
 //! task given to someone else tells them.
 //!
+//! A meeting with a start goes on its owner's calendar (sc-255): it raises
+//! `sales.meeting.booked`, `.moved` and `.cancelled`, which the calendar
+//! sync pack writes to Microsoft 365 like a ticket's appointment, and it
+//! shows on the dispatch board.
+//!
 //! Emails arrive through a mailbox set to log sales email: [`log_email`]
 //! files the message on each contact it's from or to (on their client's
 //! latest open opportunity, if any), and on open leads with those addresses.
@@ -96,6 +101,150 @@ const SELECT: &str = "SELECT a.id, a.org_id, a.kind, a.subject, a.body, a.lead_i
    LEFT JOIN crm_contacts c ON c.id = a.contact_id \
    LEFT JOIN users u ON u.id = a.owner_id \
    LEFT JOIN users b ON b.id = a.created_by";
+
+/// How long a meeting with neither an end nor a length is taken to last.
+pub const DEFAULT_MEETING_MINUTES: i64 = 30;
+
+/// When a meeting ends: its own end (after its start), else its start
+/// plus its length, else [`DEFAULT_MEETING_MINUTES`] later.
+#[must_use]
+pub fn meeting_end(
+    starts_at: OffsetDateTime,
+    ends_at: Option<OffsetDateTime>,
+    duration_minutes: Option<i32>,
+) -> OffsetDateTime {
+    match ends_at {
+        Some(e) if e > starts_at => e,
+        _ => {
+            let minutes = duration_minutes
+                .map(i64::from)
+                .filter(|m| *m > 0)
+                .unwrap_or(DEFAULT_MEETING_MINUTES);
+            starts_at + time::Duration::minutes(minutes)
+        }
+    }
+}
+
+/// The same, in SQL, over `sales_activities a`.
+const MEETING_END: &str = "CASE WHEN a.ends_at > a.starts_at THEN a.ends_at \
+        ELSE a.starts_at + make_interval(mins => coalesce(nullif(a.duration_minutes, 0), 30)) END";
+
+impl Activity {
+    /// A meeting on someone's calendar: its owner, start and end. None for
+    /// other kinds, and meetings with no start or no owner.
+    #[must_use]
+    pub fn calendar_slot(&self) -> Option<(Uuid, OffsetDateTime, OffsetDateTime)> {
+        if self.kind != Kind::Meeting {
+            return None;
+        }
+        let (owner, start) = (self.owner_id?, self.starts_at?);
+        Some((
+            owner,
+            start,
+            meeting_end(start, self.ends_at, self.duration_minutes),
+        ))
+    }
+
+    /// Where it is in Huxley: its opportunity's or lead's page.
+    #[must_use]
+    pub fn link(&self) -> String {
+        match (self.opportunity_id, self.lead_id) {
+            (Some(o), _) => format!("/sales/opportunities/{o}"),
+            (None, Some(l)) => format!("/sales/leads/{l}"),
+            _ => "/sales/activities".to_owned(),
+        }
+    }
+}
+
+/// A sales meeting on someone's calendar, for the dispatch board.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SalesMeeting)]
+pub struct Meeting {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub user_id: Uuid,
+    /// None when you can't read the deal (it still shows as busy).
+    pub subject: Option<String>,
+    pub location: Option<String>,
+    pub opportunity_id: Option<Uuid>,
+    pub lead_id: Option<Uuid>,
+    /// The opportunity's name, or the lead's company.
+    pub about: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub starts_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub ends_at: OffsetDateTime,
+}
+
+impl Meeting {
+    /// Leaves only that it's a meeting, and when.
+    pub fn hide_details(&mut self) {
+        self.subject = None;
+        self.location = None;
+        self.opportunity_id = None;
+        self.lead_id = None;
+        self.about = None;
+    }
+}
+
+/// These people's meetings overlapping `[from, to)`, by start (done ones
+/// too: they happened then). Run in a scope that sees them.
+pub async fn meetings_between(
+    conn: &mut PgConnection,
+    people: &[Uuid],
+    from: OffsetDateTime,
+    to: OffsetDateTime,
+) -> SalesResult<Vec<Meeting>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT a.id, a.org_id, a.owner_id AS user_id, a.subject, a.location, a.opportunity_id, a.lead_id, \
+                coalesce(o.name, l.company_name) AS about, a.starts_at, {MEETING_END} AS ends_at \
+           FROM sales_activities a \
+           LEFT JOIN sales_leads l ON l.id = a.lead_id \
+           LEFT JOIN sales_opportunities o ON o.id = a.opportunity_id \
+          WHERE a.kind = 'meeting' AND a.owner_id = ANY($1) AND a.starts_at < $3 AND {MEETING_END} > $2 \
+          ORDER BY a.starts_at"
+    )))
+    .bind(people)
+    .bind(from)
+    .bind(to)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Raises `sales.meeting.booked`, `.moved` or `.cancelled` for a meeting
+/// (what the calendar sync pack listens for).
+async fn announce_meeting(
+    conn: &mut PgConnection,
+    event_type: &'static str,
+    a: &Activity,
+    previous_owner: Option<Uuid>,
+) -> SalesResult<()> {
+    let at = |t: Option<OffsetDateTime>| {
+        t.and_then(|t| {
+            t.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+    };
+    let slot = a.calendar_slot();
+    outbox::emit(
+        conn,
+        DomainEvent {
+            event_type,
+            org_id: Some(a.org_id),
+            subject_type: "sales_activity",
+            subject_id: a.id,
+            payload: json!({
+                "activityId": a.id, "subject": a.subject, "userId": a.owner_id,
+                "previousUserId": previous_owner,
+                "opportunityId": a.opportunity_id, "leadId": a.lead_id,
+                "startsAt": at(slot.map(|s| s.1)), "endsAt": at(slot.map(|s| s.2)),
+            }),
+        },
+    )
+    .await?;
+    Ok(())
+}
 
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
@@ -342,6 +491,9 @@ pub async fn create(
     if input.kind == Kind::Task {
         tell_owner(&mut *conn, ctx, &a).await?;
     }
+    if a.calendar_slot().is_some() {
+        announce_meeting(&mut *conn, "sales.meeting.booked", &a, None).await?;
+    }
     Ok(a)
 }
 
@@ -362,11 +514,7 @@ async fn tell_owner(
         .unwrap_or("a deal");
     let title = format!("New task: {}", a.subject);
     let body = format!("On {about}.");
-    let link = match (a.opportunity_id, a.lead_id) {
-        (Some(o), _) => format!("/sales/opportunities/{o}"),
-        (None, Some(l)) => format!("/sales/leads/{l}"),
-        _ => "/sales/activities".to_owned(),
-    };
+    let link = a.link();
     huxley_notify::notify(
         conn,
         Notice {
@@ -426,6 +574,19 @@ pub async fn update(
     if a.kind == Kind::Task && a.owner_id != before.owner_id {
         tell_owner(&mut *conn, ctx, &a).await?;
     }
+    // On a calendar before or after: keep it in step (or take it off).
+    let previous = before.owner_id.filter(|o| Some(*o) != a.owner_id);
+    if a.calendar_slot().is_some() {
+        if a.calendar_slot() != before.calendar_slot()
+            || a.subject != before.subject
+            || a.location != before.location
+            || a.body != before.body
+        {
+            announce_meeting(&mut *conn, "sales.meeting.moved", &a, previous).await?;
+        }
+    } else if before.calendar_slot().is_some() {
+        announce_meeting(&mut *conn, "sales.meeting.cancelled", &a, previous).await?;
+    }
     Ok(a)
 }
 
@@ -481,6 +642,9 @@ pub async fn delete(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> 
             .details(json!({ "kind": a.kind, "subject": a.subject })),
     )
     .await?;
+    if a.calendar_slot().is_some() {
+        announce_meeting(conn, "sales.meeting.cancelled", &a, None).await?;
+    }
     Ok(())
 }
 

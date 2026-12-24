@@ -2756,15 +2756,20 @@ pub struct CalendarSync {
     pub user_id: Option<Value>,
 }
 
-/// An appointment to write to its person's calendar
-/// (`core.calendar.write`): `appointment_id`. When writing back is on (and
-/// their calendar is Microsoft 365) the event is created, kept in step when
-/// the appointment moves or changes hands, and removed when it's cancelled.
-/// Output: `{ written, action, event_id }` or `{ written: false, reason }`.
+/// An appointment or a sales meeting to write to its person's calendar
+/// (`core.calendar.write`): `appointment_id` (a ticket's appointment) or
+/// `activity_id` (a meeting on a deal or lead), one of them. When writing
+/// back is on (and their calendar is Microsoft 365) the event is created,
+/// kept in step when it moves or changes hands, and removed when it's
+/// cancelled. Output: `{ written, action, event_id }` or `{ written: false,
+/// reason }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalendarWrite {
-    pub appointment_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appointment_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_id: Option<Value>,
 }
 
 /// What to gather for status reports (`core.project.status`): one

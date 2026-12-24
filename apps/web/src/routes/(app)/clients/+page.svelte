@@ -10,5 +10,6 @@
 	companies={data.companies}
 	search={data.search}
 	parents={data.parents}
+	view={data.view}
 	createError={form?.create?.message}
 />

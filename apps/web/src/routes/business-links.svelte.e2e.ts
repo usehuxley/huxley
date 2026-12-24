@@ -70,8 +70,8 @@ test.describe('settings and pages that were hard to find (sc-202)', () => {
 		await page.getByRole('link', { name: 'Portal Home Widgets' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Portal Home Widgets');
 		await page.goto('/widgets');
-		await page.getByRole('link', { name: 'Home Page Widgets' }).click();
-		await expect(page).toHaveURL(/\/widget-layouts\/home$/);
+		await page.getByRole('link', { name: 'Home Dashboards' }).click();
+		await expect(page).toHaveURL(/\/settings\/home$/);
 	});
 
 	test('the Advisory space opens on the Advisor Dashboard', async ({ page }) => {

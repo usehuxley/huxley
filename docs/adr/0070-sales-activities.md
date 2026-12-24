@@ -28,4 +28,4 @@ Phase 10 asks for activities and communications: tasks, calls, meetings, and ema
 ## Consequences
 
 - Organizations can change how email is matched or filed by copying the pack's workflow, for example to log only to opportunities, or to skip internal domains.
-- Calendar sync of meetings, and per-user mailbox sync through Graph with per-user consent, can come later on the same table.
+- Per-user mailbox sync through Graph with per-user consent can come later on the same table. Calendar sync of meetings came in sc-255 (see ADR-062's update).

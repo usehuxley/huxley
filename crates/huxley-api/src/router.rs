@@ -79,6 +79,7 @@ fn platform_routes() -> Router<AppState> {
             "/agents",
             agent_routes::routes()
                 .merge(crate::agent_approval_routes::routes())
+                .merge(crate::agent_binding_routes::routes())
                 .merge(crate::agent_task_routes::routes())
                 .merge(crate::agent_adhoc_routes::routes())
                 .merge(crate::agent_task_routes::standing_routes())
@@ -140,6 +141,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::analytics_routes::routes())
         .merge(crate::dashboard_routes::routes())
         .merge(crate::placement_routes::routes())
+        .merge(crate::home_routes::routes())
         .merge(crate::csat_routes::staff_routes())
         .nest("/workforce", workforce_routes::routes())
         .nest("/timesheets", crate::timesheet_routes::routes())

@@ -226,7 +226,7 @@ Click an event to see its **Payload**, its **Headers** and the runs it started. 
 
 ## Use an integration in a workflow
 
-In the [workflow editor](workflows.md), add an **Integration action** step and pick the action. Huxley shows the action's inputs as fields. The step uses the connection you name, or else the nearest one it can find: the run's organization's own connection first, then shared ones from organizations above it.
+In the [workflow editor](workflows.md), add an **Integration action** step, pick the **Integration**, then one of its actions under **Action**. For an integration with many actions, type in **Search actions** to narrow the list. Picking another integration clears an action that isn't one of its own. A **Poll** trigger's **List action** is picked the same way. Huxley shows the action's inputs as fields. The step uses the connection you name, or else the nearest one it can find: the run's organization's own connection first, then shared ones from organizations above it.
 
 <Video title="Connecting an integration and using it in a workflow" summary="60–90s: add Microsoft Graph from the catalog, review and install the pack, create a connection with a client ID and secret, then add a List users integration action step to a workflow and test-run it" />
 

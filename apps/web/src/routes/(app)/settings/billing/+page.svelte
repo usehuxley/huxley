@@ -14,6 +14,7 @@
 		toast
 	} from '@usehuxley/ui';
 	import { INVOICE_RULE_KINDS } from '#lib/billing/labels.ts';
+	import RecordPdfCard from '#lib/reports/RecordPdfCard.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -174,6 +175,8 @@
 		<option value="quickbooks">QuickBooks Online</option>
 		<option value="xero">Xero</option>
 	</datalist>
+
+	{#if data.pdf}<RecordPdfCard pdf={data.pdf} />{/if}
 
 	<Card
 		title="Invoice Review"

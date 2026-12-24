@@ -14,7 +14,9 @@ use huxley_agent_crypto::{SignatureSuite, SigningKey, sha384};
 use huxley_agent_proto::policy::{
     AdHoc, ApprovalRules, Approver, Ceilings, DispatchKey, Policy, Quorum, Suites,
 };
-use huxley_agent_proto::task::{AdHocStatement, Envelope, Limits, ScriptStatement, Task};
+use huxley_agent_proto::task::{
+    AdHocStatement, BindingStatement, Envelope, Limits, ScriptStatement, SignedBinding, Task,
+};
 use uuid::Uuid;
 
 const RP: &str = "huxley.example.com";
@@ -66,7 +68,6 @@ async fn setup_full(ceiling: &str, adhoc: bool, slots: &[&str], secrets: Option<
 
 /// As [`setup_full`], the first slot limited to `allowed` vault items (when
 /// there are any) and the envelope naming `named` as the items used.
-#[allow(clippy::too_many_lines)] // builds the whole world a task lives in
 async fn setup_items(
     ceiling: &str,
     adhoc: bool,
@@ -74,6 +75,22 @@ async fn setup_items(
     secrets: Option<&str>,
     allowed: &[Uuid],
     named: &[(&str, Uuid)],
+) -> Setup {
+    setup_bound(ceiling, adhoc, slots, secrets, allowed, named, None).await
+}
+
+/// As [`setup_items`]; with `bound`, the first slot is bound per client
+/// and the task carries a binding, signed by the approver, of that slot
+/// on this device's organization to the item `bound` names.
+#[allow(clippy::too_many_lines)] // builds the whole world a task lives in
+async fn setup_bound(
+    ceiling: &str,
+    adhoc: bool,
+    slots: &[&str],
+    secrets: Option<&str>,
+    allowed: &[Uuid],
+    named: &[(&str, Uuid)],
+    bound: Option<Uuid>,
 ) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let provider = Uuid::now_v7();
@@ -120,12 +137,13 @@ async fn setup_items(
             ..AdHoc::default()
         },
     };
+    let script_id = Uuid::now_v7();
     let script = serde_json::to_vec(&ScriptStatement {
         kind: "script".into(),
         v: 1,
         provider_org_id: provider,
         org_id: provider,
-        script_id: Uuid::now_v7(),
+        script_id,
         key: "date".into(),
         name: "Date".into(),
         language: "pwsh".into(),
@@ -138,6 +156,11 @@ async fn setup_items(
             std::collections::BTreeMap::new()
         } else {
             [(slots[0].to_owned(), allowed.to_vec())].into()
+        },
+        bound_secrets: if bound.is_some() {
+            vec![slots[0].to_owned()]
+        } else {
+            Vec::new()
         },
     })
     .unwrap();
@@ -203,6 +226,31 @@ async fn setup_items(
         source: SOURCE.into(),
         parameters_schema: if adhoc { String::new() } else { SCHEMA.into() },
         secrets: sealed,
+        bindings: bound
+            .map(|item| {
+                let bytes = serde_json::to_vec(&BindingStatement {
+                    kind: "secret-binding".into(),
+                    v: 1,
+                    provider_org_id: provider,
+                    binding_id: Uuid::now_v7(),
+                    script_id,
+                    slot: slots[0].to_owned(),
+                    client_org_id: provider,
+                    item_id: item,
+                    issued_at: now - 60,
+                })
+                .unwrap();
+                SignedBinding {
+                    statement: b64(&bytes),
+                    approvals: vec![Approval {
+                        statement: b64(&bytes),
+                        assertion: passkey.assert(RP, ORIGIN, &digest(&bytes), UP_UV),
+                        ml_dsa_87: Some(pq.sign(&bytes).unwrap()),
+                    }],
+                }
+            })
+            .into_iter()
+            .collect(),
     };
     let again = Task {
         envelope: Envelope {
@@ -470,4 +518,71 @@ async fn a_secret_from_an_item_the_approval_doesnt_allow_is_rejected() {
             "{log}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_secret_from_the_item_a_binding_names_reaches_the_run() {
+    let item = Uuid::now_v7();
+    let s = setup_bound(
+        "scripts",
+        false,
+        &["api_key"],
+        Some(r#"{"api_key":"hunter2"}"#),
+        &[],
+        &[("api_key", item)],
+        Some(item),
+    )
+    .await;
+    assert!(matches!(
+        send(&s.core, &s.task).await,
+        Response::TaskAccepted { .. }
+    ));
+    let huxley_agent::ipc::ExecResponse::Run { job } = next_run(&s.core).await else {
+        panic!("no run");
+    };
+    assert_eq!(job.secrets.as_deref(), Some(r#"{"api_key":"hunter2"}"#));
+    // The log names the binding that filled the slot.
+    let log = std::fs::read_to_string(s.dir.path().join("state/audit.log")).unwrap();
+    assert!(log.contains(r#""bindings":{"api_key":"#), "{log}");
+}
+
+#[tokio::test]
+async fn a_bound_secret_without_a_binding_for_its_item_is_rejected() {
+    let item = Uuid::now_v7();
+    let s = setup_bound(
+        "scripts",
+        false,
+        &["api_key"],
+        Some(r#"{"api_key":"hunter2"}"#),
+        &[],
+        &[("api_key", Uuid::now_v7())],
+        Some(item),
+    )
+    .await;
+    let Response::TaskRejected { reason, .. } = send(&s.core, &s.task).await else {
+        panic!("accepted a bound secret from an item no binding names");
+    };
+    assert!(reason.contains("api_key"), "{reason}");
+    let log = std::fs::read_to_string(s.dir.path().join("state/audit.log")).unwrap();
+    assert!(
+        log.contains("no valid binding") && !log.contains("hunter2"),
+        "{log}"
+    );
+    // Without the binding at all.
+    let s = setup_bound(
+        "scripts",
+        false,
+        &["api_key"],
+        Some(r#"{"api_key":"hunter2"}"#),
+        &[],
+        &[("api_key", item)],
+        Some(item),
+    )
+    .await;
+    let mut unbound = s.task.clone();
+    unbound.bindings.clear();
+    assert!(matches!(
+        send(&s.core, &unbound).await,
+        Response::TaskRejected { .. }
+    ));
 }

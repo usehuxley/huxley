@@ -1,6 +1,6 @@
 <!--
-	Widgets on a page (ADR-134): the home page, client pages or the portal's
-	home page, laid out on the dashboard grid for an organization (and those
+	Widgets on a page (ADR-134): client pages or the portal's home page (the
+	staff home page shows a Home dashboard, sc-263), laid out on the dashboard grid for an organization (and those
 	below it that set none). Saving makes it live at once; there's no draft.
 -->
 <script lang="ts">
@@ -32,12 +32,10 @@
 	toastMessages(() => form);
 
 	const TITLES = {
-		home: 'Home Page Widgets',
 		company: 'Client Page Widgets',
 		portal: 'Portal Home Widgets'
 	} as const;
 	const ABOUT = {
-		home: 'Everyone whose home organization is here or below sees these on their home page, each widget with their own numbers.',
 		company:
 			'Each client’s page here and below shows these, each widget limited to that client and to what the viewer may see.',
 		portal:
@@ -88,7 +86,7 @@
 				body: JSON.stringify({
 					orgId: data.orgId,
 					spec,
-					numbersFor: data.place === 'home' ? null : data.orgId
+					numbersFor: data.orgId
 				})
 			});
 			const body = (await res.json()) as {

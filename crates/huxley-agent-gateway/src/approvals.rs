@@ -76,7 +76,7 @@ impl Who {
             Self::Portal { .. } => None,
         }
     }
-    const fn account(self) -> Option<Uuid> {
+    pub(crate) const fn account(self) -> Option<Uuid> {
         match self {
             Self::User(_) => None,
             Self::Portal { account, .. } => Some(account),
@@ -466,6 +466,21 @@ fn secret_items(slots: &serde_json::Value) -> std::collections::BTreeMap<String,
         .collect()
 }
 
+/// The slots marked `bound` (filled per client from signed bindings),
+/// sorted.
+fn bound_secrets(slots: &serde_json::Value) -> Vec<String> {
+    let mut out: Vec<String> = slots
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["bound"].as_bool() == Some(true))
+        .filter_map(|s| s["name"].as_str().map(str::to_owned))
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Builds a script version's statement. Run in system scope.
 pub async fn script_version(
     conn: &mut PgConnection,
@@ -532,6 +547,8 @@ pub async fn script_version(
             .unwrap_or_default(),
         // Where a slot is limited to some vault items, exactly those.
         secret_items: secret_items(&secrets),
+        // Slots each client's approvers fill with a signed binding.
+        bound_secrets: bound_secrets(&secrets),
     };
     let bytes = serde_json::to_vec(&statement).map_err(|e| invalid(e.to_string()))?;
     Ok(ScriptVersion {

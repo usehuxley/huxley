@@ -5,7 +5,7 @@ import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-const PLACES = ['home', 'company', 'portal'] as const;
+const PLACES = ['company', 'portal'] as const;
 type Place = (typeof PLACES)[number];
 
 /** The sources a widget may show in the client portal (ADR-134). */

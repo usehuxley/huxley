@@ -112,6 +112,67 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/agents/bindings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Scripts that bind secrets per client, and the bindings for your
+		 *     company's devices.
+		 */
+		get: operations['portal_agent_bindings'];
+		put?: never;
+		/**
+		 * Binds one of your company's vault items to a script's secret, for your
+		 *     devices. It waits for approvals (yours count).
+		 */
+		post: operations['portal_create_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/bindings/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves a binding for your company's devices. */
+		post: operations['portal_approve_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/bindings/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Revokes a binding for your company's devices: runs stop using it at
+		 *     once.
+		 */
+		post: operations['portal_revoke_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/agents/controls': {
 		parameters: {
 			query?: never;
@@ -2780,6 +2841,85 @@ export interface paths {
 		put?: never;
 		/** Revokes an approver key: yours, or anyone's with `agent:manage`. */
 		post: operations['revoke_agent_approver'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Secret bindings of a script, or for an organization's devices (live
+		 *     first).
+		 */
+		get: operations['list_agent_secret_bindings'];
+		put?: never;
+		/**
+		 * Binds a vault item to a script's bound secret for one organization's
+		 *     devices. It waits for approvals; once there are enough, it replaces
+		 *     that organization's previous binding for the secret.
+		 */
+		post: operations['create_agent_secret_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One binding, with what the browser or the CLI needs to approve it. */
+		get: operations['get_agent_secret_binding'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves a binding with the caller's approver key. */
+		post: operations['approve_agent_secret_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Revokes a binding: runs stop using it at once (its queued tasks
+		 *     expire), and the next draft policy revokes it on devices too.
+		 */
+		post: operations['revoke_agent_secret_binding'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -8655,6 +8795,73 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/home': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Your Home dashboard: the one assigned to you, your teams, your roles or
+		 *     your organization (in that order), else the built-in Home dashboard;
+		 *     each widget run with your own access.
+		 */
+		get: operations['view_home'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home-dashboards': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Home dashboard assignments: those that apply at an organization (its
+		 *     own, then those above it, nearest first), or those naming a dashboard.
+		 */
+		get: operations['list_home_dashboards'];
+		put?: never;
+		/**
+		 * Sets a Home dashboard for a person, a team, a role or everyone at an
+		 *     organization (and those below it), replacing the one set there for the
+		 *     same target. The dashboard is a shared one of that organization or
+		 *     above it (or a built-in one).
+		 */
+		post: operations['set_home_dashboard'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home-dashboards/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Removes a Home dashboard assignment: the next one that applies shows
+		 *     instead.
+		 */
+		delete: operations['remove_home_dashboard'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations': {
 		parameters: {
 			query?: never;
@@ -12372,6 +12579,28 @@ export interface paths {
 		post?: never;
 		/** Goes back to the report above (or the built-in one) for a record kind. */
 		delete: operations['clear_report_default'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/defaults/{record}/customize': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts a custom report for a record kind at an organization: a copy of
+		 *     the one its PDFs use there now (the built-in one, or one chosen here or
+		 *     above), published as version 1 and chosen for the kind's PDFs here, so
+		 *     nothing changes until the copy is edited and published again.
+		 */
+		post: operations['customize_report_default'];
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -16360,7 +16589,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * A place's layout (`home`, `company` or `portal`) for an organization:
+		 * A place's layout (`company` or `portal`) for an organization:
 		 *     its own, or the nearest above it.
 		 */
 		get: operations['get_widget_layout'];
@@ -18127,6 +18356,94 @@ export interface components {
 			/** Format: int32 */
 			version?: number | null;
 		};
+		/** @description A binding, as people see it. */
+		AgentSecretBinding: {
+			/** Format: date-time */
+			activeAt?: string | null;
+			approvals: components['schemas']['AgentSecretBindingApproval'][];
+			/**
+			 * Format: int32
+			 * @description ... of which from the client's own approvers (its co-approvals).
+			 */
+			clientRequired: number;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Set when a client's portal contact made it.
+			 */
+			createdByPortal?: string | null;
+			/** @description base64url SHA-384 digest: the passkey's challenge. */
+			digest: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			itemId: string;
+			itemName: string;
+			/**
+			 * Format: uuid
+			 * @description The item's organization.
+			 */
+			itemOrgId: string;
+			/**
+			 * Format: uuid
+			 * @description The client (or the provider) whose devices it's for.
+			 */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			providerOrgId: string;
+			/**
+			 * Format: int32
+			 * @description Approvals it needs (the policy's quorum) ...
+			 */
+			required: number;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			revokedReason?: string | null;
+			/** Format: uuid */
+			scriptId: string;
+			scriptName: string;
+			slot: string;
+			statement: Record<string, never>;
+			/** @description base64url of the exact statement bytes that are signed. */
+			statementBytes: string;
+			/**
+			 * @description `pending` (waiting for approvals), `active` (runs use it) or
+			 *     `revoked`.
+			 */
+			status: string;
+		};
+		/** @description One approval of a binding. */
+		AgentSecretBindingApproval: {
+			/** Format: uuid */
+			approverId: string;
+			approverName: string;
+			/**
+			 * Format: uuid
+			 * @description Set when the client's own approver gave it.
+			 */
+			clientOrgId?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			postQuantum: boolean;
+			/** @description The approver has been revoked: the approval no longer counts. */
+			revoked: boolean;
+		};
+		/** @description A binding and what approving it takes. */
+		AgentSecretBindingState: {
+			binding: components['schemas']['AgentSecretBinding'];
+			/**
+			 * @description The signed policy needs the script's bindings approved in the CLI
+			 *     (`huxley agent approve binding`).
+			 */
+			cliOnly: boolean;
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			rpId: string;
+		};
 		/** @description A task, as people see it. */
 		AgentTask: {
 			/** Format: date-time */
@@ -18742,6 +19059,9 @@ export interface components {
 			workflowName?: string | null;
 		};
 		ApproveAgentAdHocRequest: {
+			approval: Record<string, never>;
+		};
+		ApproveAgentSecretBinding: {
 			approval: Record<string, never>;
 		};
 		ApproveRequest: {
@@ -19675,6 +19995,11 @@ export interface components {
 			hours?: {
 				[key: string]: string[][];
 			} | null;
+			/**
+			 * @description Their sales meetings (with the sales module, sc-255). Only the time
+			 *     shows where you can't read the deal or lead.
+			 */
+			meetings: components['schemas']['SalesMeeting'][];
 			name: string;
 			/** @description Approved time off overlapping the range: `[{ startsOn, endsOn, kind }]`. */
 			timeOff: {
@@ -19777,6 +20102,11 @@ export interface components {
 			key: string;
 			name: string;
 			record: components['schemas']['RecordKind'];
+			/**
+			 * @description A made-up record of its kind (invoices and quotes): what the
+			 *     designer previews without a real one, and lists the fields of.
+			 */
+			sample?: Record<string, never> | null;
 			spec: components['schemas']['ReportSpec'];
 		};
 		/**
@@ -21618,6 +21948,10 @@ export interface components {
 			ticketId: string;
 			title: string;
 		};
+		CustomizeReportRequest: {
+			/** Format: uuid */
+			orgId: string;
+		};
 		Dashboard: {
 			audienceRoles: string[];
 			/**
@@ -21711,7 +22045,7 @@ export interface components {
 		/**
 		 * @description A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns
 		 *     wide and `h` rows high, holding exactly one of a library widget (by
-		 *     key), a one-off widget, or text.
+		 *     key), a one-off widget, text, or a panel.
 		 */
 		DashboardCell: {
 			/** Format: int32 */
@@ -21719,6 +22053,7 @@ export interface components {
 			/** @description Unique in the layout. */
 			id: string;
 			inline?: components['schemas']['WidgetSpec'] | null;
+			panel?: components['schemas']['DashboardPanel'] | null;
 			text?: components['schemas']['TextCell'] | null;
 			/**
 			 * @description The widget's title here (a one-off widget's, or a library widget's
@@ -21776,6 +22111,15 @@ export interface components {
 			orgId: string;
 			orgName: string;
 		};
+		/**
+		 * @description A live panel of the web app (sc-263): each person's own work, drawn by
+		 *     the page, not an analytics query. Home dashboards are made of them (the
+		 *     built-in `home` dashboard), and any staff dashboard can place them.
+		 *     They don't show in the client portal, and exports leave them out.
+		 * @enum {string}
+		 */
+		DashboardPanel:
+			'work-summary' | 'needs-you' | 'approvals' | 'my-runs' | 'get-started' | 'links';
 		/** @description A grid that isn't published (a draft, a submission), rendered. */
 		DashboardPreview: {
 			cells: components['schemas']['RenderedCell'][];
@@ -24141,6 +24485,74 @@ export interface components {
 			date: string;
 			name?: string;
 		};
+		/** @description A Home dashboard assignment. */
+		HomeDashboard: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			dashboardId: string;
+			dashboardName: string;
+			/** Format: uuid */
+			id: string;
+			/**
+			 * Format: uuid
+			 * @description Where it's set: for this organization and those below.
+			 */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: int32
+			 * @description Among one person's teams (or roles), lower comes first.
+			 */
+			priority: number;
+			target: components['schemas']['TargetText'];
+			/**
+			 * Format: uuid
+			 * @description The role, team or person (none for an organization default).
+			 */
+			targetId?: string | null;
+			targetName?: string | null;
+		};
+		/**
+		 * @description An assignment to set: for `target` at `org_id`, replacing the one there
+		 *     for the same target.
+		 */
+		HomeDashboardInput: {
+			/**
+			 * Format: uuid
+			 * @description A shared dashboard of the organization or one above it (or a
+			 *     built-in one).
+			 */
+			dashboardId: string;
+			/** Format: uuid */
+			orgId: string;
+			/**
+			 * Format: int32
+			 * @description 0 to 1000 (default 0): among one person's teams (or roles), lower
+			 *     comes first.
+			 */
+			priority?: number;
+			target: components['schemas']['HomeTarget'];
+			/**
+			 * Format: uuid
+			 * @description The role, team or person (leave out for the organization default).
+			 */
+			targetId?: string | null;
+		};
+		/** @description Why this dashboard is your Home dashboard. */
+		HomeFrom: {
+			/** Format: uuid */
+			assignmentId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Where the assignment is set.
+			 */
+			orgId?: string | null;
+			orgName?: string | null;
+			target?: components['schemas']['HomeTarget'] | null;
+			/** @description The role or team's name, or yours. */
+			targetName?: string | null;
+		};
 		HomeLink: {
 			/**
 			 * @description Who sees it: members of these teams (empty: everyone who can see
@@ -24177,6 +24589,24 @@ export interface components {
 			 * @description The version read, to change it only if nobody else has meanwhile.
 			 */
 			version?: number | null;
+		};
+		/**
+		 * @description Who an assignment is for.
+		 * @enum {string}
+		 */
+		HomeTarget: 'org' | 'role' | 'team' | 'user';
+		/** @description Your home page's dashboard, rendered for you. */
+		HomeView: {
+			/** @description You may change this dashboard (open it in the designer). */
+			canEdit: boolean;
+			/**
+			 * @description In reading order. Panels carry no result: the page draws them with
+			 *     your own work.
+			 */
+			cells: components['schemas']['RenderedCell'][];
+			dashboard: components['schemas']['Dashboard'];
+			from: components['schemas']['HomeFrom'];
+			range: string;
 		};
 		/** @description Where an IMAP mailbox fetches from. */
 		ImapSettings: {
@@ -26049,6 +26479,24 @@ export interface components {
 			timeoutSecs?: number | null;
 			title: string;
 		};
+		/** @description What to bind. */
+		NewAgentSecretBinding: {
+			/**
+			 * Format: uuid
+			 * @description The vault item that fills the slot there: at that organization, or
+			 *     (for the provider's approvers) at the provider.
+			 */
+			itemId: string;
+			/**
+			 * Format: uuid
+			 * @description The client (or the provider) whose devices it's for.
+			 */
+			orgId: string;
+			/** Format: uuid */
+			scriptId: string;
+			/** @description A slot the script's published version marks as bound. */
+			slot: string;
+		};
 		/** @description What to run, where. */
 		NewAgentTasks: {
 			/**
@@ -26068,10 +26516,13 @@ export interface components {
 			scriptId: string;
 			/**
 			 * @description The vault item that fills each of the version's secret slots, by
-			 *     slot name. Every slot needs one. The caller needs `vault:reveal`
-			 *     where each item is, and an item must belong to each device's own
-			 *     organization or its provider. Each device gets the values sealed to
-			 *     its own key; they're never stored or logged in clear.
+			 *     slot name. Every slot needs one, except a slot bound per client:
+			 *     each device's organization's binding fills it (an item given for a
+			 *     slot that's also limited to some items fills it where there's no
+			 *     binding). The caller needs `vault:reveal` where each item is, and
+			 *     an item must belong to each device's own organization or its
+			 *     provider. Each device gets the values sealed to its own key; they're
+			 *     never stored or logged in clear.
 			 */
 			secrets?: {
 				[key: string]: string;
@@ -27267,6 +27718,18 @@ export interface components {
 			rpId: string;
 			scripts: components['schemas']['PortalScriptApproval'][];
 		};
+		PortalAgentBindings: {
+			/** @description The bindings for your devices, live first (revoked ones too). */
+			bindings: components['schemas']['AgentSecretBinding'][];
+			/** @description Whether you may make, approve and revoke bindings. */
+			canApprove: boolean;
+			/** @description Your company's vault items you can bind (approvers only). */
+			items: components['schemas']['PortalVaultItem'][];
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			rpId: string;
+			scripts: components['schemas']['PortalBoundScript'][];
+		};
 		/** @description One of the company's devices with the agent. */
 		PortalAgentDevice: {
 			agentVersion?: string | null;
@@ -27411,6 +27874,17 @@ export interface components {
 		PortalAttestInput: {
 			/** @description Your full name. */
 			name: string;
+		};
+		/**
+		 * @description A script whose published version binds secrets per client, and may run
+		 *     on the company's devices.
+		 */
+		PortalBoundScript: {
+			name: string;
+			/** Format: uuid */
+			scriptId: string;
+			/** @description The secrets each client binds. */
+			slots: string[];
 		};
 		PortalBranding: {
 			/** @description The theme's light-mode accent colour (CSS), for reports and emails. */
@@ -27672,6 +28146,16 @@ export interface components {
 			recoveryCodesLeft: number;
 			/** @description An authenticator app is set up. */
 			totp: boolean;
+		};
+		PortalNewBinding: {
+			/**
+			 * Format: uuid
+			 * @description One of your company's vault items.
+			 */
+			itemId: string;
+			/** Format: uuid */
+			scriptId: string;
+			slot: string;
 		};
 		PortalNewPerson: {
 			email: string;
@@ -28051,6 +28535,12 @@ export interface components {
 			/** @description For typing into the app (base32). */
 			secret: string;
 		};
+		/** @description One of the company's vault items with a secret (its name only). */
+		PortalVaultItem: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
 		/** @description How a framework stands in a program. */
 		Posture: {
 			/** Format: int64 */
@@ -28132,7 +28622,8 @@ export interface components {
 			params?: Record<string, never>;
 			/**
 			 * Format: uuid
-			 * @description For a record report: a record to show (default: an empty one).
+			 * @description For a record report: a record to show (default: a made-up invoice or
+			 *     quote for a made-up client; an empty record for the other kinds).
 			 */
 			recordId?: string | null;
 			spec: Record<string, never>;
@@ -29428,6 +29919,7 @@ export interface components {
 			/** Format: int32 */
 			h: number;
 			id: string;
+			panel?: components['schemas']['DashboardPanel'] | null;
 			result?: components['schemas']['WidgetResult'] | null;
 			text?: components['schemas']['TextCell'] | null;
 			/** @description The widget's title (none for text). */
@@ -30608,6 +31100,28 @@ export interface components {
 		};
 		/** @enum {string} */
 		SalesActivityKind: 'task' | 'call' | 'meeting' | 'note' | 'email';
+		/** @description A sales meeting on someone's calendar, for the dispatch board. */
+		SalesMeeting: {
+			/** @description The opportunity's name, or the lead's company. */
+			about?: string | null;
+			/** Format: date-time */
+			endsAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			leadId?: string | null;
+			location?: string | null;
+			/** Format: uuid */
+			opportunityId?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			startsAt: string;
+			/** @description None when you can't read the deal (it still shows as busy). */
+			subject?: string | null;
+			/** Format: uuid */
+			userId: string;
+		};
 		SalesOrder: {
 			/** Format: uuid */
 			agreementId?: string | null;
@@ -31213,6 +31727,14 @@ export interface components {
 			 *     sync leave them out.
 			 */
 			allowedItems?: string[];
+			/**
+			 * @description Filled per client from a signed binding (`{script, slot, client,
+			 *     item}`), which the provider's approvers or the client's own make
+			 *     apart from versions. Part of what approving a version approves.
+			 *     With allowed items too, a client without a binding takes one of
+			 *     those.
+			 */
+			bound?: boolean;
 			/** @description What to fill it with, for the person running it. */
 			description?: string | null;
 			/**
@@ -31226,6 +31748,14 @@ export interface components {
 		 *     these parameters, this script, run as this account.
 		 */
 		ScriptStatement: {
+			/**
+			 * @description The slots each client's approvers fill with a signed binding
+			 *     ([`BindingStatement`]): on a device, the item must be one a valid
+			 *     binding for the device's own organization names (or, if the slot is
+			 *     also in `secretItems`, one of those). Sorted. Left out when no slot
+			 *     is bound, so older statements keep their bytes.
+			 */
+			boundSecrets?: string[];
 			key: string;
 			/** @description `script`. */
 			kind: string;
@@ -31273,6 +31803,11 @@ export interface components {
 		};
 		ScriptSummary: {
 			archived: boolean;
+			/**
+			 * @description The published version's slots filled per client from signed
+			 *     bindings.
+			 */
+			boundSecrets: string[];
 			/**
 			 * Format: int32
 			 * @description The published version, which runs (none: never published).
@@ -32905,6 +33440,8 @@ export interface components {
 			/** Format: int32 */
 			response?: number | null;
 		};
+		/** @description A target read from its column. */
+		TargetText: components['schemas']['HomeTarget'];
 		/**
 		 * @description Changes to a task's place in its project (send what changes; an empty
 		 *     date clears it).
@@ -34431,7 +34968,7 @@ export interface components {
 		 * @description Where a layout shows.
 		 * @enum {string}
 		 */
-		WidgetPlace: 'home' | 'company' | 'portal';
+		WidgetPlace: 'company' | 'portal';
 		/** @description A widget's answer, or why there's none. */
 		WidgetResult: {
 			answer?: components['schemas']['AnalyticsResult'] | null;
@@ -34794,6 +35331,110 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApproverView'];
+				};
+			};
+		};
+	};
+	portal_agent_bindings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalAgentBindings'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_create_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalNewBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_approve_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalApproveScript'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+		};
+	};
+	portal_revoke_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
 				};
 			};
 		};
@@ -39347,6 +39988,149 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApproverView'];
+				};
+			};
+		};
+	};
+	list_agent_secret_bindings: {
+		parameters: {
+			query?: {
+				/** @description One script's bindings (needs `agent:read` at its organization). */
+				scriptId?: string;
+				/**
+				 * @description The bindings for one organization's devices, and its clients'
+				 *     (needs `agent:read` there).
+				 */
+				orgId?: string;
+				/** @description Revoked ones too. */
+				includeRevoked?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'][];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	create_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewAgentSecretBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBindingState'];
+				};
+			};
+		};
+	};
+	approve_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApproveAgentSecretBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	revoke_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
 				};
 			};
 		};
@@ -51248,6 +52032,108 @@ export interface operations {
 			};
 		};
 	};
+	view_home: {
+		parameters: {
+			query?: {
+				/** @description A named range (default: the dashboard's). */
+				range?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeView'];
+				};
+			};
+		};
+	};
+	list_home_dashboards: {
+		parameters: {
+			query?: {
+				/**
+				 * @description The assignments that apply at this organization: its own and those
+				 *     above it (`dashboard:manage` there).
+				 */
+				orgId?: string;
+				/**
+				 * @description Or: the assignments naming this dashboard, where you manage
+				 *     dashboards.
+				 */
+				dashboardId?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeDashboard'][];
+				};
+			};
+		};
+	};
+	set_home_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['HomeDashboardInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeDashboard'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_home_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
 	list_integrations: {
 		parameters: {
 			query?: never;
@@ -58925,6 +59811,39 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	customize_report_default: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				record: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CustomizeReportRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
 			};
 		};
 	};

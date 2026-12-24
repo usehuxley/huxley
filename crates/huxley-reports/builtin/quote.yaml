@@ -3,7 +3,7 @@ kind: Report
 metadata:
   key: quote
   name: Quote
-  description: The built-in quote, with its lines by heading, options, Scope of Work and totals. Duplicate it to make your own.
+  description: The built-in quote, with its lines by heading, options, Scope of Work and totals. Customize it from Settings → Sales → Quote PDF, or duplicate it.
 spec:
   record: quote
   page: { size: a4, orientation: portrait }
@@ -24,6 +24,18 @@ spec:
       style: { size: 16 }
     - type: text
       text: "{{ record.orgName }} · revision {{ record.revision }}{% if record.validUntil %} · valid until {{ record.validUntil }}{% endif %}"
+    - type: section
+      if: provider.address or org.address or record.contactName
+      blocks:
+        - type: columns
+          columns:
+            - blocks:
+                - type: section
+                  if: provider.address
+                  blocks:
+                    - { type: text, text: "**From**\n{{ provider.name }}\n{{ provider.address | lines }}", style: { size: 9 } }
+            - blocks:
+                - { type: text, text: "**Prepared for**\n{% if record.contactName %}{{ record.contactName }}\n{% endif %}{{ org.name }}{% if org.address %}\n{{ org.address | lines }}{% endif %}", style: { size: 9 } }
     - type: section
       if: record.intro
       blocks:

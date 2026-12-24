@@ -12,6 +12,7 @@
 		type Step
 	} from './catalog.ts';
 	import type { EditorContext } from './context.ts';
+	import ActionPicker from './ActionPicker.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
@@ -32,30 +33,21 @@
 	let tone = $derived<'accent' | 'warning' | 'danger'>(
 		spec?.group === 'Control flow' ? 'warning' : spec?.group === 'Finish' ? 'danger' : 'accent'
 	);
-	// Actions to pick from, by integration; and the one this step calls.
-	let actionGroups = $derived.by(() => {
-		const groups: [string, typeof editor.actions][] = [];
-		for (const choice of editor.actions) {
-			const found = groups.find(([name]) => name === choice.integrationName);
-			if (found) found[1].push(choice);
-			else groups.push([choice.integrationName, [choice]]);
-		}
-		return groups;
-	});
+	// The action this step calls.
 	let chosen = $derived(
 		isStep(step) ? editor.actions.find((a) => a.action === step.action) : undefined
 	);
 
-	/** Picks an action; fills in its required inputs if there are none yet. */
+	/** Picks an action (or clears it); fills in its required inputs if none
+	 * are filled in yet (blank ones, as left by another action, count as none). */
 	function chooseAction(action: string) {
 		if (!isStep(step)) return;
 		set('action', action || undefined);
 		const choice = editor.actions.find((a) => a.action === action);
 		const current = step.with;
-		const empty = !isStep(current) || Object.keys(current).length === 0;
-		if (choice && empty && choice.required.length) {
-			set('with', Object.fromEntries(choice.required.map((name) => [name, ''])));
-		}
+		const blank = !isStep(current) || Object.values(current).every((v) => v === '');
+		if (!blank) return;
+		set('with', Object.fromEntries((choice?.required ?? []).map((name) => [name, ''])));
 	}
 
 	// What this step's expressions can read, for autocomplete.
@@ -337,6 +329,33 @@
 				{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
 			{:else if field.kind === 'secrets'}
 				{@render secretsField(field, value)}
+			{:else if field.kind === 'action'}
+				{#key path ? pathKey(path) : ''}
+					<ActionPicker
+						id={fieldId(field)}
+						label={field.label}
+						actions={editor.actions}
+						{value}
+						readonly={editor.readonly}
+						deprecated
+						onchange={chooseAction}
+					/>
+				{/key}
+				{#if chosen}
+					<p class="font-mono text-xs text-fg-muted">{chosen.method} {chosen.path}</p>
+					{#if chosen.inputs.length}
+						<p class="text-xs text-fg-muted">
+							Inputs: {chosen.inputs
+								.map((i) => (chosen.required.includes(i) ? `${i} (required)` : i))
+								.join(', ')}
+						</p>
+					{/if}
+				{:else if editor.actions.length === 0}
+					<p class="text-xs text-fg-muted">
+						No integrations here yet: import one under Integrations.
+					</p>
+				{/if}
+				{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
 			{:else}
 				<label for={fieldId(field)} class="text-sm font-medium text-fg">{field.label}</label>
 				{#if field.kind === 'select'}
@@ -380,42 +399,6 @@
 								e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value)
 							)}
 					/>
-				{:else if field.kind === 'action'}
-					<select
-						id={fieldId(field)}
-						class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-						value={text(value)}
-						disabled={editor.readonly}
-						onchange={(e) => chooseAction(e.currentTarget.value)}
-					>
-						<option value="">Choose an action…</option>
-						{#each actionGroups as [integration, choices] (integration)}
-							<optgroup label={integration}>
-								{#each choices as choice (choice.action)}
-									<option value={choice.action}>
-										{choice.name}{choice.deprecated ? ' (deprecated)' : ''}
-									</option>
-								{/each}
-							</optgroup>
-						{/each}
-						{#if value && !editor.actions.some((a) => a.action === value)}
-							<option value={text(value)}>{text(value)}</option>
-						{/if}
-					</select>
-					{#if chosen}
-						<p class="font-mono text-xs text-fg-muted">{chosen.method} {chosen.path}</p>
-						{#if chosen.inputs.length}
-							<p class="text-xs text-fg-muted">
-								Inputs: {chosen.inputs
-									.map((i) => (chosen.required.includes(i) ? `${i} (required)` : i))
-									.join(', ')}
-							</p>
-						{/if}
-					{:else if editor.actions.length === 0}
-						<p class="text-xs text-fg-muted">
-							No integrations here yet: import one under Integrations.
-						</p>
-					{/if}
 				{:else if field.kind === 'expression'}
 					<ExpressionInput
 						id={fieldId(field)}
@@ -455,29 +438,42 @@
 				<legend class="text-sm font-medium text-fg">{field.label}</legend>
 				{#each known.secrets as slot (slot)}
 					{@const allowed = known.secretItems?.[slot]}
+					{@const bound = known.boundSecrets?.includes(slot) ?? false}
 					{@const choices = (editor.vaultItems ?? []).filter(
 						(i) => !allowed?.length || allowed.includes(i.id)
 					)}
 					<label class="flex flex-col gap-1 text-sm">
 						<span class="font-mono text-fg">{slot}</span>
-						<select
-							class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-							value={text(current[slot])}
-							disabled={editor.readonly}
-							aria-label="Vault item for {slot}"
-							onchange={(e) => setSecret(slot, e.currentTarget.value)}
-						>
-							<option value="">Choose a vault item…</option>
-							{#each choices as item (item.id)}
-								<option value={item.id}>{item.name} · {item.orgName}</option>
-							{/each}
-							{#if current[slot] && !choices.some((i) => i.id === current[slot])}
-								{@const other = (editor.vaultItems ?? []).find((i) => i.id === current[slot])}
-								<option value={text(current[slot])}>
-									{other ? `${other.name} · ${other.orgName}` : text(current[slot])}
+						{#if bound}
+							<span class="text-xs text-fg-muted">
+								Each device gets its own client's bound item.
+								{allowed?.length
+									? 'For clients without a binding, choose one of the allowed items.'
+									: 'A device whose client has no binding fails the step.'}
+							</span>
+						{/if}
+						{#if !bound || allowed?.length || current[slot]}
+							<select
+								class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+								value={text(current[slot])}
+								disabled={editor.readonly}
+								aria-label="Vault item for {slot}"
+								onchange={(e) => setSecret(slot, e.currentTarget.value)}
+							>
+								<option value="">
+									{bound ? 'No item for clients without a binding' : 'Choose a vault item…'}
 								</option>
-							{/if}
-						</select>
+								{#each choices as item (item.id)}
+									<option value={item.id}>{item.name} · {item.orgName}</option>
+								{/each}
+								{#if current[slot] && !choices.some((i) => i.id === current[slot])}
+									{@const other = (editor.vaultItems ?? []).find((i) => i.id === current[slot])}
+									<option value={text(current[slot])}>
+										{other ? `${other.name} · ${other.orgName}` : text(current[slot])}
+									</option>
+								{/if}
+							</select>
+						{/if}
 						{#if allowed?.length}
 							<span class="text-xs text-fg-muted">
 								The script's published version allows only {allowed.length}
