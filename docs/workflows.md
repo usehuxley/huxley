@@ -396,7 +396,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Read a scope to estimate** | `core.scope.estimate_context` | Gather a scope's Scope of Work, the client's environment, project templates, past hours, and numbered roles and products, as text for AI. | Sales |
 | **Keep a drafted estimate** | `core.scope.write_estimate` | Store the tasks (WBS), products (BOM) and risk AI drafted (rows people edited are kept). | Sales |
 | **Sync calendars** | `core.calendar.sync` | Read people's busy time from Microsoft 365 or their calendar feeds. | Workforce |
-| **Put an appointment in a calendar** | `core.calendar.write` | Write an appointment to its person's calendar, or update or remove it. | Workforce |
+| **Put an appointment in a calendar** | `core.calendar.write` | Write a ticket's appointment or a sales meeting to its person's calendar, or update or remove it. | Workforce |
 | **Gather project status** | `core.project.status` | What happened on a project (or every active one) lately, for a status report. | Projects |
 | **Save a status report** | `core.project.report` | Save a status report on a project, optionally shared with the client. | Projects |
 | **Email a report** | `core.report.send` | Email a report as a PDF (or a record’s PDF, such as an invoice), or a dashboard as a PDF, Excel or CSV attachment, with this organization’s numbers. |  |
@@ -604,7 +604,7 @@ These need the [Service desk](servicedesk.md) module.
 |---|---|
 | `core.timesheet.check` | Finds whom to remind about timesheets. `check` is `unsubmitted` (the last period that ended at least `days_late` days ago, default 1, still open or rejected), `under_logged` (a `date`, default yesterday, logged under the schedule) or `missing_notes`. Output: `{ check, people: [...] }`, each with `recipient` and `lead_recipients` to pass to `core.notify`. Needs [Workforce](workforce.md). |
 | `core.calendar.sync` | Reads people's busy time from Microsoft 365 and iCalendar feeds, a day back to 60 days ahead (`user_id` for one person). Raises `calendar.conflict` for each new clash with an upcoming appointment. Output: `{ people, blocks, failed, conflicts }`. |
-| `core.calendar.write` | Puts an appointment (`appointment_id`) in its person's Microsoft 365 calendar when writing back is on: created, moved, or removed with it. Output: `{ written, action, event_id }` or `{ written: false, reason }`. |
+| `core.calendar.write` | Puts an appointment (`appointment_id`) or a sales meeting (`activity_id`; give one of them) in its person's Microsoft 365 calendar when writing back is on: created, moved, or removed with it. Output: `{ written, action, event_id }` or `{ written: false, reason }`. |
 | `core.workforce.insights` | Skill gaps: coverage of each queue's and ticket type's requirements, recent work done without them, and certifications expiring within `days` (default 60). Output: `{coverage, unqualified, expiring, summary}`. |
 | `core.kb.draft` | Drafts a knowledge article (`title`, Markdown `body`) tagged `ai-draft`, submits it for review unless `submit` is false, and links it to `ticket_id`. With `template` (a knowledge template's key), it takes the template's category, visibility and tags. Output: `{article_id, status}`. Needs [Knowledge base](knowledge.md). |
 | `core.kb.template` | Reads the knowledge template with key `template`, at the run's organization (or `org_id`) or the nearest above. Output: `{found, key, name, description, title, body, visibility, tags}`; `found` is false when there's none. |

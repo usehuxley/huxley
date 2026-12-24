@@ -173,11 +173,19 @@ Leads and opportunities have an **Activity** card.
 2. Choose the **Kind**:
    - **Task**: what to do, when it's **Due**, and who it's **For** (you by default). The person is told.
    - **Call**: what it was about, how many **Minutes**, and **How it went**.
-   - **Meeting**: when it is. Tick **It's happened** once it has.
+   - **Meeting**: when it **Starts** and **Ends** (an hour later unless you change it), who it's **For** (you by default) and **Where**. Tick **It's happened** once it has.
    - **Note**: anything worth keeping.
 3. Save it.
 
-Open tasks stay at the top until you click **Done** (**Reopen** brings one back).
+Open tasks stay at the top until you click **Done** (**Reopen** brings one back). Meetings still to come are listed under **Coming up**. Click **Change** on one to move it, give it to someone else, or **Delete Meeting**.
+
+### Meetings in calendars {#meetings-in-calendars}
+
+A meeting is time taken, the same as a ticket's appointment:
+
+- It shows on the [dispatch board](servicedesk.md#use-the-dispatch-board) on its owner's row, for the people the board shows. Click it to open the deal or lead. People who can't see the deal see only the time, marked **Meeting**.
+- With [calendar write-back](workforce.md) set up, the Calendar sync pack's **Put sales meetings in calendars** workflow writes the meeting to its owner's Microsoft 365 calendar. The event has the meeting's subject and place, what it's about, its details and a link back. It moves when you change the meeting, moves to the new owner's calendar when it's handed on, and is removed when the meeting is deleted or changed into another kind. Marking a meeting **It's happened** leaves it in the calendar.
+- Huxley's own events aren't counted as extra busy time.
 
 **Sales → Activities** lists your own tasks and meetings: **Overdue**, **Today**, **Coming Up** and **Done Lately**.
 
@@ -262,6 +270,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 **Events** for [workflows](workflows.md), for example to tell the account manager when a deal is won or start onboarding:
 
 - Leads and opportunities: `sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`, `sales.activity.created`.
+- Meetings (for calendars): `sales.meeting.booked`, `sales.meeting.moved` and `sales.meeting.cancelled`, each with `activityId`, `subject`, `userId`, `previousUserId`, `opportunityId`, `leadId`, `startsAt` and `endsAt`.
 - Quotes: `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`.
 - Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected`.
 - Orders: `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed`, `sales_order.cancelled`.

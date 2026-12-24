@@ -1173,11 +1173,20 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'core.calendar.write',
 		label: 'Put an appointment in a calendar',
-		description: "Write an appointment to its person's calendar, or update or remove it.",
+		description:
+			"Write a ticket's appointment or a sales meeting to its person's calendar, or update or remove it.",
 		group: 'Actions',
 		module: 'workforce',
 		template: { with: { appointment_id: '{{ trigger.subject_id }}' } },
-		fields: [{ path: 'with.appointment_id', label: 'Appointment', kind: 'expression' }]
+		fields: [
+			{ path: 'with.appointment_id', label: 'Appointment', kind: 'expression' },
+			{
+				path: 'with.activity_id',
+				label: 'Sales meeting (instead)',
+				kind: 'expression',
+				hint: 'A meeting on a deal or lead: leave Appointment empty'
+			}
+		]
 	},
 	{
 		type: 'core.project.status',
