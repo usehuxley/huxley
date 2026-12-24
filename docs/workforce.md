@@ -109,7 +109,7 @@ Click a name to open the person's record. Managers can change anyone's record th
 
 ## Plan capacity
 
-**Desk → Projects → Capacity** (with the **Projects** module) shows, for each person and week, the hours they're booked against the hours they can work. Capacity is their working hours, less time off and busy time in their calendar. Booked time is their appointments plus their project tasks' remaining estimates, spread over the tasks' dates. Weeks over capacity show in red.
+**Desk → Projects → Capacity** (with the **Projects** module) shows, for each person and week, the hours they're booked against the hours they can work. Capacity is their working hours, less time off and busy time in their calendar. Booked time is their appointments and sales meetings (with the **Sales** module), plus their project tasks' remaining estimates, spread over the tasks' dates. Weeks over capacity show in red.
 
 Pick a **Team** and click **Show**, or **Everyone**. The arrows move six weeks at a time. See [Projects](projects.md).
 

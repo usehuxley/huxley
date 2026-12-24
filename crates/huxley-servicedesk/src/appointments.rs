@@ -136,6 +136,26 @@ async fn check(
             format!("{person} is booked on {reference} then"),
         ));
     }
+    // A sales meeting takes their time too (sc-278). What it's about isn't
+    // said: the deal or lead may be one the booker can't read.
+    if huxley_modules::is_active(&mut *conn, "sales").await? {
+        let end = crate::capacity::MEETING_END;
+        let meeting: Option<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT 1 FROM sales_activities a \
+              WHERE a.kind = 'meeting' AND a.owner_id = $1 AND a.starts_at < $3 AND {end} > $2 LIMIT 1"
+        )))
+        .bind(input.user_id)
+        .bind(input.starts_at)
+        .bind(input.ends_at)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if meeting.is_some() {
+            return Err(DeskError::invalid(
+                "startsAt",
+                format!("{person} is in a sales meeting then"),
+            ));
+        }
+    }
     Ok(Checked {
         notes: text("notes", input.notes.as_deref(), 2000)?.unwrap_or_default(),
         person,

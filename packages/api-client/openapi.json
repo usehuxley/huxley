@@ -71823,7 +71823,14 @@
 			},
 			"PersonWeek": {
 				"type": "object",
-				"required": ["capacityHours", "appointmentHours", "projectHours", "bookedHours", "over"],
+				"required": [
+					"capacityHours",
+					"appointmentHours",
+					"meetingHours",
+					"projectHours",
+					"bookedHours",
+					"over"
+				],
 				"properties": {
 					"appointmentHours": {
 						"type": "number",
@@ -71837,6 +71844,11 @@
 						"type": "number",
 						"format": "double",
 						"description": "Hours they work that week (schedule, less approved time off)."
+					},
+					"meetingHours": {
+						"type": "number",
+						"format": "double",
+						"description": "Their sales meetings that week (with the sales module)."
 					},
 					"over": {
 						"type": "boolean",

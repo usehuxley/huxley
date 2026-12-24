@@ -1,6 +1,7 @@
 //! Capacity planning (ADR-058): each person's hours a week, from their
 //! working schedule less approved time off, against what's booked:
-//! appointments, and the remaining estimate of their open project tasks,
+//! appointments, sales meetings (with the sales module, sc-278), and the
+//! remaining estimate of their open project tasks,
 //! spread over each task's working days (start to due). Work already
 //! overdue counts in the first week; tasks without dates are unscheduled.
 
@@ -24,6 +25,8 @@ pub struct PersonWeek {
     /// Hours they work that week (schedule, less approved time off).
     pub capacity_hours: f64,
     pub appointment_hours: f64,
+    /// Their sales meetings that week (with the sales module).
+    pub meeting_hours: f64,
     /// Remaining estimates of their project tasks falling that week.
     pub project_hours: f64,
     pub booked_hours: f64,
@@ -179,8 +182,10 @@ pub async fn plan(
     .bind(to)
     .fetch_all(&mut *conn)
     .await?;
+    let meetings = meetings(conn, from, to).await?;
     let mut ids: BTreeSet<Uuid> = tasks.iter().map(|t| t.0).collect();
     ids.extend(appointments.iter().map(|a| a.0));
+    ids.extend(meetings.iter().map(|m| m.0));
     let people: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT u.id, u.display_name FROM users u \
           WHERE u.status = 'active' AND u.kind = 'human' \
@@ -233,14 +238,49 @@ pub async fn plan(
             .collect(),
         people: people
             .into_iter()
-            .map(|(user, name)| person(&cal, weeks, user, name, &tasks, &appointments))
+            .map(|(user, name)| {
+                let booked = Booked {
+                    tasks: &tasks,
+                    appointments: &appointments,
+                    meetings: &meetings,
+                };
+                person(&cal, weeks, user, name, &booked)
+            })
             .collect(),
     })
 }
 
+/// The end of a sales meeting in SQL, over `sales_activities a`: its own,
+/// else its start plus its length (30 minutes by default). The same as
+/// `huxley_sales::activities`' meeting end.
+pub(crate) const MEETING_END: &str = "CASE WHEN a.ends_at > a.starts_at THEN a.ends_at \
+        ELSE a.starts_at + make_interval(mins => coalesce(nullif(a.duration_minutes, 0), 30)) END";
+
+/// Sales meetings overlapping `[from, to)` (with the sales module): their
+/// owner, start and hours. They take the owner's time like appointments do.
+async fn meetings(
+    conn: &mut PgConnection,
+    from: Date,
+    to: Date,
+) -> DeskResult<Vec<(Uuid, OffsetDateTime, f64)>> {
+    if !huxley_modules::is_active(&mut *conn, "sales").await? {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT a.owner_id, a.starts_at, extract(epoch FROM {MEETING_END} - a.starts_at)::float8 / 3600 \
+           FROM sales_activities a \
+          WHERE a.kind = 'meeting' AND a.owner_id IS NOT NULL AND a.starts_at IS NOT NULL \
+            AND a.starts_at < $2::date AND {MEETING_END} > $1::date"
+    )))
+    .bind(from)
+    .bind(to)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Hours each person is busy (or out of office) in their synced calendar,
-/// by day (UTC), within `[from, to)`. Appointments Huxley wrote there are
-/// left out: they're counted as appointments already.
+/// by day (UTC), within `[from, to)`. Appointments and sales meetings
+/// Huxley wrote there are left out: they're counted as such already.
 async fn busy_hours(
     conn: &mut PgConnection,
     who: &[Uuid],
@@ -274,14 +314,15 @@ async fn busy_hours(
     Ok(out)
 }
 
-fn person(
-    cal: &Calendar,
-    weeks: u8,
-    user: Uuid,
-    name: String,
-    tasks: &[TaskRow],
-    appointments: &[(Uuid, OffsetDateTime, f64)],
-) -> PersonCapacity {
+/// What's booked: project tasks, appointments and meetings (each with its
+/// person, start and hours).
+struct Booked<'a> {
+    tasks: &'a [TaskRow],
+    appointments: &'a [(Uuid, OffsetDateTime, f64)],
+    meetings: &'a [(Uuid, OffsetDateTime, f64)],
+}
+
+fn person(cal: &Calendar, weeks: u8, user: Uuid, name: String, booked: &Booked) -> PersonCapacity {
     let mut out = vec![PersonWeek::default(); usize::from(weeks)];
     let mut d = cal.from;
     while d < cal.from + Duration::days(cal.days) {
@@ -290,14 +331,19 @@ fn person(
         }
         d += Duration::days(1);
     }
-    for (_, at, hours) in appointments.iter().filter(|a| a.0 == user) {
+    for (_, at, hours) in booked.appointments.iter().filter(|a| a.0 == user) {
         if let Some(w) = cal.week(at.date()) {
             out[w].appointment_hours += hours;
         }
     }
+    for (_, at, hours) in booked.meetings.iter().filter(|m| m.0 == user) {
+        if let Some(w) = cal.week(at.date()) {
+            out[w].meeting_hours += hours;
+        }
+    }
     let mut unscheduled = 0.0;
     let mut open = 0;
-    for (_, remaining, start, due) in tasks.iter().filter(|t| t.0 == user) {
+    for (_, remaining, start, due) in booked.tasks.iter().filter(|t| t.0 == user) {
         open += 1;
         if start.is_none() && due.is_none() {
             unscheduled += remaining;
@@ -316,9 +362,10 @@ fn person(
         }
     }
     for w in &mut out {
-        w.booked_hours = round(w.appointment_hours + w.project_hours);
+        w.booked_hours = round(w.appointment_hours + w.meeting_hours + w.project_hours);
         w.capacity_hours = round(w.capacity_hours);
         w.appointment_hours = round(w.appointment_hours);
+        w.meeting_hours = round(w.meeting_hours);
         w.project_hours = round(w.project_hours);
         w.over = w.booked_hours > w.capacity_hours + 0.05;
     }
