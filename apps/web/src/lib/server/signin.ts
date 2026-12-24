@@ -21,6 +21,20 @@ export const OIDC_COOKIE_OPTIONS = {
 	sameSite: 'lax'
 } as const;
 
+/**
+ * Set by "Sign In Again" (a single sign-on that re-authenticates, ADR-124):
+ * the checked path to return to, including when it fails.
+ */
+export const OIDC_REAUTH_COOKIE = 'hx_oidc_reauth';
+
+/** `path` (an app path) with `name=value` added to its query. */
+export function withParam(path: string, name: string, value: string): string {
+	const hash = path.indexOf('#');
+	const [base, fragment] = hash === -1 ? [path, ''] : [path.slice(0, hash), path.slice(hash)];
+	const joiner = base.includes('?') ? '&' : '?';
+	return `${base}${joiner}${encodeURIComponent(name)}=${encodeURIComponent(value)}${fragment}`;
+}
+
 export type MfaMethod = 'passkey' | 'recoveryCode';
 
 export function setChallenge(

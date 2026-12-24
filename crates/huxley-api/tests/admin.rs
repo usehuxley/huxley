@@ -407,15 +407,22 @@ async fn admin_user(
 /// A session as single sign-on would start it (ADR-124 exempts these from
 /// the passkey rule; the MFA policy still covers them). Returns the cookie.
 async fn sso_session(pools: &TestPools, email: &str) -> String {
+    sso_session_aged(pools, email, 0).await
+}
+
+/// [`sso_session`], begun `minutes` ago.
+async fn sso_session_aged(pools: &TestPools, email: &str, minutes: i32) -> String {
     let token = huxley_auth::token::generate(huxley_auth::token::SESSION_PREFIX);
     sqlx::query(
         "INSERT INTO sessions (id, user_id, token_hash, idle_expires_at, absolute_expires_at, \
-                               auth_method, mfa) \
+                               auth_method, mfa, created_at) \
          SELECT gen_random_uuid(), id, $2, now() + interval '1 day', now() + interval '1 day', \
-                'sso:test', false FROM users WHERE email = $1",
+                'sso:test', false, now() - make_interval(mins => $3) \
+           FROM users WHERE email = $1",
     )
     .bind(email)
     .bind(&token.hash)
+    .bind(minutes)
     .execute(&pools.owner)
     .await
     .unwrap();
@@ -673,8 +680,10 @@ async fn mfa_policy_blocks_sso_sessions_until_a_passkey_is_set_up() {
     let (status, _) = call(&app, "GET", "/api/v1/auth/sessions", Some(&member), None).await;
     assert_eq!(status, StatusCode::OK);
 
-    // Adding a passkey lifts the block.
-    huxley_testkit::register_passkey(&app, &member, &email, PASSWORD).await;
+    // Adding a passkey lifts the block. The sign-in was single sign-on a
+    // moment ago, so it needs no password.
+    assert_eq!(me["passwordSession"], false);
+    huxley_testkit::register_passkey(&app, &member, &email, "").await;
     let (status, _) = call(&app, "GET", "/api/v1/orgs", Some(&member), None).await;
     assert_eq!(status, StatusCode::OK);
     let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&member), None).await;
@@ -2592,4 +2601,45 @@ async fn custom_css_from_the_config_is_served_as_css() {
     // The portal has none configured.
     let res = get("/api/portal/v1/custom.css", None).await;
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn adding_a_passkey_without_a_password_needs_a_recent_single_sign_on() {
+    let Some(pools) = pools().await else { return };
+    ensure_root(&pools).await;
+    let app = app(&pools);
+    let options = "/api/v1/auth/passkeys/options";
+    let blank = json!({ "password": "" });
+
+    // A password session must give the password.
+    let email = user(&pools, true).await;
+    let local = login(&app, &email).await;
+    let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&local), None).await;
+    assert_eq!(me["passwordSession"], true);
+    let (status, err) = call(&app, "POST", options, Some(&local), Some(blank.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["errors"][0]["pointer"], "/password");
+
+    // So must a single sign-on from long ago, but its password still works.
+    let old = sso_session_aged(&pools, &email, 60).await;
+    let (status, err) = call(&app, "POST", options, Some(&old), Some(blank.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["type"], "https://usehuxley.io/problems/sign-in-too-old");
+    // Six minutes is already too old.
+    let six = sso_session_aged(&pools, &email, 6).await;
+    let (status, _) = call(&app, "POST", options, Some(&six), Some(blank.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let password = json!({ "password": PASSWORD });
+    let (status, _) = call(&app, "POST", options, Some(&old), Some(password)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // A fresh one needn't, and /me names its provider for "Sign In Again".
+    let fresh = sso_session_aged(&pools, &email, 2).await;
+    let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&fresh), None).await;
+    assert_eq!(me["ssoProvider"], "test");
+    let (_, me) = call(&app, "GET", "/api/v1/auth/me", Some(&local), None).await;
+    assert_eq!(me["ssoProvider"], Value::Null);
+    let (status, body) = call(&app, "POST", options, Some(&fresh), Some(blank)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["ceremony"].is_string());
 }

@@ -469,3 +469,66 @@ async fn passkeys_need_a_public_url() {
         .is_err()
     );
 }
+
+/// A session for `user` signed in `minutes` ago with `method`.
+async fn session_aged(
+    pools: &TestPools,
+    user: &huxley_auth::User,
+    method: &str,
+    minutes: i32,
+) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO sessions (id, user_id, token_hash, idle_expires_at, absolute_expires_at, \
+                               auth_method, mfa, created_at) \
+         VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '1 day', $4, false, \
+                 now() - make_interval(mins => $5))",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(id.as_bytes().to_vec())
+    .bind(method)
+    .bind(minutes)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn without_a_password_only_a_single_sign_on_under_five_minutes_old_adds_a_passkey() {
+    let Some(pools) = pools().await else { return };
+    let auth = service(&pools);
+    let me = user(&pools).await;
+    assert_eq!(
+        huxley_auth::passkey::RECENT_SIGN_IN,
+        time::Duration::minutes(5)
+    );
+    for (method, minutes, allowed) in [
+        ("sso:test", 4, true),
+        ("sso:test", 6, false),
+        ("password", 0, false),
+        ("password+passkey", 0, false),
+    ] {
+        let session = session_aged(&pools, &me, method, minutes).await;
+        let result = auth
+            .begin_passkey_registration_after_sign_in(&me, session)
+            .await;
+        assert_eq!(
+            result.is_ok(),
+            allowed,
+            "{method} {minutes} min: {result:?}"
+        );
+        if !allowed {
+            assert!(matches!(result, Err(AuthError::SignInTooOld)));
+        }
+    }
+    // Someone else's session doesn't count.
+    let other = user(&pools).await;
+    let theirs = session_aged(&pools, &other, "sso:test", 0).await;
+    assert!(matches!(
+        auth.begin_passkey_registration_after_sign_in(&me, theirs)
+            .await,
+        Err(AuthError::SignInTooOld)
+    ));
+}

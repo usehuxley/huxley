@@ -52,3 +52,27 @@ export async function postJson<T>(
 	const data = (await response.json().catch(() => ({}))) as T;
 	return { ok: response.ok, data };
 }
+
+/**
+ * "Sign In Again" (ADR-124): back through the identity provider `provider`,
+ * which must ask for the sign-in again, then to `next` (an app path). Adding
+ * a passkey without a password needs a single sign-on under 5 minutes old.
+ */
+export function signInAgainHref(provider: string, next: string): string {
+	return `/login/oidc/start/${encodeURIComponent(provider)}?reauth=1&next=${encodeURIComponent(next)}`;
+}
+
+/** Text for `?sign_in_again=` when signing in again didn't work. */
+export function signInAgainError(reason: string | null): string | null {
+	switch (reason) {
+		case null:
+		case '1':
+			return null;
+		case 'cancelled':
+			return 'Signing in again was cancelled.';
+		case 'not-reauthenticated':
+			return "Your identity provider didn't ask you to sign in again. Try again.";
+		default:
+			return "Signing in again didn't work. Try again.";
+	}
+}

@@ -201,6 +201,10 @@ pub enum AuthError {
     UserNotFound,
     #[error("current password is incorrect")]
     WrongCurrentPassword,
+    /// A password-less change needs a recent single sign-on, and this
+    /// session isn't one.
+    #[error("sign in again to make this change")]
+    SignInTooOld,
     /// Unknown, expired, used up, or the account can no longer sign in.
     #[error("the sign-in attempt has expired; start again")]
     InvalidMfaChallenge,

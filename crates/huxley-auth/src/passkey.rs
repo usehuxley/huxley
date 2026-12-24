@@ -28,6 +28,8 @@ use crate::{AuthConfig, AuthError, AuthResult, AuthService, LoginSuccess, User, 
 const CEREMONY_TTL: Duration = Duration::minutes(5);
 /// Expired ceremonies and challenges are swept this long after expiry.
 const SWEEP_AFTER: Duration = Duration::hours(1);
+/// How recent a single sign-on must be to add a passkey without a password.
+pub const RECENT_SIGN_IN: Duration = Duration::minutes(5);
 /// The relying party name shown by some authenticators.
 const RP_NAME: &str = "Huxley";
 
@@ -233,9 +235,59 @@ impl AuthService {
         user: &User,
         password: &str,
     ) -> AuthResult<Ceremony> {
-        let webauthn = self.webauthn()?;
+        self.webauthn()?;
         let mut tx = self.db.begin().await?;
         self.reauthenticate(&mut tx, ctx, user.id, password).await?;
+        self.start_registration(tx, user).await
+    }
+
+    /// Starts adding a passkey with no password, for a single sign-on
+    /// session that began less than [`RECENT_SIGN_IN`] ago: the sign-in at
+    /// the identity provider stands in for re-checking a password the user
+    /// may not have. A password session, or an older one, gets
+    /// [`AuthError::SignInTooOld`].
+    pub async fn begin_passkey_registration_after_sign_in(
+        &self,
+        user: &User,
+        session_id: Uuid,
+    ) -> AuthResult<Ceremony> {
+        self.webauthn()?;
+        let mut tx = self.db.begin().await?;
+        let recent: Option<bool> = sqlx::query_scalar(
+            "SELECT created_at > now() - make_interval(secs => $3) \
+                    AND NOT coalesce(auth_method LIKE 'password%', false) \
+               FROM sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+        )
+        .bind(session_id)
+        .bind(user.id)
+        .bind(RECENT_SIGN_IN.as_seconds_f64())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if recent != Some(true) {
+            return Err(AuthError::SignInTooOld);
+        }
+        self.start_registration(tx, user).await
+    }
+
+    /// The key of the identity provider a session signed in with, when it
+    /// was single sign-on (`auth_method` `sso:<key>`).
+    pub async fn session_sso_provider(&self, session_id: Uuid) -> AuthResult<Option<String>> {
+        let method: Option<Option<String>> =
+            sqlx::query_scalar("SELECT auth_method FROM sessions WHERE id = $1")
+                .bind(session_id)
+                .fetch_optional(&self.db)
+                .await?;
+        Ok(method
+            .flatten()
+            .and_then(|m| m.strip_prefix("sso:").map(str::to_owned)))
+    }
+
+    async fn start_registration(
+        &self,
+        mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
+        user: &User,
+    ) -> AuthResult<Ceremony> {
+        let webauthn = self.webauthn()?;
         let existing = load_passkeys(&mut tx, user.id).await?;
         let exclude = existing.iter().map(|(_, p)| p.cred_id().clone()).collect();
         let (options, state): (_, PasskeyRegistration) = webauthn

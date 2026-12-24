@@ -106,12 +106,16 @@ pub async fn list(
     Ok(Json(passkeys.into_iter().map(Into::into).collect()))
 }
 
-/// Starts adding a passkey (re-checks the password).
+/// Starts adding a passkey (re-checks the password). A single sign-on
+/// session less than 5 minutes old may send an empty password instead: the
+/// identity provider's sign-in stands in for it. An older one gets
+/// `422 sign-in-too-old`: sign in again (`reauthenticate` on
+/// `/auth/oidc/start`) and retry.
 #[utoipa::path(post, path = "/api/v1/auth/passkeys/options", tag = "auth",
     request_body = PasswordConfirmation,
     responses(
         (status = 200, body = CeremonyView),
-        (status = 422, description = "Wrong password", body = ApiError, content_type = "application/problem+json"),
+        (status = 422, description = "Wrong password, or `sign-in-too-old`: a single sign-on too old to skip it", body = ApiError, content_type = "application/problem+json"),
         (status = 503, description = "Passkeys aren't configured", body = ApiError, content_type = "application/problem+json"),
     ))]
 pub async fn begin_registration(
@@ -119,11 +123,18 @@ pub async fn begin_registration(
     user: CurrentUser,
     Json(body): Json<PasswordConfirmation>,
 ) -> ApiResult<Json<CeremonyView>> {
-    let ceremony = state
-        .auth
-        .begin_passkey_registration(&user.ctx, &user.auth.user, &body.password)
-        .await
-        .map_err(map_auth_error)?;
+    let ceremony = if body.password.is_empty() && !user.auth.session_local {
+        state
+            .auth
+            .begin_passkey_registration_after_sign_in(&user.auth.user, user.auth.session_id)
+            .await
+    } else {
+        state
+            .auth
+            .begin_passkey_registration(&user.ctx, &user.auth.user, &body.password)
+            .await
+    }
+    .map_err(map_auth_error)?;
     Ok(Json(ceremony.into()))
 }
 

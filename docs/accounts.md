@@ -178,7 +178,7 @@ Staff sign in in one of three ways: email and password followed by a passkey, a 
 
 A **passkey** is a sign-in that uses your fingerprint, face, device PIN or a security key, instead of a code. Signing in with a password always needs a passkey too. There's no way to turn this off.
 
-- **First sign-in.** Someone who signs in with a password is sent straight to their profile to add a passkey, and nothing else works until they have. On a new installation, the first owner adds theirs in the setup wizard.
+- **First sign-in.** Someone who signs in with a password gets the **Set Up Your Passkey** wizard, on a page of its own. Nothing else opens, in the app or through the API, until they've added a passkey; they can only finish the wizard or sign out. On a new installation, the first owner adds theirs in the setup wizard instead.
 - **Recovery codes.** With their first passkey, people get ten single-use recovery codes, for signing in if they lose their device.
 - **After that,** Huxley asks for the passkey after the password. A passkey also signs in on its own.
 - **A second passkey** (another device, or a security key) is a good idea. People can't remove their last passkey while they sign in with a password.
@@ -203,7 +203,7 @@ People who sign in with single sign-on use their identity provider's checks inst
    - Under **By Organization**, choose an **Organization** and click **Require** to cover everyone who can reach it.
 3. To undo one, click **Stop Requiring** (or **Stop Requiring for Everyone**).
 
-Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
+Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Within 5 minutes of signing in they add it without a password. After that, **Sign In Again** sends them back to the provider, which must ask them to sign in again and report when they did (`auth_time`, sent by Entra ID, Okta, Google and most others). Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
 
 <Screenshot alt="Settings → Single Sign-On, MFA Requirements: the 'Require multi-factor sign-in for everyone' card with its Require for Everyone button, the By role list with a Required badge on Administrator, and the By organization card with an organization picker and Require button" />
 

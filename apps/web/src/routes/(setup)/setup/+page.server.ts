@@ -37,7 +37,7 @@ export const load: PageServerLoad = async (event) => {
 	}
 	if (!me.data) error(503, 'The Huxley API is unavailable. Try again shortly.');
 	if (!me.data.setupRequired) {
-		redirect(303, me.data.mfaSetupRequired ? '/profile' : '/');
+		redirect(303, me.data.mfaSetupRequired ? '/passkey-setup' : '/');
 	}
 	// The first owner adds a passkey before anything else (ADR-124): the API
 	// refuses the other steps' calls until they have one.
