@@ -3,7 +3,7 @@
 	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Plus, Users } from '@lucide/svelte';
-	import { enhance } from '#lib/lists/enhance.ts';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button, Card, FilterMenu, Input, SearchBox, toast } from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import ExpenseDialog from '#lib/expenses/ExpenseDialog.svelte';

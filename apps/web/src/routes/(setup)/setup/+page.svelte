@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { type SubmitFunction } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { onMount } from 'svelte';
 	import { Badge, Button, Field, HuxleyMark, Input, Switch } from '@usehuxley/ui';
 	import { createPasskey, isCancelled, passkeysSupported, postJson } from '#lib/passkey.ts';

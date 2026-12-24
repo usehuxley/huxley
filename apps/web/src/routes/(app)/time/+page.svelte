@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import AiLabel from '#lib/ai/AiLabel.svelte';
 	import type { SubmitFunction } from '$app/forms';
-	import { enhance } from '#lib/lists/enhance.ts';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { ChevronLeft, ChevronRight, Play, Square, X } from '@lucide/svelte';

@@ -210,6 +210,25 @@ test.describe('invoice and quote PDF templates', () => {
 		await expect(pdf.getByRole('link', { name: 'Edit Template' })).toBeVisible();
 		await pdf.getByRole('button', { name: 'Reset to Default' }).click();
 		await expect(pdf).toContainText('Uses the built-in Invoice');
+		// The action keeps the page's address (sc-302).
+		await expect(page).toHaveURL(/[?&]tab=templates/);
+	});
+
+	test('a client gets its own ticket template from its page', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const { api, client } = await setUp(stamp, ['servicedesk']);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/clients/${client}?tab=templates`);
+		const pdf = card(page, 'Ticket PDF');
+		await expect(pdf).toContainText('Uses the built-in Ticket');
+		await expect(pdf).toContainText(`How Templated ${stamp}’s ticket PDFs look.`);
+		await pdf.getByRole('button', { name: 'Customize' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toContainText('Ticket');
+
+		await page.goto(`/clients/${client}?tab=templates`);
+		await expect(pdf.getByText('Customized')).toBeVisible();
 	});
 
 	test('a ticket template previews a sample ticket, lists its fields and picks a real one', async ({
