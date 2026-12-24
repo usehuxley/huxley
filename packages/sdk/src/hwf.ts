@@ -288,6 +288,15 @@ export type Step =
 			 */
 			if?: string | null;
 			name?: string | null;
+			/**
+			 * A prompt to get instead: its name, as the server lists it.
+			 */
+			prompt?: string | null;
+			/**
+			 * A resource to read instead: its URI (may be an expression), e.g.
+			 * `docs://guides/setup`.
+			 */
+			resource?: string | null;
 			retry?: RetryPolicy | null;
 			/**
 			 * The MCP server's integration key, e.g. `vendor-docs` (this
@@ -299,9 +308,10 @@ export type Step =
 			 */
 			timeout?: string | null;
 			/**
-			 * The tool's name, as the server lists it.
+			 * The tool's name, as the server lists it. One of `tool`, `resource`
+			 * and `prompt` (ADR-141).
 			 */
-			tool: string;
+			tool?: string | null;
 			/**
 			 * Act on AI output without a person's approval. Text the AI
 			 * read (an email, a ticket) can steer what it says, so a step
@@ -311,7 +321,8 @@ export type Step =
 			trust_ai?: boolean;
 			type: 'mcp.call';
 			/**
-			 * The tool's arguments: an object (values may be expressions).
+			 * The tool's or prompt's arguments: an object (values may be
+			 * expressions). A prompt's are sent as text.
 			 */
 			with?: unknown;
 	  }
