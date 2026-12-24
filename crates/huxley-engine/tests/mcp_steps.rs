@@ -25,12 +25,14 @@ use uuid::Uuid;
 struct Server {
     seen: Vec<Json>,
     deleted: usize,
+    /// Sessions it gave out and hasn't forgotten.
+    live: std::collections::BTreeSet<String>,
+    issued: usize,
 }
 
 type Shared = Arc<Mutex<Server>>;
 
 const TOKEN: &str = "Bearer t-123";
-const SESSION: &str = "session-1";
 
 fn rpc(id: &Json, result: &Json) -> Json {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
@@ -106,8 +108,14 @@ fn handle(server: &Shared, headers: &HeaderMap, body: &Bytes, stream: bool) -> R
     if auth != TOKEN {
         return (StatusCode::UNAUTHORIZED, "sign in").into_response();
     }
-    if method != "initialize" && session.as_deref() != Some(SESSION) {
-        return (StatusCode::BAD_REQUEST, "no session").into_response();
+    if method != "initialize" {
+        match session.as_deref() {
+            None => return (StatusCode::BAD_REQUEST, "no session").into_response(),
+            Some(id) if !server.lock().unwrap().live.contains(id) => {
+                return (StatusCode::NOT_FOUND, "no such session").into_response();
+            }
+            Some(_) => {}
+        }
     }
     if message.get("id").is_none() {
         return StatusCode::ACCEPTED.into_response();
@@ -124,9 +132,13 @@ fn handle(server: &Shared, headers: &HeaderMap, body: &Bytes, stream: bool) -> R
         AxumJson(reply).into_response()
     };
     if method == "initialize" {
+        let mut s = server.lock().unwrap();
+        s.issued += 1;
+        let id = format!("session-{}", s.issued);
+        s.live.insert(id.clone());
         response
             .headers_mut()
-            .insert("mcp-session-id", SESSION.parse().unwrap());
+            .insert("mcp-session-id", id.parse().unwrap());
     }
     response
 }
@@ -174,10 +186,14 @@ async fn harness() -> Option<Harness> {
                 let s = a.clone();
                 async move { handle(&s, &h, &body, false) }
             })
-            .delete(move || {
+            .delete(move |h: HeaderMap| {
                 let d = deleted.clone();
                 async move {
-                    d.lock().unwrap().deleted += 1;
+                    let mut d = d.lock().unwrap();
+                    d.deleted += 1;
+                    if let Some(id) = h.get("mcp-session-id").and_then(|v| v.to_str().ok()) {
+                        d.live.remove(id);
+                    }
                     StatusCode::NO_CONTENT
                 }
             }),
@@ -321,6 +337,74 @@ impl Harness {
     }
 }
 
+fn methods(seen: &[Json]) -> Vec<String> {
+    seen.iter()
+        .filter_map(|m| m["method"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn sessions_are_reused_but_never_across_organizations() {
+    let Some(h) = harness().await else { return };
+    h.add_server("tiny", "/mcp", "t-123").await;
+    let step = "    - { id: say, type: mcp.call, server: tiny, tool: echo, with: { text: hi } }\n";
+    let (_, run) = h.run(h.client, step).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(
+        methods(&h.seen()),
+        ["initialize", "notifications/initialized", "tools/call"]
+    );
+    // The next call for the same organization and connection reuses it.
+    let (_, run) = h.run(h.client, step).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    let seen = h.seen();
+    assert_eq!(methods(&seen), ["tools/call"]);
+    assert_eq!(seen[0]["session"], "session-1");
+    // The connection is shared, but another organization gets its own session.
+    let (_, run) = h.run(h.msp, step).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(
+        methods(&h.seen()),
+        ["initialize", "notifications/initialized", "tools/call"]
+    );
+    // Tool lists use the same sessions.
+    h.engine
+        .mcp_tools(h.client, "tiny", None, ToolsFetch::Always)
+        .await
+        .unwrap()
+        .unwrap();
+    let seen = h.seen();
+    assert_eq!(methods(&seen), ["tools/list", "tools/list"]);
+    assert_eq!(seen[0]["session"], "session-1");
+    assert_eq!(h.server.lock().unwrap().deleted, 0);
+}
+
+#[tokio::test]
+async fn a_forgotten_session_is_opened_again() {
+    let Some(h) = harness().await else { return };
+    h.add_server("tiny", "/mcp", "t-123").await;
+    let step = "    - { id: say, type: mcp.call, server: tiny, tool: echo, with: { text: hi } }\n  outputs:\n    text: \"{{ steps.say.output.text }}\"\n";
+    h.run(h.client, step).await;
+    h.seen();
+    // The server restarts, say: it no longer knows the session.
+    h.server.lock().unwrap().live.clear();
+    let (_, run) = h.run(h.client, step).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(run.outputs.unwrap()["text"], "you said hi");
+    let seen = h.seen();
+    assert_eq!(
+        methods(&seen),
+        [
+            "tools/call",
+            "initialize",
+            "notifications/initialized",
+            "tools/call"
+        ]
+    );
+    assert_eq!(seen[0]["session"], "session-1");
+    assert_eq!(seen[3]["session"], "session-2");
+}
+
 #[tokio::test]
 async fn a_tool_call_runs_a_whole_session() {
     let Some(h) = harness().await else { return };
@@ -351,9 +435,10 @@ async fn a_tool_call_runs_a_whole_session() {
         ["initialize", "notifications/initialized", "tools/call"]
     );
     assert_eq!(seen[0]["session"], Json::Null);
-    assert_eq!(seen[2]["session"], SESSION);
+    assert_eq!(seen[2]["session"], "session-1");
     assert_eq!(seen[2]["version"], "2025-06-18");
-    assert_eq!(h.server.lock().unwrap().deleted, 1);
+    // Kept open for the next call (ADR-141).
+    assert_eq!(h.server.lock().unwrap().deleted, 0);
 }
 
 #[tokio::test]
