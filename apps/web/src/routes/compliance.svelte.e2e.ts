@@ -175,7 +175,7 @@ test.describe('compliance programs', () => {
 		// Paper records don't apply here.
 		await page.getByRole('tab', { name: 'Requirements' }).click();
 		await page.getByRole('button', { name: 'Applicability of C-2' }).click();
-		const decide = page.getByRole('dialog', { name: 'Does C-2 apply?' });
+		const decide = page.getByRole('dialog', { name: 'Does C-2 Apply?' });
 		await decide.locator('#decide-choice').selectOption('no');
 		await decide.locator('#decide-why').fill('No paper records');
 		await decide.getByRole('button', { name: 'Save' }).click();
@@ -184,7 +184,7 @@ test.describe('compliance programs', () => {
 		// The MFA control is in place, the client's responsibility shared.
 		await page.getByRole('tab', { name: /^Controls/ }).click();
 		await page.getByRole('button', { name: `Change MFA-${stamp}` }).click();
-		const change = page.getByRole('dialog', { name: `MFA-${stamp} in this program` });
+		const change = page.getByRole('dialog', { name: `MFA-${stamp} in This Program` });
 		await change.locator('#impl-status').selectOption('implemented');
 		await change.locator('#impl-responsibility').selectOption('shared');
 		await change.getByRole('button', { name: 'Save' }).click();
@@ -541,7 +541,7 @@ test.describe('assessments', () => {
 		const findings = page.getByRole('list', { name: 'Findings' });
 		await expect(findings).toContainText('A-2 not met: Patching');
 		await findings.getByRole('button', { name: /^Change A-2/ }).click();
-		const dialog = page.getByRole('dialog', { name: 'Change the finding' });
+		const dialog = page.getByRole('dialog', { name: 'Change the Finding' });
 		await dialog.getByRole('button', { name: 'Add a Milestone' }).click();
 		await dialog.getByLabel('Milestone', { exact: true }).fill('Patch the file servers');
 		await dialog.locator('#f-status').selectOption('in_progress');

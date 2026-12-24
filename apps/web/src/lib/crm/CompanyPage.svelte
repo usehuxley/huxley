@@ -608,7 +608,7 @@
 
 <Dialog
 	bind:open={siteOpen}
-	title={editingSite ? `Edit ${editingSite.name}` : 'Add site'}
+	title={editingSite ? `Edit ${editingSite.name}` : 'Add Site'}
 	description="Opening hours and the timezone will drive SLA business hours."
 >
 	{#if siteOpen}
