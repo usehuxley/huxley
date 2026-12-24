@@ -26,15 +26,15 @@ test.describe('Databases', () => {
 		await page.getByRole('button', { name: 'Add Integration' }).click();
 		await page.getByRole('button', { name: 'Add a Database' }).click();
 		const adding = page.getByRole('dialog', { name: 'Add a Database' });
-		await adding.getByLabel('Engine').selectOption('postgres');
+		await adding.getByLabel('Engine', { exact: true }).selectOption('postgres');
 		await adding.getByLabel('Name', { exact: true }).fill(name);
 		await adding.getByLabel('Key', { exact: true }).fill(`shop-db-${suffix}`);
-		await adding.getByLabel('Host').fill('127.0.0.1');
-		await adding.getByLabel('Port').fill(url.port || '5432');
+		await adding.getByLabel('Host', { exact: true }).fill('127.0.0.1');
+		await adding.getByLabel('Port', { exact: true }).fill(url.port || '5432');
 		await adding.getByLabel('Database', { exact: true }).fill(url.pathname.slice(1));
-		await adding.getByLabel('TLS').selectOption('disable');
-		await adding.getByLabel('User Name').fill(decodeURIComponent(url.username));
-		await adding.getByLabel('Password').fill(password);
+		await adding.getByLabel('TLS', { exact: true }).selectOption('disable');
+		await adding.getByLabel('User Name', { exact: true }).fill(decodeURIComponent(url.username));
+		await adding.getByLabel('Password', { exact: true }).fill(password);
 		await adding.getByRole('button', { name: 'Add Database' }).click();
 
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);

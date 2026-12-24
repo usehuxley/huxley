@@ -25777,8 +25777,8 @@ export interface components {
 			 */
 			authKinds: string[];
 			/**
-			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137) or
-			 *     `ai` (an AI provider, ADR-140).
+			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),
+			 *     `ai` (an AI provider, ADR-140) or `database` (ADR-143).
 			 */
 			kind: string;
 		};
