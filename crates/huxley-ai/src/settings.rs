@@ -216,8 +216,8 @@ pub async fn remove(
 }
 
 /// An AI provider to set up in one go: an integration, a connection with
-/// its key (shared below), and the choices that use it. For converting
-/// ADR-031 providers and for tests.
+/// its key (shared below), and the choices that use it. For tests and
+/// seeding.
 #[derive(Debug, Clone)]
 pub struct Provision<'a> {
     pub provider: Provider,

@@ -34,6 +34,15 @@ pub(crate) async fn read(egress: &Egress, input: &Json) -> Result<Json, Json> {
     interpret(&response, &spec)
 }
 
+impl crate::Engine {
+    /// Reads a feed as the `feed.read` step does, for a feed poll trigger:
+    /// `input` is the step's (`url`, `etag`, `last_modified`, `limit`…).
+    /// `Err` holds a step error.
+    pub async fn read_feed(&self, input: &Json) -> Result<Json, Json> {
+        read(&self.egress, input).await
+    }
+}
+
 fn text(value: &Json) -> Option<&str> {
     value.as_str().map(str::trim).filter(|s| !s.is_empty())
 }

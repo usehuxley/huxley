@@ -731,6 +731,7 @@ pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> an
             }
             if let Some(relay) = &relay {
                 relay.set_device(h.device_id);
+                relay.set_routes(&h.routes);
                 if h.phase != Phase::Active {
                     relay.set_enabled(false);
                 }

@@ -7,6 +7,8 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import type { components } from '@usehuxley/api-client';
 	import { Badge, Button, Field, Input, Select } from '@usehuxley/ui';
+	import AiModelInput from '#lib/ai/AiModelInput.svelte';
+	import { aiModel } from '#lib/variables/model.ts';
 
 	type Variable = components['schemas']['ResolvedVariable'];
 
@@ -32,7 +34,8 @@
 		{ value: 'secret', label: 'Secret' },
 		{ value: 'number', label: 'Number' },
 		{ value: 'bool', label: 'True/false' },
-		{ value: 'json', label: 'JSON' }
+		{ value: 'json', label: 'JSON' },
+		{ value: 'ai_model', label: 'AI Model' }
 	];
 
 	// The form: a new variable, or one being edited.
@@ -40,6 +43,8 @@
 	let key = $state('');
 	let kind: string = $state('string');
 	let value = $state('');
+	// An AI Model variable's stored choice, for the picker to start from.
+	let choice: unknown = $state(undefined);
 	let description = $state('');
 	let locked = $state(false);
 
@@ -61,10 +66,14 @@
 	function text(v: Variable): string {
 		if (v.type === 'secret') return '';
 		if (v.type === 'json') return JSON.stringify(v.value, null, 2);
+		if (v.type === 'ai_model') return JSON.stringify(v.value);
 		return typeof v.value === 'string' ? v.value : JSON.stringify(v.value);
 	}
 	function shown(v: Variable): string {
-		return v.type === 'secret' ? '••••••••' : v.type === 'json' ? JSON.stringify(v.value) : text(v);
+		if (v.type === 'secret') return '••••••••';
+		if (v.type === 'json') return JSON.stringify(v.value);
+		if (v.type === 'ai_model') return aiModel(v.value);
+		return text(v);
 	}
 	function usage(v: Variable): string {
 		return v.type === 'secret' ? `{{ secrets.${v.key} }}` : `{{ vars.${v.key} }}`;
@@ -75,6 +84,7 @@
 		key = v.key;
 		kind = v.type;
 		value = text(v);
+		choice = v.type === 'ai_model' ? v.value : undefined;
 		description = v.description ?? '';
 		locked = v.setHere && v.lockedHere;
 		const field = document.getElementById('variable-value');
@@ -86,6 +96,7 @@
 		key = '';
 		kind = 'string';
 		value = '';
+		choice = undefined;
 		description = '';
 		locked = false;
 	}
@@ -194,6 +205,10 @@
 								required
 								class="w-full rounded-control border border-border bg-bg px-2.5 py-1.5 font-mono text-sm text-fg"
 								bind:value></textarea>
+						{:else if kind === 'ai_model'}
+							{#key editing}
+								<AiModelInput {orgId} name="value" value={choice} id="variable-value" />
+							{/key}
 						{:else}
 							<Input
 								id="variable-value"

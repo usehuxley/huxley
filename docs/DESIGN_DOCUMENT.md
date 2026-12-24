@@ -1500,7 +1500,7 @@ projects:   projects, project_templates, project_phases, project_milestones,
             project_change_requests, resource_allocations, project_status_reports
 
 cx/ai:      sentiment_scores, csat_surveys, csat_responses, nps_campaigns,
-            nps_responses, health_scores, ai_providers, ai_calls, embeddings(pgvector),
+            nps_responses, health_scores, ai_settings, ai_budgets, ai_calls, embeddings(pgvector),
             assistant_conversations
 
 sales:      leads, opportunities, pipeline_stages, activities, communications,

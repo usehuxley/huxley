@@ -5,7 +5,9 @@
 //!   uid checked on every connection.
 //! - **Windows:** a named pipe whose access list admits only SYSTEM (the
 //!   core) and the network service's own SID, and refuses network logons,
-//!   so nothing else on the machine (or off it) can open it.
+//!   so nothing else on the machine (or off it) can open it. The relay
+//!   process also checks that the relay pipe's server is the network
+//!   service's process, against pipe squatting (sc-288).
 
 use std::path::Path;
 
@@ -228,9 +230,30 @@ mod imp {
         Ok(Listener { inner })
     }
 
-    /// The access list of the pipe decides who's at the other end.
-    pub fn peer_is(_stream: &Stream, _uid: Option<u32>) -> bool {
-        true
+    /// For the relay process, whether the relay pipe's server is the
+    /// network service (sc-288). The pipe's access list keeps other
+    /// accounts from opening the network process's pipe, but not from
+    /// creating one by the same name first (pipe squatting). So the server's
+    /// process ID, from the pipe, must be the one the service manager has
+    /// for `HuxleyAgentNet`, or this process's own (tests, development).
+    /// `_uid` has no meaning on Windows.
+    pub fn peer_is(stream: &Stream, _uid: Option<u32>) -> bool {
+        let Ok(server) = stream.server_process_id() else {
+            return false;
+        };
+        server == std::process::id() || service_pid(super::NET_SERVICE) == Some(server)
+    }
+
+    /// The process ID of the running service `name`, if it runs.
+    fn service_pid(name: &str) -> Option<u32> {
+        use windows_service::service::ServiceAccess;
+        use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
+        let manager =
+            ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).ok()?;
+        let service = manager
+            .open_service(name, ServiceAccess::QUERY_STATUS)
+            .ok()?;
+        service.query_status().ok()?.process_id
     }
 
     impl Listener {
@@ -290,5 +313,27 @@ mod tests {
         let _listener = bind_exec(&path).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    /// The relay process's check of the relay pipe's server (sc-288): the
+    /// pipe tells the server's process ID. Here the server is this process.
+    /// (A pipe from another process that isn't the network service, as a
+    /// squatter's would be, fails the check; that needs two processes.)
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_relay_pipe_server_is_checked() {
+        use interprocess::os::windows::named_pipe::{PipeListenerOptions, pipe_mode};
+        let path = std::path::PathBuf::from(format!(
+            r"\\.\pipe\huxley-agent-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let listener = PipeListenerOptions::new()
+            .path(path.as_path())
+            .create_tokio_duplex::<pipe_mode::Bytes>()
+            .unwrap();
+        let accept = tokio::spawn(async move { listener.accept().await.map(drop) });
+        let stream = connect(&path).await.unwrap();
+        assert!(peer_is(&stream, None));
+        accept.await.unwrap().unwrap();
     }
 }

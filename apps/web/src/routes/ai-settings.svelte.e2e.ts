@@ -332,4 +332,51 @@ test.describe('AI settings and the assistant', () => {
 			await api.dispose();
 		}
 	});
+
+	test("an AI Model variable is set on an organization's settings page", async ({ browser }) => {
+		const api = await signedInApi();
+		const orgId = await rootOrg(api);
+		const name = unique('Variable AI');
+		const key = `ai_e2e_${randomBytes(3).toString('hex')}`;
+		try {
+			await useAi(api, {
+				orgId,
+				provider: 'anthropic',
+				name,
+				url: 'https://ai.example.invalid',
+				apiKey: 'sk-ant-e2e',
+				uses: []
+			});
+			const page = await signIn(browser);
+			await page.goto(`/settings/organizations/${orgId}`);
+			const box = page
+				.locator('section')
+				.filter({ has: page.getByRole('heading', { name: 'Workflow Variables' }) });
+			await box.getByLabel('Variable', { exact: true }).fill(key);
+			await box.getByLabel('Type').selectOption({ label: 'AI Model' });
+			await choose(box, name);
+			await box.getByLabel('Model', { exact: true }).fill('claude-haiku-5-5');
+			await box.getByRole('button', { name: 'Set' }).click();
+			await expect(page.getByText(`Saved ${key}.`)).toBeVisible();
+			const list = box.getByRole('list', { name: 'Variables' });
+			await expect(list.getByRole('listitem').filter({ hasText: key })).toContainText(
+				'claude-haiku-5-5'
+			);
+			const saved = (await (await api.get(`/api/v1/orgs/${orgId}/variables`)).json()) as {
+				key: string;
+				type: string;
+				value: unknown;
+			}[];
+			const v = saved.find((x) => x.key === key);
+			expect(v?.type).toBe('ai_model');
+			expect(v?.value).toMatchObject({ model: 'claude-haiku-5-5' });
+
+			// Editing it starts from the saved choice.
+			await box.getByRole('button', { name: `Edit ${key}` }).click();
+			await expect(box.getByLabel('Model', { exact: true })).toHaveValue('claude-haiku-5-5');
+		} finally {
+			await api.delete(`/api/v1/orgs/${orgId}/variables/${key}`);
+			await api.dispose();
+		}
+	});
 });
