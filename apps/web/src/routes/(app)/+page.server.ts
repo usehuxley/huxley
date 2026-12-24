@@ -1,59 +1,22 @@
 import { api } from '#lib/server/api.ts';
-import { homeOrg } from '#lib/dashboards/server.ts';
+import { cellsFor } from '#lib/home/panels.ts';
+import { loadPanels } from '#lib/home/panels.server.ts';
 import type { PageServerLoad } from './$types';
 
-/** Your day: what needs you, what waits on you, and what you started. */
+/**
+ * Your day (sc-263): the greeting, and below it your Home dashboard, the one
+ * assigned to you, your teams, your roles or your organization (else the
+ * built-in Home dashboard), with your own numbers and your own work.
+ */
 export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
-	const can = (p: string) => user.grantedPermissions.includes(p);
-	const desk = user.activeModules.includes('servicedesk') && can('ticket:read');
-	const client = api(event);
-	// The home page's widgets (ADR-134): the layout set at your top
-	// organization or above, each widget with your own numbers.
-	const home = can('dashboard:read') ? await homeOrg(event) : null;
-	const [work, approvals, runs, widgets] = await Promise.all([
-		desk
-			? client
-					.GET('/api/v1/my-work')
-					.then((r) => r.data ?? null)
-					.catch(() => null)
-			: null,
-		client
-			.GET('/api/v1/approvals')
-			.then((r) => (r.data ?? []).filter((a) => a.status === 'pending'))
-			.catch(() => []),
-		can('workflow:read')
-			? client
-					.GET('/api/v1/runs', { params: { query: { limit: 30 } } })
-					.then((r) => (r.data ?? []).filter((run) => run.actorId === user.id).slice(0, 5))
-					.catch(() => [])
-			: [],
-		home
-			? client
-					.GET('/api/v1/widget-layouts/{place}/view', {
-						params: { path: { place: 'home' }, query: { orgId: home } }
-					})
-					.then((r) => r.data?.cells ?? [])
-					.catch(() => [])
-			: []
-	]);
-	// The workflows' names, for the runs.
-	const names = new Map<string, string>();
-	if (runs.length > 0) {
-		const workflows = await client
-			.GET('/api/v1/workflows')
-			.then((r) => r.data ?? [])
-			.catch(() => []);
-		for (const w of workflows) names.set(w.id, w.name);
-	}
+	const { data: home } = await api(event)
+		.GET('/api/v1/home')
+		.catch(() => ({ data: undefined }));
+	const cells = home ? cellsFor(home.cells, user) : [];
+	const panels = await loadPanels(event, user, cells);
 	return {
-		work,
-		widgets,
-		homeOrg: home,
-		approvals,
-		runs: runs.map((run) => ({
-			...run,
-			workflowName: (run.workflowId && names.get(run.workflowId)) || 'Test run'
-		}))
+		home: home ? { ...home, cells } : null,
+		panels
 	};
 };

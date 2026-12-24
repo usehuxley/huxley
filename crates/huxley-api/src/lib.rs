@@ -67,6 +67,7 @@ mod grc_risk_routes;
 mod grc_routes;
 mod grc_vendor_routes;
 pub mod health;
+mod home_routes;
 mod hook_routes;
 pub mod idempotency;
 mod integration_event_routes;

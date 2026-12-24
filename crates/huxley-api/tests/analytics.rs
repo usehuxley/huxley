@@ -224,7 +224,7 @@ async fn dashboards_are_prebuilt_shared_or_personal() {
     // Stored at the root (ADR-134), by name; for a reader at a client too.
     assert_eq!(
         builtin.join(","),
-        "clients,csat,nps,service-desk,sla,utilization,time"
+        "clients,csat,home,nps,service-desk,sla,utilization,time"
     );
     let (status, sd) = call(
         &app,
