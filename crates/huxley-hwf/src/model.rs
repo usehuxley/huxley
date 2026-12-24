@@ -377,8 +377,18 @@ pub struct PollTrigger {
     /// Keep the trigger but start no runs from it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
-    /// The list action: `<integration key>/<action key>`.
-    pub action: String,
+    /// The list action: `<integration key>/<action key>`. Set this or
+    /// `feed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// A feed to read instead of an action: its address, e.g.
+    /// `https://example.com/feed.xml` (RSS, Atom or JSON Feed, read as
+    /// `feed.read` reads it). Each new item starts a run with the item in
+    /// `trigger.item` (and the feed's details in `trigger.feed`); the feed's
+    /// `etag` and `last_modified` are kept between checks, so an unchanged
+    /// feed isn't downloaded again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed: Option<String>,
     /// A connection key; default: the nearest one, as for action steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
