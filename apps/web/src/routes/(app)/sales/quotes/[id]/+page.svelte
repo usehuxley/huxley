@@ -15,6 +15,7 @@
 		X
 	} from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast, tray } from '@usehuxley/ui';
+	import ProductPicker from '#lib/catalog/ProductPicker.svelte';
 	import QuoteComments from '#lib/sales/QuoteComments.svelte';
 	import QuoteReview from '#lib/sales/QuoteReview.svelte';
 	import {
@@ -160,9 +161,7 @@
 		});
 		change();
 	}
-	function addProduct(id: string) {
-		const p = data.products.find((x) => x.id === id);
-		if (!p) return;
+	function addProduct(p: (typeof data.products)[number]) {
 		rows.push({
 			key: ++seq,
 			id: null,
@@ -582,23 +581,12 @@
 				</table>
 				{#if editable}
 					<div class="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
-						<label for="add-product" class="sr-only">Add from the catalog</label>
-						<select
+						<ProductPicker
 							id="add-product"
-							class="h-8 max-w-xs rounded-control border border-border-strong bg-surface px-2 text-sm text-fg"
-							value=""
-							onchange={(e) => {
-								addProduct(e.currentTarget.value);
-								e.currentTarget.value = '';
-							}}
-						>
-							<option value="">Add from the catalog…</option>
-							{#each data.products as p (p.id)}
-								<option value={p.id}>
-									{p.name} · {p.sku}{p.price ? ` · ${money(p.price, q.currency)}` : ''}
-								</option>
-							{/each}
-						</select>
+							products={data.products}
+							currency={q.currency}
+							onpick={addProduct}
+						/>
 						<Button size="sm" onclick={() => add('item')}><Plus size={14} /> Line</Button>
 						<Button size="sm" variant="ghost" onclick={() => add('heading')}>
 							<Heading size={14} /> Section

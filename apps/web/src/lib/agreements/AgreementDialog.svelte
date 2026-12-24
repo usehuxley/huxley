@@ -5,6 +5,8 @@
 	import { Plus, Trash2 } from '@lucide/svelte';
 	import { Button, Dialog, Field, Input, Select, toast, CurrencySelect } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
+	import ProductPicker from '#lib/catalog/ProductPicker.svelte';
+	import { money } from '#lib/sales/labels.ts';
 	import { AGREEMENT_STATUSES as STATUS, KINDS, type AgreementKind } from './coverage.ts';
 
 	type Agreement = components['schemas']['Agreement'];
@@ -35,6 +37,38 @@
 		{ value: 'quarterly', label: 'Quarterly' },
 		{ value: 'annual', label: 'Annual' }
 	];
+	// The catalog's recurring products can be added as lines (a one-time
+	// product goes on a quote or an invoice, not a recurring fee).
+	let productById = $derived(new Map(products.map((p) => [p.id, p])));
+	let recurring = $derived(products.filter((p) => p.billing !== 'one_time'));
+	const billingOf = (p: Product): LineBilling => (p.billing === 'one_time' ? 'monthly' : p.billing);
+	/** A line for `p`, at its price (the line follows the catalog's) and billing. */
+	function addProduct(p: Product) {
+		lines = [
+			...lines,
+			{ productId: p.id, description: p.name, quantity: '1', unitPrice: '', billing: billingOf(p) }
+		];
+	}
+	/** A line's product changed: its name and billing, unless already set. */
+	function chooseProduct(i: number, id: string) {
+		const p = productById.get(id);
+		const l = lines[i];
+		if (!p || !l) return;
+		if (!l.description.trim()) l.description = p.name;
+		l.billing = billingOf(p);
+	}
+	/** The line's cost and margin, for those who see costs. */
+	function costOf(l: (typeof lines)[number]): string | null {
+		const p = l.productId ? productById.get(l.productId) : undefined;
+		if (!p?.cost) return null;
+		const price = Number(l.unitPrice.trim() || p.price || NaN);
+		const cost = Number(p.cost);
+		const margin =
+			Number.isFinite(price) && price > 0
+				? ` · ${Math.round(((price - cost) / price) * 100)}% margin`
+				: '';
+		return `Cost ${money(p.cost, p.currency)} each${margin}`;
+	}
 	const covers = (k: AgreementKind) => k === 'managed' || k === 'block_hours';
 	let orgId = $state('');
 	// The agreement being added or changed.
@@ -322,6 +356,8 @@
 							<Select
 								id="line-product-{i}"
 								bind:value={l.productId}
+								onchange={(e: Event) =>
+									chooseProduct(i, (e.currentTarget as HTMLSelectElement).value)}
 								options={[
 									{ value: '', label: 'None (describe it)' },
 									...products.map((p) => ({ value: p.id, label: `${p.name} (${p.sku})` }))
@@ -338,15 +374,21 @@
 					<Field
 						label="Unit price"
 						for="line-price-{i}"
-						hint="Empty: the product's price"
+						hint={l.productId ? "Empty: the product's price" : undefined}
 						error={errors[`lines/${i}/unitPrice`]}
 					>
-						<Input id="line-price-{i}" bind:value={l.unitPrice} inputmode="decimal" />
+						<Input
+							id="line-price-{i}"
+							bind:value={l.unitPrice}
+							inputmode="decimal"
+							placeholder={productById.get(l.productId)?.price ?? '0.00'}
+						/>
 					</Field>
 					<Field label="Billed" for="line-billing-{i}">
 						<Select id="line-billing-{i}" bind:value={l.billing} options={BILLING} />
 					</Field>
-					<div class="flex items-end">
+					<div class="flex items-end justify-between gap-2">
+						<span class="pb-2 text-[12.5px] text-fg-subtle">{costOf(l) ?? ''}</span>
 						<Button
 							size="sm"
 							variant="ghost"
@@ -357,7 +399,10 @@
 					</div>
 				</div>
 			{/each}
-			<div>
+			<div class="flex flex-wrap items-center gap-2">
+				{#if recurring.length > 0}
+					<ProductPicker id="ag-add-product" products={recurring} {currency} onpick={addProduct} />
+				{/if}
 				<Button
 					size="sm"
 					variant="secondary"

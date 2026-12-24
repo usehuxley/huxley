@@ -129,4 +129,49 @@ test.describe('clients and contacts', () => {
 		await page.getByLabel('Search contacts').press('Enter');
 		await expect(page.getByRole('table', { name: 'Contacts' })).toContainText('ada@acme.example');
 	});
+
+	test('the list can be shown as cards, and stays that way for you', async ({ page }) => {
+		await signIn(page);
+		const name = `Cardinal ${Date.now().toString(36)}`;
+		await newClient(name);
+		await page.goto(`/clients?q=${encodeURIComponent(name)}`);
+		const views = page.getByRole('group', { name: 'View' });
+		await expect(views.getByRole('button', { name: 'List' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
+		const saved = page.waitForResponse(
+			(r) => r.url().includes('/profile/ui-preferences/clients.view') && r.status() === 204
+		);
+		await views.getByRole('button', { name: 'Cards' }).click();
+		await saved;
+		await expect(page.getByRole('table', { name: 'Clients' })).toHaveCount(0);
+		const card = page.getByRole('list', { name: 'Clients' }).getByRole('listitem');
+		await expect(card).toHaveCount(1);
+		await expect(card).toContainText('0 contacts');
+		await expect(card).toContainText('0 sites');
+
+		// Kept on the server: the cards come back after a reload, and search
+		// still narrows them.
+		await page.goto('/clients');
+		await expect(views.getByRole('button', { name: 'Cards' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await page.getByLabel('Search clients').fill(name);
+		await page.getByLabel('Search clients').press('Enter');
+		await expect(card).toHaveCount(1);
+		await card.getByRole('link', { name }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+
+		// Back to the list, as the other tests expect it.
+		await page.goto('/clients');
+		const back = page.waitForResponse(
+			(r) => r.url().includes('/profile/ui-preferences/clients.view') && r.status() === 204
+		);
+		await views.getByRole('button', { name: 'List' }).click();
+		await back;
+		await expect(page.getByRole('table', { name: 'Clients' })).toBeVisible();
+	});
 });
