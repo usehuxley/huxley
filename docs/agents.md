@@ -388,7 +388,7 @@ The details are in the [threat model](agent-threat-model.md#agent-relay) and ADR
 In the client portal, under **Huxley Agent**, a client's administrators (`portal.agent:read`) see:
 
 - their devices, with each one's ceiling, version and last check-in;
-- their own **relays**: each one's status (**Online**, **Offline**, **Not Approved** or **Switched Off**), the address it listens on, how many devices connect through it and when it was last seen, and the relay list you push to their devices, if any. They can't change either;
+- their own **relays**: each one's status (**Online**, **Offline**, **Not Listening**, **Not Approved** or **Switched Off**), the address it listens on, how many devices connect through it and when it was last seen, and the relay list you push to their devices, if any. They can't change either;
 - certificate fingerprints to check the connection themselves, and your **signing root**: whether it's kept offline or in a key service, and its fingerprint;
 - every run on their devices: script and version (or ad-hoc), who approved it, status, exit code and the first lines of output, with **Export for Audits (CSV)**.
 

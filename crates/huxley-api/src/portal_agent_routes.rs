@@ -110,6 +110,8 @@ pub struct PortalAgentRelay {
     pub device_status: DeviceStatus,
     /// Switched off by your provider when false.
     pub enabled: bool,
+    /// False when the relay device can't open its port (sc-251).
+    pub listening: bool,
     pub listen: String,
     /// Devices whose last check-in, in the last 10 minutes, came through it.
     pub agents: i64,
@@ -180,6 +182,7 @@ pub async fn agents(
             hostname: r.hostname,
             device_status: r.device_status,
             enabled: r.enabled,
+            listening: r.listening,
             listen: r.listen,
             agents: r.agents,
             last_seen_at: r.last_seen_at,

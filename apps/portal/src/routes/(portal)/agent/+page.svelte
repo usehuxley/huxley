@@ -25,6 +25,7 @@
 		if (r.deviceStatus !== 'active') return { label: 'Not Approved', tone: 'warning' };
 		if (Date.now() - new Date(r.lastSeenAt).getTime() > RELAY_FRESH_MS)
 			return { label: 'Offline', tone: 'danger' };
+		if (!r.listening) return { label: 'Not Listening', tone: 'danger' };
 		return { label: 'Online', tone: 'success' };
 	}
 	let ceiling = $state('');

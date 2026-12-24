@@ -479,6 +479,7 @@ async fn client_admins_see_their_company_s_agent_devices_in_the_portal() {
     assert_eq!(relays[0]["deviceId"], acme_device.to_string());
     assert_eq!(relays[0]["hostname"], "ACME-01");
     assert_eq!(relays[0]["agents"], 0);
+    assert_eq!(relays[0]["listening"], true);
     assert!(relays[0]["lastSeenAt"].is_string());
     assert!(relays[0].get("refusedConnections").is_none());
     assert_eq!(agents["relayList"], json!(["10.1.0.5:8445"]));
