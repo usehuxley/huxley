@@ -66,6 +66,37 @@ When an auth scheme has a registration URL, a connection's **Client ID** and **C
 
 Token requests no longer send an empty `client_secret`: public clients send none.
 
+### Deleting registered clients (RFC 7592)
+
+Added in sc-301. The registration answer's `registration_client_uri` is kept (migration 400; its `registration_access_token` was already sealed). Huxley asks the provider to delete a client (`DELETE` that URI with `Authorization: Bearer <registration access token>`) when:
+
+- **The connection registers again** (new registration URL or redirect URI, an expiring secret, or a switch to the client ID metadata document): after the new client is stored, the old one is deleted.
+- **The connection is deleted:** the registration is read before the row goes (it cascades), and the delete is sent after the transaction commits.
+
+It's best effort: the URI must pass the same `https`-or-loopback check and egress policy as the other OAuth URLs, the request has the 15 second timeout, and `204`, `401` or `404` (already gone) count as done. Anything else is logged as a warning and changes nothing; the connection is deleted, or the new client used, either way. Providers that don't give a `registration_client_uri` (RFC 7592 is optional) keep their clients, as before.
+
+### Client ID metadata documents (MCP 2025-11-25)
+
+Also sc-301. An authorization server that says `client_id_metadata_document_supported: true` takes a URL as the client ID, and fetches the client's metadata from it instead of having clients register.
+
+- **The document:** `GET /api/v1/connections/oauth-client` under `auth.public_url` (the address `/api/*` is routed to the API at, as for the redirect URI's origin). It's public, since the provider fetches it without credentials, and cacheable for five minutes. It describes a public client: `client_id` (its own URL), `client_name: Huxley`, `redirect_uris` (the one callback), `grant_types` (`authorization_code`, `refresh_token`), `response_types: [code]`, `token_endpoint_auth_method: none` (PKCE only, no secret). It answers 404 until `auth.public_url` is `https`: the spec requires an https client ID, and a provider couldn't fetch a local address anyway.
+- **Discovery** reads the flag; it's kept on the flow as `x-huxley-client-id-metadata-document: true` (an Add MCP Server checkbox, filled in by **Find Sign-In Settings**).
+- **Choosing a client** at **Sign In**: a client ID typed on the connection still wins. Otherwise the metadata document when the scheme accepts one and Huxley's address is https (the spec's order: it's preferred over registration), else dynamic registration, else the connection needs a client ID. A scheme that only takes the document fails Sign In with a message saying `auth.public_url` must be https.
+- **Storage:** a `connection_client_registrations` row with `kind = metadata_document`, the document's URL as both `registration_url` and `client_id`, no secrets. Sign-in and token refresh find the client ID the same way as for a registered client (`Registration::fits`). A change of public URL or redirect URI writes a new row on the next sign-in.
+- **Trade-off:** unlike dynamic registration, every connection (in every organization) of one Huxley install has the same client ID at a provider using documents. That's inherent to the mechanism: the client is "this Huxley", identified by its address. Tokens are still per connection, sign-ins still carry a per-attempt `state` and PKCE verifier, and the redirect URI is still Huxley's own callback, so one organization's sign-in can't complete another's. Revoking the client at the provider affects every connection of the install to it.
+
+### `resources/subscribe` (not built)
+
+MCP servers that list `resources.subscribe` let a client subscribe to a resource URI and then send `notifications/resources/updated` when it changes. Those notifications arrive only on a long-lived stream: an open `GET` to the MCP endpoint (Streamable HTTP's server-to-client SSE stream) on the session that subscribed. Huxley's engine has no such long-lived connections: steps and polls make bounded requests, sessions are pooled per worker in memory, idle ones are closed after five minutes, and a restart forgets them.
+
+A trigger built on it would need, roughly:
+
+1. **A subscriber process** (on the scheduler leader, like polls), holding one session and one SSE stream per (connection, organization, resource) a published workflow subscribes to, re-subscribing after reconnects, restarts and leader changes, and with credentials refreshed in the stream's lifetime.
+2. **Durable state:** which subscriptions exist (rows like `poll_items`, keyed by trigger), and the session id, so a reconnect can resume with `Last-Event-ID`.
+3. **The trigger:** `type: mcp_resource` (server, connection, resource URI) starting a run with the URI on each `notifications/resources/updated`, then the workflow reads the resource with `mcp.call`. Notifications carry no content and may be coalesced or missed while disconnected, so the subscriber would also read the resource after each reconnect and compare a hash, as polls do.
+
+That's a new kind of always-on process for one optional MCP feature few servers implement, so it's left out. The practical alternative today is a **Schedule** trigger with an `mcp.call` that reads the resource and compares it with what a dataset kept from the last run. If it's wanted, a cheaper first step is a poll-style trigger that reads the resource at an interval and fires when its hash changes, reusing the poll machinery without long-lived connections.
+
 ### Reusing sessions
 
 `mcp.call` steps and tool lists reuse open sessions instead of opening one per call:
@@ -110,7 +141,8 @@ When a tool lists an `outputSchema`, expressions in later steps are offered `ste
 ## Consequences
 
 - Adding an MCP server that publishes its metadata and allows registration needs only its URL: no app to register with the vendor, no client ID to copy.
-- Registered clients pile up at the vendor when connections are deleted; Huxley doesn't delete them (RFC 7592 is optional and rarely offered). The registration access token is kept so that could be added.
+- Registered clients are deleted at the vendor when a connection is deleted or registers again, where the vendor offers RFC 7592 (sc-301); elsewhere they still pile up.
 - A tool call on a reused session is one round trip instead of four.
 - Workers hold a little memory per idle session, bounded by the pool's limits.
-- Not done: signing in to a server whose authorization server needs a client ID metadata document (the MCP 2025-11-25 alternative to registration), and `resources/subscribe`.
+- Servers that take client ID metadata documents need neither a client ID nor registration, when Huxley's address is https (sc-301).
+- Not done: `resources/subscribe` (see above).

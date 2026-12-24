@@ -58,7 +58,8 @@ function mcpAuth(form: FormData) {
 				scopes: formString(form, 'scopes')
 					.split(/[\s,]+/)
 					.filter(Boolean),
-				registrationUrl: formString(form, 'registrationUrl').trim() || null
+				registrationUrl: formString(form, 'registrationUrl').trim() || null,
+				clientIdMetadataDocument: form.get('clientIdMetadataDocument') === 'on'
 			};
 		default:
 			return { type: 'none' as const };

@@ -60,6 +60,7 @@ pub async fn begin_sign_in(
         authorization_url,
         scopes,
         registration_url,
+        client_id_metadata_document,
         ..
     }) = scheme.map(|s| &s.kind)
     else {
@@ -72,14 +73,17 @@ pub async fn begin_sign_in(
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    // No client of its own: the one Huxley registered (ADR-141).
-    if client_id.is_empty()
-        && let Some(registration_url) = registration_url
-    {
-        client_id =
-            crate::client_registration::client_id(&mut *conn, connection_id, registration_url)
-                .await?
-                .unwrap_or_default();
+    // No client of its own: the one Huxley registered, or its client ID
+    // metadata document (ADR-141).
+    if client_id.is_empty() && (registration_url.is_some() || *client_id_metadata_document) {
+        client_id = crate::client_registration::client_id(
+            &mut *conn,
+            connection_id,
+            registration_url.as_deref(),
+            *client_id_metadata_document,
+        )
+        .await?
+        .unwrap_or_default();
     }
     if client_id.is_empty() {
         return Err(invalid(

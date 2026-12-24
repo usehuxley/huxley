@@ -310,6 +310,8 @@ fn auth_schemes(
                             refresh_url: text(&code["refreshUrl"]),
                             scopes: scopes(code),
                             registration_url: text(&code["x-huxley-registration-url"]),
+                            client_id_metadata_document: code["x-huxley-client-id-metadata-document"]
+                                == true,
                         },
                     );
                 }
