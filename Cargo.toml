@@ -178,6 +178,7 @@ aws-lc-rs = "1.19"
 # in the tree through the KMS client.
 aws-sigv4 = { version = "1.4", default-features = false, features = ["sign-http"] }
 aws-credential-types = "1.2"
+crc32fast = "1.5"
 aws-smithy-runtime-api = { version = "1.12", default-features = false, features = ["client"] }
 zeroize = "1.8"
 # MPL-2.0: licence exception approved for these crates only (ADR-012, deny.toml).

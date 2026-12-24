@@ -35,7 +35,8 @@ export const actions: Actions = {
 				attribution: formString(form, 'attribution'),
 				attributionUrl: formString(form, 'attributionUrl') || null,
 				geocodingEnabled: form.get('geocodingEnabled') === 'on',
-				geocoderUrl: formString(form, 'geocoderUrl')
+				geocoderUrl: formString(form, 'geocoderUrl'),
+				directionsUrl: formString(form, 'directionsUrl') || null
 			}
 		});
 		if (!data) {

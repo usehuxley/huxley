@@ -1,0 +1,41 @@
+{
+	"name": "@usehuxley/maps",
+	"version": "0.1.0",
+	"private": true,
+	"license": "MIT",
+	"type": "module",
+	"description": "Huxley's site maps (Leaflet), shared by web and portal",
+	"svelte": "./src/index.ts",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"svelte": "./src/index.ts",
+			"default": "./src/index.ts"
+		},
+		"./csp": {
+			"types": "./src/csp.ts",
+			"default": "./src/csp.ts"
+		}
+	},
+	"scripts": {
+		"check": "svelte-check --tsconfig ./tsconfig.json",
+		"lint": "prettier --check .",
+		"format": "prettier --write .",
+		"test:unit": "vitest"
+	},
+	"dependencies": {
+		"leaflet": "1.9.4"
+	},
+	"peerDependencies": {
+		"svelte": "^5.50.0"
+	},
+	"devDependencies": {
+		"@types/leaflet": "1.9.23",
+		"prettier": "^3.10.1",
+		"prettier-plugin-svelte": "^4.1.1",
+		"svelte": "^5.57.3",
+		"svelte-check": "^4.7.8",
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.0"
+	}
+}

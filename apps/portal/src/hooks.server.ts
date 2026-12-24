@@ -1,6 +1,8 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { STYLE_NONCE_PLACEHOLDER, styleNonce, withStyleNonce } from '#lib/server/csp.ts';
 import { CUSTOM_CSS_PLACEHOLDER, customCssLink } from '#lib/server/custom-css.ts';
+import { mapTileOrigin } from '#lib/server/map-tiles.ts';
+import { withMapTiles } from '@usehuxley/maps/csp';
 
 /**
  * Security headers for every response. The Content Security Policy is set by
@@ -29,7 +31,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	});
 	const policy = response.headers.get('content-security-policy');
-	if (policy) response.headers.set('content-security-policy', withStyleNonce(policy, nonce));
+	if (policy) {
+		// The Sites page's map loads tiles from the server set in Settings → Maps.
+		const tiles = await mapTileOrigin();
+		response.headers.set(
+			'content-security-policy',
+			withMapTiles(withStyleNonce(policy, nonce), tiles)
+		);
+	}
 	for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
 		if (!response.headers.has(name)) response.headers.set(name, value);
 	}

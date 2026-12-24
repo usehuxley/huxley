@@ -4,6 +4,7 @@ import { api } from '#lib/server/api.ts';
 import { specFrom } from '#lib/integrations/spec.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { DATABASE_ENGINES, type DatabaseEngine } from '#lib/integrations/databases.ts';
+import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
 
 const DATABASE_ENGINE_KEYS = DATABASE_ENGINES.map((e) => e.value);
@@ -79,6 +80,7 @@ const AI_PROVIDERS = [
 	'openai_compatible'
 ] as const;
 type AiProviderKind = (typeof AI_PROVIDERS)[number];
+type BedrockCredentials = components['schemas']['BedrockCredentials'];
 
 export const actions: Actions = {
 	addAi: async (event) => {
@@ -89,7 +91,11 @@ export const actions: Actions = {
 			return fail(400, { aiMessage: 'Choose an organization and a provider.' });
 		}
 		const optional = (name: string) => formString(form, name).trim() || null;
-		const apiKey = optional('apiKey');
+		const bedrock = kind === 'bedrock';
+		const awsCredentials = bedrock
+			? ((optional('awsCredentials') ?? 'access_key') as BedrockCredentials)
+			: null;
+		const apiKey = awsCredentials === 'server_role' ? null : optional('apiKey');
 		const {
 			data,
 			error: problem,
@@ -103,7 +109,10 @@ export const actions: Actions = {
 				region: kind === 'bedrock' ? optional('region') : null,
 				key: optional('key'),
 				apiKey,
-				accessKeyId: kind === 'bedrock' ? optional('accessKeyId') : null,
+				accessKeyId: awsCredentials === 'access_key' ? optional('accessKeyId') : null,
+				awsCredentials,
+				roleArn: bedrock && awsCredentials !== 'api_key' ? optional('roleArn') : null,
+				externalId: bedrock && awsCredentials !== 'api_key' ? optional('externalId') : null,
 				// A server without a key still gets a connection.
 				connection: apiKey ? null : {}
 			}

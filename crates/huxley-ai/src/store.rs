@@ -64,6 +64,8 @@ pub struct Ai {
     pub(crate) db: PgPool,
     pub(crate) crypto: Crypto,
     pub(crate) http: reqwest::Client,
+    /// AWS credentials for Bedrock: the server's own role, STS.
+    pub(crate) aws: std::sync::Arc<crate::aws::AwsConfig>,
 }
 
 /// What a successful call used.
@@ -96,8 +98,21 @@ pub struct Purpose<'a> {
 
 impl Ai {
     /// `http` is used for every call (e.g. a client enforcing an egress policy).
-    pub const fn new(db: PgPool, crypto: Crypto, http: reqwest::Client) -> Self {
-        Self { db, crypto, http }
+    pub fn new(db: PgPool, crypto: Crypto, http: reqwest::Client) -> Self {
+        Self {
+            db,
+            crypto,
+            http,
+            aws: std::sync::Arc::default(),
+        }
+    }
+
+    /// Uses `config` for Bedrock's AWS credentials (whether connections may
+    /// use the server's own role, the STS endpoint).
+    #[must_use]
+    pub fn with_aws(mut self, config: std::sync::Arc<crate::aws::AwsConfig>) -> Self {
+        self.aws = config;
+        self
     }
 
     async fn log(

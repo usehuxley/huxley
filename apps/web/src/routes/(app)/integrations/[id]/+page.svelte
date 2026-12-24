@@ -11,7 +11,12 @@
 	import DatabaseInfo from '#lib/integrations/DatabaseInfo.svelte';
 	import { engineLabel } from '#lib/integrations/databases.ts';
 	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
-	import { describeAuth, fieldsFor, profileOf } from '#lib/integrations/connections.ts';
+	import {
+		describeAuth,
+		describeNoAuth,
+		fieldsFor,
+		profileOf
+	} from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
 	import { describePagination } from '#lib/integrations/pagination.ts';
 	import type { PageProps } from './$types';
@@ -28,16 +33,17 @@
 	$effect(() => {
 		if (!connectOrg) connectOrg = integration.orgId;
 	});
-	let schemeKey = $state('');
+	// The first scheme until the person picks one ('' is no authentication).
+	let schemeKey = $state<string | undefined>(undefined);
 	$effect(() => {
-		if (!schemeKey) schemeKey = definition.authSchemes[0]?.key ?? '';
+		if (schemeKey === undefined) schemeKey = definition.authSchemes[0]?.key ?? '';
 	});
 	let schemeOptions = $derived([
 		...definition.authSchemes.map((s) => ({
 			value: s.key,
 			label: `${describeAuth(s, profileOf(definition))} (${s.key})`
 		})),
-		{ value: '', label: 'No authentication' }
+		{ value: '', label: describeNoAuth(definition.ai) }
 	]);
 	let schemeFields = $derived(
 		fieldsFor(

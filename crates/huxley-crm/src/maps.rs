@@ -27,6 +27,9 @@ pub const DEFAULT_ATTRIBUTION: &str = "© OpenStreetMap contributors";
 pub const DEFAULT_ATTRIBUTION_URL: &str = "https://www.openstreetmap.org/copyright";
 /// OpenStreetMap's Nominatim.
 pub const DEFAULT_GEOCODER_URL: &str = "https://nominatim.openstreetmap.org/search";
+/// OpenStreetMap's directions, to the site.
+pub const DEFAULT_DIRECTIONS_URL: &str =
+    "https://www.openstreetmap.org/directions?to={lat}%2C{lon}";
 
 /// The instance's map settings, as people who set them up see them.
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
@@ -48,6 +51,10 @@ pub struct MapSettings {
     /// A Nominatim-compatible search endpoint. It may carry a query
     /// string, such as a commercial geocoder's key.
     pub geocoder_url: String,
+    /// A site's directions link: a URL with `{lat}` and `{lon}`, e.g.
+    /// `https://www.google.com/maps/dir/?api=1&destination={lat},{lon}`.
+    /// `null`: no link.
+    pub directions_url: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
@@ -63,6 +70,9 @@ pub struct MapView {
     pub attribution_url: Option<String>,
     /// Whether saved addresses are looked up.
     pub geocoding: bool,
+    /// A site's directions link, with `{lat}` and `{lon}` to fill in
+    /// (`null`: none).
+    pub directions_url: Option<String>,
 }
 
 impl From<MapSettings> for MapView {
@@ -74,6 +84,7 @@ impl From<MapSettings> for MapView {
             tile_subdomains: s.tile_subdomains,
             attribution: s.attribution,
             attribution_url: s.attribution_url,
+            directions_url: s.directions_url,
         }
     }
 }
@@ -91,6 +102,9 @@ pub struct MapSettingsInput {
     pub attribution_url: Option<String>,
     pub geocoding_enabled: bool,
     pub geocoder_url: String,
+    /// Left out or empty: no directions link.
+    #[serde(default)]
+    pub directions_url: Option<String>,
 }
 
 /// How many sites are where in geocoding.
@@ -105,7 +119,7 @@ pub struct GeocodeCounts {
 }
 
 const SELECT: &str = "SELECT enabled, tile_url, tile_subdomains, attribution, attribution_url, \
-    geocoding_enabled, geocoder_url, updated_at FROM crm_map_settings";
+    geocoding_enabled, geocoder_url, directions_url, updated_at FROM crm_map_settings";
 
 pub async fn settings(conn: &mut PgConnection) -> CrmResult<MapSettings> {
     let found: Option<MapSettings> = sqlx::query_as(SELECT).fetch_optional(&mut *conn).await?;
@@ -119,6 +133,7 @@ pub async fn settings(conn: &mut PgConnection) -> CrmResult<MapSettings> {
             attribution_url: Some(DEFAULT_ATTRIBUTION_URL.into()),
             geocoding_enabled: true,
             geocoder_url: DEFAULT_GEOCODER_URL.into(),
+            directions_url: Some(DEFAULT_DIRECTIONS_URL.into()),
             updated_at: OffsetDateTime::now_utc(),
         },
     })
@@ -212,6 +227,36 @@ pub fn tile_origin(settings: &MapSettings) -> Option<String> {
     Some(format!("{}://{star}{host}{port}", parsed.scheme()))
 }
 
+/// Checks a directions URL template: an http(s) URL with `{lat}` and
+/// `{lon}` and no other placeholders.
+pub fn check_directions_url(value: &str) -> CrmResult<()> {
+    let field = "directionsUrl";
+    let bad = |m: &str| CrmError::invalid(field, m);
+    if value.chars().count() > 500 {
+        return Err(bad("at most 500 characters"));
+    }
+    if !value.contains("{lat}") || !value.contains("{lon}") {
+        return Err(bad(
+            "a URL with {lat} and {lon}, e.g. https://www.openstreetmap.org/directions?to={lat}%2C{lon}",
+        ));
+    }
+    let filled = value.replace("{lat}", "51.5").replace("{lon}", "-0.12");
+    if filled.contains('{') || filled.contains('}') {
+        return Err(bad("only {lat} and {lon} can be used in a directions URL"));
+    }
+    if filled
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '\'' | '"' | '<' | '>' | '\\'))
+    {
+        return Err(bad("a URL without spaces or quotes"));
+    }
+    let parsed = url::Url::parse(&filled).map_err(|_| bad("a full URL, starting https://"))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(bad("an http or https URL"));
+    }
+    Ok(())
+}
+
 fn check_input(input: &MapSettingsInput) -> CrmResult<MapSettingsInput> {
     let tile_url = input.tile_url.trim().to_owned();
     check_tile_url(&tile_url)?;
@@ -247,6 +292,10 @@ fn check_input(input: &MapSettingsInput) -> CrmResult<MapSettingsInput> {
     }
     let geocoder_url = input.geocoder_url.trim().to_owned();
     check_http_url("geocoderUrl", &geocoder_url)?;
+    let directions_url = text("directionsUrl", input.directions_url.as_deref(), 500)?;
+    if let Some(u) = &directions_url {
+        check_directions_url(u)?;
+    }
     Ok(MapSettingsInput {
         enabled: input.enabled,
         tile_url,
@@ -255,6 +304,7 @@ fn check_input(input: &MapSettingsInput) -> CrmResult<MapSettingsInput> {
         attribution_url,
         geocoding_enabled: input.geocoding_enabled,
         geocoder_url,
+        directions_url,
     })
 }
 
@@ -270,11 +320,12 @@ pub async fn update_settings(
     let before = settings(conn).await?;
     sqlx::query(
         "INSERT INTO crm_map_settings (id, enabled, tile_url, tile_subdomains, attribution, \
-                attribution_url, geocoding_enabled, geocoder_url, updated_by, updated_at) \
-         VALUES (true, $1, $2, $3, $4, $5, $6, $7, $8, now()) \
+                attribution_url, geocoding_enabled, geocoder_url, directions_url, updated_by, \
+                updated_at) \
+         VALUES (true, $1, $2, $3, $4, $5, $6, $7, $9, $8, now()) \
          ON CONFLICT (id) DO UPDATE SET enabled = $1, tile_url = $2, tile_subdomains = $3, \
                 attribution = $4, attribution_url = $5, geocoding_enabled = $6, geocoder_url = $7, \
-                updated_by = $8, updated_at = now()",
+                directions_url = $9, updated_by = $8, updated_at = now()",
     )
     .bind(c.enabled)
     .bind(&c.tile_url)
@@ -284,6 +335,7 @@ pub async fn update_settings(
     .bind(c.geocoding_enabled)
     .bind(&c.geocoder_url)
     .bind(ctx.actor.id())
+    .bind(&c.directions_url)
     .execute(&mut *conn)
     .await?;
     let after = settings(conn).await?;
@@ -407,6 +459,41 @@ impl PendingSite {
             params.push(("countrycodes", country.to_ascii_lowercase()));
         }
         params
+    }
+
+    /// A structured Nominatim `/search` (`street`, `city`, `state`,
+    /// `postalcode`), tried when the free-form one finds nothing: a
+    /// geocoder sometimes matches the parts where it can't match the whole
+    /// line. `None` when there's no street, city or postal code.
+    pub fn nominatim_structured_params(&self) -> Option<Vec<(&'static str, String)>> {
+        let mut params: Vec<(&'static str, String)> = [
+            ("street", self.address_line1.as_deref()),
+            ("city", self.city.as_deref()),
+            ("state", self.region.as_deref()),
+            ("postalcode", self.postal_code.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| {
+            v.map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(|v| (k, v.to_owned()))
+        })
+        .collect();
+        if !params
+            .iter()
+            .any(|(k, _)| matches!(*k, "street" | "city" | "postalcode"))
+        {
+            return None;
+        }
+        params.extend([
+            ("format", "jsonv2".to_owned()),
+            ("limit", "1".to_owned()),
+            ("addressdetails", "0".to_owned()),
+        ]);
+        if let Some(country) = &self.country {
+            params.push(("countrycodes", country.to_ascii_lowercase()));
+        }
+        Some(params)
     }
 }
 
@@ -548,6 +635,7 @@ mod tests {
             attribution_url: None,
             geocoding_enabled: true,
             geocoder_url: DEFAULT_GEOCODER_URL.into(),
+            directions_url: None,
             updated_at: OffsetDateTime::now_utc(),
         }
     }
@@ -583,6 +671,19 @@ mod tests {
     }
 
     #[test]
+    fn directions_urls_are_checked() {
+        assert!(check_directions_url(DEFAULT_DIRECTIONS_URL).is_ok());
+        assert!(
+            check_directions_url("https://www.google.com/maps/dir/?api=1&destination={lat},{lon}")
+                .is_ok()
+        );
+        assert!(check_directions_url("https://maps.example.com/?q={lat}").is_err());
+        assert!(check_directions_url("https://maps.example.com/{lat}/{lon}/{z}").is_err());
+        assert!(check_directions_url("javascript:alert({lat},{lon})").is_err());
+        assert!(check_directions_url("https://maps.example.com/\"{lat},{lon}").is_err());
+    }
+
+    #[test]
     fn tile_urls_are_checked() {
         assert!(check_tile_url(DEFAULT_TILE_URL).is_ok());
         assert!(check_tile_url("https://tile.example.com/{z}/{x}.png").is_err());
@@ -611,6 +712,21 @@ mod tests {
         );
         assert!(params.contains(&("countrycodes", "gb".into())));
         assert!(params.contains(&("limit", "1".into())));
+        // The fallback asks by parts.
+        let parts = site.nominatim_structured_params().unwrap();
+        assert!(parts.contains(&("street", "10 Downing Street".into())));
+        assert!(parts.contains(&("city", "London".into())));
+        assert!(parts.contains(&("postalcode", "SW1A 2AA".into())));
+        assert!(parts.contains(&("countrycodes", "gb".into())));
+        assert!(!parts.iter().any(|(k, _)| *k == "q" || *k == "state"));
+        let region_only = PendingSite {
+            address_line1: None,
+            city: None,
+            postal_code: None,
+            region: Some("Kent".into()),
+            ..site.clone()
+        };
+        assert_eq!(region_only.nominatim_structured_params(), None);
 
         assert_eq!(
             parse_nominatim(&json!([{ "lat": "51.5033", "lon": "-0.1276", "name": "x" }])).unwrap(),

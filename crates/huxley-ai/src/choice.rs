@@ -124,6 +124,66 @@ fn key_of(auth: &ResolvedAuth, optional: bool) -> Result<String, AiError> {
     }
 }
 
+/// How a Bedrock connection's key is made (ADR-140).
+enum BedrockPlan {
+    /// A Bedrock API key.
+    ApiKey(String),
+    /// AWS credentials, maybe used to assume a role.
+    Aws {
+        source: crate::aws::Source,
+        role: Option<crate::aws::Role>,
+    },
+}
+
+fn setting<'a>(settings: &'a serde_json::Map<String, Json>, name: &str) -> Option<&'a str> {
+    settings
+        .get(name)
+        .and_then(Json::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
+/// What a Bedrock connection's auth and settings mean.
+fn bedrock_plan(
+    auth: &ResolvedAuth,
+    settings: &serde_json::Map<String, Json>,
+) -> Result<BedrockPlan, AiError> {
+    let role = setting(settings, ai_integration::ROLE_ARN).map(|arn| crate::aws::Role {
+        arn: arn.to_owned(),
+        external_id: setting(settings, ai_integration::EXTERNAL_ID).map(str::to_owned),
+    });
+    let source = match auth {
+        ResolvedAuth::Bearer { token } if !token.trim().is_empty() => {
+            if role.is_some() {
+                return Err(choice_error(
+                    "a Bedrock API key can't assume a role: use an access key, or clear the role",
+                ));
+            }
+            return Ok(BedrockPlan::ApiKey(token.trim().to_owned()));
+        }
+        ResolvedAuth::Bearer { .. } => {
+            return Err(choice_error(
+                "the Amazon Bedrock connection has no API key: set it in Integrations",
+            ));
+        }
+        ResolvedAuth::Basic { username, password }
+            if !username.trim().is_empty() && !password.trim().is_empty() =>
+        {
+            crate::aws::Source::AccessKey {
+                id: username.trim().to_owned(),
+                secret: password.trim().to_owned(),
+            }
+        }
+        ResolvedAuth::None => crate::aws::Source::Server,
+        _ => {
+            return Err(choice_error(
+                "the Amazon Bedrock connection needs an access key ID and a secret access key: set them in Integrations",
+            ));
+        }
+    };
+    Ok(BedrockPlan::Aws { source, role })
+}
+
 /// Where to call a resolved choice, through a connection with `base_url`.
 fn endpoint(resolved: &Resolved, base_url: &str, model: String) -> Endpoint {
     Endpoint {
@@ -133,6 +193,20 @@ fn endpoint(resolved: &Resolved, base_url: &str, model: String) -> Endpoint {
         deployment: None,
         region: resolved.profile.region.clone(),
     }
+}
+
+/// Whether a connection belongs to an MSP (provider) organization: only
+/// those may use the server's own AWS role (client organizations use them
+/// through shared connections).
+async fn owned_by_provider(conn: &mut PgConnection, connection_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT o.kind::text = 'provider' FROM connections c JOIN organizations o ON o.id = c.org_id \
+          WHERE c.id = $1",
+    )
+    .bind(connection_id)
+    .fetch_optional(conn)
+    .await
+    .map(|k: Option<bool>| k.unwrap_or(false))
 }
 
 /// A connection's monthly token budget, if it has one.
@@ -192,6 +266,45 @@ fn merged(profile: &Profile, listed: Vec<Model>) -> Vec<Model> {
 }
 
 impl Ai {
+    /// The key to call `resolved`'s provider with through `connection`:
+    /// for Bedrock, temporary credentials where the connection says so
+    /// (`server_role_ok`: the connection's owner may use the server's own
+    /// AWS role).
+    async fn connection_key(
+        &self,
+        resolved: &Resolved,
+        connection: &connections::Resolved,
+        server_role_ok: bool,
+    ) -> Result<String, AiError> {
+        let provider = resolved.profile.provider;
+        if provider != huxley_integrations::ai::Provider::Bedrock {
+            return key_of(&connection.auth, provider.key_optional());
+        }
+        match bedrock_plan(&connection.auth, &connection.settings)? {
+            BedrockPlan::ApiKey(token) => Ok(format!("{}{token}", crate::bedrock::API_KEY_PREFIX)),
+            BedrockPlan::Aws { source, role } => {
+                if source == crate::aws::Source::Server && !server_role_ok {
+                    return Err(choice_error(
+                        "only connections owned by an MSP organization may use this server's AWS role",
+                    ));
+                }
+                let region =
+                    resolved.profile.region.as_deref().ok_or_else(|| {
+                        AiError::Invalid("Amazon Bedrock needs an AWS region".into())
+                    })?;
+                crate::aws::key(
+                    &self.http,
+                    &self.aws,
+                    connection.connection_id,
+                    region,
+                    &source,
+                    role.as_ref(),
+                )
+                .await
+            }
+        }
+    }
+
     /// The choice's endpoint and key from `org_id`, or why it can't be
     /// called now (its connection's budget is spent).
     pub(crate) async fn target(
@@ -235,17 +348,23 @@ impl Ai {
                 .map_err(|e| internal(&e))?,
             None => 0,
         };
+        let server_role_ok = owned_by_provider(&mut tx, resolved.connection_id)
+            .await
+            .map_err(|e| internal(&e))?;
         let _ = connections::touch_used(&mut tx, resolved.connection_id).await;
         tx.commit().await.map_err(|e| internal(&e))?;
         if let Some(budget) = limit.filter(|b| used >= *b) {
             return Ok((billing, Err(AiError::OverBudget { used, budget })));
         }
-        let ready = key_of(&connection.auth, resolved.profile.provider.key_optional()).map(|key| {
-            (
-                endpoint(&resolved, &connection.base_url, resolved.model.clone()),
-                key,
-            )
-        });
+        let ready = self
+            .connection_key(&resolved, &connection, server_role_ok)
+            .await
+            .map(|key| {
+                (
+                    endpoint(&resolved, &connection.base_url, resolved.model.clone()),
+                    key,
+                )
+            });
         Ok((billing, ready))
     }
 
@@ -300,6 +419,7 @@ impl Ai {
     /// The models offered through the connection `org_id` would use to the
     /// AI provider `integration` (or the one named `connection`): as last
     /// fetched, or fetched now (`fetch`), merged with the document's list.
+    #[allow(clippy::too_many_lines)]
     pub async fn models(
         &self,
         org_id: Uuid,
@@ -368,7 +488,13 @@ impl Ai {
             .await;
             let fetched = match connection {
                 Ok(connection) => {
-                    match key_of(&connection.auth, resolved.profile.provider.key_optional()) {
+                    let server_role_ok = owned_by_provider(&mut tx, resolved.connection_id)
+                        .await
+                        .map_err(|e| internal(&e))?;
+                    match self
+                        .connection_key(&resolved, &connection, server_role_ok)
+                        .await
+                    {
                         Ok(api_key) => {
                             let endpoint = endpoint(&resolved, &connection.base_url, String::new());
                             crate::models::list(&self.http, &endpoint, &api_key).await

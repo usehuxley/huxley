@@ -39,6 +39,7 @@ pub fn org_routes() -> Router<AppState> {
 pub fn record_routes() -> Router<AppState> {
     Router::new()
         .route("/companies", get(list_companies))
+        .route("/companies/sites", get(client_site_map))
         .route(
             "/sites/{id}",
             get(get_site).put(update_site).delete(archive_site),
@@ -158,6 +159,28 @@ pub async fn list_companies(
     tx.commit().await.map_err(db_err)?;
     open_tickets(&state, &authed, &mut companies).await?;
     Ok(Json(companies))
+}
+
+/// Every client's sites on one map (sc-295): those with a location, in
+/// the organizations where you hold `crm:read` (with the module on), at
+/// most 5000, and how many have no location yet.
+#[utoipa::path(get, path = "/api/v1/companies/sites", tag = "crm",
+    responses((status = 200, body = huxley_crm::sites::SiteMap)))]
+pub async fn client_site_map(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<huxley_crm::sites::SiteMap>> {
+    crate::module_routes::require_module(&state, MODULE).await?;
+    let scope = authed
+        .module_scope(&state, permissions::CRM_READ, MODULE)
+        .await?;
+    if matches!(&scope, OrgScope::Orgs(orgs) if orgs.is_empty()) {
+        return Err(ApiError::forbidden());
+    }
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let found = sites::client_map(&mut tx).await.map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(found))
 }
 
 /// Fills in open-ticket counts (sc-280), counted in the caller's ticket

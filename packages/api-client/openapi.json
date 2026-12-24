@@ -3348,6 +3348,29 @@
 				"security": []
 			}
 		},
+		"/api/portal/v1/sites": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Your company's sites, the primary one first, and how to draw their map.",
+				"operationId": "portal_sites",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalSites"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/surveys/{token}": {
 			"get": {
 				"tags": ["portal"],
@@ -13125,6 +13148,24 @@
 							"application/problem+json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/companies/sites": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "Every client's sites on one map (sc-295): those with a location, in\nthe organizations where you hold `crm:read` (with the module on), at\nmost 5000, and how many have no location yet.",
+				"operationId": "client_site_map",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SiteMap"
 								}
 							}
 						}
@@ -51457,6 +51498,17 @@
 								"type": ["string", "null"],
 								"description": "The API key for a first connection, shared with the organizations\nbelow. Leave it out to add connections later. (OpenAI-compatible\nservers without a key: send `connection` without a key.)"
 							},
+							"awsCredentials": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/BedrockCredentials",
+										"description": "Amazon Bedrock: how the first connection signs in (default an\naccess key). `apiKey` is then the Bedrock API key, or nothing for\nthe server's own role."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"connection": {
 								"oneOf": [
 									{
@@ -51468,6 +51520,9 @@
 									}
 								]
 							},
+							"externalId": {
+								"type": ["string", "null"]
+							},
 							"key": {
 								"type": ["string", "null"],
 								"description": "The integration's key. Default: the provider's (`anthropic`,\n`openai`, …), or one made from the title."
@@ -51475,6 +51530,10 @@
 							"orgId": {
 								"type": "string",
 								"format": "uuid"
+							},
+							"roleArn": {
+								"type": ["string", "null"],
+								"description": "Amazon Bedrock: an IAM role to assume with the credentials (STS\n`AssumeRole`), and the external ID its trust policy asks for."
 							}
 						}
 					}
@@ -54588,6 +54647,11 @@
 				"propertyNames": {
 					"type": "string"
 				}
+			},
+			"BedrockCredentials": {
+				"type": "string",
+				"description": "How an Amazon Bedrock connection signs in (ADR-140).",
+				"enum": ["access_key", "api_key", "server_role"]
 			},
 			"BillableLine": {
 				"type": "object",
@@ -69648,6 +69712,10 @@
 						"type": ["string", "null"],
 						"description": "Where the attribution links to."
 					},
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "A site's directions link: a URL with `{lat}` and `{lon}`, e.g.\n`https://www.google.com/maps/dir/?api=1&destination={lat},{lon}`.\n`null`: no link."
+					},
 					"enabled": {
 						"type": "boolean",
 						"description": "Off: no maps anywhere, and nothing is looked up."
@@ -69684,6 +69752,10 @@
 					},
 					"attributionUrl": {
 						"type": ["string", "null"]
+					},
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "Left out or empty: no directions link."
 					},
 					"enabled": {
 						"type": "boolean"
@@ -69745,6 +69817,10 @@
 					"attributionUrl": {
 						"type": ["string", "null"]
 					},
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "A site's directions link, with `{lat}` and `{lon}` to fill in\n(`null`: none)."
+					},
 					"enabled": {
 						"type": "boolean"
 					},
@@ -69774,6 +69850,53 @@
 					},
 					"ref": {
 						"type": "string"
+					}
+				}
+			},
+			"MappedSite": {
+				"type": "object",
+				"description": "A located site on the all-clients map (sc-295).",
+				"required": ["id", "orgId", "orgName", "name", "isPrimary", "latitude", "longitude"],
+				"properties": {
+					"addressLine1": {
+						"type": ["string", "null"]
+					},
+					"city": {
+						"type": ["string", "null"]
+					},
+					"country": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"isPrimary": {
+						"type": "boolean"
+					},
+					"latitude": {
+						"type": "number",
+						"format": "double"
+					},
+					"longitude": {
+						"type": "number",
+						"format": "double"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"postalCode": {
+						"type": ["string", "null"]
+					},
+					"region": {
+						"type": ["string", "null"]
 					}
 				}
 			},
@@ -75458,6 +75581,52 @@
 				},
 				"additionalProperties": false
 			},
+			"PortalSite": {
+				"type": "object",
+				"description": "A site as the portal shows it: no custom fields or bookkeeping.",
+				"required": ["id", "name", "isPrimary"],
+				"properties": {
+					"addressLine1": {
+						"type": ["string", "null"]
+					},
+					"addressLine2": {
+						"type": ["string", "null"]
+					},
+					"city": {
+						"type": ["string", "null"]
+					},
+					"country": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"isPrimary": {
+						"type": "boolean"
+					},
+					"latitude": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"longitude": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"name": {
+						"type": "string"
+					},
+					"phone": {
+						"type": ["string", "null"]
+					},
+					"postalCode": {
+						"type": ["string", "null"]
+					},
+					"region": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"PortalSiteRelayList": {
 				"type": "object",
 				"description": "A site's relay list, read-only.",
@@ -75475,6 +75644,29 @@
 					},
 					"siteName": {
 						"type": "string"
+					}
+				}
+			},
+			"PortalSites": {
+				"type": "object",
+				"required": ["sites"],
+				"properties": {
+					"map": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MapView",
+								"description": "How to draw maps; `null` when maps are off."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"sites": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalSite"
+						}
 					}
 				}
 			},
@@ -85807,6 +85999,28 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"SiteMap": {
+				"type": "object",
+				"description": "The clients' sites with a place on the map, and how many have none yet.",
+				"required": ["sites", "unlocated", "truncated"],
+				"properties": {
+					"sites": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MappedSite"
+						}
+					},
+					"truncated": {
+						"type": "boolean",
+						"description": "More than [`MAP_LIMIT`] are located: the rest aren't listed."
+					},
+					"unlocated": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Active sites with no location yet."
+					}
+				}
 			},
 			"SiteRelayListView": {
 				"type": "object",
