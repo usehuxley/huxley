@@ -6,14 +6,17 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [devices, tokens, orgs, scripts, relays, relayLists] = await Promise.all([
-		client.GET('/api/v1/agents/devices'),
-		client.GET('/api/v1/agents/tokens'),
-		client.GET('/api/v1/orgs'),
-		client.GET('/api/v1/scripts'),
-		client.GET('/api/v1/agents/relays'),
-		client.GET('/api/v1/agents/relay-lists')
-	]);
+	const [devices, tokens, orgs, scripts, relays, relayLists, siteRelayLists, sites] =
+		await Promise.all([
+			client.GET('/api/v1/agents/devices'),
+			client.GET('/api/v1/agents/tokens'),
+			client.GET('/api/v1/orgs'),
+			client.GET('/api/v1/scripts'),
+			client.GET('/api/v1/agents/relays'),
+			client.GET('/api/v1/agents/relay-lists'),
+			client.GET('/api/v1/agents/site-relay-lists'),
+			client.GET('/api/v1/agents/sites')
+		]);
 	// 404 means agents are off (agents.enabled).
 	if (devices.response.status === 404) {
 		return {
@@ -22,6 +25,8 @@ export const load: PageServerLoad = async (event) => {
 			tokens: [],
 			relays: [],
 			relayLists: [],
+			siteRelayLists: [],
+			sites: [],
 			orgs: [],
 			approvers: [],
 			scripts: []
@@ -60,6 +65,8 @@ export const load: PageServerLoad = async (event) => {
 		tokens: tokens.data,
 		relays: relays.data ?? [],
 		relayLists: relayLists.data ?? [],
+		siteRelayLists: siteRelayLists.data ?? [],
+		sites: sites.data ?? [],
 		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
 		approvers,
 		// Published scripts, for which ones need approvals from the CLI.
@@ -249,11 +256,33 @@ export const actions: Actions = {
 	},
 	setRelayList: async (event) => {
 		const form = await event.request.formData();
-		const orgId = formString(form, 'orgId');
+		// The add form names an organization or a site (sc-288) as one
+		// value: `org:<id>` or `site:<id>`.
+		const [kind, target] = formString(form, 'target').split(':');
+		const siteId = kind === 'site' ? target : formString(form, 'siteId');
+		const orgId = kind === 'org' ? target : formString(form, 'orgId');
 		const relays = formString(form, 'relays')
 			.split(/[\s,]+/)
 			.map((r) => r.trim())
 			.filter((r) => r !== '');
+		if (siteId) {
+			const {
+				data,
+				error: problem,
+				response
+			} = await api(event).PUT('/api/v1/agents/site-relay-lists/{site_id}', {
+				params: { path: { site_id: siteId } },
+				body: { relays }
+			});
+			if (!data) {
+				return fail(response.status, {
+					message: problemMessage(problem, 'Could not save the relay list.')
+				});
+			}
+			return {
+				message: `Saved the relay list for ${data.siteName}. Its devices pick it up at their next check-in, within a minute.`
+			};
+		}
 		const {
 			data,
 			error: problem,
@@ -272,7 +301,22 @@ export const actions: Actions = {
 		};
 	},
 	removeRelayList: async (event) => {
-		const orgId = formString(await event.request.formData(), 'orgId');
+		const form = await event.request.formData();
+		const siteId = formString(form, 'siteId');
+		if (siteId) {
+			const { error: problem, response } = await api(event).DELETE(
+				'/api/v1/agents/site-relay-lists/{site_id}',
+				{ params: { path: { site_id: siteId } } }
+			);
+			if (!response.ok) {
+				return fail(response.status, { message: problemMessage(problem, 'Could not remove it.') });
+			}
+			return {
+				message:
+					"Removed the site's relay list. Its devices go back to their organization's list at their next check-in."
+			};
+		}
+		const orgId = formString(form, 'orgId');
 		const { error: problem, response } = await api(event).DELETE(
 			'/api/v1/agents/relay-lists/{org_id}',
 			{ params: { path: { org_id: orgId } } }

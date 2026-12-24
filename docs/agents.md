@@ -391,7 +391,11 @@ How it combines with the device's own config:
 - A device that's a relay itself gets no list: it reaches the gateway on its own.
 - A pushed list only changes the order a device tries connections in. Whatever relay carries it, the device still checks the gateway's certificate against its pinned CA, so a wrong list can stop a device connecting but can't send it anywhere else.
 
-A device needs to reach the gateway once (directly, or through a relay in its config) to get the list, so for a site with no internet access at all, put at least one relay in the install config. Lists are per organization; per-site lists aren't supported yet.
+A device needs to reach the gateway once (directly, or through a relay in its config) to get the list, so for a site with no internet access at all, put at least one relay in the install config.
+
+#### A list for one site
+
+A client with several sites usually has a relay at each. Under **Applies To**, pick one of the client's sites instead of the whole client: the sites listed are the ones with devices. A device belongs to a site through the asset it's linked to (**Engine → Endpoints**, the device's asset, and the asset's **Site** in the CMDB). A device at a site with its own list gets that list **instead of** the client's list. Devices with no asset, or with an asset at no site or at a site without a list, get the client's list. Removing a site's list sends its devices back to the client's list at their next check-in. Both are in the audit log (`agent.site_relay_list_set`, `agent.site_relay_list_removed`).
 
 ### See and switch off relays
 
@@ -413,7 +417,7 @@ The details are in the [threat model](agent-threat-model.md#agent-relay) and ADR
 In the client portal, under **Huxley Agent**, a client's administrators (`portal.agent:read`) see:
 
 - their devices, with each one's ceiling, version and last check-in;
-- their own **relays**: each one's status (**Online**, **Offline**, **Not Listening**, **Not Approved** or **Switched Off**), the address it listens on, how many devices connect through it and when it was last seen, and the relay list you push to their devices, if any. They can't change either;
+- their own **relays**: each one's status (**Online**, **Offline**, **Not Listening**, **Not Approved** or **Switched Off**), the address it listens on, how many devices connect through it and when it was last seen, and the relay lists you push to their devices, if any (the client's and any site's). They can't change either;
 - certificate fingerprints to check the connection themselves, and your **signing root**: whether it's kept offline or in a key service, and its fingerprint;
 - every run on their devices: script and version (or ad-hoc), who approved it, status, exit code and the first lines of output, with **Export for Audits (CSV)**.
 
