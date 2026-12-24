@@ -357,7 +357,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New product'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New Product'}>
 	<form
 		method="POST"
 		action={action('save')}

@@ -1582,7 +1582,7 @@
 	bind:open={escalateOpen}
 />
 
-<Dialog bind:open={merging} title={`Merge ${ticket.reference} into another ticket`}>
+<Dialog bind:open={merging} title={`Merge ${ticket.reference} into Another Ticket`}>
 	<form method="POST" action="?/merge" class="flex flex-col gap-4" use:enhance={saved('Merged.')}>
 		<p class="text-sm text-fg-muted">
 			Its notes, attachments and emails move to the other ticket of {ticket.orgName}, and this one

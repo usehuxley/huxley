@@ -197,8 +197,8 @@ test.describe('workflows', () => {
 		const problems = page.getByRole('list', { name: 'Problems' });
 		await expect(problems).toContainText('there is no step "nope"');
 		await page.getByRole('button', { name: 'Publish v1', exact: true }).click();
-		const publishing = page.getByRole('dialog', { name: 'Publish version 1' });
-		await expect(publishing.getByRole('button', { name: 'Publish version 1' })).toBeDisabled();
+		const publishing = page.getByRole('dialog', { name: 'Publish Version 1' });
+		await expect(publishing.getByRole('button', { name: 'Publish Version 1' })).toBeDisabled();
 		await page.keyboard.press('Escape');
 
 		// Fixed, saved and published.

@@ -253,7 +253,7 @@ Go to **Advisory → Controls** (changes need `grc:manage`).
 1. Click **Add a Control**, give it a **Ref** (for example `IAM-01`), **Name**, **Category** (for example Identity) and **Description**, and click **Add It**.
 2. Open the control. Under **Map to Requirements**, search by ref or wording (for example "multi-factor, PR.AA, 164.312"), tick the matching requirements in any framework, and click **Map the Chosen Ones**.
 
-One MFA control can meet CSF `PR.AA-03`, SP 800-53 `IA-2(1)` and HIPAA `164.312(d)` at once. You can also map from the other side: on a framework's page, tick **Only unmapped** and click **Show** to see what no control covers, then **Map to a control** beside a requirement. A requirement's own page shows its statement, guidance and mapped controls. Headings can't be mapped. A control that programs track can't be deleted, but you can make it **Inactive**.
+One MFA control can meet CSF `PR.AA-03`, SP 800-53 `IA-2(1)` and HIPAA `164.312(d)` at once. You can also map from the other side: on a framework's page, tick **Only unmapped** and click **Show** to see what no control covers, then **Map** beside a requirement. A requirement's own page shows its statement, guidance and mapped controls. Headings can't be mapped. A control that programs track can't be deleted, but you can make it **Inactive**.
 
 ### Risk categories and matrices
 

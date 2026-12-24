@@ -174,7 +174,7 @@ test.describe('the tab bar', () => {
 		// ? lists them.
 		await page.getByLabel('Search workflows').blur();
 		await page.keyboard.press('Shift+Slash');
-		const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+		const sheet = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
 		await expect(sheet).toContainText('Open the last tab');
 		await page.keyboard.press('Escape');
 		await expect(sheet).toBeHidden();
