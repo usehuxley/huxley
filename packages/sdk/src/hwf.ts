@@ -4398,8 +4398,9 @@ export interface InvoiceStatus {
 }
 /**
  * An expense whose receipt to read (`core.expense.read_receipt`):
- * `expense_id` (from `expense.receipt_added`), and optionally a `model`.
- * The organization's AI provider reads the receipt (a photo or PDF) for
+ * `expense_id` (from `expense.receipt_added`), and optionally the
+ * `integration`, `connection` and `model` (as for `ai.prompt`; default
+ * the `ai_model` variable). The AI provider reads the receipt (a photo or PDF) for
  * the amount, tax, currency, date, vendor and what was bought; what it
  * read is kept beside the entry for the person to confirm, never applied
  * by itself. Output: the reading (anything unread is null).
@@ -4408,7 +4409,21 @@ export interface InvoiceStatus {
  * via the `definition` "ExpenseReadReceipt".
  */
 export interface ExpenseReadReceipt {
+	/**
+	 * A connection key. Default: the nearest connection to the
+	 * integration the run's organization can use.
+	 */
+	connection?: string | null;
 	expense_id: unknown;
+	/**
+	 * An AI provider integration's key (ADR-140), e.g. `openai`: this
+	 * organization's or the nearest above. Default: the `ai_model`
+	 * variable's.
+	 */
+	integration?: string | null;
+	/**
+	 * The model, or an AI model variable (as for `ai.prompt`).
+	 */
 	model?: unknown;
 }
 /**
@@ -4867,15 +4882,29 @@ export interface TicketEmailReply {
  */
 export interface AiPrompt {
 	/**
+	 * A connection key. Default: the nearest connection to the
+	 * integration the run's organization can use.
+	 */
+	connection?: string | null;
+	/**
 	 * Text from outside (an email, a ticket) for the prompt to work on.
 	 * It's fenced off from the instructions and the model is told to
 	 * treat it only as data: put outside text here rather than in
 	 * `prompt`.
 	 */
 	context?: string | null;
+	/**
+	 * An AI provider integration's key (ADR-140), e.g. `openai`: this
+	 * organization's or the nearest above. Default: the `ai_model`
+	 * variable's.
+	 */
+	integration?: string | null;
 	max_tokens?: unknown;
 	/**
-	 * Another model than the provider's (e.g. a faster one).
+	 * The model, e.g. `claude-haiku-5-5`, or an AI model variable
+	 * (`{{ vars.ai_fast }}`) for the integration, connection and model
+	 * together. Default: the integration's default model, or the
+	 * `ai_model` variable's.
 	 */
 	model?: string | null;
 	prompt: string;
@@ -4892,13 +4921,27 @@ export interface AiPrompt {
  */
 export interface AiClassify {
 	/**
+	 * A connection key. Default: the nearest connection to the
+	 * integration the run's organization can use.
+	 */
+	connection?: string | null;
+	/**
 	 * What the labels mean, or how to choose.
 	 */
 	instructions?: string | null;
 	/**
+	 * An AI provider integration's key (ADR-140), e.g. `openai`: this
+	 * organization's or the nearest above. Default: the `ai_model`
+	 * variable's.
+	 */
+	integration?: string | null;
+	/**
 	 * The labels to choose from (a list, or an expression giving one).
 	 */
 	labels: unknown;
+	/**
+	 * The model, or an AI model variable (as for `ai.prompt`).
+	 */
 	model?: string | null;
 	/**
 	 * What to classify.
@@ -4912,7 +4955,21 @@ export interface AiClassify {
  * via the `definition` "AiExtract".
  */
 export interface AiExtract {
+	/**
+	 * A connection key. Default: the nearest connection to the
+	 * integration the run's organization can use.
+	 */
+	connection?: string | null;
 	instructions?: string | null;
+	/**
+	 * An AI provider integration's key (ADR-140), e.g. `openai`: this
+	 * organization's or the nearest above. Default: the `ai_model`
+	 * variable's.
+	 */
+	integration?: string | null;
+	/**
+	 * The model, or an AI model variable (as for `ai.prompt`).
+	 */
 	model?: string | null;
 	/**
 	 * A JSON Schema (an object) of what to extract.

@@ -981,7 +981,7 @@ pub async fn search_articles_by_meaning(
             .await
             .map_err(map)?;
         let provider =
-            huxley_ai::store::effective(&mut tx, params.org_id, huxley_ai::store::Use::Embeddings)
+            huxley_ai::settings::effective(&mut tx, params.org_id, huxley_ai::Use::Embeddings)
                 .await
                 .map_err(db_err)?;
         tx.commit().await.map_err(db_err)?;
@@ -994,7 +994,7 @@ pub async fn search_articles_by_meaning(
     }
     let Some(provider) = provider else {
         return Ok(Json(KbMeaningSearch::unavailable(
-            "Set up an embeddings provider first (Settings → AI).",
+            "Choose an embeddings model first (Settings → AI).",
         )));
     };
     let purpose = huxley_ai::Purpose {
@@ -1027,7 +1027,13 @@ pub async fn search_articles_by_meaning(
         .module_scope(&state, permissions::KB_READ, MODULE)
         .await?;
     let hits = scoped(&state, &scope, async |tx| {
-        huxley_knowledge::embeddings::search(tx, &provider.model, &vector, 20).await
+        huxley_knowledge::embeddings::search(
+            tx,
+            provider.choice.model.as_deref().unwrap_or_default(),
+            &vector,
+            20,
+        )
+        .await
     })
     .await?;
     Ok(Json(KbMeaningSearch {

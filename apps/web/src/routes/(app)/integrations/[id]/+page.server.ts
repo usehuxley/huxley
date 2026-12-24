@@ -57,7 +57,12 @@ export const load: PageServerLoad = async (event) => {
 					}
 				})
 			: null;
+	// An AI provider's models, as last listed (ADR-140).
+	const ai = integration.data.definition.ai
+		? await aiModels(event, integration.data.orgId, integration.data.key, false)
+		: null;
 	return {
+		ai,
 		mcpTools: mcp?.data ?? null,
 		mcpError: mcp && !mcp.data ? problemMessage(mcp.error, 'Could not read its tools.') : null,
 		signedIn: event.url.searchParams.get('signedIn'),
@@ -70,7 +75,30 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
+/** An AI provider's models through its nearest connection: as last listed,
+ * or asked for now with `refresh`. */
+async function aiModels(event: RequestEvent, orgId: string, integration: string, refresh: boolean) {
+	const { data, error: problem } = await api(event).GET('/api/v1/integrations/ai/models', {
+		params: { query: { orgId, integration, refresh, cachedOnly: !refresh } }
+	});
+	if (!data) {
+		return { models: [], fetchedAt: null, error: problemMessage(problem, 'No connection yet.') };
+	}
+	return { models: data.models, fetchedAt: data.fetchedAt ?? null, error: data.error ?? null };
+}
+
 export const actions: Actions = {
+	/** Asks an AI provider for its models now. */
+	refreshModels: async (event) => {
+		const form = await event.request.formData();
+		const models = await aiModels(
+			event,
+			formString(form, 'orgId'),
+			formString(form, 'integration'),
+			true
+		);
+		return { models };
+	},
 	/** Lists an MCP server's tools again, through the connection workflows here use. */
 	listTools: async (event) => {
 		const client = api(event);

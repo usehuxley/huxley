@@ -101,6 +101,10 @@ mcp:
 
 When the tool reports an error, the step fails like any other: tick **Continue if it fails** to carry on. Test runs can mock the step like any other.
 
+## Add an AI provider
+
+AI providers (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, or an OpenAI-compatible server) are integrations too. Click **Add Integration**, then **Add** under **Add an AI Provider**, pick the provider and paste its API key. The key goes in a connection, like any other integration's credentials; add more connections for clients with keys of their own. An AI provider has no actions: AI steps and the features in **Settings → AI** use it. See [Add an AI provider](ai.md#add-an-ai-provider).
+
 ## Connect an integration
 
 An integration does nothing until it has a connection.

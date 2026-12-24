@@ -76,16 +76,20 @@ async fn world(
     .id;
     tx.commit().await.unwrap();
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    huxley_ai::store::set(
+    huxley_ai::settings::provision(
         &mut tx,
-        &system,
         crypto,
+        &system,
         msp,
-        huxley_ai::store::Use::Chat,
-        &serde_json::from_value(json!({
-            "kind": "anthropic", "baseUrl": format!("http://localhost:{port}"), "apiKey": "sk-ant-test"
-        }))
-        .unwrap(),
+        &huxley_ai::settings::Provision {
+            provider: huxley_ai::ProviderKind::Anthropic,
+            key: "anthropic",
+            url: Some(&format!("http://localhost:{port}")),
+            api_key: Some("sk-ant-test"),
+            model: None,
+            monthly_token_budget: None,
+            uses: &[huxley_ai::Use::Chat],
+        },
     )
     .await
     .unwrap();

@@ -1313,7 +1313,8 @@ Datasets let users pull data from integrations into Huxley so it can be queried,
 ### 10.1 AI provider layer
 
 - A `huxley-ai` crate with a `ModelProvider` trait covering chat, tool calls, structured output, embeddings, and streaming. Implementations: Anthropic, OpenAI, Azure OpenAI, and generic OpenAI-compatible.
-- Keys are stored as encrypted connections and inherited down the org tree. Model selection is set per feature.
+- Providers are integrations (`source_format: ai`, ADR-140): Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI and OpenAI-compatible servers. Keys are stored as encrypted connections and shared down the org tree.
+- Model selection: AI steps name an integration and model, or a variable of type AI model; by default they use the `ai_model` variable. Platform features without a workflow (assistant, Explain with AI, embeddings) use Settings → AI's chat and embeddings choices.
 
 ### 10.2 MCP server
 

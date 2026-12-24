@@ -94,8 +94,22 @@
       "additionalProperties": false,
       "description": "Picking a label (`ai.classify`). Output: `{ label, model }`.",
       "properties": {
+        "connection": {
+          "description": "A connection key. Default: the nearest connection to the\nintegration the run's organization can use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "instructions": {
           "description": "What the labels mean, or how to choose.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "integration": {
+          "description": "An AI provider integration's key (ADR-140), e.g. `openai`: this\norganization's or the nearest above. Default: the `ai_model`\nvariable's.",
           "type": [
             "string",
             "null"
@@ -105,6 +119,7 @@
           "description": "The labels to choose from (a list, or an expression giving one)."
         },
         "model": {
+          "description": "The model, or an AI model variable (as for `ai.prompt`).",
           "type": [
             "string",
             "null"
@@ -125,13 +140,28 @@
       "additionalProperties": false,
       "description": "Pulling out data (`ai.extract`). Output: the data, as the schema says.",
       "properties": {
+        "connection": {
+          "description": "A connection key. Default: the nearest connection to the\nintegration the run's organization can use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "instructions": {
           "type": [
             "string",
             "null"
           ]
         },
+        "integration": {
+          "description": "An AI provider integration's key (ADR-140), e.g. `openai`: this\norganization's or the nearest above. Default: the `ai_model`\nvariable's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "model": {
+          "description": "The model, or an AI model variable (as for `ai.prompt`).",
           "type": [
             "string",
             "null"
@@ -155,6 +185,13 @@
       "additionalProperties": false,
       "description": "A prompt (`ai.prompt`). Output: `{ text, model }`.",
       "properties": {
+        "connection": {
+          "description": "A connection key. Default: the nearest connection to the\nintegration the run's organization can use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "context": {
           "description": "Text from outside (an email, a ticket) for the prompt to work on.\nIt's fenced off from the instructions and the model is told to\ntreat it only as data: put outside text here rather than in\n`prompt`.",
           "type": [
@@ -162,9 +199,16 @@
             "null"
           ]
         },
+        "integration": {
+          "description": "An AI provider integration's key (ADR-140), e.g. `openai`: this\norganization's or the nearest above. Default: the `ai_model`\nvariable's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "max_tokens": true,
         "model": {
-          "description": "Another model than the provider's (e.g. a faster one).",
+          "description": "The model, e.g. `claude-haiku-5-5`, or an AI model variable\n(`{{ vars.ai_fast }}`) for the integration, connection and model\ntogether. Default: the integration's default model, or the\n`ai_model` variable's.",
           "type": [
             "string",
             "null"
@@ -619,10 +663,26 @@
     },
     "ExpenseReadReceipt": {
       "additionalProperties": false,
-      "description": "An expense whose receipt to read (`core.expense.read_receipt`):\n`expense_id` (from `expense.receipt_added`), and optionally a `model`.\nThe organization's AI provider reads the receipt (a photo or PDF) for\nthe amount, tax, currency, date, vendor and what was bought; what it\nread is kept beside the entry for the person to confirm, never applied\nby itself. Output: the reading (anything unread is null).",
+      "description": "An expense whose receipt to read (`core.expense.read_receipt`):\n`expense_id` (from `expense.receipt_added`), and optionally the\n`integration`, `connection` and `model` (as for `ai.prompt`; default\nthe `ai_model` variable). The AI provider reads the receipt (a photo or PDF) for\nthe amount, tax, currency, date, vendor and what was bought; what it\nread is kept beside the entry for the person to confirm, never applied\nby itself. Output: the reading (anything unread is null).",
       "properties": {
+        "connection": {
+          "description": "A connection key. Default: the nearest connection to the\nintegration the run's organization can use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "expense_id": true,
-        "model": true
+        "integration": {
+          "description": "An AI provider integration's key (ADR-140), e.g. `openai`: this\norganization's or the nearest above. Default: the `ai_model`\nvariable's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "The model, or an AI model variable (as for `ai.prompt`)."
+        }
       },
       "required": [
         "expense_id"

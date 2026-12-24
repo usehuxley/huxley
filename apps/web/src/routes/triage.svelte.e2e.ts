@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
@@ -82,16 +82,13 @@ async function setUp(api: APIRequestContext, stamp: string, port: number) {
 		)) as { id: string; name: string };
 	const hardware = await queue('Hardware', 'Laptops, monitors, printers');
 	const network = await queue('Network', 'Internet, Wi-Fi, VPN');
-	await ok(
-		api.put('/api/v1/ai/provider', {
-			data: {
-				orgId: client.id,
-				use: 'chat',
-				provider: { kind: 'anthropic', baseUrl: `http://127.0.0.1:${port}`, apiKey: 'sk-ant-e2e' }
-			}
-		}),
-		200
-	);
+	await useAi(api, {
+		orgId: client.id,
+		provider: 'anthropic',
+		url: `http://127.0.0.1:${port}`,
+		apiKey: 'sk-ant-e2e',
+		uses: ['chat', 'workflows']
+	});
 	const review = (await ok(
 		api.post(`/api/v1/packs/builtin/huxley/ai-triage?orgId=${client.id}`)
 	)) as {

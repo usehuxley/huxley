@@ -21,6 +21,7 @@
 		actions = [],
 		agentScripts = [],
 		vaultItems = [],
+		orgId,
 		mcpServers = [],
 		mcpTools,
 		modules = [],
@@ -38,6 +39,8 @@
 		/** Scripts with secret slots, and vault items to fill them. */
 		agentScripts?: EditorContext['agentScripts'];
 		vaultItems?: EditorContext['vaultItems'];
+		/** The workflow's organization. */
+		orgId?: string;
 		/** MCP servers the workflow can call, and how to list their tools. */
 		mcpServers?: EditorContext['mcpServers'];
 		mcpTools?: EditorContext['mcpTools'];
@@ -135,6 +138,9 @@
 		},
 		get vaultItems() {
 			return vaultItems;
+		},
+		get orgId() {
+			return orgId;
 		},
 		get mcpServers() {
 			return mcpServers;

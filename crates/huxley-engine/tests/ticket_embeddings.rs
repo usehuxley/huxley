@@ -8,8 +8,6 @@ use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use axum::routing::post;
-use huxley_ai::ProviderKind;
-use huxley_ai::store::{self, ProviderInput, Use};
 use huxley_core::{RequestContext, Via};
 use huxley_db::testing::{IsolatedDb, TestPools, ensure_root, isolated, unique};
 use huxley_db::{OrgScope, begin_scoped};
@@ -165,24 +163,23 @@ impl Harness {
             )
             .await
             .unwrap();
-        let input = ProviderInput {
-            kind: ProviderKind::Openai,
-            model: Some(model.into()),
-            base_url: Some(self.url.clone()),
-            deployment: None,
-            api_key: Some("sk-embed".into()),
-            monthly_token_budget: None,
-        };
         let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
             .await
             .unwrap();
-        store::set(
+        huxley_ai::settings::provision(
             &mut tx,
-            &ctx,
             &self.crypto,
+            &ctx,
             self.provider,
-            Use::Embeddings,
-            &input,
+            &huxley_ai::settings::Provision {
+                provider: huxley_ai::ProviderKind::Openai,
+                key: "openai",
+                url: Some(&self.url),
+                api_key: Some("sk-embed"),
+                model: Some(model),
+                monthly_token_budget: None,
+                uses: &[huxley_ai::Use::Embeddings],
+            },
         )
         .await
         .unwrap();

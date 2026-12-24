@@ -20,9 +20,11 @@
 		FileCode,
 		Plus,
 		Search,
+		Sparkles,
 		Workflow,
 		Zap
 	} from '@lucide/svelte';
+	import AddAiProvider from '#lib/integrations/AddAiProvider.svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -168,6 +170,12 @@
 	});
 	$effect(() => {
 		if (form && 'message' in form && form.message) importOpen = true;
+	});
+
+	// Adding an AI provider.
+	let aiOpen = $state(false);
+	$effect(() => {
+		if (form && 'aiMessage' in form && form.aiMessage) aiOpen = true;
 	});
 
 	// Adding an MCP server.
@@ -379,6 +387,10 @@
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Cable size={14} />MCP tools
 									</span>
+								{:else if i.kind === 'ai'}
+									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+										<Sparkles size={14} />AI provider
+									</span>
 								{:else}
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Zap size={14} />{i.actionCount}
@@ -462,6 +474,13 @@
 				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
 					server: {current.key}
 				</code>.
+			</p>
+		{:else if current.kind === 'ai'}
+			<p class="text-[13.5px]">
+				An AI provider: AI steps use it as
+				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
+					integration: {current.key}
+				</code>, and Settings → AI can choose it.
 			</p>
 		{:else}
 			<p class="text-[13.5px]">
@@ -618,6 +637,38 @@
 					</Button>
 				</div>
 			</div>
+			<div
+				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
+					>
+						<Sparkles size={18} />
+					</span>
+					<div>
+						<b class="font-bold">Add an AI Provider</b>
+						<div class="text-xs text-fg-subtle">Your own key</div>
+					</div>
+				</div>
+				<p class="flex-1 text-[13.5px] text-fg-muted">
+					Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI or an OpenAI-compatible server,
+					for AI steps and the assistant.
+				</p>
+				<div class="flex">
+					<Button
+						size="sm"
+						class="ml-auto"
+						aria-label="Add an AI Provider"
+						onclick={() => {
+							adding = false;
+							aiOpen = true;
+						}}
+					>
+						Add
+					</Button>
+				</div>
+			</div>
 		</div>
 		{#if !data.registriesConfigured}
 			<p class="text-[13px] text-fg-subtle">
@@ -768,3 +819,10 @@
 		</div>
 	</form>
 </Dialog>
+
+<AddAiProvider
+	bind:open={aiOpen}
+	bind:orgId
+	orgs={orgOptions}
+	message={form && 'aiMessage' in form ? form.aiMessage : null}
+/>
