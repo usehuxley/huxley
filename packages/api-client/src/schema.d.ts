@@ -28661,6 +28661,11 @@ export interface components {
 			milestones: components['schemas']['Milestone'][];
 			name: string;
 			progress: components['schemas']['Progress'];
+			/**
+			 * @description Support tickets related to it (sc-272) that the account sees: the
+			 *     company's, or only its own (filled in by the API).
+			 */
+			relatedTickets: components['schemas']['PortalTicket'][];
 			/** @description Scope changes sent to the client (not drafts or withdrawn ones). */
 			scopeChanges: components['schemas']['ScopeChange'][];
 			startOn: string;
@@ -34146,6 +34151,11 @@ export interface components {
 			 *     set on a project's own tasks.
 			 */
 			projectId?: string | null;
+			/**
+			 * @description The project's name: in ticket lists, for those who can read the
+			 *     project (else none).
+			 */
+			projectName?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			queueName?: string | null;
@@ -34346,7 +34356,7 @@ export interface components {
 		TicketView: {
 			/**
 			 * @description `view` (a built-in view: `mine`, `unassigned`, `open`, `resolved`
-			 *     or `closed`), `queueId`, `orgId`, `search` and `priority` (e.g.
+			 *     or `closed`), `queueId`, `orgId`, `projectId`, `search` and `priority` (e.g.
 			 *     `p1,p2`); each optional.
 			 */
 			filters: {

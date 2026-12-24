@@ -95,6 +95,10 @@ pub struct Ticket {
     /// The project it's about (sc-245): one of its client's projects. Not
     /// set on a project's own tasks.
     pub project_id: Option<Uuid>,
+    /// The project's name: in ticket lists, for those who can read the
+    /// project (else none).
+    #[sqlx(skip)]
+    pub project_name: Option<String>,
 }
 
 pub(crate) const SELECT: &str = "SELECT t.id, t.number_prefix || '-' || t.number AS reference, t.number, t.org_id, \
