@@ -658,3 +658,99 @@ async fn mcp_sign_ins_send_the_resource() {
         "{url}"
     );
 }
+
+#[tokio::test]
+async fn mcp_sign_in_discovery_and_registration_urls_are_checked() {
+    let Some(pools) = pools().await else { return };
+    let app = app_with_public_url(&pools);
+    let msp = provider_org(&pools).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let nobody = login(&app, &user(&pools, false).await.1).await;
+    let discover = |url: &str| json!({ "orgId": msp, "url": url });
+
+    // Discovery asks the server, so it needs integration:manage (without
+    // access to the organization it isn't there at all).
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/mcp/discover",
+        &nobody,
+        Some(discover("https://mcp.example.com/mcp")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, problem) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/mcp/discover",
+        &owner,
+        Some(discover("ftp://mcp.example.com/mcp")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "url", "{problem}");
+    // Plain http to another host is refused before asking it.
+    let (status, problem) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/mcp/discover",
+        &owner,
+        Some(discover("http://mcp.example.com/mcp")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert!(
+        problem["type"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("mcp-discovery-failed")),
+        "{problem}"
+    );
+
+    let oauth = |registration: &str| {
+        json!({ "orgId": msp, "name": unique("Registered"), "url": "https://mcp.example.com/mcp",
+                "auth": { "type": "oauth2", "authorizationUrl": "https://auth.example.com/authorize",
+                          "tokenUrl": "https://auth.example.com/token", "scopes": [],
+                          "registrationUrl": registration } })
+    };
+    let (status, problem) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/mcp",
+        &owner,
+        Some(oauth("http://auth.example.com/register")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(
+        problem["errors"][0]["pointer"], "auth.registrationUrl",
+        "{problem}"
+    );
+    let (status, server) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/mcp",
+        &owner,
+        Some(oauth("https://auth.example.com/register")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{server}");
+    assert_eq!(
+        server["definition"]["authSchemes"][0]["registrationUrl"],
+        "https://auth.example.com/register"
+    );
+    // With a registration URL, a connection needs no client of its own.
+    let (status, connection) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &owner,
+        Some(json!({
+            "orgId": msp,
+            "integrationId": server["id"],
+            "connection": { "name": "Registered", "authScheme": "oauth" }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{connection}");
+    assert_eq!(connection["status"], "needs_auth");
+}

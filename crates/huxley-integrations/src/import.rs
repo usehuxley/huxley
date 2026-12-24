@@ -309,6 +309,7 @@ fn auth_schemes(
                             token_url: text(&code["tokenUrl"]).unwrap_or_default(),
                             refresh_url: text(&code["refreshUrl"]),
                             scopes: scopes(code),
+                            registration_url: text(&code["x-huxley-registration-url"]),
                         },
                     );
                 }

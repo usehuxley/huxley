@@ -57,7 +57,8 @@ function mcpAuth(form: FormData) {
 				tokenUrl: formString(form, 'tokenUrl').trim(),
 				scopes: formString(form, 'scopes')
 					.split(/[\s,]+/)
-					.filter(Boolean)
+					.filter(Boolean),
+				registrationUrl: formString(form, 'registrationUrl').trim() || null
 			};
 		default:
 			return { type: 'none' as const };

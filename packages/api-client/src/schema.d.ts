@@ -9224,6 +9224,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/mcp/discover': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Finds how an MCP server's connections sign in (ADR-141): its protected
+		 *     resource metadata (RFC 9728), its authorization server's metadata
+		 *     (RFC 8414), and whether Huxley can register itself there (RFC 7591).
+		 *     Asks the server, so it needs `integration:manage` where it would go.
+		 */
+		post: operations['discover_mcp_auth'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/mcp/servers': {
 		parameters: {
 			query?: never;
@@ -20433,6 +20455,12 @@ export interface components {
 			| {
 					authorizationUrl: string;
 					refreshUrl?: string | null;
+					/**
+					 * @description Where Huxley registers itself as a client (RFC 7591), when the
+					 *     provider allows that (`x-huxley-registration-url` on the flow,
+					 *     ADR-141). Connections then need no client ID of their own.
+					 */
+					registrationUrl?: string | null;
 					scopes: string[];
 					tokenUrl: string;
 					/** @enum {string} */
@@ -26893,11 +26921,39 @@ export interface components {
 			  }
 			| {
 					authorizationUrl: string;
+					/**
+					 * @description Where Huxley registers itself as a client (RFC 7591), as
+					 *     discovered: connections then need no client ID (ADR-141).
+					 */
+					registrationUrl?: string | null;
 					scopes?: string[];
 					tokenUrl: string;
 					/** @enum {string} */
 					type: 'oauth2';
 			  };
+		/** @description What discovery found: enough to fill in Add MCP Server's OAuth fields. */
+		McpAuthDiscovery: {
+			authorizationUrl: string;
+			/** @description The authorization server's issuer. */
+			issuer: string;
+			/** @description Things worth knowing that didn't stop discovery. */
+			notes: string[];
+			/**
+			 * @description Where Huxley can register itself; none when the server doesn't
+			 *     allow dynamic registration (then connections need a client ID).
+			 */
+			registrationUrl?: string | null;
+			/** @description The protected resource the metadata is about. */
+			resource: string;
+			/** @description Its `resource_name`, if it gave one. */
+			resourceName?: string | null;
+			/**
+			 * @description The scopes to ask for: from the server's 401, else the ones the
+			 *     resource lists.
+			 */
+			scopes: string[];
+			tokenUrl: string;
+		};
 		McpConnectionOption: {
 			/** Format: uuid */
 			id: string;
@@ -26907,6 +26963,16 @@ export interface components {
 			orgId: string;
 			shared: boolean;
 			status: components['schemas']['ConnectionStatus'];
+		};
+		/** @description An MCP server to find the OAuth sign-in of. */
+		McpDiscoverRequest: {
+			/**
+			 * Format: uuid
+			 * @description The organization the server would be added to.
+			 */
+			orgId: string;
+			/** @description The server's Streamable HTTP endpoint. */
+			url: string;
 		};
 		/** @description An MCP server a workflow in some organization can call: for pickers. */
 		McpServerOption: {
@@ -26956,7 +27022,19 @@ export interface components {
 			 *     fetched now).
 			 */
 			fetchedAt?: string | null;
+			/**
+			 * @description Its prompts: `name`, and `title`, `description` and `arguments`
+			 *     (`name`, `description`, `required`).
+			 */
+			prompts: Record<string, never>[];
 			protocolVersion?: string | null;
+			/** @description Its resource templates: `uriTemplate` and the same. */
+			resourceTemplates: Record<string, never>[];
+			/**
+			 * @description Its resources: `uri`, and `name`, `title`, `description` and
+			 *     `mimeType` when given (ADR-141).
+			 */
+			resources: Record<string, never>[];
 			/** @description The server's `serverInfo` (`name`, `version`). */
 			serverInfo: Record<string, never>;
 			/**
@@ -46204,6 +46282,14 @@ export interface operations {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
 		};
 	};
 	set_connection_tenant: {
@@ -53673,6 +53759,37 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	discover_mcp_auth: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['McpDiscoverRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['McpAuthDiscovery'];
 				};
 			};
 			422: {

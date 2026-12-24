@@ -12,6 +12,7 @@
 //! [`Warning`]s instead of failing the whole import.
 
 pub mod ai;
+pub mod client_registration;
 pub mod connections;
 pub mod detect;
 pub mod diff;
@@ -161,6 +162,11 @@ pub enum AuthKind {
         token_url: String,
         refresh_url: Option<String>,
         scopes: Vec<String>,
+        /// Where Huxley registers itself as a client (RFC 7591), when the
+        /// provider allows that (`x-huxley-registration-url` on the flow,
+        /// ADR-141). Connections then need no client ID of their own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        registration_url: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     OpenIdConnect {

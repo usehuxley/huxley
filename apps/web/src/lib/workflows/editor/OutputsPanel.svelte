@@ -12,6 +12,7 @@
 	import { outputsOf } from './outputs.ts';
 	import { OUTPUTS_KEY } from './problems.ts';
 	import SidePanel from './SidePanel.svelte';
+	import { mcpOutputsFor } from './mcp.ts';
 	import { namesFor } from './suggest.ts';
 
 	let { editor }: { editor: EditorContext } = $props();
@@ -22,7 +23,11 @@
 	let names = $derived.by(() => {
 		const spec = isStep(editor.document.spec) ? editor.document.spec : {};
 		const steps = Array.isArray(spec.steps) ? spec.steps : [];
-		return namesFor(editor.document, ['spec', 'steps', steps.length]);
+		return namesFor(
+			editor.document,
+			['spec', 'steps', steps.length],
+			mcpOutputsFor(editor.mcpLists)
+		);
 	});
 	let nameErrors = $state<Record<number, string>>({});
 

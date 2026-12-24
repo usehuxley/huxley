@@ -79,12 +79,12 @@ function blocksOf(step: Step): { steps: unknown[]; loop: boolean }[] {
 	return blocks;
 }
 
-/** Ids in `steps` and inside them, leaving out loop bodies. */
-function reachable(steps: unknown[], out: string[]) {
+/** Steps (with ids) in `steps` and inside them, leaving out loop bodies. */
+function reachable(steps: unknown[], out: Step[]) {
 	for (const step of steps) {
 		// Lanes (switch cases, parallel branches) aren't steps.
 		if (!isStep(step) || typeof step.type !== 'string') continue;
-		if (typeof step.id === 'string') out.push(step.id);
+		if (typeof step.id === 'string') out.push(step);
 		for (const block of blocksOf(step)) if (!block.loop) reachable(block.steps, out);
 	}
 }
@@ -100,8 +100,14 @@ function runVars(value: unknown, out: Set<string>) {
 	}
 }
 
-/** Everything an expression in the step at `path` can read. */
-export function namesFor(document: unknown, path: Path): Suggestion[] {
+/** Everything an expression in the step at `path` can read. `outputs`
+ * adds what's known of a visible step's output (an MCP tool's result
+ * fields, say). */
+export function namesFor(
+	document: unknown,
+	path: Path,
+	outputs?: (id: string, step: Step) => Suggestion[]
+): Suggestion[] {
 	const names: Suggestion[] = [];
 	const spec = isStep(document) && isStep(document.spec) ? document.spec : {};
 
@@ -110,7 +116,7 @@ export function namesFor(document: unknown, path: Path): Suggestion[] {
 	for (const key of Object.keys(inputs)) names.push({ label: `inputs.${key}`, detail: 'Input' });
 
 	// Walk down the path: at each step list, the steps before ours.
-	const visible: string[] = [];
+	const visible: Step[] = [];
 	const loops: Step[] = [];
 	const pages: Step[] = [];
 	let current: unknown = document;
@@ -126,9 +132,11 @@ export function namesFor(document: unknown, path: Path): Suggestion[] {
 		}
 		current = next;
 	}
-	for (const id of visible) {
+	for (const step of visible) {
+		const id = String(step.id);
 		names.push({ label: `steps.${id}.output`, detail: 'Step output' });
 		names.push({ label: `steps.${id}.status`, detail: 'Step status' });
+		if (outputs) names.push(...outputs(id, step));
 	}
 	for (const loop of loops) {
 		const item = typeof loop.as === 'string' && loop.as ? loop.as : 'item';

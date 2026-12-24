@@ -66,18 +66,20 @@ Huxley opens the new integration's page. If the spec had small mistakes that Hux
 
 ## Add an MCP server
 
-An MCP server offers tools that AI clients and workflows can call. Many vendors publish one next to their API. Huxley adds an MCP server as an integration: it gets connections for its credentials like any API, and workflows call its tools with the **Call an MCP tool** step (`mcp.call`). Only servers reached over HTTP ("Streamable HTTP") can be added; servers run as a local program (`stdio`) can't.
+An MCP server offers tools that AI clients and workflows can call. Many vendors publish one next to their API. Huxley adds an MCP server as an integration: it gets connections for its credentials like any API, and workflows call its tools, read its resources and get its prompts with the **Call an MCP Server** step (`mcp.call`). Only servers reached over HTTP ("Streamable HTTP") can be added; servers run as a local program (`stdio`) can't.
 
 1. Go to **Engine → Integrations** and click **Add Integration**.
 2. Under **Add an MCP Server**, click **Add**.
 3. Fill in:
    - **Name**, and optionally a **Key** (made from the name otherwise). Workflows refer to the server by its key.
    - **Server URL:** the server's MCP endpoint, such as `https://mcp.example.com/mcp`.
-   - **Authentication:** **None**, **Bearer token**, **API key in a header** (give the **Header name**), or **OAuth sign-in** (give the vendor's **Authorization URL** and **Token URL**, and any **Scopes**).
+   - **Authentication:** **None**, **Bearer token**, **API key in a header** (give the **Header name**), or **OAuth sign-in**. For OAuth sign-in, click **Find Sign-In Settings**: Huxley asks the server how it signs in and fills in the **Authorization URL**, **Token URL**, **Scopes** and, if the server lets Huxley register itself, the **Registration URL**. You can also type them in.
 4. Click **Add MCP Server**. Its page opens: [add a connection](#connect-an-integration) with the token, key, or client ID and secret.
 5. Under **Tools**, click **List Tools** to see what the server offers. **Refresh Tools** lists them again after the vendor changes them.
 
-For OAuth sign-in, register Huxley as an app with the vendor first, as for any API; Huxley tells the server which resource the sign-in is for.
+For OAuth sign-in with a **Registration URL**, leave the connection's **Client ID** and **Client secret** empty: when you click **Sign In**, Huxley registers itself with the server as a client for that connection, then signs in. Each connection gets a client of its own. Without a registration URL, register Huxley as an app with the vendor first, as for any API, and give the connection its client ID and secret. Either way, Huxley tells the server which resource the sign-in is for.
+
+Huxley only uses what it finds if it checks out: the server's metadata must be about the server's own address, the sign-in server's metadata must be from the sign-in server it names, and every address must use `https` (or be on the Huxley server itself). Otherwise **Find Sign-In Settings** says what's wrong, and you can type the settings in.
 
 You can also import an MCP server like a spec (**Import your own API**), with a short document:
 
@@ -90,14 +92,22 @@ mcp:
     token: { type: http, scheme: bearer }
 ```
 
-`auth` takes the same security schemes an OpenAPI spec does: `{ type: http, scheme: bearer }` for a token, `{ type: apiKey, in: header, name: X-API-Key }` for a key in a header, or `oauth2` with an `authorizationCode` flow for OAuth sign-in. Leave it out for a server that needs no credentials. Then [connect it](#connect-an-integration) as you would an API.
+`auth` takes the same security schemes an OpenAPI spec does: `{ type: http, scheme: bearer }` for a token, `{ type: apiKey, in: header, name: X-API-Key }` for a key in a header, or `oauth2` with an `authorizationCode` flow for OAuth sign-in (add `x-huxley-registration-url` to the flow to let connections register themselves). Leave it out for a server that needs no credentials. Then [connect it](#connect-an-integration) as you would an API.
 
 ### Use an MCP server in a workflow
 
-1. In the workflow editor, add a **Call an MCP tool** step.
+1. In the workflow editor, add a **Call an MCP Server** step.
 2. Pick the **MCP server**, and the **Connection** if it has more than one (the nearest one is used otherwise).
-3. Pick the **Tool**. Its arguments show as fields: type values or expressions such as `{{ inputs.name }}`. **All arguments (JSON)** shows the same arguments as one object, for anything the fields don't cover.
-4. Use the result in later steps: `{{ steps.<id>.output.text }}` is the tool's text, `{{ steps.<id>.output.structured }}` its structured result.
+3. Under **Use**, pick what the step does:
+   - **A tool**: pick the **Tool**. Its arguments show as fields: type values or expressions such as `{{ inputs.name }}`. **All arguments (JSON)** shows the same arguments as one object, for anything the fields don't cover.
+   - **A resource**: type the **Resource URI**, or choose one the server lists. The URI may be an expression; for a resource template such as `docs://guides/{name}`, fill in the part in braces.
+   - **A prompt**: pick the **Prompt**. Its arguments show as fields. MCP prompts take text, so other values are sent as JSON text.
+4. Use the result in later steps:
+   - a tool: `{{ steps.<id>.output.text }}` is its text, `{{ steps.<id>.output.structured }}` its structured result. When the tool says what its structured result looks like, autocomplete offers its fields, such as `steps.<id>.output.structured.total`;
+   - a resource: `output.text` is its text, `output.contents` everything the server sent (binary contents as base64 `blob`);
+   - a prompt: `output.text` is its messages' text, `output.messages` the messages and `output.description` what it's for.
+
+The editor lists a server's tools, resources and prompts when the step is first opened, and keeps the list; **Refresh** lists them again. Autocomplete only uses lists already kept, so it never calls the server.
 
 When the tool reports an error, the step fails like any other: tick **Continue if it fails** to carry on. Test runs can mock the step like any other.
 
@@ -341,7 +351,7 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 
 ### Calling MCP servers
 
-An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. Each `mcp.call` step is a session of its own (ADR-137): Huxley sends `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`), then `notifications/initialized`, then `tools/call`, and ends the session if the server gave it an id. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
+An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. A new session starts with `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`) and `notifications/initialized`. When the server gives the session an id, Huxley keeps it open and reuses it for later calls (ADR-141), so a call is one request instead of four. A session is only reused for the same connection, the same organization (a shared connection still gets one per organization) and the same credentials, by one call at a time. Unused sessions are ended after five minutes; if the server has forgotten one, Huxley opens a new one and sends the call again. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). **Find Sign-In Settings** reads the server's protected resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and a connection without a client ID registers one (RFC 7591) on its first sign-in; the registered client's secret is sealed like the connection's other secrets (ADR-141). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
 
 ### Paging styles
 
@@ -387,7 +397,8 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `POST /api/v1/integrations` | Import a spec (`{ "orgId", "key"?, "spec" }`) |
 | `PUT /api/v1/integrations/{id}/overlay` | Save the overlay (names, groups, hidden, pagination, rate limit, events) |
 | `POST /api/v1/integrations/{id}/actions/{key}/detect-pagination` | Guess an action's paging |
-| `POST /api/v1/integrations/mcp` | Add an MCP server (`{ "orgId", "key"?, "name", "description"?, "url", "auth" }`, `auth` being `{ "type": "none" }`, `bearer`, `header` with `name`, or `oauth2` with `authorizationUrl`, `tokenUrl` and `scopes`) |
+| `POST /api/v1/integrations/mcp` | Add an MCP server (`{ "orgId", "key"?, "name", "description"?, "url", "auth" }`, `auth` being `{ "type": "none" }`, `bearer`, `header` with `name`, or `oauth2` with `authorizationUrl`, `tokenUrl`, `scopes` and an optional `registrationUrl`) |
+| `POST /api/v1/integrations/mcp/discover` | How an MCP server signs in (`{ "orgId", "url" }`): authorization, token and registration URLs and scopes, from its metadata (needs `integration:manage`) |
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |

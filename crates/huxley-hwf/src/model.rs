@@ -915,9 +915,19 @@ step!(McpCallStep {
     /// that the run's organization can use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
-    /// The tool's name, as the server lists it.
-    pub tool: String,
-    /// The tool's arguments: an object (values may be expressions).
+    /// The tool's name, as the server lists it. One of `tool`, `resource`
+    /// and `prompt` (ADR-141).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// A resource to read instead: its URI (may be an expression), e.g.
+    /// `docs://guides/setup`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    /// A prompt to get instead: its name, as the server lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// The tool's or prompt's arguments: an object (values may be
+    /// expressions). A prompt's are sent as text.
     #[serde(default, rename = "with", skip_serializing_if = "Option::is_none")]
     pub arguments: Option<Value>,
 });

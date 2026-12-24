@@ -59,6 +59,7 @@ pub async fn begin_sign_in(
     let Some(AuthKind::OAuth2AuthorizationCode {
         authorization_url,
         scopes,
+        registration_url,
         ..
     }) = scheme.map(|s| &s.kind)
     else {
@@ -67,7 +68,26 @@ pub async fn begin_sign_in(
             "only connections that sign in with OAuth 2.0 can be signed in",
         ));
     };
-    let client_id = view.settings["client_id"].as_str().unwrap_or_default();
+    let mut client_id = view.settings["client_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    // No client of its own: the one Huxley registered (ADR-141).
+    if client_id.is_empty()
+        && let Some(registration_url) = registration_url
+    {
+        client_id =
+            crate::client_registration::client_id(&mut *conn, connection_id, registration_url)
+                .await?
+                .unwrap_or_default();
+    }
+    if client_id.is_empty() {
+        return Err(invalid(
+            "settings.client_id",
+            "the connection has no client ID: give one, or register a client first",
+        ));
+    }
+    let client_id = client_id.as_str();
     let chosen: Vec<String> = view.settings["scopes"].as_array().map_or_else(
         || scopes.clone(),
         |a| {

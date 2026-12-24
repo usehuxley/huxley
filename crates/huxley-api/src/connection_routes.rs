@@ -244,7 +244,8 @@ pub struct SignInStart {
     params(("id" = Uuid, Path)),
     responses((status = 200, body = SignInStart),
               (status = 409, body = ApiError, content_type = "application/problem+json"),
-              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+              (status = 422, body = ApiError, content_type = "application/problem+json"),
+              (status = 502, body = ApiError, content_type = "application/problem+json")))]
 pub async fn begin_sign_in(
     State(state): State<AppState>,
     authed: Authed,
@@ -257,6 +258,23 @@ pub async fn begin_sign_in(
         ));
     };
     let redirect_uri = format!("{}{CALLBACK_PATH}", public_url.trim_end_matches('/'));
+    // Providers that allow it get a client of the connection's own first
+    // (dynamic client registration, ADR-141).
+    state
+        .engine
+        .register_connection_client(&authed.user.ctx, id, &redirect_uri)
+        .await
+        .map_err(|e| match e {
+            huxley_engine::oauth::TokenError::Connection(e) => map_err(e),
+            huxley_engine::oauth::TokenError::Failed(message)
+            | huxley_engine::oauth::TokenError::NeedsSignIn(message) => ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "registration-failed",
+                "The provider didn't register Huxley as a client",
+            )
+            .with_detail(message),
+            huxley_engine::oauth::TokenError::Engine(e) => ApiError::internal(&e),
+        })?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;

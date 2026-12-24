@@ -91,6 +91,16 @@ pub fn fields(kind: &AuthKind) -> Fields {
             secrets: names(&["token"]),
             optional: vec![],
         },
+        // Huxley registers itself where the provider allows it (ADR-141):
+        // a client ID and secret are then only needed to use another client.
+        AuthKind::OAuth2AuthorizationCode {
+            registration_url: Some(_),
+            ..
+        } => Fields {
+            settings: names(&["client_id", "scopes"]),
+            secrets: names(&["client_secret"]),
+            optional: names(&["client_id", "client_secret"]),
+        },
         AuthKind::OAuth2ClientCredentials { .. }
         | AuthKind::OAuth2AuthorizationCode { .. }
         | AuthKind::OpenIdConnect { .. } => Fields {
@@ -305,6 +315,7 @@ fn required_settings(
     let required = ["username", "client_id"]
         .into_iter()
         .filter(|name| wanted.settings.iter().any(|s| s == name))
+        .filter(|name| !wanted.optional.iter().any(|s| s == name))
         .chain(scheme.extra_headers.values().map(String::as_str));
     for name in required {
         if input
@@ -1044,6 +1055,55 @@ pub async fn touch_used(conn: &mut PgConnection, id: Uuid) -> ConnectionResult<(
     Ok(())
 }
 
+/// A client-credentials connection's scopes: its own, else the spec's.
+/// The spec's may name server variables too, such as an instance in
+/// `https://{instance}.example.com/.default`.
+fn client_credentials_scopes(
+    scopes: &[String],
+    definition: &Definition,
+    view: &ConnectionView,
+) -> ConnectionResult<Vec<String>> {
+    if let Some(own) = view.settings["scopes"].as_array() {
+        return Ok(own
+            .iter()
+            .filter_map(Json::as_str)
+            .map(str::to_owned)
+            .collect());
+    }
+    scopes
+        .iter()
+        .map(|scope| {
+            if scope.contains('{') {
+                fill_auth_url(scope, definition, view)
+            } else {
+                Ok(scope.clone())
+            }
+        })
+        .collect()
+}
+
+/// A sign-in connection's client: its own, else the one Huxley
+/// registered for it at `registration_url` (ADR-141).
+async fn auth_code_client(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    id: Uuid,
+    registration_url: Option<&str>,
+    own: (String, String),
+) -> ConnectionResult<(String, String)> {
+    if own.0.is_empty()
+        && let Some(registration_url) = registration_url
+        && let Some(registered) = crate::client_registration::get(conn, crypto, id).await?
+        && registered.registration_url == registration_url
+    {
+        return Ok((
+            registered.client_id,
+            registered.client_secret.unwrap_or_default(),
+        ));
+    }
+    Ok(own)
+}
+
 pub async fn resolve_for(
     conn: &mut PgConnection,
     crypto: &Crypto,
@@ -1096,30 +1156,7 @@ pub async fn resolve_for(
             },
             AuthKind::OAuth2ClientCredentials { token_url, scopes } => {
                 let token_url = &fill_auth_url(token_url, definition, &view)?;
-                // The spec's scopes may name server variables too, such as an
-                // instance in `https://{instance}.example.com/.default`.
-                let chosen: Vec<String> = view.settings["scopes"].as_array().map_or_else(
-                    || {
-                        scopes
-                            .iter()
-                            .map(|scope| {
-                                if scope.contains('{') {
-                                    fill_auth_url(scope, definition, &view)
-                                } else {
-                                    Ok(scope.clone())
-                                }
-                            })
-                            .collect::<ConnectionResult<Vec<_>>>()
-                    },
-                    |a| {
-                        Ok({
-                            a.iter()
-                                .filter_map(Json::as_str)
-                                .map(str::to_owned)
-                                .collect()
-                        })
-                    },
-                )?;
+                let chosen = client_credentials_scopes(scopes, definition, &view)?;
                 ResolvedAuth::OAuth2ClientCredentials {
                     token_url: token_url.clone(),
                     client_id: setting("client_id"),
@@ -1127,11 +1164,23 @@ pub async fn resolve_for(
                     scopes: chosen,
                 }
             }
-            AuthKind::OAuth2AuthorizationCode { token_url, .. } => {
+            AuthKind::OAuth2AuthorizationCode {
+                token_url,
+                registration_url,
+                ..
+            } => {
+                let (client_id, client_secret) = auth_code_client(
+                    &mut *conn,
+                    crypto,
+                    id,
+                    registration_url.as_deref(),
+                    (setting("client_id"), secret("client_secret")),
+                )
+                .await?;
                 ResolvedAuth::OAuth2AuthorizationCode {
                     token_url: fill_auth_url(token_url, definition, &view)?,
-                    client_id: setting("client_id"),
-                    client_secret: secret("client_secret"),
+                    client_id,
+                    client_secret,
                 }
             }
             AuthKind::OpenIdConnect { .. } => {

@@ -377,8 +377,12 @@ fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionS
 /// Longest MCP tool name accepted.
 pub const MAX_TOOL_NAME: usize = 128;
 
-/// `server`, `connection` and `tool` are fixed, so publishing can check
-/// the server and the editor can show the tool's inputs (ADR-137).
+/// Longest MCP resource URI accepted.
+pub const MAX_RESOURCE_URI: usize = 2048;
+
+/// `server`, `connection`, `tool` and `prompt` are fixed, so publishing can
+/// check the server and the editor can show the inputs (ADR-137); exactly
+/// one of `tool`, `resource` and `prompt` (ADR-141).
 fn mcp_call(c: &mut Checker, path: &str, s: &crate::McpCallStep) {
     if !is_valid_key(&s.server) {
         c.error(
@@ -392,23 +396,52 @@ fn mcp_call(c: &mut Checker, path: &str, s: &crate::McpCallStep) {
             "a connection key (not an expression)",
         );
     }
-    let tool = s.tool.as_str();
-    if tool.is_empty()
-        || tool.len() > MAX_TOOL_NAME
-        || tool.contains("{{")
-        || tool.chars().any(char::is_whitespace)
-    {
+    let chosen = [&s.tool, &s.resource, &s.prompt]
+        .iter()
+        .filter(|f| f.is_some())
+        .count();
+    if chosen != 1 {
         c.error(
-            format!("{path}.tool"),
-            format!("the tool's name, as the server lists it: 1 to {MAX_TOOL_NAME} characters, no spaces (not an expression)"),
+            path.to_owned(),
+            "exactly one of tool (call a tool), resource (read a resource) or prompt (get a prompt)",
         );
+    }
+    let name_ok = |name: &str| {
+        !name.is_empty()
+            && name.len() <= MAX_TOOL_NAME
+            && !name.contains("{{")
+            && !name.chars().any(char::is_whitespace)
+    };
+    for (field, value) in [("tool", &s.tool), ("prompt", &s.prompt)] {
+        if let Some(name) = value
+            && !name_ok(name)
+        {
+            c.error(
+                format!("{path}.{field}"),
+                format!("the {field}'s name, as the server lists it: 1 to {MAX_TOOL_NAME} characters, no spaces (not an expression)"),
+            );
+        }
+    }
+    if let Some(uri) = &s.resource {
+        if uri.trim().is_empty() || uri.len() > MAX_RESOURCE_URI {
+            c.error(
+                format!("{path}.resource"),
+                format!("the resource's URI, 1 to {MAX_RESOURCE_URI} characters"),
+            );
+        }
+        if s.arguments.is_some() {
+            c.error(
+                format!("{path}.with"),
+                "a resource takes no arguments: put them in its URI",
+            );
+        }
     }
     match &s.arguments {
         None | Some(Value::Object(_)) => {}
         Some(Value::String(e)) if e.contains("{{") => {}
         Some(_) => c.error(
             format!("{path}.with"),
-            "the tool's arguments: an object, or an expression that gives one",
+            "the arguments: an object, or an expression that gives one",
         ),
     }
 }

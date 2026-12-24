@@ -462,3 +462,24 @@ fn mcp_call_steps_are_checked() {
         assert!(found.contains(expected), "{expected} not in {found}");
     }
 }
+
+#[test]
+fn mcp_calls_read_resources_and_get_prompts() {
+    let ok = with_steps(
+        "    - { id: a, type: mcp.call, server: docs, resource: \"docs://guides/{{ inputs.guide }}\" }\n    - { id: b, type: mcp.call, server: docs, prompt: triage, with: { subject: \"{{ trigger.subject }}\" } }\n",
+    );
+    parse_yaml(&ok).unwrap();
+    let bad = with_steps(
+        "    - { id: a, type: mcp.call, server: docs }\n    - { id: b, type: mcp.call, server: docs, tool: t, prompt: p }\n    - { id: c, type: mcp.call, server: docs, resource: \"docs://x\", with: { a: 1 } }\n    - { id: d, type: mcp.call, server: docs, prompt: \"{{ x }}\" }\n    - { id: e, type: mcp.call, server: docs, resource: \" \" }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in [
+        "steps[0]: exactly one of",
+        "steps[1]: exactly one of",
+        "steps[2].with",
+        "steps[3].prompt",
+        "steps[4].resource",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}

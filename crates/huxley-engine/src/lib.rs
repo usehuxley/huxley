@@ -41,6 +41,7 @@ mod journal;
 mod kb;
 mod lookup;
 mod mcp;
+mod mcp_auth;
 pub mod metrics;
 mod notify;
 pub mod oauth;
@@ -74,6 +75,7 @@ pub use callback::CallbackRequest;
 pub use egress::{Blocked, EgressConfig, allowed_addrs};
 pub use journal::{StepStatus, step_key};
 pub use mcp::{McpTools, ToolsFetch};
+pub use mcp_auth::McpAuthDiscovery;
 pub use payload::{PayloadConfig, SPILLED};
 pub use run::{Preview, RunStatus, StartRun, secret_input_names};
 pub use walk::MAX_FOREACH_ITEMS;
@@ -131,6 +133,8 @@ pub struct Engine {
     scanner: Option<Arc<huxley_scan::Scanner>>,
     /// File storage: uploads to scan, documents steps make.
     files: Option<huxley_storage::Storage>,
+    /// Open MCP sessions not in use (ADR-141), shared by clones.
+    mcp_sessions: mcp::SessionPool,
 }
 
 impl Engine {
@@ -153,6 +157,7 @@ impl Engine {
             listen_db: None,
             scanner: None,
             files: None,
+            mcp_sessions: mcp::SessionPool::default(),
         }
     }
 

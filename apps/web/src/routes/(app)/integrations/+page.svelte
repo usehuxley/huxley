@@ -185,6 +185,47 @@
 	$effect(() => {
 		if (form && 'mcpMessage' in form && form.mcpMessage) mcpOpen = true;
 	});
+	// OAuth settings found from the server's metadata (ADR-141).
+	let mcpUrl = $state('');
+	let mcpOauth = $state({ authorizationUrl: '', tokenUrl: '', scopes: '', registrationUrl: '' });
+	let discovering = $state(false);
+	let discovery = $state<{ error?: string; notes: string[]; found: boolean }>({
+		notes: [],
+		found: false
+	});
+	async function discoverMcp() {
+		discovering = true;
+		try {
+			const response = await fetch(resolve('/(app)/integrations/mcp-discover'), {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ orgId, url: mcpUrl })
+			});
+			const found = (await response.json()) as {
+				error?: string;
+				authorizationUrl?: string;
+				tokenUrl?: string;
+				registrationUrl?: string | null;
+				scopes?: string[];
+				notes?: string[];
+			};
+			if (found.error || !found.authorizationUrl) {
+				discovery = { error: found.error ?? 'Nothing found.', notes: [], found: false };
+				return;
+			}
+			mcpOauth = {
+				authorizationUrl: found.authorizationUrl,
+				tokenUrl: found.tokenUrl ?? '',
+				scopes: (found.scopes ?? []).join(' '),
+				registrationUrl: found.registrationUrl ?? ''
+			};
+			discovery = { notes: found.notes ?? [], found: true };
+		} catch {
+			discovery = { error: 'Could not reach Huxley.', notes: [], found: false };
+		} finally {
+			discovering = false;
+		}
+	}
 	const MCP_AUTH = [
 		{ value: 'none', label: 'None' },
 		{ value: 'bearer', label: 'Bearer token' },
@@ -470,7 +511,7 @@
 		</p>
 		{#if current.kind === 'mcp'}
 			<p class="text-[13.5px]">
-				An MCP server: workflows call its tools with <b>Call an MCP tool</b> steps, as
+				An MCP server: workflows call its tools with <b>Call an MCP Server</b> steps, as
 				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
 					server: {current.key}
 				</code>.
@@ -621,7 +662,7 @@
 					</div>
 				</div>
 				<p class="flex-1 text-[13.5px] text-fg-muted">
-					Any MCP server reached over HTTP: workflows call its tools with Call an MCP tool steps.
+					Any MCP server reached over HTTP: workflows call its tools with Call an MCP Server steps.
 				</p>
 				<div class="flex">
 					<Button
@@ -778,7 +819,7 @@
 			for="mcp-url"
 			hint="Its MCP endpoint, e.g. https://mcp.example.com/mcp"
 		>
-			<Input id="mcp-url" name="url" type="url" required />
+			<Input id="mcp-url" name="url" type="url" required bind:value={mcpUrl} />
 		</Field>
 		<Field label="Description" for="mcp-description" hint="Optional">
 			<Input id="mcp-description" name="description" maxlength={500} />
@@ -791,18 +832,58 @@
 				<Input id="mcp-header" name="headerName" required placeholder="X-API-Key" />
 			</Field>
 		{:else if mcpAuth === 'oauth2'}
+			<div class="flex flex-wrap items-center gap-2">
+				<Button
+					variant="secondary"
+					size="sm"
+					disabled={discovering || !mcpUrl.trim()}
+					onclick={discoverMcp}
+				>
+					{discovering ? 'Finding…' : 'Find Sign-In Settings'}
+				</Button>
+				<span class="text-[13px] text-fg-muted">Asks the server how it signs in.</span>
+			</div>
+			{#if discovery.error}
+				<p class="text-sm text-danger" role="alert">{discovery.error}</p>
+			{/if}
+			{#each discovery.notes as note (note)}
+				<p class="text-[13px] text-fg-muted">{note}</p>
+			{/each}
 			<Field label="Authorization URL" for="mcp-authorize">
-				<Input id="mcp-authorize" name="authorizationUrl" type="url" required />
+				<Input
+					id="mcp-authorize"
+					name="authorizationUrl"
+					type="url"
+					required
+					bind:value={mcpOauth.authorizationUrl}
+				/>
 			</Field>
 			<Field label="Token URL" for="mcp-token">
-				<Input id="mcp-token" name="tokenUrl" type="url" required />
+				<Input id="mcp-token" name="tokenUrl" type="url" required bind:value={mcpOauth.tokenUrl} />
 			</Field>
 			<Field label="Scopes" for="mcp-scopes" hint="Optional; separated by spaces">
-				<Input id="mcp-scopes" name="scopes" />
+				<Input id="mcp-scopes" name="scopes" bind:value={mcpOauth.scopes} />
+			</Field>
+			<Field
+				label="Registration URL"
+				for="mcp-register"
+				hint="Optional; where Huxley registers itself as a client"
+			>
+				<Input
+					id="mcp-register"
+					name="registrationUrl"
+					type="url"
+					bind:value={mcpOauth.registrationUrl}
+				/>
 			</Field>
 			<p class="text-[13px] text-fg-muted">
-				Register Huxley as an app with the server's sign-in provider first; its connection takes the
-				client ID and secret.
+				{#if mcpOauth.registrationUrl}
+					Huxley registers itself with the server when a connection first signs in: connections need
+					no client ID.
+				{:else}
+					Register Huxley as an app with the server's sign-in provider first; its connection takes
+					the client ID and secret.
+				{/if}
 			</p>
 		{/if}
 		<p class="text-[13px] text-fg-muted">

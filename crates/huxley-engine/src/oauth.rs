@@ -487,7 +487,10 @@ impl Engine {
             .check_url(&url)
             .map_err(|b| refused(format!("the token URL is blocked: {}", b.0)))?;
         form.push(("client_id", client_id.to_owned()));
-        form.push(("client_secret", client_secret.to_owned()));
+        // A public client (registered without a secret, ADR-141) sends none.
+        if !client_secret.is_empty() {
+            form.push(("client_secret", client_secret.to_owned()));
+        }
         let body = url::form_urlencoded::Serializer::new(String::new())
             .extend_pairs(form.iter().map(|(k, v)| (*k, v.as_str())))
             .finish();

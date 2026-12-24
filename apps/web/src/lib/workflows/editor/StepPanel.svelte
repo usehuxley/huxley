@@ -18,6 +18,7 @@
 	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
 	import SidePanel from './SidePanel.svelte';
+	import { mcpOutputsFor } from './mcp.ts';
 	import { namesFor } from './suggest.ts';
 
 	let { editor }: { editor: EditorContext } = $props();
@@ -52,7 +53,7 @@
 	}
 
 	// What this step's expressions can read, for autocomplete.
-	let names = $derived(path ? namesFor(editor.document, path) : []);
+	let names = $derived(path ? namesFor(editor.document, path, mcpOutputsFor(editor.mcpLists)) : []);
 	let jsonErrors = $state<Record<string, string>>({});
 
 	const fieldId = (f: FieldSpec) => `step-field-${f.path.replaceAll('.', '-')}`;
