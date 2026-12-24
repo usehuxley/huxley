@@ -3202,6 +3202,73 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/site-relay-lists': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Site relay lists (sc-288) in organizations where the caller holds
+		 *     `agent:read`. A device at a site with a list (through its CRM asset)
+		 *     gets that list instead of its organization's.
+		 */
+		get: operations['list_agent_site_relay_lists'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/site-relay-lists/{site_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Sets a site's relay list. The site's devices pick it up at their next
+		 *     heartbeat, in place of their organization's list. Needs `agent:manage`
+		 *     in the site's organization.
+		 */
+		put: operations['set_agent_site_relay_list'];
+		post?: never;
+		/**
+		 * Removes a site's relay list: its devices go back to their
+		 *     organization's list at their next heartbeat.
+		 */
+		delete: operations['remove_agent_site_relay_list'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/sites': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Sites with Huxley Agent devices (through the CRM assets they're linked
+		 *     to), in organizations where the caller holds `agent:read`: the sites a
+		 *     relay list can be set for (sc-288).
+		 */
+		get: operations['list_agent_sites'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/standing-approvals': {
 		parameters: {
 			query?: never;
@@ -4455,6 +4522,26 @@ export interface paths {
 		put?: never;
 		/** Signs out the current session and clears the cookie. */
 		post: operations['logout'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/auth/map-tiles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The origin map tiles load from, which the staff app adds to its
+		 *     Content Security Policy's `img-src`. Nothing else about the settings.
+		 */
+		get: operations['map_tile_origin'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -8923,6 +9010,52 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/home-dashboards/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Who sees what: which Home dashboard a person's home page shows, which
+		 *     assignment won and what applied before and after it. For those who
+		 *     manage dashboards at the person's organization; it names the dashboard,
+		 *     it doesn't render it as them.
+		 */
+		get: operations['preview_home'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home-dashboards/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Whether people at an organization may choose their own Home dashboard
+		 *     (sc-284): the nearest setting at or above it.
+		 */
+		get: operations['home_choice_setting'];
+		/**
+		 * Lets people at an organization (and those below, unless one nearer says
+		 *     otherwise) choose their own Home dashboard, or stops them.
+		 */
+		put: operations['set_home_choice_setting'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/home-dashboards/{id}': {
 		parameters: {
 			query?: never;
@@ -8938,6 +9071,27 @@ export interface paths {
 		 *     instead.
 		 */
 		delete: operations['remove_home_dashboard'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home/choice': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Chooses your own Home dashboard (sc-284), from the dashboards you can
+		 *     see, where an admin lets people at your organization choose. Clearing
+		 *     your choice is always allowed.
+		 */
+		put: operations['choose_home'];
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -10279,6 +10433,71 @@ export interface paths {
 		 *     emitted for workflows such as *Email to ticket*. Needs `mailbox:ingest`.
 		 */
 		post: operations['post_message'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/maps': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * What a page needs to draw a map: the tile server and its attribution.
+		 *     Needs `crm:read` somewhere.
+		 */
+		get: operations['get_map_view'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/maps/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Settings → Maps: the tile server, and whether and where site addresses
+		 *     are looked up. Needs `crm:configure`.
+		 */
+		get: operations['get_map_settings'];
+		/**
+		 * Changes the map settings. Turning address lookup on (or pointing it at
+		 *     another geocoder) looks up the sites not located yet. Needs
+		 *     `crm:configure`.
+		 */
+		put: operations['update_map_settings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/maps/settings/relocate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Looks up again the sites whose address wasn't found or whose lookup
+		 *     failed. Needs `crm:configure`.
+		 */
+		post: operations['relocate_sites'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -18590,6 +18809,22 @@ export interface components {
 			prfSalt: string;
 			rpId: string;
 		};
+		/**
+		 * @description A site with Huxley Agent devices (through their CRM assets), which a
+		 *     relay list can be set for.
+		 */
+		AgentSiteView: {
+			/**
+			 * Format: int64
+			 * @description Devices at the site, revoked ones left out.
+			 */
+			devices: number;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			siteId: string;
+		};
 		/** @description A task, as people see it. */
 		AgentTask: {
 			/** Format: date-time */
@@ -24531,6 +24766,19 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		/** @description How many sites are where in geocoding. */
+		GeocodeCounts: {
+			/** Format: int64 */
+			failed: number;
+			/** Format: int64 */
+			found: number;
+			/** Format: int64 */
+			manual: number;
+			/** Format: int64 */
+			notFound: number;
+			/** Format: int64 */
+			pending: number;
+		};
 		/** @description An organization's connection, as it's shown: never its token. */
 		GitConnection: {
 			apiUrl: string;
@@ -24834,6 +25082,61 @@ export interface components {
 			date: string;
 			name?: string;
 		};
+		/** @description An assignment that applies to a person, and what came of it. */
+		HomeCandidate: {
+			assignment: components['schemas']['HomeDashboard'];
+			/**
+			 * @description `won` (the one shown), `passed-over` (one before it won), or
+			 *     `unavailable` (its dashboard is gone, or its module is off).
+			 */
+			outcome: string;
+		};
+		/** @description A person's own choice of Home dashboard (sc-284). */
+		HomeChoice: {
+			/** @description An admin lets people at their organization choose their own. */
+			allowed: boolean;
+			/**
+			 * Format: uuid
+			 * @description What they chose (kept, but not used, while choosing isn't allowed).
+			 */
+			dashboardId?: string | null;
+			dashboardName?: string | null;
+		};
+		/**
+		 * @description Your own Home dashboard: one you can see, or none to go back to the one
+		 *     assigned to you.
+		 */
+		HomeChoiceInput: {
+			/** Format: uuid */
+			dashboardId?: string | null;
+		};
+		/**
+		 * @description Whether people at an organization may choose their own Home dashboard
+		 *     (sc-284), and where that's set.
+		 */
+		HomeChoiceSetting: {
+			/**
+			 * Format: uuid
+			 * @description The organization asked about.
+			 */
+			orgId: string;
+			/** @description People there may choose their own (from the dashboards they can see). */
+			selfChoice: boolean;
+			/**
+			 * Format: uuid
+			 * @description Where it's set: here, or the nearest organization above (none: never
+			 *     set, so they may not).
+			 */
+			setAt?: string | null;
+			setAtName?: string | null;
+		};
+		/** @description Whether people at an organization (and below) may choose their own. */
+		HomeChoiceSettingInput: {
+			/** Format: uuid */
+			orgId: string;
+			/** @description True or false; none to use the setting above (by default, no). */
+			selfChoice?: boolean | null;
+		};
 		/** @description A Home dashboard assignment. */
 		HomeDashboard: {
 			/** Format: date-time */
@@ -24892,6 +25195,8 @@ export interface components {
 		HomeFrom: {
 			/** Format: uuid */
 			assignmentId?: string | null;
+			/** @description You chose it yourself (sc-284): no assignment is used. */
+			chosen: boolean;
 			/**
 			 * Format: uuid
 			 * @description Where the assignment is set.
@@ -24939,6 +25244,36 @@ export interface components {
 			 */
 			version?: number | null;
 		};
+		/** @description Which Home dashboard one person gets, and why (sc-284). */
+		HomePreview: {
+			/** @description The assignments that apply to them, best first. */
+			candidates: components['schemas']['HomeCandidate'][];
+			choice: components['schemas']['HomeChoice'];
+			dashboard: components['schemas']['HomePreviewDashboard'];
+			from: components['schemas']['HomeFrom'];
+			/**
+			 * Format: uuid
+			 * @description Their organization: the deepest one at or above every one where they
+			 *     hold a role.
+			 */
+			orgId?: string | null;
+			orgName?: string | null;
+			/** Format: uuid */
+			userId: string;
+			userName: string;
+		};
+		/** @description The dashboard a Home dashboard preview found. */
+		HomePreviewDashboard: {
+			id: string;
+			/** @description A built-in dashboard's key. */
+			key?: string | null;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The organization it's stored at (a built-in one's version).
+			 */
+			orgId?: string | null;
+		};
 		/**
 		 * @description Who an assignment is for.
 		 * @enum {string}
@@ -24953,6 +25288,8 @@ export interface components {
 			 *     your own work.
 			 */
 			cells: components['schemas']['RenderedCell'][];
+			/** @description Whether you may choose your own, and what you chose. */
+			choice: components['schemas']['HomeChoice'];
 			dashboard: components['schemas']['Dashboard'];
 			from: components['schemas']['HomeFrom'];
 			range: string;
@@ -26304,6 +26641,11 @@ export interface components {
 			locked: boolean;
 			value: string;
 		};
+		/**
+		 * @description How a site's location is set.
+		 * @enum {string}
+		 */
+		LocationSource: 'address' | 'manual';
 		LogInput: {
 			/** Format: uuid */
 			categoryId: string;
@@ -26441,6 +26783,65 @@ export interface components {
 			status: string;
 			typeKey: string;
 			typeName: string;
+		};
+		/** @description The instance's map settings, as people who set them up see them. */
+		MapSettings: {
+			/** @description Shown in the map's corner, as the tile provider requires. */
+			attribution: string;
+			/** @description Where the attribution links to. */
+			attributionUrl?: string | null;
+			/** @description Off: no maps anywhere, and nothing is looked up. */
+			enabled: boolean;
+			/**
+			 * @description A Nominatim-compatible search endpoint. It may carry a query
+			 *     string, such as a commercial geocoder's key.
+			 */
+			geocoderUrl: string;
+			/** @description Off: locations are only set by hand. */
+			geocodingEnabled: boolean;
+			/** @description The letters `{s}` takes, e.g. `abc`. */
+			tileSubdomains: string;
+			/**
+			 * @description An XYZ raster tile URL with `{z}`, `{x}` and `{y}`, and optionally
+			 *     `{s}` (a subdomain) and `{r}` (`@2x` on high-density screens).
+			 */
+			tileUrl: string;
+			/** Format: date-time */
+			updatedAt: string;
+		};
+		/** @description New map settings. */
+		MapSettingsInput: {
+			attribution: string;
+			attributionUrl?: string | null;
+			enabled: boolean;
+			geocoderUrl: string;
+			geocodingEnabled: boolean;
+			tileSubdomains?: string | null;
+			tileUrl: string;
+		};
+		/** @description The map settings, with how site lookups stand. */
+		MapSettingsView: components['schemas']['MapSettings'] & {
+			sites: components['schemas']['GeocodeCounts'];
+			/**
+			 * @description Where tiles load from, as the Content Security Policy allows it
+			 *     (`null` when maps are off).
+			 */
+			tileOrigin?: string | null;
+		};
+		/** @description Where map tiles load from (for the staff app's Content Security Policy). */
+		MapTileOrigin: {
+			/** @description `null` when maps are off. */
+			origin?: string | null;
+		};
+		/** @description What a page needs to draw a map (no geocoder details). */
+		MapView: {
+			attribution: string;
+			attributionUrl?: string | null;
+			enabled: boolean;
+			/** @description Whether saved addresses are looked up. */
+			geocoding: boolean;
+			tileSubdomains: string;
+			tileUrl: string;
 		};
 		/** @description A control, as shown beside a requirement. */
 		MappedControl: {
@@ -26597,6 +26998,8 @@ export interface components {
 			 *     was single sign-on: where "Sign In Again" goes.
 			 */
 			ssoProvider?: string | null;
+			/** @description That identity provider's name, while it's enabled. */
+			ssoProviderName?: string | null;
 		};
 		/** @description A ticket found by meaning. */
 		MeaningHit: {
@@ -28193,6 +28596,11 @@ export interface components {
 			 */
 			relays: components['schemas']['PortalAgentRelay'][];
 			root?: components['schemas']['PortalAgentRoot'] | null;
+			/**
+			 * @description Relay lists for some of your sites (sc-288): devices at that site
+			 *     (through their asset) get the site's list instead of `relay_list`.
+			 */
+			siteRelayLists: components['schemas']['PortalSiteRelayList'][];
 		};
 		/** @description The client's answer from the portal. */
 		PortalAnswer: {
@@ -28868,6 +29276,13 @@ export interface components {
 		};
 		PortalSetPassword: {
 			password: string;
+		};
+		/** @description A site's relay list, read-only. */
+		PortalSiteRelayList: {
+			relays: string[];
+			/** Format: uuid */
+			siteId: string;
+			siteName: string;
 		};
 		PortalSsoCallback: {
 			code: string;
@@ -30157,6 +30572,8 @@ export interface components {
 			| 'policy';
 		/** @description The report a record kind renders with at an organization. */
 		RecordReport: {
+			/** @description You may change it here (`report:manage` at the organization). */
+			canManage: boolean;
 			chosen?: components['schemas']['ReportDefault'] | null;
 			/** @description Chosen at this organization (not inherited from above). */
 			here: boolean;
@@ -33063,6 +33480,13 @@ export interface components {
 				[key: string]: unknown;
 			};
 			/**
+			 * @description For `address` sites: `pending`, `found`, `not_found` or `failed`;
+			 *     `null` when there's nothing to look up or lookup is off.
+			 */
+			geocodeStatus?: string | null;
+			/** Format: date-time */
+			geocodedAt?: string | null;
+			/**
 			 * @description Opening hours per weekday: `{"mon": [["09:00", "17:00"]], …}`. A
 			 *     missing day is closed.
 			 */
@@ -33072,6 +33496,18 @@ export interface components {
 			/** Format: uuid */
 			id: string;
 			isPrimary: boolean;
+			/**
+			 * Format: double
+			 * @description Where the site is on a map, once known.
+			 */
+			latitude?: number | null;
+			/**
+			 * @description `address`: found from the address (when address lookup is on);
+			 *     `manual`: typed in or picked on the map.
+			 */
+			locationSource: components['schemas']['LocationSource'];
+			/** Format: double */
+			longitude?: number | null;
 			name: string;
 			/** Format: uuid */
 			orgId: string;
@@ -33094,6 +33530,17 @@ export interface components {
 				[key: string]: string[][];
 			} | null;
 			isPrimary?: boolean;
+			/**
+			 * Format: double
+			 * @description With `locationSource: manual`.
+			 */
+			latitude?: number | null;
+			locationSource?: components['schemas']['LocationSource'] | null;
+			/**
+			 * Format: double
+			 * @description With `locationSource: manual`.
+			 */
+			longitude?: number | null;
 			name: string;
 			phone?: string | null;
 			postalCode?: string | null;
@@ -33105,6 +33552,21 @@ export interface components {
 			 * @description The version you read (updates only).
 			 */
 			version?: number | null;
+		};
+		/**
+		 * @description A site's relay list (sc-288): for the devices at that site (through
+		 *     their CRM asset), in place of their organization's list.
+		 */
+		SiteRelayListView: {
+			/** Format: date-time */
+			changedAt: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description `host:port`, tried in order. */
+			relays: string[];
+			/** Format: uuid */
+			siteId: string;
+			siteName: string;
 		};
 		Skill: {
 			/** @description e.g. `Microsoft 365`, `Networking`. */
@@ -33492,7 +33954,8 @@ export interface components {
 			/**
 			 * @description Ask the provider to sign the user in again, even if it has a session
 			 *     of its own, and refuse the callback unless it did: for "Sign In
-			 *     Again" before adding a passkey (ADR-124).
+			 *     Again" before adding a passkey (ADR-124). The signed-in session that
+			 *     asks is revoked once the new one starts, if it's the same user's.
 			 */
 			reauthenticate?: boolean;
 		};
@@ -41098,6 +41561,130 @@ export interface operations {
 			};
 		};
 	};
+	list_agent_site_relay_lists: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SiteRelayListView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_agent_site_relay_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The CRM site */
+				site_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetRelayList'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SiteRelayListView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_agent_site_relay_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The CRM site */
+				site_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_sites: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSiteView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_agent_standing_approvals: {
 		parameters: {
 			query: {
@@ -43636,6 +44223,25 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	map_tile_origin: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapTileOrigin'];
+				};
 			};
 		};
 	};
@@ -52709,6 +53315,88 @@ export interface operations {
 			};
 		};
 	};
+	preview_home: {
+		parameters: {
+			query: {
+				userId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomePreview'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	home_choice_setting: {
+		parameters: {
+			query: {
+				/** @description The organization (`dashboard:manage` there). */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeChoiceSetting'];
+				};
+			};
+		};
+	};
+	set_home_choice_setting: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['HomeChoiceSettingInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeChoiceSetting'];
+				};
+			};
+		};
+	};
 	remove_home_dashboard: {
 		parameters: {
 			query?: never;
@@ -52725,6 +53413,45 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	choose_home: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['HomeChoiceInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeChoice'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
 			};
 		};
 	};
@@ -55520,6 +56247,86 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_map_view: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapView'];
+				};
+			};
+		};
+	};
+	get_map_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapSettingsView'];
+				};
+			};
+		};
+	};
+	update_map_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MapSettingsInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapSettingsView'];
+				};
+			};
+		};
+	};
+	relocate_sites: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapSettingsView'];
 				};
 			};
 		};
@@ -67671,6 +68478,8 @@ export interface operations {
 				cursor?: string | null;
 				/** @description `human` or `service`. Omit for both. */
 				kind?: string | null;
+				/** @description Only those whose name or email contains this. */
+				q?: string | null;
 			};
 			header?: never;
 			path?: never;

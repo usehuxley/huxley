@@ -11,7 +11,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_agent_gateway::registry::{
-    self, DeviceView, InventoryView, NewToken, RegistryError, RelayListView, RelayView, TokenView,
+    self, AgentSiteView, DeviceView, InventoryView, NewToken, RegistryError, RelayListView,
+    RelayView, SiteRelayListView, TokenView,
 };
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
@@ -38,6 +39,12 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/relay-lists/{org_id}",
             axum::routing::put(set_relay_list).delete(remove_relay_list),
+        )
+        .route("/sites", get(list_agent_sites))
+        .route("/site-relay-lists", get(list_site_relay_lists))
+        .route(
+            "/site-relay-lists/{site_id}",
+            axum::routing::put(set_site_relay_list).delete(remove_site_relay_list),
         )
         .route("/root", get(get_root).post(register_root))
         .route("/policy", get(get_policy).post(upload_policy))
@@ -761,6 +768,96 @@ pub async fn remove_relay_list(
         .await
         .map_err(db_err)?;
     registry::remove_relay_list(&mut tx, &authed.user.ctx, org_id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sites with Huxley Agent devices (through the CRM assets they're linked
+/// to), in organizations where the caller holds `agent:read`: the sites a
+/// relay list can be set for (sc-288).
+#[utoipa::path(get, path = "/api/v1/agents/sites", operation_id = "list_agent_sites", tag = "agents",
+    responses((status = 200, body = Vec<AgentSiteView>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_agent_sites(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Vec<AgentSiteView>>> {
+    enabled(&state)?;
+    let scope = authed
+        .permission_scope(&state, permissions::AGENT_READ, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let sites = registry::list_agent_sites(&mut tx).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(sites))
+}
+
+/// Site relay lists (sc-288) in organizations where the caller holds
+/// `agent:read`. A device at a site with a list (through its CRM asset)
+/// gets that list instead of its organization's.
+#[utoipa::path(get, path = "/api/v1/agents/site-relay-lists", operation_id = "list_agent_site_relay_lists", tag = "agents",
+    responses((status = 200, body = Vec<SiteRelayListView>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_site_relay_lists(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Vec<SiteRelayListView>>> {
+    enabled(&state)?;
+    let scope = authed
+        .permission_scope(&state, permissions::AGENT_READ, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let lists = registry::list_site_relay_lists(&mut tx)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(lists))
+}
+
+/// Sets a site's relay list. The site's devices pick it up at their next
+/// heartbeat, in place of their organization's list. Needs `agent:manage`
+/// in the site's organization.
+#[utoipa::path(put, path = "/api/v1/agents/site-relay-lists/{site_id}", operation_id = "set_agent_site_relay_list", tag = "agents",
+    params(("site_id" = Uuid, Path, description = "The CRM site")),
+    request_body = SetRelayList,
+    responses((status = 200, body = SiteRelayListView), (status = 422, body = ApiError, content_type = "application/problem+json"),
+              (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn set_site_relay_list(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(site_id): Path<Uuid>,
+    Json(body): Json<SetRelayList>,
+) -> ApiResult<Json<SiteRelayListView>> {
+    enabled(&state)?;
+    // Only sites in organizations where the caller may manage agents are
+    // visible in this scope: any other site is not found.
+    let scope = authed
+        .permission_scope(&state, permissions::AGENT_MANAGE, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let list = registry::set_site_relay_list(&mut tx, &authed.user.ctx, site_id, &body.relays)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(list))
+}
+
+/// Removes a site's relay list: its devices go back to their
+/// organization's list at their next heartbeat.
+#[utoipa::path(delete, path = "/api/v1/agents/site-relay-lists/{site_id}", operation_id = "remove_agent_site_relay_list", tag = "agents",
+    params(("site_id" = Uuid, Path, description = "The CRM site")),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn remove_site_relay_list(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(site_id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    enabled(&state)?;
+    let scope = authed
+        .permission_scope(&state, permissions::AGENT_MANAGE, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    registry::remove_site_relay_list(&mut tx, &authed.user.ctx, site_id)
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;

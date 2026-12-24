@@ -126,6 +126,12 @@ fn spawn_scheduler(
             Ok(())
         });
     }
+    // Site address lookup for maps (sc-259), one request a second at most.
+    let (geo_engine, geo_stop) = (engine.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_engine::run_geocoder(geo_engine, geo_stop).await;
+        Ok(())
+    });
     let (retention_engine, retention_stop) = (engine.clone(), shutdown.clone());
     tasks.spawn(async move {
         huxley_engine::retention::run_sweeper(retention_engine, retention_stop).await;

@@ -558,6 +558,17 @@ async fn the_gateway_role_reaches_only_agent_tables() {
         assert!(denied.is_err(), "the gateway role can read {table}");
         sp.rollback().await.unwrap();
     }
+    // Of assets, only which site each is at (sc-288: site relay lists).
+    for (query, allowed) in [
+        ("SELECT id, org_id, site_id FROM assets LIMIT 1", true),
+        ("SELECT name FROM assets LIMIT 1", false),
+        ("SELECT notes FROM assets LIMIT 1", false),
+    ] {
+        let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
+        let result = sqlx::query(query).execute(&mut *sp).await;
+        assert_eq!(result.is_ok(), allowed, "{query}");
+        sp.rollback().await.unwrap();
+    }
     // It can't approve devices or edit tokens beyond counting uses.
     let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
     let approve = sqlx::query("UPDATE agent_devices SET status = 'active'")
@@ -781,6 +792,66 @@ async fn quiet_devices_are_announced_offline_once_and_online_again() {
     tx.commit().await.unwrap();
     assert_eq!(outcome.relays, ["10.0.0.5:8445", "10.0.0.6:8445"]);
     assert!(!outcome.relay_enabled);
+
+    // A device at a site with its own list (sc-288), through its CRM
+    // asset, gets that list instead; removing it brings the client's back.
+    let site = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO crm_sites (id, org_id, name) VALUES ($1, $2, 'Plant 2')")
+        .bind(site)
+        .bind(org)
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+    let asset = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO assets (id, org_id, type_id, name, site_id) \
+         SELECT $1, $2, id, 'quiet-pc', $3 FROM cmdb_asset_types ORDER BY position LIMIT 1",
+    )
+    .bind(asset)
+    .bind(org)
+    .bind(site)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE agent_devices SET asset_id = $2 WHERE id = $1")
+        .bind(device)
+        .bind(asset)
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+    let beat_relays = async || {
+        let mut tx = begin_scoped(&db, &OrgScope::Orgs(vec![org])).await.unwrap();
+        let outcome = registry::heartbeat(&mut tx, &identity, &beat, None)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        outcome.relays
+    };
+    assert_eq!(
+        beat_relays().await,
+        ["10.0.0.5:8445", "10.0.0.6:8445"],
+        "no site list yet"
+    );
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let site_list = registry::set_site_relay_list(&mut tx, &ctx, site, &["10.2.0.9:8445".into()])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        (site_list.org_id, site_list.site_name.as_str()),
+        (org, "Plant 2")
+    );
+    assert_eq!(beat_relays().await, ["10.2.0.9:8445"]);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let sites = registry::list_agent_sites(&mut tx).await.unwrap();
+    assert_eq!(sites.len(), 1);
+    assert_eq!((sites[0].site_id, sites[0].devices), (site, 1));
+    registry::remove_site_relay_list(&mut tx, &ctx, site)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(beat_relays().await, ["10.0.0.5:8445", "10.0.0.6:8445"]);
+
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     registry::remove_relay_list(&mut tx, &ctx, org)
         .await

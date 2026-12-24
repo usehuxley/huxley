@@ -30,6 +30,8 @@ mod egress;
 mod email;
 mod expenses;
 mod feed;
+mod geocode;
+pub use geocode::{geocode_next, run_geocoder};
 pub mod git_sync;
 mod graphql;
 mod grc;

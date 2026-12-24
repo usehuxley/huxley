@@ -439,3 +439,294 @@ async fn the_home_page_shows_the_nearest_most_personal_assignment() {
         .await;
     assert_eq!(of_blue, json!([]));
 }
+
+/// sc-284: where an admin allows it, people choose their own Home
+/// dashboard (from those they can see), and it comes first; an admin can
+/// see who gets what, and why; people are found by name.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // choosing, then the preview, then search
+async fn people_choose_their_own_where_allowed_and_admins_see_who_gets_what() {
+    let Some(db) = isolated("home_dashboard_choice").await else {
+        return;
+    };
+    let pools = &db.pools;
+    let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        ..ApiConfig::default()
+    };
+    let app = router(AppState::new(pools.app.clone(), auth, crypto(), config));
+    let root = ensure_root(pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let owner = huxley_auth::create_user(&mut tx, &ctx, "staff@example.com", "Staff", PASSWORD)
+        .await
+        .unwrap();
+    huxley_authz::grant_root_owner(&mut tx, &ctx, owner.id)
+        .await
+        .unwrap();
+    let acme = huxley_orgs::create(&mut tx, &ctx, root, huxley_orgs::OrgKind::Client, "Acme")
+        .await
+        .unwrap()
+        .id;
+    let beta = huxley_orgs::create(&mut tx, &ctx, root, huxley_orgs::OrgKind::Client, "Beta")
+        .await
+        .unwrap()
+        .id;
+    let tess = huxley_auth::create_user(&mut tx, &ctx, "tess@example.com", "Tess", PASSWORD)
+        .await
+        .unwrap();
+    let mona = huxley_auth::create_user(&mut tx, &ctx, "mona@example.com", "Mona", PASSWORD)
+        .await
+        .unwrap();
+    let technician: Uuid =
+        sqlx::query_scalar("SELECT id FROM roles WHERE key = 'technician' AND is_system")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    // Mona manages dashboards at Beta only.
+    let manager = Uuid::now_v7();
+    sqlx::query("INSERT INTO roles (id, key, name, permissions) VALUES ($1, 'beta_dashboards', 'Beta dashboards', $2)")
+        .bind(manager)
+        .bind(vec!["dashboard:read", "dashboard:manage"])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for (user, role, org) in [(tess.id, technician, acme), (mona.id, manager, beta)] {
+        sqlx::query(
+            "INSERT INTO role_assignments (id, user_id, role_id, org_id) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user)
+        .bind(role)
+        .bind(org)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let staff = huxley_testkit::sign_in(&app, "staff@example.com", PASSWORD).await;
+    let tess_in = huxley_testkit::sign_in(&app, "tess@example.com", PASSWORD).await;
+    let mona_in = huxley_testkit::sign_in(&app, "mona@example.com", PASSWORD).await;
+    let s = Setup { app, staff };
+
+    let acme_default = s.board(acme, "Acme default").await;
+    let (status, _) = s
+        .assign(json!({ "orgId": acme, "target": "org", "dashboardId": acme_default }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // Tess's own personal dashboard, and one of the owner's she can't see.
+    let (status, picked) = s
+        .call(
+            &tess_in,
+            "POST",
+            "/api/v1/dashboards",
+            json!({ "orgId": acme, "dashboard": { "name": "Tess's pick", "spec": {
+                "cells": [{ "id": "h", "x": 0, "y": 0, "w": 12, "h": 1, "text": { "heading": "Mine" } }]
+            } } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{picked}");
+    let picked = picked["id"].as_str().unwrap().to_owned();
+    let (status, private) = s
+        .call(
+            &s.staff,
+            "POST",
+            "/api/v1/dashboards",
+            json!({ "orgId": acme, "dashboard": { "name": "Staff only" } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{private}");
+
+    // Not allowed yet: choosing is refused.
+    let (_, home) = s.call(&tess_in, "GET", "/api/v1/home", Value::Null).await;
+    assert_eq!(home["choice"]["allowed"], false, "{home}");
+    let (status, _) = s
+        .call(
+            &tess_in,
+            "PUT",
+            "/api/v1/home/choice",
+            json!({ "dashboardId": picked }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Allowed at Acme: there, not at the root; only by those who manage
+    // dashboards there.
+    let (status, setting) = s
+        .call(
+            &s.staff,
+            "PUT",
+            "/api/v1/home-dashboards/settings",
+            json!({ "orgId": acme, "selfChoice": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{setting}");
+    assert_eq!(setting["selfChoice"], true);
+    assert_eq!(setting["setAt"], json!(acme));
+    let (_, at_root) = s
+        .call(
+            &s.staff,
+            "GET",
+            &format!("/api/v1/home-dashboards/settings?orgId={root}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(at_root["selfChoice"], false, "{at_root}");
+    assert!(at_root["setAt"].is_null());
+    for who in [&tess_in, &mona_in] {
+        let (status, _) = s
+            .call(
+                who,
+                "PUT",
+                "/api/v1/home-dashboards/settings",
+                json!({ "orgId": acme, "selfChoice": false }),
+            )
+            .await;
+        // Mona can't see Acme at all: not found.
+        assert!(
+            [StatusCode::FORBIDDEN, StatusCode::NOT_FOUND].contains(&status),
+            "{status}"
+        );
+    }
+
+    // Tess chooses her own: it comes before the organization's default.
+    let (status, choice) = s
+        .call(
+            &tess_in,
+            "PUT",
+            "/api/v1/home/choice",
+            json!({ "dashboardId": picked }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{choice}");
+    assert_eq!(choice["dashboardName"], "Tess's pick");
+    let (_, home) = s.call(&tess_in, "GET", "/api/v1/home", Value::Null).await;
+    assert_eq!(home["dashboard"]["name"], "Tess's pick", "{home}");
+    assert_eq!(home["from"]["chosen"], true);
+    assert_eq!(home["canEdit"], true, "her own");
+    // Not one she can't see.
+    let (status, _) = s
+        .call(
+            &tess_in,
+            "PUT",
+            "/api/v1/home/choice",
+            json!({ "dashboardId": private["id"] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Who sees what: the owner sees Tess's, and that her choice won.
+    let (status, preview) = s
+        .call(
+            &s.staff,
+            "GET",
+            &format!("/api/v1/home-dashboards/preview?userId={}", tess.id),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["userName"], "Tess");
+    assert_eq!(preview["orgName"], "Acme");
+    assert_eq!(preview["dashboard"]["name"], "Tess's pick");
+    assert_eq!(preview["from"]["chosen"], true);
+    assert_eq!(preview["candidates"][0]["outcome"], "passed-over");
+    assert!(preview.get("cells").is_none(), "named, not rendered as her");
+    // Only for those who manage dashboards at her organization.
+    for who in [&tess_in, &mona_in] {
+        let (status, _) = s
+            .call(
+                who,
+                "GET",
+                &format!("/api/v1/home-dashboards/preview?userId={}", tess.id),
+                Value::Null,
+            )
+            .await;
+        assert!(
+            [StatusCode::FORBIDDEN, StatusCode::NOT_FOUND].contains(&status),
+            "{status}"
+        );
+    }
+    let (status, _) = s
+        .call(
+            &mona_in,
+            "GET",
+            &format!("/api/v1/home-dashboards/preview?userId={}", mona.id),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "Mona's own organization");
+
+    // No longer allowed: her choice is kept, not used.
+    let (status, _) = s
+        .call(
+            &s.staff,
+            "PUT",
+            "/api/v1/home-dashboards/settings",
+            json!({ "orgId": acme, "selfChoice": false }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, home) = s.call(&tess_in, "GET", "/api/v1/home", Value::Null).await;
+    assert_eq!(home["dashboard"]["name"], "Acme default", "{home}");
+    assert_eq!(home["choice"]["dashboardName"], "Tess's pick");
+    let (_, preview) = s
+        .call(
+            &s.staff,
+            "GET",
+            &format!("/api/v1/home-dashboards/preview?userId={}", tess.id),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(preview["from"]["target"], "org", "{preview}");
+    assert_eq!(preview["candidates"][0]["outcome"], "won");
+    // Going back to the assigned one is always allowed.
+    let (status, cleared) = s
+        .call(
+            &tess_in,
+            "PUT",
+            "/api/v1/home/choice",
+            json!({ "dashboardId": null }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{cleared}");
+    assert!(cleared["dashboardId"].is_null());
+    // Inherit again: the root's (none), so not allowed.
+    let (_, setting) = s
+        .call(
+            &s.staff,
+            "PUT",
+            "/api/v1/home-dashboards/settings",
+            json!({ "orgId": acme }),
+        )
+        .await;
+    assert_eq!(setting["selfChoice"], false);
+    assert!(setting["setAt"].is_null(), "{setting}");
+
+    // The person picker searches by name or email.
+    let (status, found) = s
+        .call(
+            &s.staff,
+            "GET",
+            "/api/v1/users?q=TES&kind=human",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    let names: Vec<&str> = found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["displayName"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Tess"]);
+    let (_, by_email) = s
+        .call(&s.staff, "GET", "/api/v1/users?q=mona%40", Value::Null)
+        .await;
+    assert_eq!(by_email["items"].as_array().unwrap().len(), 1, "{by_email}");
+    let (_, literal) = s
+        .call(&s.staff, "GET", "/api/v1/users?q=%25", Value::Null)
+        .await;
+    assert_eq!(literal["items"], json!([]), "% is taken literally");
+}

@@ -266,7 +266,7 @@
 		{/if}
 	</Card>
 
-	{#if data.agents.relays.length || data.agents.relayList.length}
+	{#if data.agents.relays.length || data.agents.relayList.length || data.agents.siteRelayLists.length}
 		<Card
 			title="Relays"
 			description="Your devices that pass other devices' connections on to your provider, for sites without internet access. They can't read or change what they pass on."
@@ -298,6 +298,12 @@
 					{#each data.agents.relayList as r, i (r)}{i ? ', ' : ''}<code>{r}</code>{/each}.
 				</p>
 			{/if}
+			{#each data.agents.siteRelayLists as list (list.siteId)}
+				<p class="mt-3 text-xs text-fg-muted">
+					At {list.siteName}, your devices try these instead:
+					{#each list.relays as r, i (r)}{i ? ', ' : ''}<code>{r}</code>{/each}.
+				</p>
+			{/each}
 		</Card>
 	{/if}
 

@@ -126,11 +126,16 @@ test.describe('home dashboards', () => {
 		await expect(home.getByRole('heading', { name: `Team board ${stamp}` })).toBeVisible();
 		await expect(home.getByRole('heading', { name: `Role board ${stamp}` })).toHaveCount(0);
 
-		// Robin's own wins over both.
-		const own = await api.post('/api/v1/home-dashboards', {
-			data: { orgId: root, target: 'user', targetId: userId, dashboardId: ownBoard }
-		});
-		expect(own.status(), await own.text()).toBe(200);
+		// Robin's own wins over both: Robin is found by typing (sc-284).
+		await owner.getByRole('button', { name: 'Set a Home Dashboard' }).click();
+		await set.getByLabel('Dashboard').selectOption(ownBoard);
+		await set.getByLabel('For').selectOption('user');
+		await set.getByRole('combobox', { name: 'Person' }).fill(`Robin ${stamp}`);
+		await set.getByRole('option', { name: new RegExp(`Robin ${stamp}`) }).click();
+		await set.getByRole('button', { name: 'Set as Home' }).click();
+		await expect(owner.getByRole('table', { name: 'Home dashboards' })).toContainText(
+			`Own Home ${stamp}`
+		);
 		home = await greeted(robin);
 		await expect(home.getByRole('heading', { name: `Own board ${stamp}` })).toBeVisible();
 
@@ -142,6 +147,50 @@ test.describe('home dashboards', () => {
 		await expect(owner.getByText('Home dashboard removed.')).toBeVisible();
 		home = await greeted(robin);
 		await expect(home.getByRole('heading', { name: `Team board ${stamp}` })).toBeVisible();
+
+		// Who sees what: Robin gets the team's, and the role's was passed over.
+		const who = owner.getByRole('combobox', { name: 'Person' });
+		await who.fill(`Robin ${stamp}`);
+		await owner.getByRole('option', { name: new RegExp(`Robin ${stamp}`) }).click();
+		const seen = owner.getByRole('region', { name: `Home dashboard for Robin ${stamp}` });
+		await expect(seen).toContainText(`sees Team Home ${stamp}`);
+		await expect(owner).toHaveURL(new RegExp(`person=${userId}`));
+		await expect(seen).toContainText(`set for the team Home team ${stamp}`);
+		const applied = seen.getByRole('table', { name: `Assignments that apply to Robin ${stamp}` });
+		await expect(
+			applied.getByRole('row', { name: new RegExp(`Team Home ${stamp}.*Shown`) })
+		).toBeVisible();
+		await expect(
+			applied.getByRole('row', { name: new RegExp(`Role Home ${stamp}.*Passed Over`) })
+		).toBeVisible();
+
+		// Choosing their own, once allowed at the root (sc-284).
+		await expect(robin.getByRole('button', { name: 'Choose My Home Dashboard' })).toHaveCount(0);
+		await owner.getByLabel('People May Choose Their Own').selectOption('allow');
+		await owner.getByRole('button', { name: 'Save' }).click();
+		await expect(owner.getByText('Saved.')).toBeVisible();
+		await expect(owner).toHaveURL(new RegExp(`person=${userId}`));
+		await greeted(robin);
+		await robin.getByRole('button', { name: 'Choose My Home Dashboard' }).click();
+		const choose = robin.getByRole('dialog', { name: 'Choose My Home Dashboard' });
+		await choose.getByLabel('Dashboard').selectOption(roleBoard);
+		await choose.getByRole('button', { name: 'Use This Dashboard' }).click();
+		await expect(robin.getByText('Home dashboard chosen.')).toBeVisible();
+		home = robin.getByRole('region', { name: 'Home dashboard' });
+		await expect(home.getByRole('heading', { name: `Role board ${stamp}` })).toBeVisible();
+		await owner.reload();
+		await expect(
+			owner.getByRole('region', { name: `Home dashboard for Robin ${stamp}` })
+		).toContainText('They chose it themselves.');
+		// Back to the assigned one, and back to not allowed.
+		await robin.getByRole('button', { name: 'Choose My Home Dashboard' }).click();
+		await choose.getByLabel('Dashboard').selectOption('');
+		await choose.getByRole('button', { name: 'Use This Dashboard' }).click();
+		await expect(home.getByRole('heading', { name: `Team board ${stamp}` })).toBeVisible();
+		const reset = await api.put('/api/v1/home-dashboards/settings', {
+			data: { orgId: root, selfChoice: null }
+		});
+		expect(reset.status(), await reset.text()).toBe(200);
 
 		// Tidy up: the role and team assignments go with Robin's role and team.
 		const left = (await (await api.get(`/api/v1/home-dashboards?orgId=${root}`)).json()) as {

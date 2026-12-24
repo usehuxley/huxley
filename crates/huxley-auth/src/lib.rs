@@ -407,14 +407,25 @@ pub async fn list_users(
     after: Option<Uuid>,
     limit: u32,
     kind: Option<UserKind>,
+    q: Option<&str>,
 ) -> AuthResult<Vec<User>> {
+    // A name or email containing `q` (`%` and `_` taken literally).
+    let q = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| {
+        let escaped = q
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        format!("%{escaped}%")
+    });
     Ok(sqlx::query_as(select_user!(
         "WHERE ($1::uuid IS NULL OR id > $1) AND ($3::user_kind IS NULL OR kind = $3) \
+           AND ($4::text IS NULL OR display_name ILIKE $4 OR email ILIKE $4) \
          ORDER BY id LIMIT $2"
     ))
     .bind(after)
     .bind(i64::from(limit) + 1)
     .bind(kind)
+    .bind(q)
     .fetch_all(conn)
     .await?)
 }

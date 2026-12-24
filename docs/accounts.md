@@ -203,7 +203,7 @@ People who sign in with single sign-on use their identity provider's checks inst
    - Under **By Organization**, choose an **Organization** and click **Require** to cover everyone who can reach it.
 3. To undo one, click **Stop Requiring** (or **Stop Requiring for Everyone**).
 
-Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Within 5 minutes of signing in they add it without a password. After that, **Sign In Again** sends them back to the provider, which must ask them to sign in again and report when they did (`auth_time`, sent by Entra ID, Okta, Google and most others). Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
+Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Within 5 minutes of signing in they add it without a password. After that, **Sign In Again** sends them back to the provider, which must ask them to sign in again and report when they did (`auth_time`, sent by Entra ID, Okta, Google and most others). Their old session ends when the new one starts; their sessions on other devices stay. Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
 
 <Screenshot alt="Settings → Single Sign-On, MFA Requirements: the 'Require multi-factor sign-in for everyone' card with its Require for Everyone button, the By role list with a Required badge on Administrator, and the By organization card with an organization picker and Require button" />
 
@@ -228,6 +228,8 @@ Then in Huxley:
    - **Role claim**: the claim in the sign-in token whose values map to Huxley roles, such as `roles` or `groups`.
    - **Counts as multi-factor**: whether a sign-in through this provider satisfies the [multi-factor requirement](#require-multi-factor-sign-in-for-single-sign-on): **When the provider reports MFA (amr claim)**, **Always: the provider enforces MFA**, or **Never: also require a Huxley second factor**.
 5. Click **Add Provider**.
+
+**Sign In Again needs `auth_time`.** Huxley asks the provider for a fresh sign-in (`prompt=login` and `max_age=0`) and checks the sign-in token's `auth_time` claim says it happened in the last 5 minutes. A provider that sends no `auth_time` can't show that, so Sign In Again always fails with it, and the person sees a message naming the provider. There's no setting to skip the check: without it, someone at a signed-in computer could add their own passkey to the account. Set the provider to send `auth_time` instead: most do already, and others have an option to include the authentication time in ID tokens. Failed attempts appear in the audit log as `auth.login_failed` with reason `no_auth_time`.
 
 To give roles based on the provider's groups or app roles, open the provider and, under **Role Mappings**, enter a **Claim value** (a group id or app role), choose the **Role** and where it applies (**At**, with **And below**), and click **Add Mapping**. Mappings apply each time someone signs in.
 
@@ -428,7 +430,7 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 |---|---|---|
 | `crm:read` | View company details, contacts and sites | Per organization |
 | `crm:manage` | Create and change contacts and sites, and edit company details | Per organization |
-| `crm:configure` | Keep the list of roles people hold on clients' account teams | Whole instance |
+| `crm:configure` | Keep the list of roles people hold on clients' account teams, and set up maps: the tile server and site address lookup | Whole instance |
 | `ticket:read` | View tickets, their notes and activity | Per organization |
 | `ticket:write` | Create and work tickets: change them, add notes, change status, assign | Per organization |
 | `ticket:escalate` | Escalate tickets to the next support tier, and approve or decline others' escalation requests (without it, people who work tickets ask for escalation) | Per organization |
@@ -540,7 +542,7 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 
 For scripts and integrations, the same tasks are in the API (see the [API reference](https://docs.usehuxley.io/api/reference/)):
 
-- Users: `GET /api/v1/users`, `PATCH /api/v1/users/{id}` (for example `displayName`), and `POST /api/v1/users/{id}/password-reset`.
+- Users: `GET /api/v1/users` (`?q=` finds people by name or email, `?kind=human|service`), `PATCH /api/v1/users/{id}` (for example `displayName`), and `POST /api/v1/users/{id}/password-reset`.
 - Organization settings: `PUT` and `DELETE /api/v1/orgs/{id}/settings/{key}`.
 - Announcements: `POST /api/v1/announcements`, and `GET` for the history.
 

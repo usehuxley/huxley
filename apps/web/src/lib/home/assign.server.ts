@@ -7,14 +7,14 @@ type Option = { value: string; label: string };
 
 /**
  * Who a Home dashboard can be assigned to (sc-263): the organizations you
- * can see, the teams and roles, and the active people you can list.
+ * can see, the teams and the roles. People are searched for as you type
+ * (`PersonSearchField`, sc-284).
  */
 export async function assignTargets(event: RequestEvent) {
 	const client = api(event);
-	const [orgs, audiences, users] = await Promise.all([
+	const [orgs, audiences] = await Promise.all([
 		client.GET('/api/v1/orgs'),
-		client.GET('/api/v1/dashboard-audiences'),
-		client.GET('/api/v1/users', { params: { query: { limit: 200, kind: 'human' } } })
+		client.GET('/api/v1/dashboard-audiences')
 	]);
 	const all = orgs.data ?? [];
 	const named = (list: { id: string; name: string }[] | undefined): Option[] =>
@@ -23,10 +23,7 @@ export async function assignTargets(event: RequestEvent) {
 		allOrgs: all,
 		orgs: all.map((o) => ({ value: o.id, label: o.name })),
 		teams: named(audiences.data?.teams),
-		roles: named(audiences.data?.roles),
-		people: (users.data?.items ?? [])
-			.filter((u) => u.status === 'active')
-			.map((u) => ({ value: u.id, label: u.displayName }))
+		roles: named(audiences.data?.roles)
 	};
 }
 
