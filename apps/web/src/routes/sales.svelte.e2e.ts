@@ -482,7 +482,6 @@ test.describe('quotes', () => {
 		for (const module of ['contracts', 'sales']) {
 			await api.put(`/api/v1/modules/${module}`, { data: { enabled: true } });
 		}
-		const me = ((await (await api.get('/api/v1/auth/me')).json()) as { id: string }).id;
 		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
 			id: string;
 			parentId: string | null;
@@ -498,22 +497,11 @@ test.describe('quotes', () => {
 				data: { orgId: client.id, opportunity: { name: `Nucleus ${stamp}` } }
 			})
 		).json()) as { id: string };
-		// Two days on, 09:00 here; booked on a ticket that day too, so I'm on
-		// the dispatch board.
+		// Two days on. No queue or booking of mine is needed: the meeting
+		// gives me a row on the dispatch board (sc-279).
 		const day = new Date();
 		day.setDate(day.getDate() + 2);
 		day.setHours(9, 0, 0, 0);
-		const ticket = (await (
-			await api.post('/api/v1/tickets', { data: { orgId: root, title: `Prep ${stamp}` } })
-		).json()) as { id: string };
-		const booked = await api.post(`/api/v1/tickets/${ticket.id}/appointments`, {
-			data: {
-				userId: me,
-				startsAt: day.toISOString(),
-				endsAt: new Date(day.getTime() + 1_800_000).toISOString()
-			}
-		});
-		expect(booked.status(), await booked.text()).toBe(201);
 		await api.dispose();
 		const pad = (n: number) => String(n).padStart(2, '0');
 		const ymd = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;

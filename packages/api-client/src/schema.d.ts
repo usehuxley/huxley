@@ -6611,7 +6611,8 @@ export interface paths {
 		};
 		/**
 		 * The dispatch board: people (a queue's members, or everyone in a queue,
-		 *     and anyone booked), with their appointments, working hours and time off
+		 *     anyone booked, and anyone with a sales meeting), with their
+		 *     appointments, sales meetings, working hours and time off
 		 *     over some days. Appointments are those on tickets you can read, and the
 		 *     queues those in organizations where you may read tickets. Calendar event
 		 *     titles show only to the person and to dispatchers (`ticket:write`).
