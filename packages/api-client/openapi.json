@@ -12910,7 +12910,7 @@
 		"/api/v1/companies": {
 			"get": {
 				"tags": ["crm"],
-				"summary": "Companies you can see with `crm:read`, by name (at most 500), with\ntheir details and how many contacts and sites they have. Organizations\nwhere the module is turned off are left out.",
+				"summary": "Companies you can see with `crm:read`, by name (at most 500), with\ntheir details and how many contacts and sites they have. Organizations\nwhere the module is turned off are left out. `openTickets` is there only\nfor organizations where you may read tickets (with the service desk).",
 				"operationId": "list_companies",
 				"parameters": [
 					{
@@ -56141,6 +56141,11 @@
 					},
 					"name": {
 						"type": "string"
+					},
+					"openTickets": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Its open tickets (sc-280): only where you may read tickets, with the\nservice desk on. Left out elsewhere, so no count is shown."
 					},
 					"orgId": {
 						"type": "string",
