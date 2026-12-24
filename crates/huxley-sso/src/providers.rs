@@ -165,11 +165,7 @@ fn valid_issuer(url: &str) -> bool {
 fn resolve_issuer(input: &ProviderInput) -> SsoResult<String> {
     let issuer_url = match input.preset {
         Preset::Entra => {
-            let tenant = input
-                .tenant_id
-                .as_deref()
-                .map(str::trim)
-                .unwrap_or_default();
+            let tenant = input.tenant_id.as_deref().map_or_default(str::trim);
             let tenant_ok = !tenant.is_empty()
                 && tenant.len() <= 64
                 && tenant
@@ -187,8 +183,7 @@ fn resolve_issuer(input: &ProviderInput) -> SsoResult<String> {
         _ => input
             .issuer_url
             .as_deref()
-            .map(|u| u.trim().trim_end_matches('/').to_owned())
-            .unwrap_or_default(),
+            .map_or_default(|u| u.trim().trim_end_matches('/').to_owned()),
     };
     if !valid_issuer(&issuer_url) {
         return Err(invalid(

@@ -420,7 +420,7 @@ fn push(body: &Json, repo_path: &[&str], url_key: &str) -> Vec<Item> {
     {
         items.push(item);
     }
-    let branch_stories = branch.as_deref().map(mentions).unwrap_or_default();
+    let branch_stories = branch.as_deref().map_or_default(mentions);
     for c in body
         .get("commits")
         .and_then(Json::as_array)

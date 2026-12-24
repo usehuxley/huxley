@@ -344,9 +344,7 @@ pub fn busy(text: &str, from: i64, to: i64, default_tz: &str) -> Vec<Block> {
         if length == 0 {
             continue;
         }
-        let uid = get(event, "UID")
-            .map(|p| p.value.clone())
-            .unwrap_or_default();
+        let uid = get(event, "UID").map_or_default(|p| p.value.clone());
         let is_override = get(event, "RECURRENCE-ID").is_some();
         let subject = subject_of(event);
         for at in occurrences(event, &start, from, to, length) {

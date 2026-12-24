@@ -469,7 +469,7 @@ async fn split_approvers(
     let mut staff = Vec::new();
     let mut portal: Vec<Uuid> = Vec::new();
     for entry in entries {
-        let text = entry.as_str().map(str::trim).unwrap_or_default();
+        let text = entry.as_str().map_or_default(str::trim);
         if text == "client_approvers" {
             let found: Vec<Uuid> = sqlx::query_scalar(
                 "SELECT id FROM portal_accounts WHERE org_id = $1 AND status IN ('invited', 'active') \

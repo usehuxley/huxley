@@ -44,7 +44,7 @@ use serde_json::Value as Json;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RenderError {
     /// The template (or report block `name`) failed at `line`.
-    #[error("{}{}{message}", name.as_ref().map(|n| format!("report block {n}: ")).unwrap_or_default(), line.map(|l| format!("line {l}: ")).unwrap_or_default())]
+    #[error("{}{}{message}", name.as_ref().map_or_default(|n| format!("report block {n}: ")), line.map_or_default(|l| format!("line {l}: ")))]
     Template {
         name: Option<String>,
         line: Option<usize>,

@@ -416,9 +416,8 @@ fn status(config: &std::path::Path) -> anyhow::Result<()> {
         println!("org:       {org}");
     }
     if let Some(expires) = state.cert_expires_at {
-        let at = time::OffsetDateTime::from_unix_timestamp(expires)
-            .map(|t| t.to_string())
-            .unwrap_or_default();
+        let at =
+            time::OffsetDateTime::from_unix_timestamp(expires).map_or_default(|t| t.to_string());
         println!("cert until {at}");
     }
     match state

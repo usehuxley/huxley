@@ -184,31 +184,25 @@ fn servers(doc: &Json, r: &mut Resolver<'_>) -> Vec<Server> {
     list.iter()
         .filter_map(|s| {
             let url = text(&s["url"])?;
-            let variables = s["variables"]
-                .as_object()
-                .map(|vars| {
-                    vars.iter()
-                        .map(|(name, v)| ServerVariable {
-                            name: name.clone(),
-                            default: match &v["default"] {
-                                Json::String(d) => d.clone(),
-                                Json::Null => String::new(),
-                                other => other.to_string(),
-                            },
-                            options: v["enum"]
-                                .as_array()
-                                .map(|e| {
-                                    e.iter()
-                                        .filter_map(Json::as_str)
-                                        .map(str::to_owned)
-                                        .collect()
-                                })
-                                .unwrap_or_default(),
-                            description: text(&v["description"]),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let variables = s["variables"].as_object().map_or_default(|vars| {
+                vars.iter()
+                    .map(|(name, v)| ServerVariable {
+                        name: name.clone(),
+                        default: match &v["default"] {
+                            Json::String(d) => d.clone(),
+                            Json::Null => String::new(),
+                            other => other.to_string(),
+                        },
+                        options: v["enum"].as_array().map_or_default(|e| {
+                            e.iter()
+                                .filter_map(Json::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        }),
+                        description: text(&v["description"]),
+                    })
+                    .collect()
+            });
             Some(Server {
                 url,
                 description: text(&s["description"]),
@@ -300,8 +294,7 @@ fn auth_schemes(
                 let scopes = |flow: &Json| -> Vec<String> {
                     flow["scopes"]
                         .as_object()
-                        .map(|s| s.keys().cloned().collect())
-                        .unwrap_or_default()
+                        .map_or_default(|s| s.keys().cloned().collect())
                 };
                 let code = &flows["authorizationCode"];
                 let client = &flows["clientCredentials"];

@@ -88,8 +88,7 @@ pub fn ifconfig(text: &str) -> Vec<Interface> {
 pub fn admins(text: &str) -> Vec<String> {
     text.lines()
         .find_map(|l| l.trim().strip_prefix("GroupMembership:"))
-        .map(|members| members.split_whitespace().map(str::to_owned).collect())
-        .unwrap_or_default()
+        .map_or_default(|members| members.split_whitespace().map(str::to_owned).collect())
 }
 
 /// `system_profiler SPApplicationsDataType -json`: apps under /Applications.

@@ -157,12 +157,7 @@ pub async fn save_template(
             id
         }
         None => {
-            let key = input
-                .key
-                .as_deref()
-                .map(str::trim)
-                .unwrap_or_default()
-                .to_owned();
+            let key = input.key.as_deref().map_or_default(str::trim).to_owned();
             if key.is_empty()
                 || key.len() > 100
                 || !key.chars().all(|c| {

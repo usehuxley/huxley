@@ -553,12 +553,11 @@ pub async fn portal_add_totp(api: &impl Transport, cookie: &str, email: &str) {
     );
     let recovery_codes = confirmed.body["recoveryCodes"]
         .as_array()
-        .map(|c| {
+        .map_or_default(|c| {
             c.iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     PORTAL_TOTP.lock().expect("portal codes").insert(
         email.to_lowercase(),
         PortalTotp {

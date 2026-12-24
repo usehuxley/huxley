@@ -29,9 +29,7 @@ fn url(
 ) -> Result<reqwest::Url, Json> {
     let mut url = target.base.clone();
     let base_path = url.path().trim_end_matches('/').to_owned();
-    let key_path = key
-        .map(|k| format!("/{}", encode(k, true)))
-        .unwrap_or_default();
+    let key_path = key.map_or_default(|k| format!("/{}", encode(k, true)));
     if target.profile.path_style {
         url.set_path(&format!("{base_path}/{}{key_path}", encode(bucket, false)));
     } else {

@@ -684,8 +684,8 @@ async fn resolve(
             .ok_or_else(|| invalid("contactId", format!("{name} has no email address")))?;
         return Ok((Kind::Contact, name, email));
     }
-    let name = r.name.as_deref().map(str::trim).unwrap_or_default();
-    let email = r.email.as_deref().map(str::trim).unwrap_or_default();
+    let name = r.name.as_deref().map_or_default(str::trim);
+    let email = r.email.as_deref().map_or_default(str::trim);
     if name.is_empty() || name.chars().count() > 200 {
         return Err(invalid("name", "give the recipient's name"));
     }
