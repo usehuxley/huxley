@@ -136,9 +136,11 @@ test.describe('AI providers', () => {
 			const models = page.getByRole('list', { name: 'Models' });
 			await expect(models).toContainText('amazon.nova-pro-v1:0');
 			await expect(models).toContainText('us.anthropic.claude-opus-5-5-v1:0');
-			expect(seen.map((r) => r.url.split('?')[0])).toEqual([
-				'/foundation-models',
-				'/inference-profiles'
+			// Chat models, embeddings models, then inference profiles.
+			expect(seen.map((r) => r.url)).toEqual([
+				'/foundation-models?byOutputModality=TEXT',
+				'/foundation-models?byOutputModality=EMBEDDING',
+				'/inference-profiles?maxResults=1000'
 			]);
 			for (const r of seen) {
 				expect(r.auth).toMatch(
