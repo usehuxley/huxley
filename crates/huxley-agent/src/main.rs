@@ -70,6 +70,15 @@ enum Command {
         #[arg(long, default_value = default_config())]
         config: PathBuf,
     },
+    /// Evaluates a PAC script from stdin for `url` (macOS): the network
+    /// process runs this as a short-lived child, so a script that never
+    /// returns can be killed (sc-288).
+    #[cfg(target_os = "macos")]
+    #[command(hide = true)]
+    PacEval {
+        #[arg(long)]
+        url: String,
+    },
 }
 
 const fn default_config() -> &'static str {
@@ -150,6 +159,9 @@ async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()
     let path = config;
     let config = huxley_agent::config::AgentConfig::load(&path)?;
     warn_if_readable(&path, &config);
+    for ignored in config.ignored_settings() {
+        tracing::warn!("{ignored}");
+    }
     let socket = config.socket.clone();
     let core = std::sync::Arc::new(huxley_agent::core::Core::open(config)?);
     core.prepare_relay_socket();
@@ -271,6 +283,8 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Status { config } => status(&config),
+        #[cfg(target_os = "macos")]
+        Command::PacEval { url } => huxley_agent::pac::eval_main(&url),
         Command::VerifyLog { config } => {
             let config = huxley_agent::config::AgentConfig::load(&config)?;
             let path = config.state_dir.join("audit.log");
@@ -364,6 +378,9 @@ fn status(config: &std::path::Path) -> anyhow::Result<()> {
         routes.push("direct".into());
     }
     println!("routes:    {}", routes.join(", then "));
+    for ignored in config.ignored_settings() {
+        println!("warning:   {ignored}");
+    }
     if let Some(relay) = &config.relay {
         println!(
             "relay:     listening on {} in the relay service (forwards only while Huxley allows it)",

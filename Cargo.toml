@@ -84,6 +84,8 @@ huxley-templates = { path = "crates/huxley-templates" }
 huxley-pack-cli = { path = "crates/huxley-pack-cli" }
 huxley-agent-release = { path = "crates/huxley-agent-release" }
 huxley-agent-tpm-win = { path = "crates/huxley-agent-tpm-win" }
+huxley-agent-gss = { path = "crates/huxley-agent-gss" }
+huxley-agent-macos = { path = "crates/huxley-agent-macos" }
 huxley-packs = { path = "crates/huxley-packs" }
 huxley-datasets = { path = "crates/huxley-datasets" }
 huxley-ai = { path = "crates/huxley-ai" }
@@ -107,6 +109,9 @@ tower = { version = "0.5", features = ["util"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 toml = "1"
 libc = "0.2"
+# macOS only: CFNetwork evaluates PAC files for the agent (sc-288).
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
 rustix = { version = "1", default-features = false, features = ["std", "process", "system", "fs"] }
 seccompiler = "0.5"
 landlock = "0.4"

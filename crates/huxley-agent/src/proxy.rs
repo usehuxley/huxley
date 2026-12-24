@@ -6,10 +6,13 @@
 //! 2. The operating system's settings:
 //!    - **Windows:** the WinHTTP and Internet Settings proxy (manual, a PAC
 //!      file, or WPAD auto-detection), evaluated by WinHTTP itself.
-//!    - **macOS:** the system's HTTPS proxy and its exceptions
-//!      (`scutil --proxy`). PAC files aren't evaluated yet.
+//!    - **macOS:** a PAC file (`proxy_pac`, or the system's automatic proxy
+//!      configuration URL), evaluated by CFNetwork (`crate::pac`); else the
+//!      system's HTTPS proxy and its exceptions (`scutil --proxy`).
+//!      Auto-discovery (WPAD) isn't done.
 //!    - **Linux:** the environment only (no PAC: that would need a
-//!      JavaScript engine in the agent).
+//!      JavaScript engine in the agent; `proxy_pac` warns that it's
+//!      ignored).
 //!
 //! Credentials from agent.toml go only to the configured `proxy`, never to
 //! a proxy found here (a WPAD answer can come from anyone on the LAN); a
@@ -30,7 +33,7 @@ use crate::relay::Cidr;
 pub struct Lookup {
     /// Look at the environment and the OS settings at all.
     pub enabled: bool,
-    /// A PAC file to evaluate (Windows), from agent.toml.
+    /// A PAC file to evaluate (Windows and macOS), from agent.toml.
     pub pac_url: Option<String>,
     /// Ask WPAD for one (Windows), even if Internet Settings don't say to.
     pub auto_detect: bool,
@@ -290,10 +293,9 @@ pub fn parse_windows_list(text: &str) -> Vec<Proxy> {
         .collect()
 }
 
-/// A proxy list from `scutil --proxy` (macOS): the HTTPS proxy, unless the
-/// exceptions cover `target`. Says so when a PAC file is set, which isn't
-/// evaluated yet.
-pub fn parse_scutil(text: &str, target: &str) -> Vec<Proxy> {
+/// The settings in `scutil --proxy` output (macOS): its values, and the
+/// exceptions list.
+fn scutil_values(text: &str) -> (std::collections::HashMap<String, String>, Vec<String>) {
     let mut values = std::collections::HashMap::new();
     let mut exceptions = Vec::new();
     let mut in_exceptions = false;
@@ -316,12 +318,27 @@ pub fn parse_scutil(text: &str, target: &str) -> Vec<Proxy> {
             }
         }
     }
+    (values, exceptions)
+}
+
+/// What `scutil --proxy` says about automatic configuration (macOS): the
+/// PAC file's URL, when one is set and on, and whether auto-discovery
+/// (WPAD) is on.
+pub fn scutil_auto(text: &str) -> (Option<String>, bool) {
+    let (values, _) = scutil_values(text);
     let on = |k: &str| values.get(k).is_some_and(|v| v == "1");
-    if on("ProxyAutoConfigEnable") || on("ProxyAutoDiscoveryEnable") {
-        tracing::warn!(
-            "this Mac uses a proxy auto-config (PAC) file or auto-discovery, which the agent doesn't evaluate yet: set proxy in agent.toml"
-        );
-    }
+    let pac = values
+        .get("ProxyAutoConfigURLString")
+        .filter(|u| on("ProxyAutoConfigEnable") && !u.is_empty())
+        .cloned();
+    (pac, on("ProxyAutoDiscoveryEnable"))
+}
+
+/// A proxy list from `scutil --proxy` (macOS): the HTTPS proxy, unless the
+/// exceptions cover `target`.
+pub fn parse_scutil(text: &str, target: &str) -> Vec<Proxy> {
+    let (values, exceptions) = scutil_values(text);
+    let on = |k: &str| values.get(k).is_some_and(|v| v == "1");
     if !on("HTTPSEnable") {
         return Vec::new();
     }
@@ -386,16 +403,28 @@ fn os(gateway: &str, lookup: &Lookup) -> Vec<Proxy> {
 }
 
 #[cfg(target_os = "macos")]
-fn os(gateway: &str, _lookup: &Lookup) -> Vec<Proxy> {
-    match std::process::Command::new("/usr/sbin/scutil")
+fn os(gateway: &str, lookup: &Lookup) -> Vec<Proxy> {
+    let text = match std::process::Command::new("/usr/sbin/scutil")
         .arg("--proxy")
         .output()
     {
-        Ok(out) if out.status.success() => {
-            parse_scutil(&String::from_utf8_lossy(&out.stdout), gateway)
-        }
-        Ok(_) | Err(_) => Vec::new(),
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).into_owned(),
+        Ok(_) | Err(_) => String::new(),
+    };
+    let (system_pac, discovery) = scutil_auto(&text);
+    if discovery && lookup.pac_url.is_none() && system_pac.is_none() {
+        tracing::warn!(
+            "this Mac uses proxy auto-discovery (WPAD), which the agent doesn't do: set proxy_pac or proxy in agent.toml"
+        );
     }
+    // A PAC file first, as on Windows: it decides per URL.
+    if let Some(pac) = lookup.pac_url.clone().or(system_pac) {
+        match crate::pac::proxies(&pac, &format!("https://{gateway}/")) {
+            Ok(found) => return found,
+            Err(e) => tracing::warn!(error = %e, "couldn't evaluate the proxy auto-config"),
+        }
+    }
+    parse_scutil(&text, gateway)
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -566,6 +595,20 @@ mod tests {
             none()
         );
         assert_eq!(parse_scutil("<dictionary> {\n}\n", gw), none());
+        assert_eq!(scutil_auto(out), (None, false));
+        let pac = out.replace(
+            "ProxyAutoConfigEnable : 0",
+            "ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://wpad.corp/proxy.pac\n  ProxyAutoDiscoveryEnable : 1",
+        );
+        assert_eq!(
+            scutil_auto(&pac),
+            (Some("http://wpad.corp/proxy.pac".into()), true)
+        );
+        assert_eq!(
+            scutil_auto(&pac.replace("ProxyAutoConfigEnable : 1", "ProxyAutoConfigEnable : 0")).0,
+            None,
+            "a URL that's switched off isn't used"
+        );
     }
 
     #[test]

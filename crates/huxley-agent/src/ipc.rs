@@ -120,6 +120,13 @@ pub enum Response {
         /// The `Proxy-Authorization` value for `proxy` (sc-248).
         #[serde(default)]
         proxy_authorization: Option<String>,
+        /// The username and password for `proxy`, for Negotiate and NTLM
+        /// through SSPI (sc-288, Windows only; Basic uses the value above).
+        #[serde(default)]
+        proxy_credentials: Option<crate::config::ProxyCredentials>,
+        /// Whether to answer `proxy`'s Negotiate and NTLM challenges.
+        #[serde(default = "yes")]
+        proxy_negotiate: bool,
         /// Whether to look for a system proxy after `proxy`.
         #[serde(default = "yes")]
         system_proxy: bool,

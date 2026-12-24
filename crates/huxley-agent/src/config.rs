@@ -70,6 +70,8 @@ struct Raw {
     #[serde(default)]
     proxy_password: Option<String>,
     #[serde(default)]
+    proxy_negotiate: Option<bool>,
+    #[serde(default)]
     system_proxy: Option<bool>,
     #[serde(default)]
     proxy_pac: Option<String>,
@@ -219,11 +221,15 @@ pub struct AgentConfig {
     pub proxy: Option<String>,
     /// HTTP Basic credentials for `proxy` (sc-248), sent only to it.
     pub proxy_credentials: Option<ProxyCredentials>,
+    /// Whether to answer `proxy`'s Negotiate (Kerberos) and NTLM
+    /// challenges with this machine's credentials, or on Windows with
+    /// `proxy_credentials` (sc-288; default on).
+    pub proxy_negotiate: bool,
     /// Whether to look for a proxy in the environment (`HTTPS_PROXY`) and
     /// the OS settings, tried after `proxy` (default on).
     pub system_proxy: bool,
-    /// A proxy auto-config (PAC) file's URL, evaluated by WinHTTP
-    /// (Windows only).
+    /// A proxy auto-config (PAC) file's URL, evaluated by WinHTTP on
+    /// Windows and CFNetwork on macOS (sc-288); not on Linux.
     pub proxy_pac: Option<String>,
     /// Ask WPAD for a PAC file (Windows only; default off).
     pub proxy_auto_detect: bool,
@@ -240,7 +246,8 @@ pub struct AgentConfig {
 
 /// A username and password for the configured proxy. Debug never shows
 /// the password.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProxyCredentials {
     pub username: String,
     pub password: String,
@@ -309,6 +316,32 @@ impl AgentConfig {
             ConfigError::Parse(_, m) => ConfigError::Parse(path.to_owned(), m),
             other => other,
         })
+    }
+
+    /// Settings this config has that do nothing here, as warnings for the
+    /// core's log and `huxley-agent status`, so they aren't silently
+    /// ignored.
+    pub fn ignored_settings(&self) -> Vec<&'static str> {
+        let mut ignored = Vec::new();
+        if self.proxy_pac.is_some() {
+            if cfg!(not(any(windows, target_os = "macos"))) {
+                ignored.push(
+                    "proxy_pac is ignored: the agent doesn't evaluate PAC files on Linux. Set proxy to the proxy the PAC file names for the gateway",
+                );
+            } else if !self.system_proxy {
+                ignored.push("proxy_pac is ignored with system_proxy = false");
+            }
+        }
+        if self.proxy_auto_detect {
+            if cfg!(not(windows)) {
+                ignored.push(
+                    "proxy_auto_detect is ignored: WPAD is looked for only on Windows. Set proxy_pac (macOS) or proxy",
+                );
+            } else if !self.system_proxy {
+                ignored.push("proxy_auto_detect is ignored with system_proxy = false");
+            }
+        }
+        ignored
     }
 
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
@@ -381,6 +414,7 @@ impl AgentConfig {
             pushed_relays: raw.pushed_relays.unwrap_or(true),
             proxy: raw.proxy,
             proxy_credentials,
+            proxy_negotiate: raw.proxy_negotiate.unwrap_or(true),
             system_proxy: raw.system_proxy.unwrap_or(true),
             proxy_pac: raw.proxy_pac.filter(|u| !u.trim().is_empty()),
             proxy_auto_detect: raw.proxy_auto_detect.unwrap_or(false),
@@ -507,6 +541,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn settings_that_do_nothing_here_are_named() {
+        let good = config("");
+        assert_eq!(
+            AgentConfig::parse(&good).unwrap().ignored_settings(),
+            Vec::<&str>::new()
+        );
+        let pac = |extra: &str| {
+            AgentConfig::parse(&format!("{good}\n{extra}\n"))
+                .unwrap()
+                .ignored_settings()
+        };
+        let linux = cfg!(not(any(windows, target_os = "macos")));
+        assert_eq!(
+            pac("proxy_pac = \"http://wpad/wpad.dat\"").len(),
+            usize::from(linux),
+            "a PAC file says so where it does nothing"
+        );
+        assert_eq!(
+            pac("proxy_pac = \"http://wpad/wpad.dat\"\nsystem_proxy = false").len(),
+            1
+        );
+        assert_eq!(
+            pac("proxy_auto_detect = true").len(),
+            usize::from(cfg!(not(windows)))
+        );
+    }
+
+    #[test]
     fn bad_configs_are_refused() {
         assert!(AgentConfig::parse("gateway = \"x\"").is_err());
         let good = config("");
@@ -531,6 +593,8 @@ pub(crate) mod tests {
                 false,
             ),
             ("system_proxy = false", true),
+            ("proxy = \"p:1\"\nproxy_negotiate = false", true),
+            ("proxy_negotiate = \"no\"", false),
             ("proxy_pac = \"http://wpad.corp/wpad.dat\"", true),
             ("proxy_pac = \"wpad.dat\"", false),
             ("proxy_auto_detect = true", true),
@@ -563,6 +627,7 @@ pub(crate) mod tests {
         }
         let defaults = AgentConfig::parse(&good).unwrap();
         assert!(defaults.system_proxy && !defaults.proxy_auto_detect);
+        assert!(defaults.proxy_negotiate, "Negotiate is on by default");
         assert!(defaults.proxy_credentials.is_none() && defaults.proxy_pac.is_none());
         let with = AgentConfig::parse(&format!(
             "{good}\nproxy = \"p:1\"\nproxy_username = \"u\"\nproxy_password = \"secret\"\n"
