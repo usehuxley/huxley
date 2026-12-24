@@ -843,7 +843,6 @@ async fn widget_uses(conn: &mut PgConnection, org_id: Uuid, key: &str) -> StoreR
             id: org,
             key: place.as_str().into(),
             name: match place {
-                Place::Home => "Home page",
                 Place::Company => "Client pages",
                 Place::Portal => "Portal home page",
             }

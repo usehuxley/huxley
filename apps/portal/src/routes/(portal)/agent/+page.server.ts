@@ -5,15 +5,17 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const { me } = await event.parent();
-	const [{ data, response }, runs, approvals] = await Promise.all([
+	const [{ data, response }, runs, approvals, bindings] = await Promise.all([
 		client.GET('/api/portal/v1/agents'),
 		client.GET('/api/portal/v1/agents/runs'),
 		me.permissions.includes('portal.agent:approve')
 			? client.GET('/api/portal/v1/agents/approvals').then((r) => r.data ?? null)
-			: Promise.resolve(null)
+			: Promise.resolve(null),
+		// Secret bindings for the company's devices (sc-229).
+		client.GET('/api/portal/v1/agents/bindings').then((r) => r.data ?? null)
 	]);
 	if (!data) error(response.status === 503 ? 503 : 404, 'The Huxley Agent isn’t available.');
-	return { agents: data, runs: runs.data ?? [], approvals };
+	return { agents: data, runs: runs.data ?? [], approvals, bindings };
 };
 
 export const actions: Actions = {

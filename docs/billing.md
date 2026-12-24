@@ -171,7 +171,22 @@ In **Settings → Billing** (needs **keep billing settings**, `billing:configure
 - **Payment terms (days)**: invoices are due this many days after they're approved.
 - **Bill only time on approved timesheets**: billing runs and [agreement usage](agreements.md) count only time on approved timesheets. This is the only place it's set; **Settings → Timesheets** links here.
 
-The same page holds **Accounting sync** (above) and **Invoice Review**.
+The same page holds **Accounting sync** (above), **Invoice PDF** (below) and **Invoice Review**.
+
+### Change how invoices look {#invoice-pdf}
+
+Invoice and credit memo PDFs (downloads, the portal and emailed invoices) use a template. Huxley's built-in one shows your logo and brand name, who it's from and who it's billed to (each organization's primary site address, from its company details), the issue and due dates, the lines, the total and the invoice's notes.
+
+To change it, go to **Settings → Billing**. The **Invoice PDF** card shows the template each provider uses: **Built in**, **Customized** (chosen at that provider) or inherited from the organization above.
+
+1. Click **Customize**. Huxley copies the template in use, uses the copy for that provider's invoices and opens it in the [report designer](reports.md#create-a-report). Invoices look the same until you publish a change.
+2. Change it: add or move blocks, change the wording, add your bank details or payment terms in a **Text** block. The side panel's **Fields** list shows what you can use, such as `{{ record.dueOn }}` or `{{ org.address | lines }}`; click one to copy it.
+3. Check it in **Preview**. It shows a sample invoice; pick one of your latest invoices under **Preview With** to see a real one.
+4. Click **Save Draft**, then publish it. From then on, invoice PDFs for that provider's clients use it.
+
+Afterwards the card's **Edit Template** opens it again. **Use Another Template** picks any published invoice report at that provider or above, and **Reset to Default** goes back to the one above (or the built-in one). A client can have its own invoice template: see [Reports](reports.md#change-how-invoices-quotes-or-other-records-look).
+
+Changing templates needs permission to manage reports (`report:manage`). Huxley doesn't calculate tax: lines carry their tax code (`row.taxCode`) and your accounting system works out the tax.
 
 ### Invoice review rules
 

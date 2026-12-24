@@ -57,8 +57,33 @@ export async function loadReportItem(event: RequestEvent, kind: ReportKind) {
 		});
 		defaults = d.data?.find((r) => r.record === item.data?.record) ?? null;
 	}
+	// A record report previews with a made-up record (its fields listed in
+	// the designer), or a recent real one.
+	let samples: Record<string, unknown> = {};
+	let records: { value: string; label: string }[] = [];
+	if (kind === 'reports') {
+		const builtins = await client.GET('/api/v1/reports/builtins');
+		samples = Object.fromEntries(
+			(builtins.data ?? []).filter((b) => b.sample).map((b) => [b.record, b.sample])
+		);
+		if (item.data.record === 'invoice') {
+			const { data } = await client.GET('/api/v1/invoices');
+			records = (data ?? []).slice(0, 25).map((i) => ({
+				value: i.id,
+				label: `INV-${i.number} · ${i.orgName}${i.issuedOn ? ` · ${i.issuedOn}` : ''}`
+			}));
+		} else if (item.data.record === 'quote') {
+			const { data } = await client.GET('/api/v1/quotes');
+			records = (data ?? []).slice(0, 25).map((q) => ({
+				value: q.id,
+				label: `Q-${q.number} · ${q.title} · ${q.orgName}`
+			}));
+		}
+	}
 	return {
 		item: item.data,
+		samples,
+		records,
 		versions: versions.data ?? [],
 		old: old ?? null,
 		tagging,

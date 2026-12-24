@@ -49,7 +49,9 @@
 		sectionHref,
 		selfHref,
 		pdfHref,
-		schedule = null
+		schedule = null,
+		samples = {},
+		records = []
 	}: {
 		kind: 'report' | 'block';
 		item: Item;
@@ -68,6 +70,10 @@
 		pdfHref?: string;
 		/** Who can be emailed, when the caller can schedule it (a data report). */
 		schedule?: { me: string; teams: components['schemas']['AudienceOption'][] } | null;
+		/** A made-up record of each kind that has one, by kind: previewed and its fields listed. */
+		samples?: Record<string, unknown>;
+		/** Recent records of the report's kind to preview with. */
+		records?: { value: string; label: string }[];
 	} = $props();
 
 	let inBlock = $derived(kind === 'block');
@@ -321,6 +327,8 @@
 				bind:spec
 				bind:params
 				bind:recordId
+				sample={spec.record ? (samples[spec.record] ?? null) : null}
+				{records}
 				readonly={!canEdit}
 				{inBlock}
 				kicker={inBlock ? 'Report block' : 'Report'}

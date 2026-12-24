@@ -224,10 +224,13 @@ pub struct NewTasks {
     #[serde(default)]
     pub expires_in_minutes: Option<u32>,
     /// The vault item that fills each of the version's secret slots, by
-    /// slot name. Every slot needs one. The caller needs `vault:reveal`
-    /// where each item is, and an item must belong to each device's own
-    /// organization or its provider. Each device gets the values sealed to
-    /// its own key; they're never stored or logged in clear.
+    /// slot name. Every slot needs one, except a slot bound per client:
+    /// each device's organization's binding fills it (an item given for a
+    /// slot that's also limited to some items fills it where there's no
+    /// binding). The caller needs `vault:reveal` where each item is, and
+    /// an item must belong to each device's own organization or its
+    /// provider. Each device gets the values sealed to its own key; they're
+    /// never stored or logged in clear.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secrets: BTreeMap<String, Uuid>,
     /// The person's passkey over this run, when the run is large enough to
@@ -707,24 +710,21 @@ pub async fn create_tasks(
             )));
         }
     }
-    // A secret goes only to its own client's devices (or comes from the
-    // provider): checked per device, so a run across clients can't carry
-    // one client's credentials to another.
-    let item_orgs = secret_item_orgs(&mut *conn, &request.secrets).await?;
-    for d in &devices {
-        for (slot, item) in &request.secrets {
-            let org = item_orgs
-                .iter()
-                .find(|(id, _)| id == item)
-                .map(|(_, org)| *org);
-            if org != Some(d.org_id) && org != d.provider_org_id {
-                return Err(invalid(format!(
-                    "the vault item for the secret {slot:?} belongs to another client than {}",
-                    d.hostname
-                )));
-            }
-        }
-    }
+    // Which item fills each slot on each device (bound slots from the
+    // device's organization's binding), and a secret goes only to its own
+    // client's devices (or comes from the provider): checked per device,
+    // so a run across clients can't carry one client's credentials to
+    // another.
+    let targets: Vec<Target> = devices
+        .iter()
+        .map(|d| Target {
+            id: d.id,
+            org_id: d.org_id,
+            provider_org_id: d.provider_org_id,
+            hostname: d.hostname.clone(),
+        })
+        .collect();
+    let plans = plan_secrets(&mut *conn, &target.statement, &request.secrets, &targets).await?;
 
     let key = signing_key(&mut *conn, crypto, provider, &policy.dispatch_keys).await?;
     let approvals = stored_approvals(&mut *conn, request.script_id, version).await?;
@@ -749,20 +749,38 @@ pub async fn create_tasks(
     // The values, revealed once for the run (each reveal logged and
     // audited by the vault, naming the item, never the value) and only
     // ever held in memory: each device gets them sealed to its own key.
-    let plain = reveal_secrets(&mut *conn, crypto, ctx, request, &target.statement, link).await?;
+    let values = reveal_secrets(
+        &mut *conn,
+        crypto,
+        ctx,
+        request,
+        &target.statement,
+        &plans,
+        link,
+    )
+    .await?;
+    // Which item filled each slot is signed into the envelope when the
+    // version limits or binds any slot, for the device to check; only
+    // then, so older agents still read every other envelope.
+    let name_items =
+        !target.statement.secret_items.is_empty() || !target.statement.bound_secrets.is_empty();
 
     let mut created = Vec::new();
     for d in &devices {
         let task_id = Uuid::now_v7();
-        let sealed = match &plain {
+        let plan = plans.get(&d.id).cloned().unwrap_or_default();
+        let sealed = match &values {
             None => None,
-            Some(plain) => Some(
-                DeviceKemPublic::from_bytes(&d.kem_public)
-                    .and_then(|k| k.seal(plain, task_id.as_bytes()))
-                    .map_err(|e| {
-                        invalid(format!("couldn't seal the secrets to {}: {e}", d.hostname))
-                    })?,
-            ),
+            Some(values) => {
+                let clear = secrets_json(&plan.items, values)?;
+                Some(
+                    DeviceKemPublic::from_bytes(&d.kem_public)
+                        .and_then(|k| k.seal(&clear, task_id.as_bytes()))
+                        .map_err(|e| {
+                            invalid(format!("couldn't seal the secrets to {}: {e}", d.hostname))
+                        })?,
+                )
+            }
         };
         let envelope = Envelope {
             v: 1,
@@ -780,13 +798,10 @@ pub async fn create_tasks(
                 output_bytes: MAX_OUTPUT_BYTES,
             },
             secrets_sha384: sealed.as_ref().map(task::secrets_digest),
-            // Which item filled each slot, for the device to check against
-            // the approved list; only when the version restricts them, so
-            // older agents still read every other envelope.
-            secret_items: if target.statement.secret_items.is_empty() {
-                BTreeMap::new()
+            secret_items: if name_items && sealed.is_some() {
+                plan.items.clone()
             } else {
-                request.secrets.clone()
+                BTreeMap::new()
             },
         };
         let built = Task {
@@ -796,6 +811,7 @@ pub async fn create_tasks(
             source: source.clone(),
             parameters_schema: parameters_schema.clone(),
             secrets: sealed,
+            bindings: plan.bindings.iter().map(|b| b.signed.clone()).collect(),
         };
         // Exactly the device's checks (its installed ceiling was checked
         // above from what it reports).
@@ -812,10 +828,12 @@ pub async fn create_tasks(
             |_| false,
         )
         .map_err(|e| invalid(format!("{} would refuse it: {e}", d.hostname)))?;
+        let binding_ids: Vec<Uuid> = plan.bindings.iter().map(|b| b.id).collect();
         sqlx::query(
             "INSERT INTO agent_tasks (id, org_id, provider_org_id, device_id, script_id, version, \
-                                      task, expires_at, created_by, run_id, step_key, attempt) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                                      task, expires_at, created_by, run_id, step_key, attempt, \
+                                      binding_ids) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         )
         .bind(envelope.task_id)
         .bind(d.org_id)
@@ -829,8 +847,14 @@ pub async fn create_tasks(
         .bind(link.map(|l| l.run_id))
         .bind(link.map(|l| l.step_key.as_str()))
         .bind(link.map(|l| l.attempt))
+        .bind(&binding_ids)
         .execute(&mut *conn)
         .await?;
+        let bound: BTreeMap<&str, Uuid> = plan
+            .bindings
+            .iter()
+            .map(|b| (b.slot.as_str(), b.id))
+            .collect();
         audit::record(
             &mut *conn,
             ctx,
@@ -842,8 +866,10 @@ pub async fn create_tasks(
                     "scriptId": request.script_id,
                     "version": version,
                     "sourceSha384": target.statement.source_sha384,
-                    // Which vault item filled each slot; never a value.
-                    "secrets": request.secrets,
+                    // Which vault item filled each slot (and the binding
+                    // behind a bound one); never a value.
+                    "secrets": plan.items,
+                    "bindings": bound,
                 })),
         )
         .await
@@ -872,17 +898,48 @@ async fn run_version(conn: &mut PgConnection, request: &NewTasks) -> RegistryRes
     }
 }
 
-/// Checks a run's secrets against the version it runs (every slot filled,
-/// nothing else, each from an item the version allows), before a person
-/// confirms it. Run in system scope.
+/// Checks a run's secrets against the version it runs (every slot
+/// filled, nothing else, each from an item the version allows, and a
+/// binding for each bound slot on each device's organization), before a
+/// person confirms it. Run in system scope.
 pub async fn check_run_secrets(conn: &mut PgConnection, request: &NewTasks) -> RegistryResult<()> {
+    run_secret_item_orgs(conn, request).await.map(|_| ())
+}
+
+/// Every vault item a run would use, on every device (bound slots from
+/// each device's organization's binding), with its organization: so the
+/// caller can check it may reveal them (`vault:reveal` there). Run in
+/// system scope.
+pub async fn run_secret_item_orgs(
+    conn: &mut PgConnection,
+    request: &NewTasks,
+) -> RegistryResult<Vec<(Uuid, Uuid)>> {
     let version = run_version(&mut *conn, request).await?;
     let target = crate::approvals::script_version(&mut *conn, request.script_id, version).await?;
-    check_slots(&target.statement, &request.secrets)
+    check_slots(&target.statement, &request.secrets)?;
+    if target.statement.secrets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let targets: Vec<Target> = sqlx::query_as(
+        "SELECT id, org_id, provider_org_id, hostname FROM agent_devices WHERE id = ANY($1)",
+    )
+    .bind(&request.device_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let plans = plan_secrets(&mut *conn, &target.statement, &request.secrets, &targets).await?;
+    let mut items: BTreeMap<String, Uuid> = request.secrets.clone();
+    for plan in plans.values() {
+        for (slot, item) in &plan.items {
+            items.insert(format!("{slot}:{item}"), *item);
+        }
+    }
+    secret_item_orgs(conn, &items).await
 }
 
 /// Every slot the approved version declares is filled, nothing else, and
-/// each restricted slot from one of the vault items the version allows.
+/// each restricted slot from one of the vault items the version allows. A
+/// bound slot may be left out (bindings fill it); an item for it is only
+/// a fallback, so the slot must be limited to some items too.
 fn check_slots(
     statement: &task::ScriptStatement,
     given: &BTreeMap<String, Uuid>,
@@ -897,34 +954,142 @@ fn check_slots(
             format!("this version declares no secret {extra:?}")
         }));
     }
-    if let Some(missing) = slots.iter().find(|s| !given.contains_key(*s)) {
+    if let Some(missing) = slots
+        .iter()
+        .find(|s| !given.contains_key(*s) && !statement.bound_secrets.contains(s))
+    {
         return Err(invalid(format!(
             "choose a vault item for the secret {missing:?}"
         )));
     }
     for (slot, item) in given {
-        if let Some(allowed) = statement.secret_items.get(slot)
-            && !allowed.contains(item)
-        {
-            return Err(invalid(format!(
-                "the vault item for the secret {slot:?} isn't one this version allows; choose one of its allowed items"
-            )));
+        match statement.secret_items.get(slot) {
+            Some(allowed) if !allowed.contains(item) => {
+                return Err(invalid(format!(
+                    "the vault item for the secret {slot:?} isn't one this version allows; choose one of its allowed items"
+                )));
+            }
+            None if statement.bound_secrets.contains(slot) => {
+                return Err(invalid(format!(
+                    "the secret {slot:?} is bound per client: leave it empty, and each device's organization's binding fills it"
+                )));
+            }
+            _ => {}
         }
     }
     Ok(())
 }
 
-/// The run's secrets as the JSON a device opens (`{ slot: value }`),
-/// revealed from the vault, or `None` when the version declares no slots.
+/// A device a run targets, as planning its secrets needs it.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct Target {
+    id: Uuid,
+    org_id: Uuid,
+    provider_org_id: Option<Uuid>,
+    hostname: String,
+}
+
+/// What one device gets: the item per slot, and the bindings behind the
+/// bound ones.
+#[derive(Debug, Clone, Default)]
+struct Plan {
+    items: BTreeMap<String, Uuid>,
+    bindings: Vec<crate::bindings::Active>,
+}
+
+/// The vault item per slot on each device: a bound slot from the
+/// binding for the device's organization (or, without one, the run's item
+/// when the slot is limited to some items), the others from the run. Each
+/// item must belong to the device's organization or its provider.
+async fn plan_secrets(
+    conn: &mut PgConnection,
+    statement: &task::ScriptStatement,
+    given: &BTreeMap<String, Uuid>,
+    targets: &[Target],
+) -> RegistryResult<BTreeMap<Uuid, Plan>> {
+    let mut plans = BTreeMap::new();
+    if statement.secrets.is_empty() {
+        return Ok(plans);
+    }
+    let mut orgs: Vec<Uuid> = targets.iter().map(|t| t.org_id).collect();
+    orgs.sort_unstable();
+    orgs.dedup();
+    let active = crate::bindings::active_for(
+        &mut *conn,
+        statement.script_id,
+        &statement.bound_secrets,
+        &orgs,
+    )
+    .await?;
+    for t in targets {
+        let mut plan = Plan::default();
+        for slot in &statement.secrets {
+            let binding = statement
+                .bound_secrets
+                .contains(slot)
+                .then(|| {
+                    active
+                        .iter()
+                        .find(|b| b.org_id == t.org_id && b.slot == *slot)
+                })
+                .flatten();
+            if let Some(b) = binding {
+                plan.items.insert(slot.clone(), b.item_id);
+                plan.bindings.push(b.clone());
+            } else if let Some(item) = given.get(slot) {
+                plan.items.insert(slot.clone(), *item);
+            } else {
+                return Err(invalid(format!(
+                    "{}'s organization has no approved binding for the secret {slot:?}: bind one of its vault items to it first",
+                    t.hostname
+                )));
+            }
+        }
+        plans.insert(t.id, plan);
+    }
+    let mut all: BTreeMap<String, Uuid> = BTreeMap::new();
+    for plan in plans.values() {
+        for item in plan.items.values() {
+            all.insert(item.to_string(), *item);
+        }
+    }
+    let item_orgs = secret_item_orgs(&mut *conn, &all).await?;
+    for t in targets {
+        for (slot, item) in &plans[&t.id].items {
+            let org = item_orgs
+                .iter()
+                .find(|(id, _)| id == item)
+                .map(|(_, org)| *org);
+            if org != Some(t.org_id) && org != t.provider_org_id {
+                return Err(invalid(format!(
+                    "the vault item for the secret {slot:?} belongs to another client than {}",
+                    t.hostname
+                )));
+            }
+        }
+    }
+    Ok(plans)
+}
+
+/// Each vault item the run uses, revealed once for the run (each reveal
+/// logged and audited by the vault, naming the item, never the value) and
+/// only ever held in memory; `None` when the version declares no slots.
 async fn reveal_secrets(
     conn: &mut PgConnection,
     crypto: &Crypto,
     ctx: &RequestContext,
     request: &NewTasks,
     statement: &task::ScriptStatement,
+    plans: &BTreeMap<Uuid, Plan>,
     link: Option<&StepLink>,
-) -> RegistryResult<Option<zeroize::Zeroizing<Vec<u8>>>> {
-    if request.secrets.is_empty() {
+) -> RegistryResult<Option<BTreeMap<Uuid, zeroize::Zeroizing<String>>>> {
+    let mut wanted: BTreeMap<Uuid, &str> = BTreeMap::new();
+    for plan in plans.values() {
+        for (slot, item) in &plan.items {
+            wanted.entry(*item).or_insert(slot.as_str());
+        }
+    }
+    if wanted.is_empty() {
         return Ok(None);
     }
     let by = link.map_or_else(String::new, |l| format!(", workflow run {}", l.run_id));
@@ -935,9 +1100,9 @@ async fn reveal_secrets(
         request.device_ids.len()
     );
     let reason: String = reason.chars().take(500).collect();
-    let mut revealed: Vec<(&str, zeroize::Zeroizing<String>)> = Vec::new();
-    for (slot, item) in &request.secrets {
-        let value = huxley_vault::reveal(&mut *conn, ctx, crypto, *item, Some(&reason))
+    let mut revealed = BTreeMap::new();
+    for (item, slot) in wanted {
+        let value = huxley_vault::reveal(&mut *conn, ctx, crypto, item, Some(&reason))
             .await
             .map_err(|e| match e {
                 huxley_vault::VaultError::NoSecret => invalid(format!(
@@ -948,22 +1113,36 @@ async fn reveal_secrets(
                 )),
                 other => invalid(other.to_string()),
             })?;
-        revealed.push((slot.as_str(), value));
+        revealed.insert(item, value);
     }
-    let values: BTreeMap<&str, &str> = revealed.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    Ok(Some(revealed))
+}
+
+/// One device's secrets as the JSON it opens (`{ slot: value }`).
+fn secrets_json(
+    items: &BTreeMap<String, Uuid>,
+    values: &BTreeMap<Uuid, zeroize::Zeroizing<String>>,
+) -> RegistryResult<zeroize::Zeroizing<Vec<u8>>> {
+    let mut pairs: BTreeMap<&str, &str> = BTreeMap::new();
+    for (slot, item) in items {
+        let value = values
+            .get(item)
+            .ok_or_else(|| invalid(format!("the secret {slot:?} wasn't revealed")))?;
+        pairs.insert(slot.as_str(), value.as_str());
+    }
     // Sized up front (JSON escapes at most 6 bytes a byte), so no copy of
     // the values is left behind in a reallocated buffer.
-    let room = revealed
+    let room = pairs
         .iter()
         .map(|(k, v)| k.len() + 6 * v.len() + 8)
         .sum::<usize>()
         + 2;
     let mut plain = zeroize::Zeroizing::new(Vec::with_capacity(room));
-    serde_json::to_writer(&mut *plain, &values).map_err(|e| invalid(e.to_string()))?;
+    serde_json::to_writer(&mut *plain, &pairs).map_err(|e| invalid(e.to_string()))?;
     if plain.len() > huxley_agent_crypto::seal::MAX_SECRET_BYTES {
         return Err(invalid(
             "the secrets are too large to send (64 KiB at most)",
         ));
     }
-    Ok(Some(plain))
+    Ok(plain)
 }

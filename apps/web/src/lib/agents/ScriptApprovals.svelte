@@ -91,6 +91,12 @@
 			Approving it lets runs fill these secrets from the vault:
 			<span class="font-mono text-fg">{approvals.statement.secrets.join(', ')}</span>
 		</p>
+		{#if approvals.statement.boundSecrets?.length}
+			<p class="text-[13px] text-fg-muted" aria-label="Bound secrets">
+				Bound per client (each client's signed binding names the item):
+				<span class="font-mono text-fg">{approvals.statement.boundSecrets.join(', ')}</span>
+			</p>
+		{/if}
 		{#if limited.length}
 			<ul class="flex flex-col gap-1 text-[13px] text-fg-muted" aria-label="Allowed vault items">
 				{#each limited as [slot, ids] (slot)}

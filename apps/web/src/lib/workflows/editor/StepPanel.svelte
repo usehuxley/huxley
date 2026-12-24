@@ -459,29 +459,42 @@
 				<legend class="text-sm font-medium text-fg">{field.label}</legend>
 				{#each known.secrets as slot (slot)}
 					{@const allowed = known.secretItems?.[slot]}
+					{@const bound = known.boundSecrets?.includes(slot) ?? false}
 					{@const choices = (editor.vaultItems ?? []).filter(
 						(i) => !allowed?.length || allowed.includes(i.id)
 					)}
 					<label class="flex flex-col gap-1 text-sm">
 						<span class="font-mono text-fg">{slot}</span>
-						<select
-							class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-							value={text(current[slot])}
-							disabled={editor.readonly}
-							aria-label="Vault item for {slot}"
-							onchange={(e) => setSecret(slot, e.currentTarget.value)}
-						>
-							<option value="">Choose a vault item…</option>
-							{#each choices as item (item.id)}
-								<option value={item.id}>{item.name} · {item.orgName}</option>
-							{/each}
-							{#if current[slot] && !choices.some((i) => i.id === current[slot])}
-								{@const other = (editor.vaultItems ?? []).find((i) => i.id === current[slot])}
-								<option value={text(current[slot])}>
-									{other ? `${other.name} · ${other.orgName}` : text(current[slot])}
+						{#if bound}
+							<span class="text-xs text-fg-muted">
+								Each device gets its own client's bound item.
+								{allowed?.length
+									? 'For clients without a binding, choose one of the allowed items.'
+									: 'A device whose client has no binding fails the step.'}
+							</span>
+						{/if}
+						{#if !bound || allowed?.length || current[slot]}
+							<select
+								class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+								value={text(current[slot])}
+								disabled={editor.readonly}
+								aria-label="Vault item for {slot}"
+								onchange={(e) => setSecret(slot, e.currentTarget.value)}
+							>
+								<option value="">
+									{bound ? 'No item for clients without a binding' : 'Choose a vault item…'}
 								</option>
-							{/if}
-						</select>
+								{#each choices as item (item.id)}
+									<option value={item.id}>{item.name} · {item.orgName}</option>
+								{/each}
+								{#if current[slot] && !choices.some((i) => i.id === current[slot])}
+									{@const other = (editor.vaultItems ?? []).find((i) => i.id === current[slot])}
+									<option value={text(current[slot])}>
+										{other ? `${other.name} · ${other.orgName}` : text(current[slot])}
+									</option>
+								{/if}
+							</select>
+						{/if}
 						{#if allowed?.length}
 							<span class="text-xs text-fg-muted">
 								The script's published version allows only {allowed.length}

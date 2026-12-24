@@ -17,6 +17,12 @@ export const SETTINGS_SECTIONS = [
 		group: 'Organization'
 	},
 	{ key: 'tags', label: 'Tags', permission: 'tag:manage', group: 'Organization' },
+	{
+		key: 'home',
+		label: 'Home Dashboards',
+		permission: 'dashboard:manage',
+		group: 'Organization'
+	},
 	{ key: 'sso', label: 'Single Sign-On', permission: 'security:policy:manage', group: 'Security' },
 	{ key: 'audit', label: 'Audit Log', permission: 'audit:read', group: 'Security' },
 	{

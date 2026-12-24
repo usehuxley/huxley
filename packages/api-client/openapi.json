@@ -236,6 +236,156 @@
 				]
 			}
 		},
+		"/api/portal/v1/agents/bindings": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Scripts that bind secrets per client, and the bindings for your\ncompany's devices.",
+				"operationId": "portal_agent_bindings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalAgentBindings"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			},
+			"post": {
+				"tags": ["portal"],
+				"summary": "Binds one of your company's vault items to a script's secret, for your\ndevices. It waits for approvals (yours count).",
+				"operationId": "portal_create_agent_binding",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalNewBinding"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/agents/bindings/{id}/approve": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Approves a binding for your company's devices.",
+				"operationId": "portal_approve_agent_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalApproveScript"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/agents/bindings/{id}/revoke": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Revokes a binding for your company's devices: runs stop using it at\nonce.",
+				"operationId": "portal_revoke_agent_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/agents/controls": {
 			"put": {
 				"tags": ["portal"],
@@ -6680,6 +6830,208 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApproverView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/bindings": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Secret bindings of a script, or for an organization's devices (live\nfirst).",
+				"operationId": "list_agent_secret_bindings",
+				"parameters": [
+					{
+						"name": "scriptId",
+						"in": "query",
+						"description": "One script's bindings (needs `agent:read` at its organization).",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The bindings for one organization's devices, and its clients'\n(needs `agent:read` there).",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "includeRevoked",
+						"in": "query",
+						"description": "Revoked ones too.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AgentSecretBinding"
+									}
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["agents"],
+				"summary": "Binds a vault item to a script's bound secret for one organization's\ndevices. It waits for approvals; once there are enough, it replaces\nthat organization's previous binding for the secret.",
+				"operationId": "create_agent_secret_binding",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewAgentSecretBinding"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/bindings/{id}": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "One binding, with what the browser or the CLI needs to approve it.",
+				"operationId": "get_agent_secret_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBindingState"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/bindings/{id}/approve": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Approves a binding with the caller's approver key.",
+				"operationId": "approve_agent_secret_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ApproveAgentSecretBinding"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/bindings/{id}/revoke": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Revokes a binding: runs stop using it at once (its queued tasks\nexpire), and the next draft policy revokes it on devices too.",
+				"operationId": "revoke_agent_secret_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
 								}
 							}
 						}
@@ -22874,6 +23226,134 @@
 				}
 			}
 		},
+		"/api/v1/home": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Your Home dashboard: the one assigned to you, your teams, your roles or\nyour organization (in that order), else the built-in Home dashboard;\neach widget run with your own access.",
+				"operationId": "view_home",
+				"parameters": [
+					{
+						"name": "range",
+						"in": "query",
+						"description": "A named range (default: the dashboard's).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/home-dashboards": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Home dashboard assignments: those that apply at an organization (its\nown, then those above it, nearest first), or those naming a dashboard.",
+				"operationId": "list_home_dashboards",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The assignments that apply at this organization: its own and those\nabove it (`dashboard:manage` there).",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "dashboardId",
+						"in": "query",
+						"description": "Or: the assignments naming this dashboard, where you manage\ndashboards.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/HomeDashboard"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["analytics"],
+				"summary": "Sets a Home dashboard for a person, a team, a role or everyone at an\norganization (and those below it), replacing the one set there for the\nsame target. The dashboard is a shared one of that organization or\nabove it (or a built-in one).",
+				"operationId": "set_home_dashboard",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/HomeDashboardInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeDashboard"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/home-dashboards/{id}": {
+			"delete": {
+				"tags": ["analytics"],
+				"summary": "Removes a Home dashboard assignment: the next one that applies shows\ninstead.",
+				"operationId": "remove_home_dashboard",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/integrations": {
 			"get": {
 				"tags": ["integrations"],
@@ -33723,6 +34203,53 @@
 				}
 			}
 		},
+		"/api/v1/reports/defaults/{record}/customize": {
+			"post": {
+				"tags": ["reports"],
+				"summary": "Starts a custom report for a record kind at an organization: a copy of\nthe one its PDFs use there now (the built-in one, or one chosen here or\nabove), published as version 1 and chosen for the kind's PDFs here, so\nnothing changes until the copy is edited and published again.",
+				"operationId": "customize_report_default",
+				"parameters": [
+					{
+						"name": "record",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CustomizeReportRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/reports/preview": {
 			"post": {
 				"tags": ["reports"],
@@ -44285,7 +44812,7 @@
 		"/api/v1/widget-layouts/{place}": {
 			"get": {
 				"tags": ["analytics"],
-				"summary": "A place's layout (`home`, `company` or `portal`) for an organization:\nits own, or the nearest above it.",
+				"summary": "A place's layout (`company` or `portal`) for an organization:\nits own, or the nearest above it.",
 				"operationId": "get_widget_layout",
 				"parameters": [
 					{
@@ -48959,6 +49486,188 @@
 					}
 				}
 			},
+			"AgentSecretBinding": {
+				"type": "object",
+				"description": "A binding, as people see it.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"providerOrgId",
+					"scriptId",
+					"scriptName",
+					"slot",
+					"itemId",
+					"itemName",
+					"itemOrgId",
+					"status",
+					"statement",
+					"statementBytes",
+					"digest",
+					"approvals",
+					"required",
+					"clientRequired",
+					"createdAt"
+				],
+				"properties": {
+					"activeAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"approvals": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AgentSecretBindingApproval"
+						}
+					},
+					"clientRequired": {
+						"type": "integer",
+						"format": "int32",
+						"description": "... of which from the client's own approvers (its co-approvals).",
+						"minimum": 0
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdByPortal": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Set when a client's portal contact made it."
+					},
+					"digest": {
+						"type": "string",
+						"description": "base64url SHA-384 digest: the passkey's challenge."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"itemId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"itemName": {
+						"type": "string"
+					},
+					"itemOrgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The item's organization."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The client (or the provider) whose devices it's for."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"providerOrgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"required": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Approvals it needs (the policy's quorum) ...",
+						"minimum": 0
+					},
+					"revokedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"revokedReason": {
+						"type": ["string", "null"]
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"scriptName": {
+						"type": "string"
+					},
+					"slot": {
+						"type": "string"
+					},
+					"statement": {
+						"type": "object"
+					},
+					"statementBytes": {
+						"type": "string",
+						"description": "base64url of the exact statement bytes that are signed."
+					},
+					"status": {
+						"type": "string",
+						"description": "`pending` (waiting for approvals), `active` (runs use it) or\n`revoked`."
+					}
+				}
+			},
+			"AgentSecretBindingApproval": {
+				"type": "object",
+				"description": "One approval of a binding.",
+				"required": ["approverId", "approverName", "postQuantum", "revoked", "createdAt"],
+				"properties": {
+					"approverId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"approverName": {
+						"type": "string"
+					},
+					"clientOrgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Set when the client's own approver gave it."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"postQuantum": {
+						"type": "boolean"
+					},
+					"revoked": {
+						"type": "boolean",
+						"description": "The approver has been revoked: the approval no longer counts."
+					}
+				}
+			},
+			"AgentSecretBindingState": {
+				"type": "object",
+				"description": "A binding and what approving it takes.",
+				"required": ["binding", "rpId", "prfSalt", "cliOnly"],
+				"properties": {
+					"binding": {
+						"$ref": "#/components/schemas/AgentSecretBinding"
+					},
+					"cliOnly": {
+						"type": "boolean",
+						"description": "The signed policy needs the script's bindings approved in the CLI\n(`huxley agent approve binding`)."
+					},
+					"me": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MyApprover",
+								"description": "The caller's approver key at the provider, to approve with."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"prfSalt": {
+						"type": "string"
+					},
+					"rpId": {
+						"type": "string"
+					}
+				}
+			},
 			"AgentTask": {
 				"type": "object",
 				"description": "A task, as people see it.",
@@ -50851,6 +51560,16 @@
 				}
 			},
 			"ApproveAgentAdHocRequest": {
+				"type": "object",
+				"required": ["approval"],
+				"properties": {
+					"approval": {
+						"type": "object"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ApproveAgentSecretBinding": {
 				"type": "object",
 				"required": ["approval"],
 				"properties": {
@@ -53434,6 +54153,10 @@
 					},
 					"record": {
 						"$ref": "#/components/schemas/RecordKind"
+					},
+					"sample": {
+						"type": ["object", "null"],
+						"description": "A made-up record of its kind (invoices and quotes): what the\ndesigner previews without a real one, and lists the fields of."
 					},
 					"spec": {
 						"$ref": "#/components/schemas/ReportSpec"
@@ -57679,6 +58402,17 @@
 					}
 				}
 			},
+			"CustomizeReportRequest": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"Dashboard": {
 				"type": "object",
 				"required": [
@@ -57835,7 +58569,7 @@
 			},
 			"DashboardCell": {
 				"type": "object",
-				"description": "A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns\nwide and `h` rows high, holding exactly one of a library widget (by\nkey), a one-off widget, or text.",
+				"description": "A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns\nwide and `h` rows high, holding exactly one of a library widget (by\nkey), a one-off widget, text, or a panel.",
 				"required": ["id", "x", "y", "w", "h"],
 				"properties": {
 					"h": {
@@ -57852,6 +58586,17 @@
 							{
 								"$ref": "#/components/schemas/WidgetSpec",
 								"description": "A one-off widget, saved with the dashboard."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"panel": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/DashboardPanel",
+								"description": "A live panel of the web app (each viewer's own work)."
 							},
 							{
 								"type": "null"
@@ -57974,6 +58719,11 @@
 						"type": "string"
 					}
 				}
+			},
+			"DashboardPanel": {
+				"type": "string",
+				"description": "A live panel of the web app (sc-263): each person's own work, drawn by\nthe page, not an analytics query. Home dashboards are made of them (the\nbuilt-in `home` dashboard), and any staff dashboard can place them.\nThey don't show in the client portal, and exports leave them out.",
+				"enum": ["work-summary", "needs-you", "approvals", "my-runs", "get-started", "links"]
 			},
 			"DashboardPreview": {
 				"type": "object",
@@ -63554,6 +64304,124 @@
 				},
 				"additionalProperties": false
 			},
+			"HomeDashboard": {
+				"type": "object",
+				"description": "A Home dashboard assignment.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"target",
+					"dashboardId",
+					"dashboardName",
+					"priority",
+					"createdAt"
+				],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"dashboardId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"dashboardName": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Where it's set: for this organization and those below."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"priority": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Among one person's teams (or roles), lower comes first."
+					},
+					"target": {
+						"$ref": "#/components/schemas/TargetText"
+					},
+					"targetId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The role, team or person (none for an organization default)."
+					},
+					"targetName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"HomeDashboardInput": {
+				"type": "object",
+				"description": "An assignment to set: for `target` at `org_id`, replacing the one there\nfor the same target.",
+				"required": ["orgId", "target", "dashboardId"],
+				"properties": {
+					"dashboardId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A shared dashboard of the organization or one above it (or a\nbuilt-in one)."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"priority": {
+						"type": "integer",
+						"format": "int32",
+						"description": "0 to 1000 (default 0): among one person's teams (or roles), lower\ncomes first."
+					},
+					"target": {
+						"$ref": "#/components/schemas/HomeTarget"
+					},
+					"targetId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The role, team or person (leave out for the organization default)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"HomeFrom": {
+				"type": "object",
+				"description": "Why this dashboard is your Home dashboard.",
+				"properties": {
+					"assignmentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Where the assignment is set."
+					},
+					"orgName": {
+						"type": ["string", "null"]
+					},
+					"target": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/HomeTarget",
+								"description": "Who the assignment is for (none: the built-in Home dashboard, as no\nassignment applies)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"targetName": {
+						"type": ["string", "null"],
+						"description": "The role or team's name, or yours."
+					}
+				}
+			},
 			"HomeLink": {
 				"type": "object",
 				"required": ["id", "orgId", "name", "url", "audienceTeams", "version", "updatedAt"],
@@ -63636,6 +64504,38 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"HomeTarget": {
+				"type": "string",
+				"description": "Who an assignment is for.",
+				"enum": ["org", "role", "team", "user"]
+			},
+			"HomeView": {
+				"type": "object",
+				"description": "Your home page's dashboard, rendered for you.",
+				"required": ["dashboard", "range", "cells", "from", "canEdit"],
+				"properties": {
+					"canEdit": {
+						"type": "boolean",
+						"description": "You may change this dashboard (open it in the designer)."
+					},
+					"cells": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RenderedCell"
+						},
+						"description": "In reading order. Panels carry no result: the page draws them with\nyour own work."
+					},
+					"dashboard": {
+						"$ref": "#/components/schemas/Dashboard"
+					},
+					"from": {
+						"$ref": "#/components/schemas/HomeFrom"
+					},
+					"range": {
+						"type": "string"
+					}
+				}
 			},
 			"ImapSettings": {
 				"type": "object",
@@ -68156,6 +69056,32 @@
 				},
 				"additionalProperties": false
 			},
+			"NewAgentSecretBinding": {
+				"type": "object",
+				"description": "What to bind.",
+				"required": ["scriptId", "slot", "orgId", "itemId"],
+				"properties": {
+					"itemId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The vault item that fills the slot there: at that organization, or\n(for the provider's approvers) at the provider."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The client (or the provider) whose devices it's for."
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"slot": {
+						"type": "string",
+						"description": "A slot the script's published version marks as bound."
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewAgentTasks": {
 				"type": "object",
 				"description": "What to run, where.",
@@ -68187,7 +69113,7 @@
 					},
 					"secrets": {
 						"type": "object",
-						"description": "The vault item that fills each of the version's secret slots, by\nslot name. Every slot needs one. The caller needs `vault:reveal`\nwhere each item is, and an item must belong to each device's own\norganization or its provider. Each device gets the values sealed to\nits own key; they're never stored or logged in clear.",
+						"description": "The vault item that fills each of the version's secret slots, by\nslot name. Every slot needs one, except a slot bound per client:\neach device's organization's binding fills it (an item given for a\nslot that's also limited to some items fills it where there's no\nbinding). The caller needs `vault:reveal` where each item is, and\nan item must belong to each device's own organization or its\nprovider. Each device gets the values sealed to its own key; they're\nnever stored or logged in clear.",
 						"additionalProperties": {
 							"type": "string",
 							"format": "uuid"
@@ -70783,6 +71709,53 @@
 					}
 				}
 			},
+			"PortalAgentBindings": {
+				"type": "object",
+				"required": ["scripts", "bindings", "items", "rpId", "prfSalt", "canApprove"],
+				"properties": {
+					"bindings": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AgentSecretBinding"
+						},
+						"description": "The bindings for your devices, live first (revoked ones too)."
+					},
+					"canApprove": {
+						"type": "boolean",
+						"description": "Whether you may make, approve and revoke bindings."
+					},
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalVaultItem"
+						},
+						"description": "Your company's vault items you can bind (approvers only)."
+					},
+					"me": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MyApprover",
+								"description": "Your approver key, to approve with."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"prfSalt": {
+						"type": "string"
+					},
+					"rpId": {
+						"type": "string"
+					},
+					"scripts": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalBoundScript"
+						}
+					}
+				}
+			},
 			"PortalAgentDevice": {
 				"type": "object",
 				"description": "One of the company's devices with the agent.",
@@ -71129,6 +72102,27 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"PortalBoundScript": {
+				"type": "object",
+				"description": "A script whose published version binds secrets per client, and may run\non the company's devices.",
+				"required": ["scriptId", "name", "slots"],
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"slots": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The secrets each client binds."
+					}
+				}
 			},
 			"PortalBranding": {
 				"type": "object",
@@ -71805,6 +72799,25 @@
 						"description": "An authenticator app is set up."
 					}
 				}
+			},
+			"PortalNewBinding": {
+				"type": "object",
+				"required": ["scriptId", "slot", "itemId"],
+				"properties": {
+					"itemId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "One of your company's vault items."
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"slot": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
 			},
 			"PortalNewPerson": {
 				"type": "object",
@@ -72834,6 +73847,20 @@
 					}
 				}
 			},
+			"PortalVaultItem": {
+				"type": "object",
+				"description": "One of the company's vault items with a secret (its name only).",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
 			"Posture": {
 				"type": "object",
 				"description": "How a framework stands in a program.",
@@ -72980,7 +74007,7 @@
 					"recordId": {
 						"type": ["string", "null"],
 						"format": "uuid",
-						"description": "For a record report: a record to show (default: an empty one)."
+						"description": "For a record report: a record to show (default: a made-up invoice or\nquote for a made-up client; an empty record for the other kinds)."
 					},
 					"spec": {
 						"type": "object"
@@ -76057,6 +77084,17 @@
 					},
 					"id": {
 						"type": "string"
+					},
+					"panel": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/DashboardPanel",
+								"description": "A live panel the page draws with the viewer's own work (staff pages\nonly; never sent to the portal)."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"result": {
 						"oneOf": [
@@ -80600,6 +81638,10 @@
 						},
 						"description": "The only vault items a run may fill it from (empty: any item the\nrun's other checks allow). Part of what approving a version\napproves. Item IDs belong to one installation, so packs and Git\nsync leave them out."
 					},
+					"bound": {
+						"type": "boolean",
+						"description": "Filled per client from a signed binding (`{script, slot, client,\nitem}`), which the provider's approvers or the client's own make\napart from versions. Part of what approving a version approves.\nWith allowed items too, a client without a binding takes one of\nthose."
+					},
 					"description": {
 						"type": ["string", "null"],
 						"description": "What to fill it with, for the person running it."
@@ -80629,6 +81671,13 @@
 					"parametersSha384"
 				],
 				"properties": {
+					"boundSecrets": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The slots each client's approvers fill with a signed binding\n([`BindingStatement`]): on a device, the item must be one a valid\nbinding for the device's own organization names (or, if the slot is\nalso in `secretItems`, one of those). Sorted. Left out when no slot\nis bound, so older statements keep their bytes."
+					},
 					"key": {
 						"type": "string"
 					},
@@ -80712,6 +81761,7 @@
 					"language",
 					"secretSlots",
 					"secretItems",
+					"boundSecrets",
 					"revision",
 					"draftChanged",
 					"archived",
@@ -80721,6 +81771,13 @@
 				"properties": {
 					"archived": {
 						"type": "boolean"
+					},
+					"boundSecrets": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The published version's slots filled per client from signed\nbindings."
 					},
 					"currentVersion": {
 						"type": ["integer", "null"],
@@ -84494,6 +85551,10 @@
 					}
 				}
 			},
+			"TargetText": {
+				"$ref": "#/components/schemas/HomeTarget",
+				"description": "A target read from its column."
+			},
 			"TaskChanges": {
 				"type": "object",
 				"description": "Changes to a task's place in its project (send what changes; an empty\ndate clears it).",
@@ -87872,7 +88933,7 @@
 			"WidgetPlace": {
 				"type": "string",
 				"description": "Where a layout shows.",
-				"enum": ["home", "company", "portal"]
+				"enum": ["company", "portal"]
 			},
 			"WidgetResult": {
 				"type": "object",

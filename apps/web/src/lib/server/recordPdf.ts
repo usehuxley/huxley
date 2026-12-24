@@ -1,0 +1,115 @@
+import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
+import { formString } from '#lib/forms.ts';
+import { api } from '#lib/server/api.ts';
+import { problemMessage } from '#lib/server/problems.ts';
+
+/** A record kind whose PDF template settings show (sc-253, sc-254). */
+export type PdfRecord = 'invoice' | 'quote';
+
+interface Org {
+	id: string;
+	name: string;
+	kind: string;
+	parentId?: string | null;
+}
+
+/**
+ * The template (report, ADR-133) a record kind's PDFs use at each provider
+ * organization: chosen there, inherited from above, or the built-in one;
+ * and the published reports for the kind each could use instead (its own
+ * and those above it). Nothing when the person can't see reports.
+ */
+export async function loadRecordPdf(
+	event: RequestEvent,
+	record: PdfRecord,
+	orgs: Org[],
+	granted: string[]
+) {
+	if (!granted.includes('report:read')) return null;
+	const client = api(event);
+	const providers = orgs.filter((o) => o.kind === 'provider');
+	const [reports, ...defaults] = await Promise.all([
+		client.GET('/api/v1/reports'),
+		...providers.map((o) =>
+			client.GET('/api/v1/reports/defaults', { params: { query: { orgId: o.id } } })
+		)
+	]);
+	const byId = new Map(orgs.map((o) => [o.id, o]));
+	const above = (id: string) => {
+		const ids = new Set<string>();
+		for (let o = byId.get(id); o; o = o.parentId ? byId.get(o.parentId) : undefined) ids.add(o.id);
+		return ids;
+	};
+	const published = (reports.data ?? []).filter(
+		(r) => r.record === record && r.currentVersion && !r.archived
+	);
+	return {
+		record,
+		label: record === 'invoice' ? 'Invoice' : 'Quote',
+		canManage: granted.includes('report:manage'),
+		orgs: providers.map((o, i) => {
+			const d = defaults[i]?.data?.find((r) => r.record === record);
+			const mine = above(o.id);
+			return {
+				orgId: o.id,
+				name: o.name,
+				chosen: d?.chosen ?? null,
+				here: d?.here ?? false,
+				from: d?.chosen && !d.here ? (byId.get(d.chosen.orgId)?.name ?? null) : null,
+				options: published
+					.filter((r) => mine.has(r.orgId))
+					.map((r) => ({ value: r.id, label: `${r.name} (${r.key})` }))
+			};
+		})
+	};
+}
+
+export type RecordPdf = NonNullable<Awaited<ReturnType<typeof loadRecordPdf>>>;
+
+/** Customize (copy what's in use and open it), choose another, or go back to the built-in. */
+export const recordPdfActions = {
+	customizePdf: async (event: RequestEvent) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/reports/defaults/{record}/customize', {
+			params: { path: { record: formString(form, 'record') } },
+			body: { orgId: formString(form, 'orgId') }
+		});
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not customize it.') });
+		}
+		redirect(303, `/reports/${data.id}`);
+	},
+	choosePdf: async (event: RequestEvent) => {
+		const form = await event.request.formData();
+		const reportId = formString(form, 'reportId');
+		if (!reportId) return fail(400, { message: 'Pick a template.' });
+		const { error: problem, response } = await api(event).PUT('/api/v1/reports/defaults/{record}', {
+			params: { path: { record: formString(form, 'record') } },
+			body: { orgId: formString(form, 'orgId'), reportId }
+		});
+		if (!response.ok) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not choose it.') });
+		}
+		return { message: 'Template chosen.' };
+	},
+	resetPdf: async (event: RequestEvent) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).DELETE(
+			'/api/v1/reports/defaults/{record}',
+			{
+				params: {
+					path: { record: formString(form, 'record') },
+					query: { orgId: formString(form, 'orgId') }
+				}
+			}
+		);
+		if (!response.ok) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not reset it.') });
+		}
+		return { message: 'Back to the built-in template.' };
+	}
+};

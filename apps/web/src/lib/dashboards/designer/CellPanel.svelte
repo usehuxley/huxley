@@ -11,6 +11,7 @@
 	import VisualPanel from '#lib/widgets/VisualPanel.svelte';
 	import type { Source } from '#lib/widgets/spec.ts';
 	import { clamp, type Cell, type LibraryWidget } from '../grid.ts';
+	import { PANELS, panelInfo } from '#lib/home/panels.ts';
 
 	let {
 		cell = $bindable(),
@@ -51,7 +52,13 @@
 <div class="flex min-h-0 flex-1 flex-col" aria-label="Cell">
 	<div class="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
 		<h2 class="text-[13px] font-bold text-fg">
-			{cell.text ? 'Text' : cell.widget ? 'Library Widget' : 'One-Off Widget'}
+			{cell.panel
+				? 'Panel'
+				: cell.text
+					? 'Text'
+					: cell.widget
+						? 'Library Widget'
+						: 'One-Off Widget'}
 		</h2>
 		<div class="flex items-center gap-1">
 			{#if !readonly}
@@ -87,7 +94,35 @@
 				</div>
 			</section>
 
-			{#if cell.text}
+			{#if cell.panel}
+				<section class="flex flex-col gap-3">
+					<Field label="Panel" for="cell-panel">
+						<Select
+							id="cell-panel"
+							disabled={readonly}
+							bind:value={cell.panel}
+							options={PANELS.map((p) => ({ value: p.value, label: p.title }))}
+						/>
+					</Field>
+					<Field label="Title here" for="cell-title" hint="Leave empty to use the panel’s name.">
+						<Input
+							id="cell-title"
+							disabled={readonly}
+							maxlength={100}
+							placeholder={panelInfo(cell.panel)?.title ?? ''}
+							value={cell.title ?? ''}
+							oninput={(e: Event) =>
+								(cell.title = (e.currentTarget as HTMLInputElement).value.trim()
+									? (e.currentTarget as HTMLInputElement).value
+									: null)}
+						/>
+					</Field>
+					<p class="text-[12.5px] text-fg-muted">
+						{panelInfo(cell.panel)?.description} Each person sees their own; people who can’t use it don’t
+						see it, and the cells below move up.
+					</p>
+				</section>
+			{:else if cell.text}
 				<section class="flex flex-col gap-3">
 					<Field label="Heading" for="cell-heading">
 						<Input

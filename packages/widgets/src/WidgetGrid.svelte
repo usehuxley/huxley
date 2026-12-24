@@ -1,7 +1,8 @@
 <!--
 	A grid of placed widgets (ADR-134): 12 columns and 80px rows, each cell at
 	its column and row, spanning its width and height. On a phone the cells
-	stack in reading order. Cells hold a widget (with its result) or text.
+	stack in reading order. Cells hold a widget (with its result), text, or a
+	panel the page draws (`panel`; a panel cell is left out without it).
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -12,9 +13,18 @@
 	let {
 		cells,
 		label = 'Widgets',
-		empty
-	}: { cells: GridCell[]; label?: string; empty?: Snippet } = $props();
-	let sorted = $derived([...cells].sort((a, b) => a.y - b.y || a.x - b.x));
+		empty,
+		panel
+	}: {
+		cells: GridCell[];
+		label?: string;
+		empty?: Snippet;
+		/** Draws a panel cell (`cell.panel`). */
+		panel?: Snippet<[GridCell]>;
+	} = $props();
+	let sorted = $derived(
+		[...cells].filter((c) => !c.panel || panel).sort((a, b) => a.y - b.y || a.x - b.x)
+	);
 </script>
 
 {#if sorted.length === 0}
@@ -27,7 +37,9 @@
 				role="listitem"
 				style="--x: {c.x + 1}; --y: {c.y + 1}; --w: {c.w}; --h: {c.h}"
 			>
-				{#if c.text}
+				{#if c.panel && panel}
+					{@render panel(c)}
+				{:else if c.text}
 					<TextBlock heading={c.text.heading} body={c.text.body} />
 				{:else}
 					<Widget
