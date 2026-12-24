@@ -179,7 +179,7 @@ Four steps work with these records. They act on the run's organization and those
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` |
 | `core.contact.upsert` | Updates the matching contact (by email or an external id), or adds one. Fields left out keep their values. |
 | `core.company.get` | Company details, sites and account team (`steps.x.output.team[]`: `roleName`, `userId`, `userName`, `userEmail`) |
-| `core.company.update` | Changes the company details given |
+| `core.company.update` | Changes the company details given; `null` clears `website`, `phone` or `notes` |
 
 Their outputs are the same objects the API returns, so their fields are in camelCase (`steps.person.output.contact.lastName`), while their inputs are in snake_case.
 

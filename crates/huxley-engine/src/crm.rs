@@ -38,6 +38,20 @@ fn text(input: &Json, field: &str) -> Result<Option<String>, Json> {
     }
 }
 
+/// An optional text field to change: left out, it keeps `current`;
+/// `null` clears it.
+fn kept_or_cleared(
+    input: &Json,
+    field: &str,
+    current: Option<&str>,
+) -> Result<Option<String>, Json> {
+    match input.get(field) {
+        None => Ok(current.map(str::to_owned)),
+        Some(Json::Null) => Ok(None),
+        Some(_) => text(input, field),
+    }
+}
+
 /// An external id: `{ <system>: <id> }` with one entry.
 fn external_id(input: &Json) -> Result<Option<(String, String)>, Json> {
     match &input["external_id"] {
@@ -250,9 +264,9 @@ async fn update_company(
     let change = CompanyInput {
         relationship: text(input, "relationship")?.unwrap_or(current.relationship.clone()),
         status: text(input, "status")?.unwrap_or(current.status.clone()),
-        website: text(input, "website")?.or(current.website.clone()),
-        phone: text(input, "phone")?.or(current.phone.clone()),
-        notes: text(input, "notes")?.or(current.notes.clone()),
+        website: kept_or_cleared(input, "website", current.website.as_deref())?,
+        phone: kept_or_cleared(input, "phone", current.phone.as_deref())?,
+        notes: kept_or_cleared(input, "notes", current.notes.as_deref())?,
         version: current.version,
     };
     let saved = companies::update(tx, &context(), target, &change)
