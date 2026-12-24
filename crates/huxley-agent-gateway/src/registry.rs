@@ -584,6 +584,131 @@ pub async fn set_relay_enabled(
     get_relay(conn, device_id).await
 }
 
+/// A client's relay list (sc-249): the relays its devices try after the
+/// ones in their own config.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayListView {
+    pub org_id: Uuid,
+    /// `host:port`, tried in order.
+    pub relays: Vec<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub changed_at: OffsetDateTime,
+}
+
+/// The most relays in a list (the agent refuses longer ones).
+pub const MAX_RELAY_LIST: usize = 16;
+
+/// Checks and tidies a relay list: `host:port` each, no duplicates, at
+/// most [`MAX_RELAY_LIST`].
+pub fn check_relay_list(relays: &[String]) -> RegistryResult<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for r in relays.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
+        let ok = r.len() <= 255
+            && !r.chars().any(|c| c.is_whitespace() || c.is_control())
+            && r.rsplit_once(':')
+                .is_some_and(|(h, p)| !h.is_empty() && p.parse::<u16>().is_ok_and(|p| p > 0));
+        if !ok {
+            return Err(RegistryError::Invalid(format!(
+                "{r:?} isn't an address and port like 10.0.0.5:8445"
+            )));
+        }
+        if !out.iter().any(|have| have.eq_ignore_ascii_case(r)) {
+            out.push(r.to_owned());
+        }
+    }
+    if out.is_empty() {
+        return Err(RegistryError::Invalid("list at least one relay".into()));
+    }
+    if out.len() > MAX_RELAY_LIST {
+        return Err(RegistryError::Invalid(format!(
+            "at most {MAX_RELAY_LIST} relays"
+        )));
+    }
+    Ok(out)
+}
+
+/// Relay lists in the caller's scope.
+pub async fn list_relay_lists(conn: &mut PgConnection) -> RegistryResult<Vec<RelayListView>> {
+    Ok(
+        sqlx::query_as("SELECT org_id, relays, changed_at FROM agent_relay_lists ORDER BY org_id")
+            .fetch_all(conn)
+            .await?,
+    )
+}
+
+/// The organization's relay list, if it has one.
+pub async fn relay_list(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+) -> RegistryResult<Option<Vec<String>>> {
+    Ok(
+        sqlx::query_scalar("SELECT relays FROM agent_relay_lists WHERE org_id = $1")
+            .bind(org_id)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
+/// Sets (or replaces) the organization's relay list; its devices pick it
+/// up at their next heartbeat. Audited as `agent.relay_list_set`.
+pub async fn set_relay_list(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+    relays: &[String],
+) -> RegistryResult<RelayListView> {
+    let relays = check_relay_list(relays)?;
+    let view: RelayListView = sqlx::query_as(
+        "INSERT INTO agent_relay_lists (org_id, relays, changed_by) VALUES ($1, $2, $3) \
+         ON CONFLICT (org_id) DO UPDATE SET relays = EXCLUDED.relays, \
+                changed_by = EXCLUDED.changed_by, changed_at = now() \
+         RETURNING org_id, relays, changed_at",
+    )
+    .bind(org_id)
+    .bind(&relays)
+    .bind(ctx.actor.id())
+    .fetch_one(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.relay_list_set")
+            .org(org_id)
+            .target("organization", org_id)
+            .details(json!({ "relays": relays })),
+    )
+    .await
+    .map_err(db)?;
+    Ok(view)
+}
+
+/// Removes the organization's relay list: its devices drop it at their
+/// next heartbeat. Audited as `agent.relay_list_removed`.
+pub async fn remove_relay_list(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+) -> RegistryResult<()> {
+    let removed: Option<Vec<String>> =
+        sqlx::query_scalar("DELETE FROM agent_relay_lists WHERE org_id = $1 RETURNING relays")
+            .bind(org_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let relays = removed.ok_or(RegistryError::NotFound)?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.relay_list_removed")
+            .org(org_id)
+            .target("organization", org_id)
+            .details(json!({ "relays": relays })),
+    )
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 pub async fn list_devices(conn: &mut PgConnection) -> RegistryResult<Vec<DeviceView>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {DEVICE_VIEW} FROM agent_devices ORDER BY hostname, created_at"
@@ -1179,6 +1304,36 @@ pub struct RelayReport {
     pub listening: bool,
 }
 
+#[cfg(test)]
+mod relay_list_tests {
+    #[test]
+    fn relay_lists_are_checked_and_tidied() {
+        let list = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            super::check_relay_list(&list(&[
+                " 10.0.0.5:8445 ",
+                "",
+                "relay.lan:8445",
+                "RELAY.lan:8445"
+            ]))
+            .unwrap(),
+            ["10.0.0.5:8445", "relay.lan:8445"]
+        );
+        for bad in [
+            &["10.0.0.5"][..],
+            &["a b:1"],
+            &[":1"],
+            &["a:0"],
+            &["a:99999"],
+            &[],
+        ] {
+            assert!(super::check_relay_list(&list(bad)).is_err(), "{bad:?}");
+        }
+        let many: Vec<String> = (1..=17).map(|i| format!("10.0.0.{i}:8445")).collect();
+        assert!(super::check_relay_list(&many).is_err());
+    }
+}
+
 fn int(v: u32) -> i32 {
     i32::try_from(v).unwrap_or(i32::MAX)
 }
@@ -1260,14 +1415,23 @@ async fn record_relay(
     Ok(true)
 }
 
+/// What a heartbeat answer tells the device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeartbeatOutcome {
+    /// Whether it may relay (false unless it reported a relay).
+    pub relay_enabled: bool,
+    /// Its client's relay list (sc-249); none for a relay itself, which
+    /// reaches the gateway on its own.
+    pub relays: Vec<String>,
+}
+
 /// Records that the device checked in, and what it reports about itself.
-/// Returns whether the device may relay (false unless it reported a relay).
 pub async fn heartbeat(
     conn: &mut PgConnection,
     device: &DeviceIdentity,
     beat: &Heartbeat,
     ip: Option<IpAddr>,
-) -> RegistryResult<bool> {
+) -> RegistryResult<HeartbeatOutcome> {
     let hostname = short("hostname", &beat.hostname, 255)?;
     let via_relay = Uuid::parse_str(beat.via_relay.trim()).ok();
     let was_offline: Option<OffsetDateTime> =
@@ -1295,9 +1459,17 @@ pub async fn heartbeat(
     .bind(via_relay)
     .execute(&mut *conn)
     .await?;
-    let relay_enabled = match &beat.relay {
-        Some(r) => record_relay(&mut *conn, device, hostname.as_deref(), r).await?,
-        None => false,
+    let (relay_enabled, relays) = match &beat.relay {
+        Some(r) => (
+            record_relay(&mut *conn, device, hostname.as_deref(), r).await?,
+            Vec::new(),
+        ),
+        None => (
+            false,
+            relay_list(&mut *conn, device.org_id)
+                .await?
+                .unwrap_or_default(),
+        ),
     };
     if let Some(since) = was_offline {
         announce(
@@ -1310,7 +1482,10 @@ pub async fn heartbeat(
         )
         .await?;
     }
-    Ok(relay_enabled)
+    Ok(HeartbeatOutcome {
+        relay_enabled,
+        relays,
+    })
 }
 
 /// How long an active device may go without checking in before it counts

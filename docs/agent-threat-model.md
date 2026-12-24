@@ -91,6 +91,7 @@ A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its r
 | | A compromised relay process attacking the network process | The relay socket carries one request type (counters, length-prefixed JSON, unknown fields refused); the network process answers with what to do and nothing else |
 | | Another local user posing as the network process to the relay (Unix) | The relay checks that the relay socket's peer is the network process's uid, and that it isn't running as that uid itself. On Windows the relay pipe's access list names only SYSTEM and the two services |
 | | Turning any device into a relay remotely | Relaying is switched on only in the local `agent.toml`; Huxley can switch a relay off but never on. A revoked, quarantined or disabled relay stops forwarding at its next heartbeat |
+| | A pushed relay list (sc-249) that points devices at an attacker's relay, set by a compromised server or a rogue administrator | A list is only an order to try connections in: TLS inside the tunnel still checks the pinned CA, so the attacker's relay gets what any relay gets (ciphertext, timing, source addresses). The config's own relays and the direct route come first, the core accepts at most 16 `host:port` entries, setting or removing a list needs `agent:manage` at that organization and is audited, and `pushed_relays = false` opts a device out |
 
 ### Agent gateway
 

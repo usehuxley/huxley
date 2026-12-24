@@ -378,6 +378,19 @@ The device tries each relay in turn, then the `proxy` if there is one, then any 
 
 When you create an enrolment token under **Settings → Huxley Agent**, fill in **Relays (optional)** and the install config it shows includes the `relays` line.
 
+### Push a relay list from Huxley
+
+To point a client's devices at a relay without editing each config file, set a **relay list** for that client under **Settings → Huxley Agent → Relay Lists** (with `agent:manage`): pick the organization and enter the relays as `host:port`, in order (up to 16). Each device in that organization gets the list in its next check-in, within a minute, and keeps it, so it still has the list after a restart while the gateway is out of reach. **Remove** takes it away at the next check-in. Both are in the audit log (`agent.relay_list_set`, `agent.relay_list_removed`).
+
+How it combines with the device's own config:
+
+- The relays in the device's config file come first, then the pushed ones it doesn't list already, then the `proxy`, then direct (unless `direct = false`).
+- A device whose config says `pushed_relays = false` ignores the list.
+- A device that's a relay itself gets no list: it reaches the gateway on its own.
+- A pushed list only changes the order a device tries connections in. Whatever relay carries it, the device still checks the gateway's certificate against its pinned CA, so a wrong list can stop a device connecting but can't send it anywhere else.
+
+A device needs to reach the gateway once (directly, or through a relay in its config) to get the list, so for a site with no internet access at all, put at least one relay in the install config. Lists are per organization; per-site lists aren't supported yet.
+
 ### See and switch off relays
 
 **Settings → Huxley Agent → Relays** lists every relay: its status (**Forwarding**, **Switched Off**, **Offline** after 10 minutes without a check-in, **Not Listening** when the device checks in but its relay service isn't running or can't open the port, or **Device Not Active**), the address it listens on, how many devices checked in through it in the last 10 minutes, and its connection counts. A device's page under **Engine → Endpoints** shows **Connected via** with the relay its last check-in came through.
@@ -398,6 +411,7 @@ The details are in the [threat model](agent-threat-model.md#agent-relay) and ADR
 In the client portal, under **Huxley Agent**, a client's administrators (`portal.agent:read`) see:
 
 - their devices, with each one's ceiling, version and last check-in;
+- their own **relays**: each one's status (**Online**, **Offline**, **Not Listening**, **Not Approved** or **Switched Off**), the address it listens on, how many devices connect through it and when it was last seen, and the relay list you push to their devices, if any. They can't change either;
 - certificate fingerprints to check the connection themselves, and your **signing root**: whether it's kept offline or in a key service, and its fingerprint;
 - every run on their devices: script and version (or ad-hoc), who approved it, status, exit code and the first lines of output, with **Export for Audits (CSV)**.
 
@@ -558,6 +572,7 @@ The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dum
 | `system_proxy` | `true` (the default) to also try `HTTPS_PROXY` and the operating system's proxy settings after `proxy`; `false` to not look. |
 | `proxy_pac` | Windows: the URL of a proxy auto-config (PAC) file for WinHTTP to evaluate. |
 | `proxy_auto_detect` | Windows: `true` to look for a PAC file with WPAD. Default `false`. |
+| `pushed_relays` | `true` (the default) to also try the relay list Huxley pushes for the device's organization, after `relays`; `false` to ignore it. See [Push a relay list from Huxley](#push-a-relay-list-from-huxley). |
 | `direct` | `true` (the default) to try the gateway directly after the relays and the proxies; `false` to never connect directly. |
 | `[relay]` | Makes this device a relay for others: see [Make a device a relay](#make-a-device-a-relay). |
 | `socket`, `exec_socket`, `relay_socket`, `net_user`, `net_uid`, `relay_user` | The local sockets and the network and relay processes' accounts. Leave them at their defaults. |

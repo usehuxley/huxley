@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_agent_gateway::registry::{
-    self, DeviceView, InventoryView, NewToken, RegistryError, RelayView, TokenView,
+    self, DeviceView, InventoryView, NewToken, RegistryError, RelayListView, RelayView, TokenView,
 };
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
@@ -34,6 +34,11 @@ pub fn routes() -> Router<AppState> {
         .route("/relays", get(list_relays))
         .route("/relays/{id}/disable", post(disable_relay))
         .route("/relays/{id}/enable", post(enable_relay))
+        .route("/relay-lists", get(list_relay_lists))
+        .route(
+            "/relay-lists/{org_id}",
+            axum::routing::put(set_relay_list).delete(remove_relay_list),
+        )
         .route("/root", get(get_root).post(register_root))
         .route("/policy", get(get_policy).post(upload_policy))
         .route("/evidence", get(get_evidence))
@@ -682,4 +687,82 @@ pub async fn enable_relay(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<RelayView>> {
     set_relay(&state, &authed, id, true).await
+}
+
+/// A client's relay list, to set (sc-249).
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetRelayList {
+    /// `host:port` each, tried in order (at most 16).
+    pub relays: Vec<String>,
+}
+
+/// Relay lists (sc-249) in organizations where the caller holds
+/// `agent:read`: the relays each client's devices try after the ones in
+/// their own config.
+#[utoipa::path(get, path = "/api/v1/agents/relay-lists", operation_id = "list_agent_relay_lists", tag = "agents",
+    responses((status = 200, body = Vec<RelayListView>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_relay_lists(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Vec<RelayListView>>> {
+    enabled(&state)?;
+    let scope = authed
+        .permission_scope(&state, permissions::AGENT_READ, None)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let lists = registry::list_relay_lists(&mut tx).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(lists))
+}
+
+/// Sets an organization's relay list. Its devices pick it up at their next
+/// heartbeat and try these relays after the ones in their own config.
+#[utoipa::path(put, path = "/api/v1/agents/relay-lists/{org_id}", operation_id = "set_agent_relay_list", tag = "agents",
+    params(("org_id" = Uuid, Path, description = "The client (or provider) organization")),
+    request_body = SetRelayList,
+    responses((status = 200, body = RelayListView), (status = 422, body = ApiError, content_type = "application/problem+json"),
+              (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn set_relay_list(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(org_id): Path<Uuid>,
+    Json(body): Json<SetRelayList>,
+) -> ApiResult<Json<RelayListView>> {
+    enabled(&state)?;
+    authed
+        .require_at(&state, permissions::AGENT_MANAGE, org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org_id]))
+        .await
+        .map_err(db_err)?;
+    let list = registry::set_relay_list(&mut tx, &authed.user.ctx, org_id, &body.relays)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(list))
+}
+
+/// Removes an organization's relay list: its devices drop it at their next
+/// heartbeat.
+#[utoipa::path(delete, path = "/api/v1/agents/relay-lists/{org_id}", operation_id = "remove_agent_relay_list", tag = "agents",
+    params(("org_id" = Uuid, Path, description = "The organization")),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn remove_relay_list(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(org_id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    enabled(&state)?;
+    authed
+        .require_at(&state, permissions::AGENT_MANAGE, org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org_id]))
+        .await
+        .map_err(db_err)?;
+    registry::remove_relay_list(&mut tx, &authed.user.ctx, org_id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }
