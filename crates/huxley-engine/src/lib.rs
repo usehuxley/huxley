@@ -81,7 +81,7 @@ pub use mcp_auth::McpAuthDiscovery;
 pub use payload::{PayloadConfig, SPILLED};
 pub use run::{Preview, RunStatus, StartRun, secret_input_names};
 pub use walk::MAX_FOREACH_ITEMS;
-pub use worker::{EngineConfig, WorkerConfig, run_workers};
+pub use worker::{EngineConfig, PollConfig, WorkerConfig, run_workers};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -141,6 +141,8 @@ pub struct Engine {
     databases: database::Pools,
     /// AWS credentials for Bedrock AI calls (`engine.ai.aws`).
     ai_aws: Arc<huxley_ai::AwsConfig>,
+    /// What poll triggers keep of the items they've seen (`engine.polls`).
+    polls: PollConfig,
 }
 
 impl Engine {
@@ -166,7 +168,13 @@ impl Engine {
             mcp_sessions: mcp::SessionPool::default(),
             databases: database::Pools::default(),
             ai_aws: Arc::new(config.ai.aws.clone()),
+            polls: config.polls.clamped(),
         }
+    }
+
+    /// What poll triggers keep of the items they've seen.
+    pub fn poll_config(&self) -> PollConfig {
+        self.polls
     }
 
     /// Uses the egress policy `config` for its own calls (form lookups,

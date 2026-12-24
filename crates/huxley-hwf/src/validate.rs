@@ -225,11 +225,15 @@ fn integration_event_trigger(c: &mut Checker, path: &str, e: &crate::Integration
 const MIN_POLL_SECS: u64 = 60;
 
 fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
+    if p.server.is_some() || p.resource.is_some() {
+        mcp_resource_poll(c, path, p);
+        return;
+    }
     match (&p.action, &p.feed) {
         (Some(_), Some(_)) => c.error(format!("{path}.feed"), "set action or feed, not both"),
         (None, None) => c.error(
             format!("{path}.action"),
-            "an action (<integration key>/<action key>) or a feed's address",
+            "an action (<integration key>/<action key>), a feed's address, or an MCP server and resource",
         ),
         (Some(action), None) => {
             let fixed = action.split_once('/').is_some_and(|(integration, action)| {
@@ -271,6 +275,49 @@ fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
             feed_headers(c, path, &p.headers);
         }
     }
+    poll_common(c, path, p);
+}
+
+/// A poll of an MCP resource (`server` and `resource`): it starts a run
+/// when the resource's content changes, so the list fields don't apply.
+fn mcp_resource_poll(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
+    match p.server.as_deref() {
+        None => c.error(format!("{path}.server"), "the MCP server's integration key"),
+        Some(server) if !is_valid_key(server) => {
+            c.error(format!("{path}.server"), "an integration key");
+        }
+        Some(_) => {}
+    }
+    match p.resource.as_deref().map(str::trim) {
+        None | Some("") => c.error(format!("{path}.resource"), "the resource's URI"),
+        Some(uri) if uri.contains(char::is_whitespace) || !uri.contains(':') => {
+            c.error(
+                format!("{path}.resource"),
+                "a URI, e.g. file:///status.json",
+            );
+        }
+        Some(_) => {}
+    }
+    for (field, given) in [
+        ("action", p.action.is_some()),
+        ("feed", p.feed.is_some()),
+        ("with", p.inputs.is_some()),
+        ("headers", !p.headers.is_empty()),
+        ("items", p.items.is_some()),
+        ("item_id", p.item_id.is_some()),
+        ("on", p.on != crate::PollOn::New),
+    ] {
+        if given {
+            c.error(
+                format!("{path}.{field}"),
+                "not for an MCP resource poll (it starts a run when the resource changes)",
+            );
+        }
+    }
+    poll_common(c, path, p);
+}
+
+fn poll_common(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
     if p.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
         c.error(format!("{path}.connection"), "a connection key");
     }

@@ -35,6 +35,42 @@ pub struct EngineConfig {
     pub kinds: Vec<String>,
     /// AI calls: AWS credentials for Amazon Bedrock (ADR-140).
     pub ai: huxley_ai::AiConfig,
+    /// What poll triggers remember of the items they've seen.
+    pub polls: PollConfig,
+}
+
+/// Poll trigger settings (`[engine.polls]`, `HUXLEY_ENGINE__POLLS__*`):
+/// how much of what a trigger has seen (`poll_items`) is kept for telling
+/// new items from old ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct PollConfig {
+    /// Seen items no longer listed are forgotten after this many days (if
+    /// one comes back after that, it counts as new). 1 to 3650.
+    pub forget_after_days: u32,
+    /// Most seen items kept per trigger; the longest unseen go first.
+    /// Items in the latest check are always kept. 100 to 1,000,000.
+    pub keep_items: u32,
+}
+
+impl Default for PollConfig {
+    fn default() -> Self {
+        Self {
+            forget_after_days: 30,
+            keep_items: 5000,
+        }
+    }
+}
+
+impl PollConfig {
+    /// The settings within their bounds.
+    #[must_use]
+    pub fn clamped(self) -> Self {
+        Self {
+            forget_after_days: self.forget_after_days.clamp(1, 3650),
+            keep_items: self.keep_items.clamp(100, 1_000_000),
+        }
+    }
 }
 
 impl Default for EngineConfig {
@@ -46,6 +82,7 @@ impl Default for EngineConfig {
             payload: crate::PayloadConfig::default(),
             kinds: Vec::new(),
             ai: huxley_ai::AiConfig::default(),
+            polls: PollConfig::default(),
         }
     }
 }

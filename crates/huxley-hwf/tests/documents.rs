@@ -305,6 +305,43 @@ fn poll_triggers_list_an_action_or_read_a_feed() {
 }
 
 #[test]
+fn poll_triggers_can_watch_an_mcp_resource() {
+    let doc = |triggers: &str| {
+        format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: w, name: W }}\nspec:\n  triggers:\n{triggers}  steps:\n    - {{ id: a, type: transform, output: 1 }}\n"
+        )
+    };
+    let fine = parse_yaml(&doc(
+        "    - { type: poll, server: docs, resource: \"file:///status.json\", connection: docs-prod, interval: 10m }\n",
+    ))
+    .unwrap();
+    let Trigger::Poll(poll) = &fine.spec.triggers[0] else {
+        panic!()
+    };
+    assert_eq!(poll.server.as_deref(), Some("docs"));
+    assert_eq!(poll.resource.as_deref(), Some("file:///status.json"));
+
+    let found = diagnostics(&doc(
+        "    - { type: poll, server: docs, interval: 5m }\n    - { id: nokey, type: poll, resource: \"file:///a\", interval: 5m }\n    - { id: bad, type: poll, server: docs, resource: \"not a uri\", interval: 5m }\n    - { id: extra, type: poll, server: docs, resource: \"file:///a\", action: psa/list, items: value, on: new_or_changed, interval: 5m }\n",
+    ));
+    let expected = [
+        "spec.triggers[0].resource: the resource's URI",
+        "spec.triggers[1].server: the MCP server's integration key",
+        "spec.triggers[2].resource: a URI",
+        "spec.triggers[3].action: not for an MCP resource poll",
+        "spec.triggers[3].items: not for an MCP resource poll",
+        "spec.triggers[3].on: not for an MCP resource poll",
+    ];
+    for want in expected {
+        assert!(
+            found.iter().any(|f| f.starts_with(want)),
+            "missing {want:?} in {found:#?}"
+        );
+    }
+    assert_eq!(found.len(), expected.len(), "{found:#?}");
+}
+
+#[test]
 fn oversized_and_hostile_documents_are_refused() {
     assert!(matches!(
         parse_yaml(&"#".repeat(huxley_hwf::MAX_DOCUMENT_BYTES + 1)),

@@ -991,10 +991,12 @@ fn endpoint(
 impl Engine {
     /// The endpoint `server` (an MCP server's integration key) and
     /// `connection` mean from `org_id`, for a run (`run_id`, its pinned
-    /// version and workflow) or not.
+    /// version and workflow) or not; `workflow_id` (a poll's) resolves a
+    /// pack's connection aliases without a run.
     pub(crate) async fn mcp_endpoint(
         &self,
         run_id: Option<Uuid>,
+        workflow_id: Option<Uuid>,
         org_id: Uuid,
         server: &str,
         connection: Option<&str>,
@@ -1028,7 +1030,10 @@ impl Engine {
                 ),
             )));
         }
-        let workflow_id = crate::action::workflow_of(&mut tx, run_id, &Json::Null).await?;
+        let workflow_id = match workflow_id {
+            Some(id) => Some(id),
+            None => crate::action::workflow_of(&mut tx, run_id, &Json::Null).await?,
+        };
         let connection_id = match crate::action::named_connection(
             &mut tx,
             org_id,
@@ -1131,7 +1136,13 @@ impl Engine {
             return Ok(Err(error("definition", "the resource's URI is empty")));
         }
         let endpoint = match self
-            .mcp_endpoint(Some(run_id), org_id, server, input["connection"].as_str())
+            .mcp_endpoint(
+                Some(run_id),
+                None,
+                org_id,
+                server,
+                input["connection"].as_str(),
+            )
             .await?
         {
             Ok(endpoint) => endpoint,
@@ -1146,6 +1157,36 @@ impl Engine {
             Ask::Resource(uri) => read_resource(pool, egress, &endpoint, uri.trim()).await,
             Ask::Prompt(name) => get_prompt(pool, egress, &endpoint, name, &arguments).await,
         })
+    }
+
+    /// Reads an MCP resource for a poll trigger (sc-307): `server` and
+    /// `connection` as an `mcp.call` step in `workflow_id` would use them
+    /// from `org_id`, outside a run. `Ok` holds `{uri, contents, text}`.
+    pub async fn poll_mcp_resource(
+        &self,
+        org_id: Uuid,
+        workflow_id: Uuid,
+        server: &str,
+        connection: Option<&str>,
+        uri: &str,
+    ) -> EngineResult<Result<Json, Json>> {
+        let uri = uri.trim();
+        let endpoint = match self
+            .mcp_endpoint(None, Some(workflow_id), org_id, server, connection)
+            .await?
+        {
+            Ok(endpoint) => endpoint,
+            Err(failure) => return Ok(Err(failure)),
+        };
+        self.touch_connection(endpoint.connection_id).await?;
+        Ok(
+            read_resource(&self.mcp_sessions, &self.egress, &endpoint, uri)
+                .await
+                .map(|mut read| {
+                    read["uri"] = json!(uri);
+                    read
+                }),
+        )
     }
 
     /// Caches what a server listed, for the editor.
@@ -1200,7 +1241,10 @@ impl Engine {
         connection: Option<&str>,
         fetch: ToolsFetch,
     ) -> EngineResult<Result<McpTools, Json>> {
-        let endpoint = match self.mcp_endpoint(None, org_id, server, connection).await? {
+        let endpoint = match self
+            .mcp_endpoint(None, None, org_id, server, connection)
+            .await?
+        {
             Ok(endpoint) => endpoint,
             Err(failure) => return Ok(Err(failure)),
         };

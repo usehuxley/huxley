@@ -73,7 +73,7 @@ Added in sc-301. The registration answer's `registration_client_uri` is kept (mi
 - **The connection registers again** (new registration URL or redirect URI, an expiring secret, or a switch to the client ID metadata document): after the new client is stored, the old one is deleted.
 - **The connection is deleted:** the registration is read before the row goes (it cascades), and the delete is sent after the transaction commits.
 
-It's best effort: the URI must pass the same `https`-or-loopback check and egress policy as the other OAuth URLs, the request has the 15 second timeout, and `204`, `401` or `404` (already gone) count as done. Anything else is logged as a warning and changes nothing; the connection is deleted, or the new client used, either way. Providers that don't give a `registration_client_uri` (RFC 7592 is optional) keep their clients, as before.
+It's best effort: the URI must pass the same `https`-or-loopback check and egress policy as the other OAuth URLs, the request has the 15 second timeout, and `204`, `401` or `404` (already gone) count as done. Anything else is logged as a warning and recorded in the audit log as `connection.client_delete_failed` (the client ID, registration URL, `registration_client_uri` and the reason; never the token), so an admin can delete the client at the vendor (sc-307). It changes nothing else; the connection is deleted, or the new client used, either way. Providers that don't give a `registration_client_uri` (RFC 7592 is optional) keep their clients, as before.
 
 ### Client ID metadata documents (MCP 2025-11-25)
 
@@ -96,6 +96,8 @@ A trigger built on it would need, roughly:
 3. **The trigger:** `type: mcp_resource` (server, connection, resource URI) starting a run with the URI on each `notifications/resources/updated`, then the workflow reads the resource with `mcp.call`. Notifications carry no content and may be coalesced or missed while disconnected, so the subscriber would also read the resource after each reconnect and compare a hash, as polls do.
 
 That's a new kind of always-on process for one optional MCP feature few servers implement, so it's left out. The practical alternative today is a **Schedule** trigger with an `mcp.call` that reads the resource and compares it with what a dataset kept from the last run. If it's wanted, a cheaper first step is a poll-style trigger that reads the resource at an interval and fires when its hash changes, reusing the poll machinery without long-lived connections.
+
+**Built in sc-307:** a `poll` trigger with `server` (the MCP server's integration key) and `resource` (its URI), and optionally `connection`, in place of `action` or `feed`. Each check reads the resource with `resources/read` on a pooled session, resolving the server and connection as an `mcp.call` step in that workflow would (a pack's connection aliases included). The result, `{uri, contents, text}`, is one poll item keyed on the URI; its SHA-256 is kept in `poll_items` and compared as `on: new_or_changed` does, so the first check is a baseline and each later change starts one run with the resource in `trigger.item` and `trigger.change: changed`. A failed read is the trigger's `last_error`. `with`, `headers`, `items`, `item_id` and `on` don't apply and are refused. Content the server changes on every read (a timestamp) starts a run at every check; that's the server's to fix, or use a Schedule trigger and compare the part that matters.
 
 ### Reusing sessions
 
@@ -145,4 +147,4 @@ When a tool lists an `outputSchema`, expressions in later steps are offered `ste
 - A tool call on a reused session is one round trip instead of four.
 - Workers hold a little memory per idle session, bounded by the pool's limits.
 - Servers that take client ID metadata documents need neither a client ID nor registration, when Huxley's address is https (sc-301).
-- Not done: `resources/subscribe` (see above).
+- Not done: `resources/subscribe` (see above); resource changes are polled instead (sc-307).

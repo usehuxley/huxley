@@ -507,7 +507,8 @@ impl Engine {
         if let Some(old) = existing
             && old.client_id != registration.client_id
         {
-            self.delete_registered_client(connection_id, &old).await;
+            self.delete_registered_client(ctx, view.org_id, connection_id, &old)
+                .await;
         }
         Ok(true)
     }
@@ -515,10 +516,14 @@ impl Engine {
     /// Asks the provider to delete a client Huxley registered (RFC 7592
     /// §2.3: `DELETE` its `registration_client_uri` with its registration
     /// access token), when it gave the means to. Best effort: the outcome
-    /// is logged, and a failure changes nothing here. `true` if the
-    /// provider deleted it.
+    /// is logged, and a failure changes nothing here but is recorded in
+    /// the audit log (`connection.client_delete_failed`, sc-307), so an
+    /// admin can delete the client at the provider. `true` if the provider
+    /// deleted it.
     pub async fn delete_registered_client(
         &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
         connection_id: Uuid,
         registration: &Registration,
     ) -> bool {
@@ -546,9 +551,34 @@ impl Engine {
                     client_id = %registration.client_id,
                     "couldn't delete the client registered at the provider: {message}"
                 );
+                let record = AuditRecord::new("connection.client_delete_failed")
+                    .org(org_id)
+                    .target("connection", connection_id)
+                    .details(json!({
+                        "clientId": registration.client_id,
+                        "registrationUrl": registration.registration_url,
+                        "registrationClientUri": registration.registration_client_uri,
+                        "reason": message,
+                    }));
+                if let Err(e) = self.record_audit(ctx, record).await {
+                    tracing::error!(connection = %connection_id, error = %e,
+                        "couldn't record the failed client delete in the audit log");
+                }
                 false
             }
         }
+    }
+
+    /// Records one audit record in a transaction of its own.
+    async fn record_audit(
+        &self,
+        ctx: &RequestContext,
+        record: AuditRecord<'_>,
+    ) -> Result<(), EngineError> {
+        let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
+        audit::record(&mut tx, ctx, record).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn delete_client_at(&self, uri: &str, token: &str) -> Result<(), String> {
