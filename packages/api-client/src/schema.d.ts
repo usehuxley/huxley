@@ -29817,7 +29817,7 @@ export interface components {
 		RelayView: {
 			/**
 			 * Format: int64
-			 * @description Since the relay's network process started.
+			 * @description Since the relay process started.
 			 */
 			acceptedConnections: number;
 			/** Format: int32 */
@@ -29849,6 +29849,11 @@ export interface components {
 			/** Format: date-time */
 			lastSeenAt: string;
 			listen: string;
+			/**
+			 * @description Whether its relay process (sc-251) was running and listening at the
+			 *     last check-in.
+			 */
+			listening: boolean;
 			/** Format: int32 */
 			maxConnections: number;
 			/** Format: int32 */

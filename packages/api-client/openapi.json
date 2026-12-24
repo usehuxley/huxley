@@ -76377,6 +76377,7 @@
 					"maxPerSource",
 					"idleTimeoutSecs",
 					"activeConnections",
+					"listening",
 					"acceptedConnections",
 					"refusedConnections",
 					"agents",
@@ -76387,7 +76388,7 @@
 					"acceptedConnections": {
 						"type": "integer",
 						"format": "int64",
-						"description": "Since the relay's network process started."
+						"description": "Since the relay process started."
 					},
 					"activeConnections": {
 						"type": "integer",
@@ -76433,6 +76434,10 @@
 					},
 					"listen": {
 						"type": "string"
+					},
+					"listening": {
+						"type": "boolean",
+						"description": "Whether its relay process (sc-251) was running and listening at the\nlast check-in."
 					},
 					"maxConnections": {
 						"type": "integer",

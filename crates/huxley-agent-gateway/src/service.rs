@@ -401,6 +401,7 @@ impl AgentGateway for Gateway {
                     active_connections: r.active_connections,
                     accepted_connections: r.accepted_connections,
                     refused_connections: r.refused_connections,
+                    listening: r.listening,
                 }),
                 via_relay: r.via_relay,
             },
