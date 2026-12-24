@@ -67,6 +67,9 @@ jobs:
       # A TPM simulator for the agent's hardware identity key.
       HUXLEY_TEST_TPM: 127.0.0.1:2321
       HUXLEY_REQUIRE_TPM_TESTS: "1"
+      # Squid with Basic auth for the agent's real-proxy test (sc-300).
+      HUXLEY_TEST_SQUID: 127.0.0.1:3128
+      HUXLEY_REQUIRE_SQUID_TESTS: "1"
       # Line tables are enough for test backtraces, and the full debug info
       # of a workspace this size fills the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -106,6 +109,8 @@ jobs:
           swtpm socket --tpm2 --tpmstate dir="$RUNNER_TEMP/tpm" \
             --server type=tcp,port=2321,bindaddr=127.0.0.1 --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 \
             --flags not-need-init,startup-clear --daemon
+      - name: Start Squid
+        run: ENGINE=podman crates/huxley-agent/tests/proxies/squid.sh 3128
       - run: cargo nextest run --workspace --locked --profile ci
       - run: cargo test --workspace --locked --doc
 
