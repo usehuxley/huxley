@@ -5233,7 +5233,8 @@ export interface paths {
 		/**
 		 * Companies you can see with `crm:read`, by name (at most 500), with
 		 *     their details and how many contacts and sites they have. Organizations
-		 *     where the module is turned off are left out.
+		 *     where the module is turned off are left out. `openTickets` is there only
+		 *     for organizations where you may read tickets (with the service desk).
 		 */
 		get: operations['list_companies'];
 		put?: never;
@@ -21198,6 +21199,12 @@ export interface components {
 			/** @description The organization's kind (`client` or `provider`). */
 			kind: string;
 			name: string;
+			/**
+			 * Format: int64
+			 * @description Its open tickets (sc-280): only where you may read tickets, with the
+			 *     service desk on. Left out elsewhere, so no count is shown.
+			 */
+			openTickets?: number | null;
 			/** Format: uuid */
 			orgId: string;
 			/** Format: uuid */
