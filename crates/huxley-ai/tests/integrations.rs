@@ -1068,3 +1068,297 @@ async fn bedrock_signs_converse_calls_and_lists_models() {
         2
     );
 }
+
+/// A stand-in for STS `AssumeRole` and for EC2's instance metadata
+/// (IMDSv2): each request kept, temporary credentials handed out.
+async fn sts(State(seen): State<Seen>, headers: HeaderMap, body: String) -> String {
+    let form: BTreeMap<String, String> = url::form_urlencoded::parse(body.as_bytes())
+        .into_owned()
+        .collect();
+    seen.lock()
+        .unwrap()
+        .push(("sts".into(), headers, json!(form)));
+    "<AssumeRoleResponse><AssumeRoleResult><Credentials>\
+       <AccessKeyId>ASIAASSUMEDROLE</AccessKeyId>\
+       <SecretAccessKey>assumed/secret</SecretAccessKey>\
+       <SessionToken>assumed-session-token</SessionToken>\
+       <Expiration>2099-01-01T00:00:00Z</Expiration>\
+     </Credentials></AssumeRoleResult></AssumeRoleResponse>"
+        .into()
+}
+
+async fn imds_token(State(seen): State<Seen>, headers: HeaderMap) -> &'static str {
+    seen.lock()
+        .unwrap()
+        .push(("imds-token".into(), headers, Value::Null));
+    "imds-session"
+}
+
+async fn imds_roles(headers: HeaderMap) -> (axum::http::StatusCode, &'static str) {
+    if headers
+        .get("x-aws-ec2-metadata-token")
+        .map(axum::http::HeaderValue::as_bytes)
+        == Some(b"imds-session")
+    {
+        (axum::http::StatusCode::OK, "huxley-instance\n")
+    } else {
+        (axum::http::StatusCode::UNAUTHORIZED, "")
+    }
+}
+
+async fn imds_credentials(axum::extract::Path(role): axum::extract::Path<String>) -> Json<Value> {
+    assert_eq!(role, "huxley-instance");
+    Json(
+        json!({ "Code": "Success", "Type": "AWS-HMAC", "AccessKeyId": "ASIAINSTANCE",
+                 "SecretAccessKey": "instance/secret", "Token": "instance-token",
+                 "Expiration": "2099-01-01T00:00:00Z" }),
+    )
+}
+
+async fn bedrock_connection(
+    pools: &TestPools,
+    crypto: &Crypto,
+    org: Uuid,
+    integration: Uuid,
+    key: &str,
+    (auth_scheme, settings, secrets): (
+        Option<String>,
+        serde_json::Map<String, Value>,
+        BTreeMap<String, String>,
+    ),
+) {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let input = ConnectionInput {
+        name: key.into(),
+        key: Some(key.into()),
+        auth_scheme,
+        settings,
+        secrets,
+        shared: true,
+        ..ConnectionInput::default()
+    };
+    connections::create(&mut tx, crypto, &ctx, org, integration, &input)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Bedrock credentials (sc-298): a Bedrock API key is sent as a bearer
+/// token; a role is assumed with STS from the stored access key (once,
+/// then cached) and calls are signed with its temporary key; the server's
+/// own role (`IMDSv2`) only when the server allows it.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn bedrock_api_keys_assumed_roles_and_the_servers_role() {
+    use huxley_integrations::ai::{BedrockCredentials, bedrock_fields};
+    let Some(pools) = pools().await else { return };
+    let seen: Seen = Arc::default();
+    let app = axum::Router::new()
+        .route("/model/{model}/converse", post(bedrock_converse))
+        .route("/sts/", post(sts))
+        .route("/latest/api/token", axum::routing::put(imds_token))
+        .route(
+            "/latest/meta-data/iam/security-credentials/",
+            get(imds_roles),
+        )
+        .route(
+            "/latest/meta-data/iam/security-credentials/{role}",
+            get(imds_credentials),
+        )
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let root = ensure_root(&pools).await;
+    let msp = org(&pools, root, huxley_orgs::OrgKind::Provider, "AI AWS MSP").await;
+    let client = org(&pools, msp, huxley_orgs::OrgKind::Client, "AI AWS client").await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    for at in [msp, client] {
+        crypto
+            .encrypt(
+                at,
+                huxley_crypto::Binding {
+                    purpose: "test",
+                    record: at,
+                },
+                b"x",
+            )
+            .await
+            .unwrap();
+    }
+    let bedrock = integration(
+        &pools,
+        msp,
+        "bedrock",
+        &json!({ "ai": { "provider": "bedrock", "region": "eu-west-1", "url": url } }),
+    )
+    .await;
+    let arn = "arn:aws:iam::123456789012:role/huxley-bedrock";
+    bedrock_connection(
+        &pools,
+        &crypto,
+        msp,
+        bedrock,
+        "api-key",
+        bedrock_fields(
+            BedrockCredentials::ApiKey,
+            None,
+            Some("ABSKbedrockapikey"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    bedrock_connection(
+        &pools,
+        &crypto,
+        msp,
+        bedrock,
+        "assumed",
+        bedrock_fields(
+            BedrockCredentials::AccessKey,
+            Some("AKIALONGLIVED"),
+            Some("long/lived"),
+            Some(arn),
+            Some("ext-42"),
+        ),
+    )
+    .await;
+    bedrock_connection(
+        &pools,
+        &crypto,
+        msp,
+        bedrock,
+        "server",
+        bedrock_fields(BedrockCredentials::ServerRole, None, None, None, None),
+    )
+    .await;
+    bedrock_connection(
+        &pools,
+        &crypto,
+        client,
+        bedrock,
+        "client-server",
+        bedrock_fields(BedrockCredentials::ServerRole, None, None, None, None),
+    )
+    .await;
+    // A role ARN must look like one.
+    {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        let (auth_scheme, settings, secrets) = bedrock_fields(
+            BedrockCredentials::ServerRole,
+            None,
+            None,
+            Some("not-an-arn"),
+            None,
+        );
+        let input = ConnectionInput {
+            name: "bad".into(),
+            auth_scheme,
+            settings,
+            secrets,
+            ..ConnectionInput::default()
+        };
+        assert!(
+            connections::create(&mut tx, &crypto, &ctx, msp, bedrock, &input)
+                .await
+                .is_err()
+        );
+    }
+    let model = "amazon.nova-pro-v1:0";
+    let call = |ai: Ai, connection: &'static str, at: Uuid| async move {
+        ai.complete_with(
+            at,
+            PURPOSE,
+            &choice("bedrock", Some(connection), Some(model)),
+            &request("Hi"),
+        )
+        .await
+    };
+    let plain = Ai::new(pools.app.clone(), crypto.clone(), reqwest::Client::new());
+    let aws = Arc::new(huxley_ai::AwsConfig {
+        server_role: true,
+        sts_endpoint: Some(format!("{url}/sts")),
+        imds_endpoint: Some(url.clone()),
+    });
+    let allowed = plain.clone().with_aws(aws.clone());
+
+    call(plain.clone(), "api-key", msp).await.unwrap();
+    let no_sts = Ai::new(pools.app.clone(), crypto.clone(), reqwest::Client::new()).with_aws(
+        Arc::new(huxley_ai::AwsConfig {
+            sts_endpoint: Some(format!("{url}/sts")),
+            ..huxley_ai::AwsConfig::default()
+        }),
+    );
+    call(no_sts.clone(), "assumed", msp).await.unwrap();
+    call(no_sts, "assumed", msp).await.unwrap();
+    let refused = call(plain, "server", msp).await.unwrap_err();
+    assert!(refused.to_string().contains("SERVER_ROLE"), "{refused}");
+    let client_refused = call(allowed.clone(), "client-server", client)
+        .await
+        .unwrap_err();
+    assert!(
+        client_refused.to_string().contains("MSP organization"),
+        "{client_refused}"
+    );
+    // Without AWS_* in the environment, the server's role is the instance's.
+    let has_aws_env = std::env::vars().any(|(k, _)| {
+        k == "AWS_WEB_IDENTITY_TOKEN_FILE" || k.starts_with("AWS_CONTAINER_CREDENTIALS")
+    });
+    if !has_aws_env {
+        call(allowed, "server", msp).await.unwrap();
+    }
+
+    let seen = seen.lock().unwrap();
+    let converse: Vec<&HeaderMap> = seen
+        .iter()
+        .filter(|(path, ..)| path.starts_with("converse:"))
+        .map(|(_, headers, _)| headers)
+        .collect();
+    // The API key, as a bearer token and unsigned.
+    assert_eq!(converse[0]["authorization"], "Bearer ABSKbedrockapikey");
+    assert!(!converse[0].contains_key("x-amz-date"));
+    // The assumed role's temporary key, with its session token.
+    for headers in &converse[1..3] {
+        let auth = headers["authorization"].to_str().unwrap();
+        assert!(
+            auth.starts_with("AWS4-HMAC-SHA256 Credential=ASIAASSUMEDROLE/"),
+            "{auth}"
+        );
+        assert_eq!(headers["x-amz-security-token"], "assumed-session-token");
+    }
+    let sts: Vec<_> = seen.iter().filter(|(path, ..)| path == "sts").collect();
+    assert_eq!(sts.len(), 1, "the assumed role is cached");
+    let (_, sts_headers, form) = sts[0];
+    assert_eq!(form["Action"], "AssumeRole");
+    assert_eq!(form["RoleArn"], arn);
+    assert_eq!(form["ExternalId"], "ext-42");
+    assert!(
+        form["RoleSessionName"]
+            .as_str()
+            .unwrap()
+            .starts_with("huxley-")
+    );
+    let auth = sts_headers["authorization"].to_str().unwrap();
+    assert!(
+        auth.starts_with("AWS4-HMAC-SHA256 Credential=AKIALONGLIVED/")
+            && auth.contains("/eu-west-1/sts/aws4_request"),
+        "{auth}"
+    );
+    if !has_aws_env {
+        assert_eq!(converse.len(), 4);
+        assert!(
+            converse[3]["authorization"]
+                .to_str()
+                .unwrap()
+                .contains("Credential=ASIAINSTANCE/")
+        );
+        assert_eq!(converse[3]["x-amz-security-token"], "instance-token");
+        let token = seen.iter().find(|(p, ..)| p == "imds-token").unwrap();
+        assert_eq!(token.1["x-aws-ec2-metadata-token-ttl-seconds"], "300");
+    }
+    // No long-lived secret travelled.
+    assert!(!format!("{seen:?}").contains("long/lived"));
+}

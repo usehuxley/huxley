@@ -135,6 +135,8 @@ pub struct Engine {
     files: Option<huxley_storage::Storage>,
     /// Open MCP sessions not in use (ADR-141), shared by clones.
     mcp_sessions: mcp::SessionPool,
+    /// AWS credentials for Bedrock AI calls (`engine.ai.aws`).
+    ai_aws: Arc<huxley_ai::AwsConfig>,
 }
 
 impl Engine {
@@ -158,6 +160,7 @@ impl Engine {
             scanner: None,
             files: None,
             mcp_sessions: mcp::SessionPool::default(),
+            ai_aws: Arc::new(config.ai.aws.clone()),
         }
     }
 
@@ -292,6 +295,7 @@ impl Engine {
             self.crypto.clone(),
             self.egress.client.clone(),
         )
+        .with_aws(self.ai_aws.clone())
     }
 
     pub fn expr(&self) -> &huxley_expr::Engine {

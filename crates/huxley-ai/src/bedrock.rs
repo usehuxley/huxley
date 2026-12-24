@@ -4,8 +4,11 @@
 //! crate).
 //!
 //! A Bedrock connection holds the access key ID (`username`) and the
-//! secret access key (`password`); they reach here as one key,
-//! `<access key ID>:<secret access key>` (neither contains a colon).
+//! secret access key (`password`), or a Bedrock API key (`token`), or
+//! nothing (the server's own role); optionally a role to assume
+//! (`crate::aws`). They reach here as one key: `<access key ID>:<secret
+//! access key>`, with `:<session token>` for temporary credentials (none
+//! of them contains a colon), or `Bearer <API key>`.
 //! Structured output is a forced tool call: one tool, `answer`, whose input
 //! schema is the schema asked for. Models are listed from Bedrock's
 //! control plane (`bedrock.<region>…`): the foundation models that answer
@@ -29,20 +32,48 @@ const SERVICE: &str = "bedrock";
 /// The tool a structured answer comes back through.
 const ANSWER_TOOL: &str = "answer";
 
-/// An access key from a connection's key.
-struct AccessKey<'a> {
-    id: &'a str,
-    secret: &'a str,
+/// An access key from a connection's key (with a session token, for
+/// temporary credentials).
+pub(crate) struct AccessKey<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) secret: &'a str,
+    pub(crate) token: Option<&'a str>,
 }
 
-fn access_key(key: &str) -> Result<AccessKey<'_>, AiError> {
-    match key.split_once(':') {
-        Some((id, secret)) if !id.trim().is_empty() && !secret.trim().is_empty() => Ok(AccessKey {
-            id: id.trim(),
-            secret: secret.trim(),
-        }),
+/// How a request is authorized: signed with an access key, or with a
+/// Bedrock API key.
+enum Credential<'a> {
+    Signed(AccessKey<'a>),
+    ApiKey(&'a str),
+}
+
+/// The prefix of a Bedrock API key in a connection's key.
+pub(crate) const API_KEY_PREFIX: &str = "Bearer ";
+
+fn credential(key: &str) -> Result<Credential<'_>, AiError> {
+    if let Some(token) = key.strip_prefix(API_KEY_PREFIX).map(str::trim)
+        && !token.is_empty()
+    {
+        return Ok(Credential::ApiKey(token));
+    }
+    let parts: Vec<&str> = key.split(':').map(str::trim).collect();
+    match parts.as_slice() {
+        [id, secret] if !id.is_empty() && !secret.is_empty() => {
+            Ok(Credential::Signed(AccessKey {
+                id,
+                secret,
+                token: None,
+            }))
+        }
+        [id, secret, token] if !id.is_empty() && !secret.is_empty() && !token.is_empty() => {
+            Ok(Credential::Signed(AccessKey {
+                id,
+                secret,
+                token: Some(token),
+            }))
+        }
         _ => Err(AiError::Choice(
-            "the Amazon Bedrock connection needs an access key ID and a secret access key: set them in Integrations".into(),
+            "the Amazon Bedrock connection needs an access key ID and a secret access key, or a Bedrock API key: set them in Integrations".into(),
         )),
     }
 }
@@ -72,7 +103,7 @@ fn segment(text: &str) -> String {
 /// Signs a request: the headers to add (`authorization`, `x-amz-date`,
 /// and `x-amz-security-token` for temporary keys).
 #[allow(clippy::too_many_arguments)]
-fn signature(
+pub(crate) fn signature(
     method: &str,
     url: &str,
     headers: &[(&str, &str)],
@@ -83,8 +114,14 @@ fn signature(
     time: SystemTime,
 ) -> Result<Vec<(&'static str, String)>, AiError> {
     let fail = |e: &dyn std::fmt::Display| AiError::Internal(format!("signing for AWS: {e}"));
-    let identity: Identity =
-        Credentials::new(key.id, key.secret, None, None, "huxley-connection").into();
+    let identity: Identity = Credentials::new(
+        key.id,
+        key.secret,
+        key.token.map(str::to_owned),
+        None,
+        "huxley-connection",
+    )
+    .into();
     let params = v4::SigningParams::builder()
         .identity(&identity)
         .region(region)
@@ -118,7 +155,7 @@ pub(crate) fn signed(
     url: &str,
     body: Option<&Json>,
 ) -> Result<reqwest::RequestBuilder, AiError> {
-    let key = access_key(key)?;
+    let credential = credential(key)?;
     let bytes = body
         .map(serde_json::to_vec)
         .transpose()
@@ -126,16 +163,19 @@ pub(crate) fn signed(
         .unwrap_or_default();
     let content_type = [("content-type", "application/json")];
     let headers: &[(&str, &str)] = if body.is_some() { &content_type } else { &[] };
-    let added = signature(
-        method.as_str(),
-        url,
-        headers,
-        &bytes,
-        &key,
-        region(endpoint)?,
-        SERVICE,
-        SystemTime::now(),
-    )?;
+    let added = match &credential {
+        Credential::Signed(key) => signature(
+            method.as_str(),
+            url,
+            headers,
+            &bytes,
+            key,
+            region(endpoint)?,
+            SERVICE,
+            SystemTime::now(),
+        )?,
+        Credential::ApiKey(token) => vec![("authorization", format!("Bearer {token}"))],
+    };
     let mut call = http.request(method, url);
     for (name, value) in headers
         .iter()
@@ -645,6 +685,7 @@ mod tests {
         let key = AccessKey {
             id: "AKIDEXAMPLE",
             secret: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+            token: None,
         };
         let headers = signature(
             "GET",
@@ -675,12 +716,62 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_an_id_and_a_secret() {
-        let key = access_key("AKIA1:abc/def+g").unwrap();
-        assert_eq!((key.id, key.secret), ("AKIA1", "abc/def+g"));
-        assert!(access_key("only-a-secret").is_err());
-        assert!(access_key(":secret").is_err());
-        assert!(access_key("").is_err());
+    fn keys_are_an_access_key_or_an_api_key() {
+        let Ok(Credential::Signed(key)) = credential("AKIA1:abc/def+g") else {
+            panic!("an access key");
+        };
+        assert_eq!(
+            (key.id, key.secret, key.token),
+            ("AKIA1", "abc/def+g", None)
+        );
+        let Ok(Credential::Signed(key)) = credential("ASIA1:abc:tok/en=") else {
+            panic!("a temporary key");
+        };
+        assert_eq!(key.token, Some("tok/en="));
+        assert!(matches!(
+            credential("Bearer ABSKQmVkcm9jaw=="),
+            Ok(Credential::ApiKey("ABSKQmVkcm9jaw=="))
+        ));
+        for bad in ["only-a-secret", ":secret", "", "a:b:c:d", "Bearer ", "a::t"] {
+            assert!(credential(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// AWS's Signature Version 4 test suite, `get-vanilla` with a session
+    /// token (`post-sts-token/post-sts-header-after`): the token is signed.
+    #[test]
+    fn temporary_keys_sign_their_session_token() {
+        let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_mins(24_015_636);
+        let key = AccessKey {
+            id: "AKIDEXAMPLE",
+            secret: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+            token: Some(
+                "AQoDYXdzEPT//////////wEXAMPLEtc764bNrC9SAPBSM22wDOk4x4HIZ8j4FZTwdQWLWsKWHGBuFqwAeMicRXmxfpSPfIeoIYRqTflfKD8YUuwthAx7mSEI/qkPpKPi/kMcGdQrmGdeehM4IC1NtBmUpp2wUE8phUZampKsburEDy0KPkyQDYwT7WZ0wq5VSXDvp75YU9HFvlRd8Tx6q6fE8YQcHNVXAkiY9q6d+xo0rKwT38xVqr7ZD0u0iPPkUL64lIZbqBAz+scqKmlzm8FDrypNC9Yjc8fPOLn9FX9KSYvKTr4rvx3iSIlTJabIQwj2ICCR/oLxBA==",
+            ),
+        };
+        let headers = signature(
+            "GET",
+            "https://example.amazonaws.com/",
+            &[],
+            b"",
+            &key,
+            "us-east-1",
+            "service",
+            time,
+        )
+        .unwrap();
+        let get = |name: &str| {
+            headers
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("x-amz-security-token"), key.token);
+        assert!(
+            get("authorization")
+                .unwrap()
+                .contains("SignedHeaders=host;x-amz-date;x-amz-security-token")
+        );
     }
 
     #[test]

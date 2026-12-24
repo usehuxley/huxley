@@ -241,14 +241,31 @@ fn check(
             "the integration's spec has no servers: give a base URL",
         ));
     }
-    // The events' secret field (ADR-129) goes with any auth scheme.
+    // The events' secret field (ADR-129) goes with any auth scheme, and an
+    // AI provider's own settings (a Bedrock role) with any or none.
     let event_field = event_secret_field(definition);
+    let own_settings = definition
+        .ai
+        .as_ref()
+        .map_or(&[][..], |ai| ai.provider.connection_settings());
+    if let Some(arn) = input.settings.get(crate::ai::ROLE_ARN)
+        && !arn.as_str().is_some_and(crate::ai::valid_role_arn)
+    {
+        return Err(invalid(
+            "settings.role_arn",
+            "an IAM role's ARN, arn:aws:iam::<account>:role/<name>",
+        ));
+    }
     let Some(key) = &input.auth_scheme else {
         let other_secrets = input
             .secrets
             .keys()
             .any(|k| Some(k.as_str()) != event_field);
-        if other_secrets || !input.settings.is_empty() {
+        let other_settings = input
+            .settings
+            .keys()
+            .any(|k| !own_settings.contains(&k.as_str()));
+        if other_secrets || other_settings {
             return Err(invalid(
                 "authScheme",
                 "choose an auth scheme for these credentials",
@@ -291,7 +308,10 @@ fn check(
         }
         _ => {}
     }
-    let wanted = scheme_fields(chosen);
+    let mut wanted = scheme_fields(chosen);
+    wanted
+        .settings
+        .extend(own_settings.iter().map(|s| (*s).to_owned()));
     known_fields(&wanted, input, event_field)?;
     for name in &wanted.secrets {
         if wanted.optional.contains(name) {
@@ -814,6 +834,9 @@ pub struct Resolved {
     pub auth: ResolvedAuth,
     /// Sent with every call, from the scheme's `x-huxley-headers`.
     pub headers: Vec<(String, String)>,
+    /// The connection's plain settings (organization variables filled),
+    /// for integrations that read their own (a Bedrock role to assume).
+    pub settings: Map<String, Json>,
     /// The OAuth 2.0 resource indicator (RFC 8707) token requests send:
     /// an MCP server's URL (ADR-137), none for APIs.
     pub resource: Option<String>,
@@ -1198,6 +1221,7 @@ pub async fn resolve_for(
         base_url,
         auth,
         headers,
+        settings: view.settings.as_object().cloned().unwrap_or_default(),
     })
 }
 
