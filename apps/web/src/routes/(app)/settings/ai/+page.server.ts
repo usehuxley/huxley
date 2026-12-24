@@ -2,35 +2,37 @@ import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { parseChoice, type AiUse } from '#lib/ai/choice.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-const KINDS = ['anthropic', 'openai', 'azure_openai', 'openai_compatible', 'voyage'] as const;
-type Kind = (typeof KINDS)[number];
-type Use = 'chat' | 'embeddings';
-
-const useOf = (form: FormData): Use =>
+const useOf = (form: FormData): AiUse =>
 	formString(form, 'use') === 'embeddings' ? 'embeddings' : 'chat';
-const noun = (use: Use) => (use === 'chat' ? 'AI provider' : 'Embeddings provider');
+const noun = (use: AiUse) => (use === 'chat' ? 'Chat model' : 'Embeddings model');
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const orgs = (await client.GET('/api/v1/orgs')).data ?? [];
 	const orgId = event.url.searchParams.get('org') ?? orgs[0]?.id;
 	if (!orgId) error(404, 'No organization to set up.');
-	const [provider, embeddings, calls] = await Promise.all([
-		client.GET('/api/v1/ai/provider', { params: { query: { orgId } } }),
-		client.GET('/api/v1/ai/provider', { params: { query: { orgId, use: 'embeddings' } } }),
+	const [settings, chat, embeddings, budgets, calls] = await Promise.all([
+		client.GET('/api/v1/ai/settings', { params: { query: { orgId } } }),
+		client.GET('/api/v1/integrations/ai/providers', { params: { query: { orgId, use: 'chat' } } }),
+		client.GET('/api/v1/integrations/ai/providers', {
+			params: { query: { orgId, use: 'embeddings' } }
+		}),
+		client.GET('/api/v1/ai/budgets', { params: { query: { orgId } } }),
 		client.GET('/api/v1/ai/calls', { params: { query: { orgId } } })
 	]);
-	if (provider.response.status === 403 || provider.response.status === 404) {
+	if (settings.response.status === 403 || settings.response.status === 404) {
 		error(403, 'You do not have access to AI settings here.');
 	}
-	if (!provider.data || !embeddings.data) error(503, 'Could not load the AI settings.');
+	if (!settings.data) error(503, 'Could not load the AI settings.');
 	return {
 		orgId,
 		orgs: orgs.map((o) => ({ id: o.id, name: o.name })),
-		provider: provider.data,
-		embeddings: embeddings.data,
+		settings: settings.data,
+		providers: { chat: chat.data ?? [], embeddings: embeddings.data ?? [] },
+		budgets: budgets.data ?? [],
 		calls: calls.data ?? []
 	};
 };
@@ -38,31 +40,15 @@ export const load: PageServerLoad = async (event) => {
 export const actions: Actions = {
 	save: async (event) => {
 		const form = await event.request.formData();
-		const orgId = formString(form, 'orgId');
 		const use = useOf(form);
-		const kindText = formString(form, 'kind');
-		const kind: Kind = (KINDS as readonly string[]).includes(kindText)
-			? (kindText as Kind)
-			: 'openai';
-		const optional = (name: string) => formString(form, name).trim() || null;
-		const budget = formString(form, 'budget').trim();
+		const choice = parseChoice(formString(form, 'choice'));
+		if (!choice) return fail(400, { message: 'Choose an AI provider.', use });
 		const {
 			data,
 			error: problem,
 			response
-		} = await api(event).PUT('/api/v1/ai/provider', {
-			body: {
-				orgId,
-				use,
-				provider: {
-					kind,
-					model: optional('model'),
-					baseUrl: optional('baseUrl'),
-					deployment: optional('deployment'),
-					apiKey: optional('apiKey'),
-					monthlyTokenBudget: budget ? Number(budget) : null
-				}
-			}
+		} = await api(event).PUT('/api/v1/ai/settings', {
+			body: { orgId: formString(form, 'orgId'), use, choice }
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
@@ -71,30 +57,63 @@ export const actions: Actions = {
 	},
 	remove: async (event) => {
 		const form = await event.request.formData();
-		const orgId = formString(form, 'orgId');
 		const use = useOf(form);
-		const { response, error: problem } = await api(event).DELETE('/api/v1/ai/provider', {
-			params: { query: { orgId, use } }
+		const { response, error: problem } = await api(event).DELETE('/api/v1/ai/settings', {
+			params: { query: { orgId: formString(form, 'orgId'), use } }
 		});
 		if (!response.ok) {
 			return fail(response.status, { message: problemMessage(problem, 'Could not remove it.') });
 		}
-		return { message: `${noun(use)} removed.` };
+		return { message: `${noun(use)} removed: the one above is used.` };
 	},
 	test: async (event) => {
 		const form = await event.request.formData();
-		const orgId = formString(form, 'orgId');
 		const use = useOf(form);
+		const choice = parseChoice(formString(form, 'choice'));
+		if (!choice) return fail(400, { message: 'Nothing to test.' });
 		const {
 			data,
 			error: problem,
 			response
-		} = await api(event).POST('/api/v1/ai/provider/test', {
-			params: { query: { orgId, use } }
+		} = await api(event).POST('/api/v1/ai/test', {
+			body: { orgId: formString(form, 'orgId'), use, choice }
 		});
 		if (!data) {
 			return fail(response.status, { message: problemMessage(problem, 'The test failed.') });
 		}
 		return { test: data, use };
+	},
+	workflowDefault: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const choice = parseChoice(formString(form, 'choice'));
+		if (!choice) return fail(400, { message: 'Choose an AI provider.' });
+		const { error: problem, response } = await api(event).PUT('/api/v1/orgs/{id}/variables/{key}', {
+			params: { path: { id: orgId, key: 'ai_model' } },
+			body: {
+				type: 'ai_model',
+				value: choice,
+				locked: false,
+				description: "The AI provider and model AI steps use when they don't name one"
+			}
+		});
+		if (response.status !== 204) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
+		}
+		return { message: 'Workflow default saved.' };
+	},
+	budget: async (event) => {
+		const form = await event.request.formData();
+		const raw = formString(form, 'budget').trim();
+		const { error: problem, response } = await api(event).PUT('/api/v1/ai/budgets', {
+			body: {
+				connectionId: formString(form, 'connectionId'),
+				monthlyTokenBudget: raw ? Number(raw) : null
+			}
+		});
+		if (!response.ok) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
+		}
+		return { message: raw ? 'Budget saved.' : 'Budget removed.' };
 	}
 };

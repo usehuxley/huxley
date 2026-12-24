@@ -654,8 +654,9 @@ spec:
 		const suffix = Date.now().toString(36);
 		const bot = `Runner ${suffix}`;
 		await page.goto('/settings/service-accounts');
-		await page.getByLabel('Name').fill(bot);
-		await page.getByRole('button', { name: 'Create' }).click();
+		await page.getByRole('button', { name: 'New Service Account' }).click();
+		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(bot);
+		await page.getByRole('button', { name: 'Create Service Account' }).click();
 		await expect(page.getByRole('heading', { name: bot })).toBeVisible();
 
 		await page.goto('/workflows');
@@ -889,6 +890,106 @@ spec:
 		await expect(page).not.toHaveURL(firstRun);
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByLabel('Run outputs')).toContainText('"result": "first Ada!"');
+	});
+
+	test('an integration action is picked by integration, then action', async ({ browser }) => {
+		const suffix = Date.now().toString(36);
+		// Two integrations: one with enough actions to search, one with one.
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		expect((await signInApi(api, ownerEmail, ownerPassword)).ok()).toBe(true);
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as { id: string }[];
+		const many = Array.from(
+			{ length: 10 },
+			(_, n) => `  /things${n}:
+    get:
+      operationId: listThings${n}
+      summary: List things ${n}
+      responses: { "200": { description: ok } }
+`
+		).join('');
+		const specs = {
+			[`rmm-${suffix}`]: `openapi: 3.0.3
+info: { title: "RMM ${suffix}", version: "1.0" }
+servers: [{ url: "https://rmm.example.com/v1" }]
+paths:
+${many}  /devices/{id}/reboot:
+    post:
+      operationId: rebootDevice
+      summary: Reboot a device
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "202": { description: queued } }
+`,
+			[`psa-${suffix}`]: `openapi: 3.0.3
+info: { title: "PSA ${suffix}", version: "1.0" }
+servers: [{ url: "https://psa.example.com/v1" }]
+paths:
+  /tickets:
+    get:
+      operationId: listTickets
+      summary: List tickets
+      responses: { "200": { description: ok } }
+`
+		};
+		for (const [key, spec] of Object.entries(specs)) {
+			const imported = await api.post('/api/v1/integrations', {
+				data: { orgId: orgs[0].id, key, spec }
+			});
+			expect(imported.status(), await imported.text()).toBe(201);
+		}
+		await api.dispose();
+
+		const page = await signIn(browser);
+		const key = `pick-${suffix}`;
+		await page.goto('/workflows');
+		await openNewWorkflow(page);
+		await page.getByLabel('Name').fill(`Pick ${key}`);
+		await page.getByLabel('Key', { exact: true }).fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Pick ${key}`);
+		await page.getByRole('button', { name: 'Add a step after greet' }).click();
+		await page.getByRole('menuitem', { name: /^Integration action/ }).click();
+		const settings = page.getByLabel('Step settings');
+		await settings.getByLabel('Step id').fill('call');
+		await settings.getByLabel('Step id').blur();
+		const integration = settings.getByLabel('Integration', { exact: true });
+		const action = settings.getByLabel('Action', { exact: true });
+		// No integration yet: no action to pick.
+		await expect(action).toBeDisabled();
+
+		// The bigger integration's actions are searchable.
+		await integration.selectOption({ label: `RMM ${suffix}` });
+		await expect(action).toBeEnabled();
+		await expect(action.locator('option')).toHaveCount(12);
+		await settings.getByRole('searchbox', { name: 'Search actions' }).fill('reboot');
+		await expect(action.locator('option')).toHaveText(['Choose an action…', 'Reboot a device']);
+		await action.selectOption({ label: 'Reboot a device' });
+		await expect(settings).toContainText('POST /devices/{id}/reboot');
+
+		// Another integration clears the action that isn't its own; the
+		// small one has no search box.
+		await integration.selectOption({ label: `PSA ${suffix}` });
+		await expect(action).toHaveValue('');
+		await expect(settings.getByRole('searchbox', { name: 'Search actions' })).toHaveCount(0);
+		await expect(action.locator('option')).toHaveText(['Choose an action…', 'List tickets']);
+		await action.selectOption({ label: 'List tickets' });
+		await expect(settings).toContainText('GET /tickets');
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
+		await page.getByRole('radio', { name: 'Code' }).click();
+		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
+		await expect(yaml).toContainText(`action: psa-${suffix}/listTickets`);
+		// The reboot action's blank inputs went with it.
+		await expect(yaml).not.toContainText('id: ""');
+
+		// Opened again, the saved step shows its integration and action.
+		await page.reload();
+		await page.getByRole('radio', { name: 'Design' }).click();
+		await page.getByRole('button', { name: 'Step call, Integration action' }).click();
+		await expect(integration).toHaveValue(`psa-${suffix}`);
+		await expect(action).toHaveValue(`psa-${suffix}/listTickets`);
 	});
 
 	test('a GraphQL step is added in the visual editor', async ({ browser }) => {

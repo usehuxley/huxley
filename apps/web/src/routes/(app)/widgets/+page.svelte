@@ -62,7 +62,7 @@
 	}}
 	deleting={{ can: canManage }}
 	emptyDescription={canManage
-		? 'A question and how to show its answer, for dashboards, the home page, client pages and the portal.'
+		? 'A question and how to show its answer, for dashboards (and Home dashboards), client pages and the portal.'
 		: 'None have been added yet.'}
 >
 	{#snippet summary(scope: Item[])}
@@ -72,9 +72,7 @@
 
 	{#snippet actions()}
 		{#if canManage}
-			<Button href={resolve('/(app)/widget-layouts/[place]', { place: 'home' })}>
-				Home Page Widgets
-			</Button>
+			<Button href={resolve('/(app)/settings/home')}>Home Dashboards</Button>
 			{#if data.user.activeModules.includes('portal')}
 				<Button href={resolve('/(app)/widget-layouts/[place]', { place: 'portal' })}>
 					Portal Home Widgets

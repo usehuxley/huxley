@@ -1,7 +1,7 @@
 //! Rendering a report's template to markup with minijinja: values are
 //! escaped for markup, report blocks are included as `block:<key>`, and
 //! fuel and an output limit bound the work. Filters for documents:
-//! `money`, `number`, `percent` and `date`.
+//! `money`, `number`, `percent`, `date` and `lines`.
 
 use std::collections::BTreeMap;
 
@@ -91,6 +91,32 @@ fn percent(value: &Value, places: Option<usize>) -> String {
     }
 }
 
+/// `{{ org.address | lines }}`: a text's lines (or a list's items), each
+/// escaped, with a line break between them.
+fn lines(value: &Value) -> Value {
+    let escape = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let parts: Vec<String> = if value.is_none() || value.is_undefined() {
+        Vec::new()
+    } else if let Some(s) = value.as_str() {
+        s.lines().map(|l| escape(l.trim_end())).collect()
+    } else if value.kind() == minijinja::value::ValueKind::Seq
+        && let Ok(items) = value.try_iter()
+    {
+        items
+            .filter(|v| !v.is_none() && !v.is_undefined())
+            .map(|v| escape(&v.to_string()))
+            .collect()
+    } else {
+        vec![escape(&value.to_string())]
+    };
+    Value::from_safe_string(parts.join("<br/>"))
+}
+
 /// The environment templates render in, with the report blocks
 /// (`block:<key>` → template) they may include.
 ///
@@ -108,6 +134,7 @@ pub fn environment(blocks: &BTreeMap<String, String>) -> Result<Environment<'sta
     env.add_filter("number", number);
     env.add_filter("percent", percent);
     env.add_filter("date", minijinja_contrib::filters::dateformat);
+    env.add_filter("lines", lines);
     for (key, template) in blocks {
         env.add_template_owned(format!("block:{key}"), template.clone())
             .map_err(|e| error(&e))?;
@@ -247,6 +274,17 @@ mod tests {
         );
         assert_eq!(group(-1234.0, 0), "-1,234");
         assert_eq!(group(999.999, 2), "1,000.00");
+    }
+
+    #[test]
+    fn lines_break_and_escape() {
+        let out = render(
+            "<p>{{ a | lines }}|{{ b | lines }}|{{ c | lines }}</p>",
+            &BTreeMap::new(),
+            &json!({"a": "1 High St\nLeeds & <Co>", "b": ["x", null, "y"], "c": null}),
+        )
+        .unwrap();
+        assert_eq!(out, "<p>1 High St<br/>Leeds &amp; &lt;Co&gt;|x<br/>y|</p>");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 # ADR-031: AI providers are per organization, bring your own key
 
 - **Status:** Accepted (implementer's design, per the maintainer's "you choose")
+- **Superseded in part by:** [ADR-140](0140-ai-provider-integrations.md) (providers are integrations; models chosen per step, by variable, or in Settings)
 - **Date:** 2026-11-24
 
 ## Context

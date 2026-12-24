@@ -1,10 +1,20 @@
 import { createServer, type Server } from 'node:http';
-import { signInPage } from '@usehuxley/e2e';
+import { randomBytes } from 'node:crypto';
+import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import {
+	expect,
+	request,
+	test,
+	type APIRequestContext,
+	type Browser,
+	type Locator,
+	type Page
+} from '@playwright/test';
 
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
+const apiUrl = process.env.HUXLEY_API_URL;
 
 async function signIn(browser: Browser): Promise<Page> {
 	const page = await (await browser.newContext()).newPage();
@@ -15,55 +25,90 @@ async function signIn(browser: Browser): Promise<Page> {
 	return page;
 }
 
-// These share the organization's one AI provider, so they run in order.
+async function signedInApi(): Promise<APIRequestContext> {
+	const api = await request.newContext({
+		baseURL: apiUrl,
+		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+	});
+	await signInApi(api, ownerEmail, ownerPassword);
+	return api;
+}
+
+/** The top organization, where these settings are made. */
+async function rootOrg(api: APIRequestContext): Promise<string> {
+	const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+		id: string;
+		parentId: string | null;
+	}[];
+	return (orgs.find((o) => !o.parentId) ?? orgs[0]).id;
+}
+
+/** Removes the root's own choice for a use, if it has one. */
+async function unset(api: APIRequestContext, orgId: string, use: 'chat' | 'embeddings') {
+	await api.delete(`/api/v1/ai/settings?orgId=${orgId}&use=${use}`);
+}
+
+const unique = (name: string) => `${name} ${randomBytes(3).toString('hex')}`;
+
+/** A Settings → AI card. */
+const card = (page: Page, title: string) => page.getByRole('region', { name: title });
+
 /**
- * Chooses the OpenAI-compatible provider. Its Base URL field appears once
- * the page reacts to the choice, and a choice made before it's ready is
- * lost, so choose until the field shows.
+ * Picks a provider on a card. Its Model field appears once the page reacts
+ * to the choice, and a choice made before it's ready is lost, so choose
+ * until the field shows.
  */
-async function chooseCompatible(card: Locator) {
+async function choose(box: Locator, name: string) {
 	await expect(async () => {
-		await card.getByLabel('Provider', { exact: true }).selectOption('openai_compatible');
-		await expect(card.getByLabel('Base URL')).toBeVisible({ timeout: 1000 });
+		await box.getByLabel('AI Provider').selectOption({ label: name });
+		await expect(box.getByLabel('Model', { exact: true })).toBeVisible({ timeout: 1000 });
 	}).toPass({ timeout: 15_000 });
 }
 
-/** The AI settings page's card for one provider. */
-const aiCard = (page: Page) => page.getByRole('region', { name: 'AI Provider' });
-const embeddingsCard = (page: Page) => page.getByRole('region', { name: 'Embeddings Provider' });
-
+// These share the top organization's choices, so they run in order.
 test.describe('AI settings and the assistant', () => {
 	test.describe.configure({ mode: 'serial' });
-	test.skip(!ownerEmail || !ownerPassword, 'set E2E_EMAIL and E2E_PASSWORD');
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD and HUXLEY_API_URL'
+	);
 
-	test('without an AI provider, the assistant says how to set one up', async ({ browser }) => {
+	test('without an AI model, the assistant says how to set one up', async ({ browser }) => {
 		const page = await signIn(browser);
 		await page.getByRole('link', { name: 'Assistant' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Assistant');
-		await expect(page.getByText('The assistant needs an AI provider')).toBeVisible();
+		await expect(page.getByText('The Assistant Needs an AI Provider')).toBeVisible();
 		await expect(page.getByLabel('Message')).toHaveCount(0);
 		await page.getByRole('link', { name: 'Set Up an AI Provider' }).click();
 		await expect(page).toHaveURL(/\/settings\/ai$/);
 	});
 
-	test('a provider is set, tested, logged and removed', async ({ browser }) => {
+	test('an AI provider integration is chosen, tested, logged and removed', async ({ browser }) => {
+		const api = await signedInApi();
+		const orgId = await rootOrg(api);
+		const name = unique('Unreachable AI');
+		// Nothing answers at a .invalid host: the test fails without reaching any real service.
+		await useAi(api, {
+			orgId,
+			provider: 'openai_compatible',
+			name,
+			url: 'https://ai.example.invalid/v1',
+			apiKey: 'sk-e2e-not-real',
+			uses: []
+		});
 		const page = await signIn(browser);
 		await page.goto('/settings/ai');
-		const card = aiCard(page);
-		await chooseCompatible(card);
-		await card.getByLabel('Model').fill('local-model');
-		// Nothing answers at a .invalid host: the test fails without reaching any real service.
-		await card.getByLabel('Base URL').fill('https://ai.example.invalid/v1');
-		await card.getByLabel('API key').fill('sk-e2e-not-real');
-		await card.getByRole('button', { name: 'Save' }).click();
-		await expect(page.getByText('AI provider saved.')).toBeVisible();
-		await expect(page.getByTestId('chat-effective')).toContainText('OpenAI-compatible');
-		await expect(page.getByTestId('chat-effective')).toContainText('local-model');
-		// The key is never shown again.
-		await expect(card.getByLabel('API key')).toHaveValue('');
+		const chat = card(page, 'Chat');
+		await choose(chat, name);
+		await chat.getByLabel('Model', { exact: true }).fill('local-model');
+		await chat.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Chat model saved.')).toBeVisible();
+		await expect(page.getByTestId('chat-save-effective')).toContainText(name);
+		await expect(page.getByTestId('chat-save-effective')).toContainText('local-model');
+		// The key is never shown.
 		await expect(page.locator('body')).not.toContainText('sk-e2e-not-real');
 
-		await card.getByRole('button', { name: 'Test' }).click();
+		await card(page, 'Chat').getByRole('button', { name: 'Test' }).click();
 		await expect(page.getByTestId('chat-test')).toContainText("couldn't reach the provider");
 		await page.reload();
 		await expect(page.getByRole('list', { name: 'AI calls' })).toContainText('provider_test');
@@ -76,9 +121,10 @@ test.describe('AI settings and the assistant', () => {
 		await expect(page.getByRole('alert')).toContainText("couldn't reach the provider");
 
 		await page.goto('/settings/ai');
-		await aiCard(page).getByRole('button', { name: 'Remove' }).click();
-		await expect(page.getByText('AI provider removed.')).toBeVisible();
-		await expect(page.getByText('No AI provider')).toBeVisible();
+		await card(page, 'Chat').getByRole('button', { name: 'Remove' }).click();
+		await expect(page.getByText('Chat model removed')).toBeVisible();
+		await expect(page.getByTestId('chat-save-effective')).toHaveText('Nothing chosen yet.');
+		await api.dispose();
 	});
 
 	test('answers stream in as the model writes them', async ({ browser }) => {
@@ -118,16 +164,19 @@ test.describe('AI settings and the assistant', () => {
 		});
 		await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
 		const { port } = model.address() as AddressInfo;
+		const api = await signedInApi();
+		const orgId = await rootOrg(api);
 		try {
+			await useAi(api, {
+				orgId,
+				provider: 'openai_compatible',
+				name: unique('Streaming AI'),
+				model: 'mock',
+				url: `http://127.0.0.1:${port}/v1`,
+				apiKey: 'sk-e2e-mock',
+				uses: ['chat']
+			});
 			const page = await signIn(browser);
-			await page.goto('/settings/ai');
-			const card = aiCard(page);
-			await chooseCompatible(card);
-			await card.getByLabel('Model').fill('mock');
-			await card.getByLabel('Base URL').fill(`http://127.0.0.1:${port}/v1`);
-			await card.getByLabel('API key').fill('sk-e2e-mock');
-			await card.getByRole('button', { name: 'Save' }).click();
-			await expect(page.getByText('AI provider saved.')).toBeVisible();
 
 			await page.goto('/assistant');
 			await page.getByLabel('Message').fill('Show me streaming');
@@ -143,22 +192,26 @@ test.describe('AI settings and the assistant', () => {
 			await expect(messages).toContainText('Streaming answers arrive word by word.');
 			await expect(answering).toHaveCount(0);
 			await expect(page).toHaveURL(/\/assistant\?c=/);
-
-			await page.goto('/settings/ai');
-			await aiCard(page).getByRole('button', { name: 'Remove' }).click();
-			await expect(page.getByText('AI provider removed.')).toBeVisible();
 		} finally {
 			release();
 			model.close();
+			await unset(api, orgId, 'chat');
+			await api.dispose();
 		}
 	});
 
-	test('an embeddings provider is set apart from the AI provider', async ({ browser }) => {
+	test('embeddings are chosen apart from chat', async ({ browser }) => {
 		// An OpenAI-compatible embeddings API: three numbers per text.
 		const model = createServer((req, res) => {
 			let body = '';
 			req.on('data', (chunk) => (body += chunk));
 			req.on('end', () => {
+				// The picker asks for the models first.
+				if (req.method === 'GET') {
+					res.writeHead(200, { 'content-type': 'application/json' });
+					res.end(JSON.stringify({ data: [{ id: 'mock-embed', object: 'model' }] }));
+					return;
+				}
 				const { input } = JSON.parse(body) as { input: string[] };
 				res.writeHead(200, { 'content-type': 'application/json' });
 				res.end(
@@ -172,35 +225,111 @@ test.describe('AI settings and the assistant', () => {
 		});
 		await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
 		const { port } = model.address() as AddressInfo;
+		const api = await signedInApi();
+		const orgId = await rootOrg(api);
+		const embeddings = unique('Embedding AI');
+		const anthropic = unique('Chat-only AI');
 		try {
+			await useAi(api, {
+				orgId,
+				provider: 'openai_compatible',
+				name: embeddings,
+				url: `http://127.0.0.1:${port}/v1`,
+				apiKey: 'sk-e2e-embed',
+				uses: []
+			});
+			await useAi(api, {
+				orgId,
+				provider: 'anthropic',
+				name: anthropic,
+				url: 'https://ai.example.invalid',
+				apiKey: 'sk-ant-e2e',
+				uses: []
+			});
 			const page = await signIn(browser);
 			await page.goto('/settings/ai');
-			await expect(page.getByText('No embeddings provider')).toBeVisible();
-			const card = embeddingsCard(page);
-			// Anthropic makes no embeddings, so it isn't offered; Voyage is.
-			const kinds = card.getByLabel('Provider', { exact: true });
-			await expect(kinds.locator('option[value="anthropic"]')).toHaveCount(0);
-			await expect(kinds.locator('option[value="voyage"]')).toHaveCount(1);
-			await chooseCompatible(card);
-			await card.getByLabel('Model').fill('mock-embed');
-			await card.getByLabel('Base URL').fill(`http://127.0.0.1:${port}/v1`);
-			await card.getByLabel('API key').fill('sk-e2e-embed');
-			await card.getByRole('button', { name: 'Save' }).click();
-			await expect(page.getByText('Embeddings provider saved.')).toBeVisible();
-			await expect(page.getByTestId('embeddings-effective')).toContainText('mock-embed');
-			// The AI provider is untouched.
-			await expect(page.getByText('No AI provider')).toBeVisible();
+			const box = card(page, 'Embeddings');
+			await expect(page.getByTestId('embeddings-save-effective')).toHaveText('Nothing chosen yet.');
+			// Anthropic makes no embeddings, so it isn't offered for them; it is for chat.
+			const providers = box.getByLabel('AI Provider');
+			await expect(providers.locator('option', { hasText: anthropic })).toHaveCount(0);
+			await expect(
+				card(page, 'Chat').getByLabel('AI Provider').locator('option', { hasText: anthropic })
+			).toHaveCount(1);
+			await choose(box, embeddings);
+			await box.getByLabel('Model', { exact: true }).fill('mock-embed');
+			await box.getByRole('button', { name: 'Save' }).click();
+			await expect(page.getByText('Embeddings model saved.')).toBeVisible();
+			await expect(page.getByTestId('embeddings-save-effective')).toContainText('mock-embed');
+			// Chat is untouched.
+			await expect(page.getByTestId('chat-save-effective')).toHaveText('Nothing chosen yet.');
 
-			await card.getByRole('button', { name: 'Test' }).click();
+			await card(page, 'Embeddings').getByRole('button', { name: 'Test' }).click();
 			await expect(page.getByTestId('embeddings-test')).toContainText(
 				'Working: mock-embed gave 3 dimensions'
 			);
 
-			await embeddingsCard(page).getByRole('button', { name: 'Remove' }).click();
-			await expect(page.getByText('Embeddings provider removed.')).toBeVisible();
-			await expect(page.getByText('No embeddings provider')).toBeVisible();
+			await card(page, 'Embeddings').getByRole('button', { name: 'Remove' }).click();
+			await expect(page.getByText('Embeddings model removed')).toBeVisible();
+			await expect(page.getByTestId('embeddings-save-effective')).toHaveText('Nothing chosen yet.');
 		} finally {
 			model.close();
+			await unset(api, orgId, 'embeddings');
+			await api.dispose();
+		}
+	});
+
+	test('the workflow default and budgets are set here', async ({ browser }) => {
+		const api = await signedInApi();
+		const orgId = await rootOrg(api);
+		const name = unique('Default AI');
+		try {
+			await useAi(api, {
+				orgId,
+				provider: 'anthropic',
+				name,
+				url: 'https://ai.example.invalid',
+				apiKey: 'sk-ant-e2e',
+				uses: []
+			});
+			const page = await signIn(browser);
+			await page.goto('/settings/ai');
+			const box = card(page, 'Workflow Default');
+			await choose(box, name);
+			// The provider's default model shows until another is typed.
+			await expect(box.getByLabel('Model', { exact: true })).toHaveAttribute(
+				'placeholder',
+				'claude-opus-5-5'
+			);
+			await box.getByLabel('Model', { exact: true }).fill('claude-haiku-5-5');
+			await box.getByRole('button', { name: 'Save' }).click();
+			await expect(page.getByText('Workflow default saved.')).toBeVisible();
+			await expect(page.getByTestId('chat-workflowDefault-effective')).toContainText(
+				`${name} · claude-haiku-5-5`
+			);
+			// Chat without a choice of its own uses it.
+			await expect(page.getByTestId('chat-save-effective')).toContainText(
+				'from the workflow default'
+			);
+			// It's the ai_model variable.
+			await page.goto('/variables');
+			await expect(page.getByRole('main')).toContainText('ai_model');
+
+			await page.goto('/settings/ai');
+			const budgets = page.getByRole('list', { name: 'AI budgets' });
+			const row = budgets.getByRole('listitem').filter({ hasText: name });
+			await row.getByLabel('Monthly Tokens').fill('250000');
+			await row.getByRole('button', { name: 'Save' }).click();
+			await expect(page.getByText('Budget saved.')).toBeVisible();
+			await expect(
+				page
+					.getByRole('list', { name: 'AI budgets' })
+					.getByRole('listitem')
+					.filter({ hasText: name })
+			).toContainText('of 250,000');
+		} finally {
+			await api.delete(`/api/v1/orgs/${orgId}/variables/ai_model`);
+			await api.dispose();
 		}
 	});
 });

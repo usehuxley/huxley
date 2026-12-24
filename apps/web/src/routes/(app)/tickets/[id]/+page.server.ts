@@ -6,6 +6,7 @@ import { actionsFor } from '#lib/forms/actions.server.ts';
 import { parseDuration } from '#lib/tickets/duration.ts';
 import { assignees, fieldErrors } from '#lib/tickets/server.ts';
 import { LAYOUT_KEY } from '#lib/tickets/layout.ts';
+import { CONVERSATION_KEY } from '#lib/tickets/conversation.ts';
 import {
 	applyReading,
 	deleteExpense,
@@ -100,11 +101,15 @@ export const load: PageServerLoad = async (event) => {
 		user.activeModules.includes('workforce') &&
 		user.grantedPermissions.includes('workforce:read') &&
 		user.grantedPermissions.includes('ticket:write');
-	const [parts, expenses, layout, requirements] = await Promise.all([
+	const [parts, expenses, layout, conversation, requirements] = await Promise.all([
 		partsFor(event, 'ticket', event.params.id, user),
 		expensesFor(event, 'ticket', event.params.id, user),
 		// How you lay out ticket pages (sc-184).
 		client.GET('/api/v1/me/ui-preferences/{key}', { params: { path: { key: LAYOUT_KEY } } }),
+		// The conversation's order (sc-265).
+		client.GET('/api/v1/me/ui-preferences/{key}', {
+			params: { path: { key: CONVERSATION_KEY } }
+		}),
 		requiring
 			? Promise.all([
 					requirementOptions(event),
@@ -112,6 +117,17 @@ export const load: PageServerLoad = async (event) => {
 				]).then(([options, of]) => ({ ...options, current: of[event.params.id] ?? [] }))
 			: null
 	]);
+	// The project it's about (sc-245): shown to those who read projects.
+	const projects =
+		user.activeModules.includes('projects') &&
+		user.grantedPermissions.includes('project:read') &&
+		ticket.data.typeKey !== 'project_task';
+	const project =
+		projects && ticket.data.projectId
+			? await client.GET('/api/v1/projects/{id}', {
+					params: { path: { id: ticket.data.projectId } }
+				})
+			: null;
 	// A change ticket: its change details, the risk questions, its impact
 	// and the client's assets to pick from.
 	const isChange = ticket.data.typeKey === 'change' && user.activeModules.includes('change');
@@ -162,8 +178,16 @@ export const load: PageServerLoad = async (event) => {
 		similar: similar.data ?? null,
 		parts,
 		expenses,
+		project: projects
+			? {
+					current: project?.data
+						? { id: project.data.id, name: project.data.name, status: project.data.status }
+						: null
+				}
+			: null,
 		escalation: await escalationFor(event, event.params.id),
-		layout: layout.data?.value ?? null
+		layout: layout.data?.value ?? null,
+		conversation: conversation.data?.value ?? null
 	};
 };
 
@@ -199,6 +223,11 @@ export const actions: Actions = {
 	applyReading: (event) => applyReading(event),
 	deleteExpense: (event) => deleteExpense(event),
 	closePart: (event) => closePart(event),
+	setProject: async (event) => {
+		const form = await event.request.formData();
+		const projectId = formString(form, 'projectId') || null;
+		return patch(event, form, { projectId }, 'project');
+	},
 	linkAsset: async (event) => {
 		const assetId = formString(await event.request.formData(), 'assetId');
 		const { error: problem, response } = await api(event).POST(

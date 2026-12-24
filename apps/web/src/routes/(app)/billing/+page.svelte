@@ -60,6 +60,9 @@
 			<Button href={resolve('/(app)/billing/accounting')}>
 				Accounting{#if data.syncErrors}<Badge tone="danger">{data.syncErrors}</Badge>{/if}
 			</Button>
+			{#if data.payroll}
+				<Button href={resolve('/(app)/billing/payroll')}>Payroll Export</Button>
+			{/if}
 			<Button href={resolve('/(app)/billing/invoices')}><Receipt size={16} /> Invoices</Button>
 		</div>
 	</div>

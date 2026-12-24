@@ -224,7 +224,7 @@ Each run has its own page. It draws the run on its workflow: the path it took is
 - **Cancel** stops a running run: nothing new starts, and workflows it started stop too.
 - **Resume** restarts a failed run after you've fixed the cause (for example a missing permission in another system). Steps that succeeded aren't run again.
 - **Run Again From Here** starts a test run of the draft from that step (see [Test a draft](#test-a-draft)).
-- **Explain with AI**, on a failed run, asks your organization's [AI provider](ai.md) what went wrong, the likely cause and what to do. It sends the failed step's definition, input (with secrets already hidden) and error. Nothing is saved.
+- **Explain with AI**, on a failed run, asks the AI model chosen for chat in [Settings → AI](ai.md#choose-the-models) what went wrong, the likely cause and what to do. It sends the failed step's definition, input (with secrets already hidden) and error. Nothing is saved.
 
 Very large inputs and outputs (over 256 KB by default) show their size and a download link instead.
 
@@ -259,6 +259,8 @@ Variables are inherited down the organization tree: set one at your MSP and ever
 The page shows each variable's value at each organization: **Set here**, **Override**, **Inherited**, or **Not set, but used** when a workflow reads one that has no value. Click a variable to change its value, override it for an organization, or see which workflows use it under **Used by**. **Copy** copies the expression to paste into a step.
 
 <Screenshot alt="Engine → Variables: the Organization picker, a list of variables with Set here, Override and Inherited badges, a secret shown as hidden, and the Add Variable button" />
+
+An **AI Model** variable holds an AI provider, optionally a connection, and a model, picked from those you've added. The `ai_model` variable is the one AI steps use when they don't choose their own (set it in **Settings → AI → Workflow Default**); add others, such as `ai_fast`, and choose them on a step with **From a Variable**. See [Choose the AI model for a step](ai.md#choose-the-ai-model-for-a-step).
 
 In steps, read variables as `{{ vars.<name> }}` and secrets as `{{ secrets.<name> }}`. You need Manage variables (`variable:manage`) to change them. Variables can also be set on an organization's page under **Settings**.
 
@@ -362,6 +364,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 |---|---|---|---|
 | **HTTP request** | `http.request` | Call an API. |  |
 | **GraphQL request** | `graphql.request` | Query or change data through a GraphQL API. |  |
+| **Call an MCP tool** | `mcp.call` | Call a tool on an MCP server added under Integrations. |  |
 | **Run script** | `script` | Run a library script in a sandboxed runner. |  |
 | **Send email** | `core.email` | Email any address through the instance’s mail server. |  |
 | **Run a script on devices** | `core.agent.run_script` | Run an approved library script on Huxley Agent devices (up to 25, of one client) and wait for each to finish. Each device checks the approvals and the policy itself. |  |
@@ -393,7 +396,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Read a scope to estimate** | `core.scope.estimate_context` | Gather a scope's Scope of Work, the client's environment, project templates, past hours, and numbered roles and products, as text for AI. | Sales |
 | **Keep a drafted estimate** | `core.scope.write_estimate` | Store the tasks (WBS), products (BOM) and risk AI drafted (rows people edited are kept). | Sales |
 | **Sync calendars** | `core.calendar.sync` | Read people's busy time from Microsoft 365 or their calendar feeds. | Workforce |
-| **Put an appointment in a calendar** | `core.calendar.write` | Write an appointment to its person's calendar, or update or remove it. | Workforce |
+| **Put an appointment in a calendar** | `core.calendar.write` | Write a ticket's appointment or a sales meeting to its person's calendar, or update or remove it. | Workforce |
 | **Gather project status** | `core.project.status` | What happened on a project (or every active one) lately, for a status report. | Projects |
 | **Save a status report** | `core.project.report` | Save a status report on a project, optionally shared with the client. | Projects |
 | **Email a report** | `core.report.send` | Email a report as a PDF (or a record’s PDF, such as an invoice), or a dashboard as a PDF, Excel or CSV attachment, with this organization’s numbers. |  |
@@ -402,7 +405,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Record ticket insight** | `core.ticket.insight` | Show a summary, the people, devices, applications and errors a ticket mentions, and a next step on the ticket. | Service desk |
 | **Apply triage** | `core.triage.apply` | Record an AI triage answer and apply it while no one has worked the ticket (or record it in an accuracy evaluation). | Service desk |
 | **Score client health** | `core.health.compute` | Score each client here and below for today, from satisfaction, NPS, SLA misses, reopened tickets, ticket volume and renewals; declining clients raise an event. | Client experience |
-| **Ask AI** | `ai.prompt` | Send a prompt to your AI provider; the answer is text. |  |
+| **Ask AI** | `ai.prompt` | Send a prompt to an AI provider; the answer is text. |  |
 | **Classify with AI** | `ai.classify` | Have AI pick one of your labels for some text. |  |
 | **Extract with AI** | `ai.extract` | Have AI pull structured data out of some text. |  |
 | **Notify** | `core.notify` | Tell people in the app and by email. |  |
@@ -478,6 +481,7 @@ What each step takes (under `with`, unless noted) and what it returns as `steps.
 | `http.request` | Calls an API: `method`, `url`, `headers`, `query`, `body`, `body_type` (`json`, `form` or `text`). Output: `{status, headers, body}`. 4xx/5xx fail the step (with `status`, so retries can match) unless `allow_error_status`. Only public addresses are reachable unless the operator allows private ones; cloud metadata addresses never are. With `paginate` it follows the pages (see [Paging](#paging)). |
 | `graphql.request` | Sends a GraphQL query or mutation: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). Same address rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`) unless `allow_errors`. With `paginate` it follows the pages, such as relay `pageInfo`. |
 | `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>` (on the step), inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. `all_pages: true` or `each_page` follows its pages (see [Paging](#paging)). See [Integrations](integrations.md). |
+| `mcp.call` | Calls a tool on an [MCP server](integrations.md#add-an-mcp-server): `server: <key>` and `tool: <name>` (on the step, not expressions), the tool's arguments under `with`, and optionally `connection: <key>`. Output: `{content, structured, text}`: the result's content blocks, its structured content (or `null`), and its text blocks joined with newlines. A result marked as an error fails the step with `kind: tool` (its `content` and `text` kept); the server refusing the call (an unknown tool, bad arguments) fails with `kind: mcp` and the JSON-RPC `code`. Same address rules and size limit as `http.request`. In a test run, mock it like any step. |
 | `subworkflow` | Runs another published workflow (`workflow`: its key, found here or in an organization above) with inputs in `with`, and by default (`wait`) waits for its outputs. |
 | `script` | Runs the published version of the library script `script` (this organization's, or the nearest above with that key) with the parameters in `with`, checked against the script's parameter schema. A runner runs it in a sandbox. Output: what the script returns (PowerShell's pipeline output, Python's `result`, JavaScript's default export). `timeout` (default `15m`) includes waiting for a runner. A failed script fails the step with `kind: script`, its `exit_code` and the end of its `logs`. `env` sets environment variables, which can come from variables or secrets. `connections` (`NAME: <integration>` or `<integration>/<connection>`) gives the script a connection's credentials: `NAME_URL`, and `NAME_TOKEN` (OAuth 2.0 or bearer), `NAME_KEY` (API key), or `NAME_USERNAME` and `NAME_PASSWORD` (basic), plus `NAME_HEADER_<HEADER>` for each header the connection sends with every call (such as `NAME_HEADER_CLIENTID` for ConnectWise Manage). Secrets are scrubbed from the output and logs. See [Scripts and runners](runners.md). |
 | `core.email` | Emails any address through the instance's own email (**Settings → Email**): `to` (an address or a list, at most 20; each gets their own copy), `subject`, `text`, and optionally `html`. Output: `{sent, to}`. Fails with `kind: email` if mail isn't set up. For Microsoft Teams, post to a channel's **Workflows** webhook address with `http.request`; for Slack, use the built-in Slack integration. |
@@ -510,10 +514,10 @@ These need the [Service desk](servicedesk.md) module.
 
 | Type | Settings and output |
 |---|---|
-| `core.ticket.create` | Opens a ticket at `org_id` (default the run's organization) with `title` and optionally `description`, `type`, `impact`, `urgency`, `priority`, `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id` and `source` (default `workflow`). The SLA applies as usual. Output: `{ ticket }`. |
+| `core.ticket.create` | Opens a ticket at `org_id` (default the run's organization) with `title` and optionally `description`, `type`, `impact`, `urgency`, `priority`, `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`, `project_id` (a project of the same organization the ticket is about) and `source` (default `workflow`). The SLA applies as usual. Output: `{ ticket }`. |
 | `core.ticket.get` | Reads a ticket (`ticket_id`), with its notes if `notes` is true. Output: `{ ticket, notes }`. |
-| `core.ticket.find` | Finds tickets at the run's organization and below (or `org_id`'s) by `queue_id`, `assignee` (an id, or `none`), `state` (`open`, the default, `resolved`, `closed` or `all`), `search` and `priority` (e.g. `p1,p2`), most urgent first, at most `limit` (default 50). Output: `{ tickets, total }`. |
-| `core.ticket.update` | Changes `title`, `description`, `impact`, `urgency`, `priority` (or `auto`), `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id` (`null` clears), then `status`, with `resolution` where the status needs one. What's left out stays. Output: `{ ticket }`. |
+| `core.ticket.find` | Finds tickets at the run's organization and below (or `org_id`'s) by `queue_id`, `assignee` (an id, or `none`), `state` (`open`, the default, `resolved`, `closed` or `all`), `search`, `priority` (e.g. `p1,p2`) and `project_id` (tickets related to that project), most urgent first, at most `limit` (default 50). Output: `{ tickets, total }`. |
+| `core.ticket.update` | Changes `title`, `description`, `impact`, `urgency`, `priority` (or `auto`), `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`, `project_id` (`null` clears), then `status`, with `resolution` where the status needs one. What's left out stays. Output: `{ ticket }`. |
 | `core.ticket.note` | Adds a note (`body`) of `kind` `internal` (default), `public` or `resolution`. Notes from workflows aren't emailed to the requester. Output: `{ note }`. |
 | `core.ticket.dispatch` | Assigns a ticket (`ticket_id`) by its queue's dispatch setting, or by `strategy` (`round_robin`, `load` or `skills`). An assigned ticket is left alone unless `reassign` is true. Output: `{ assigned, assignee, strategy, reason, considered }`; `reason` is `dispatched`, or why nobody was chosen: `assigned`, `no_queue`, `manual` or `nobody_available`. |
 | `core.ticket.escalate` | Escalates a ticket (`ticket_id`) to the next support tier: it takes that tier's queue and team and loses its assignee, with `reason` on its activity. An escalation request waiting on it is approved. At the top tier, without tiers or once it's closed, the step fails, unless `if_possible` is true: then the ticket is left alone. Output: `{ escalated, ticket, reason }`; `reason` says why when it wasn't escalated. A step that runs again in the same run (after a restart or a retry) doesn't escalate a second time: it returns its first result. |
@@ -566,7 +570,7 @@ These need the [Service desk](servicedesk.md) module.
 | `core.invoice.sync_result` | Records how syncing an invoice (`invoice_id`) to the accounting system went: `ok`, and its `remote_id`, `remote_number` and `remote_url` there (the invoice is then sent), or `error` (it joins the sync error queue). |
 | `core.invoice.unpaid` | The invoices synced to an accounting system (`target`, such as `quickbooks` or `xero`) not known to be paid, least recently checked first, at most `limit`. |
 | `core.invoice.status` | Records what the accounting system (`target`) says about invoices: `statuses`, a list of `{ remote_id, amount_due, amount_paid, status, pay_url }`. Paid invoices raise `invoice.paid`, and clients' balances and credit holds are worked out again. |
-| `core.expense.read_receipt` | Has AI read the receipt on an expense (`expense_id`; optional `model`): amount, tax, date and vendor, for the person to confirm. It never changes the expense by itself (see [Expenses](expenses.md)). |
+| `core.expense.read_receipt` | Has AI read the receipt on an expense (`expense_id`; optional `integration`, `connection` and `model`, as for AI steps): amount, tax, date and vendor, for the person to confirm. It never changes the expense by itself (see [Expenses](expenses.md)). |
 | `core.expense.report_decide` | Records an expense report's decision (`report_id`, `decision`: approved, changes_requested or rejected, `by`, `comment`). Approved reports' expenses are locked. |
 | `core.expense.sync_result` | Records how sending an expense report (`report_id`) to accounting went: `ok`, and the bill's `remote_id`, `remote_number` and `remote_url`, or `error`. |
 
@@ -600,7 +604,7 @@ These need the [Service desk](servicedesk.md) module.
 |---|---|
 | `core.timesheet.check` | Finds whom to remind about timesheets. `check` is `unsubmitted` (the last period that ended at least `days_late` days ago, default 1, still open or rejected), `under_logged` (a `date`, default yesterday, logged under the schedule) or `missing_notes`. Output: `{ check, people: [...] }`, each with `recipient` and `lead_recipients` to pass to `core.notify`. Needs [Workforce](workforce.md). |
 | `core.calendar.sync` | Reads people's busy time from Microsoft 365 and iCalendar feeds, a day back to 60 days ahead (`user_id` for one person). Raises `calendar.conflict` for each new clash with an upcoming appointment. Output: `{ people, blocks, failed, conflicts }`. |
-| `core.calendar.write` | Puts an appointment (`appointment_id`) in its person's Microsoft 365 calendar when writing back is on: created, moved, or removed with it. Output: `{ written, action, event_id }` or `{ written: false, reason }`. |
+| `core.calendar.write` | Puts an appointment (`appointment_id`) or a sales meeting (`activity_id`; give one of them) in its person's Microsoft 365 calendar when writing back is on: created, moved, or removed with it. Output: `{ written, action, event_id }` or `{ written: false, reason }`. |
 | `core.workforce.insights` | Skill gaps: coverage of each queue's and ticket type's requirements, recent work done without them, and certifications expiring within `days` (default 60). Output: `{coverage, unqualified, expiring, summary}`. |
 | `core.kb.draft` | Drafts a knowledge article (`title`, Markdown `body`) tagged `ai-draft`, submits it for review unless `submit` is false, and links it to `ticket_id`. With `template` (a knowledge template's key), it takes the template's category, visibility and tags. Output: `{article_id, status}`. Needs [Knowledge base](knowledge.md). |
 | `core.kb.template` | Reads the knowledge template with key `template`, at the run's organization (or `org_id`) or the nearest above. Output: `{found, key, name, description, title, body, visibility, tags}`; `found` is false when there's none. |
@@ -610,11 +614,11 @@ These need the [Service desk](servicedesk.md) module.
 
 | Type | Settings and output |
 |---|---|
-| `ai.prompt` | Asks the organization's [AI provider](ai.md): `prompt`, optional `system` (instructions) and `model`. Output: `{text, model}`. |
-| `ai.classify` | Has AI pick one of `labels` for some `text`. Output: `{label, model}`. |
+| `ai.prompt` | Asks an [AI provider](ai.md): `prompt`, optional `system` (instructions). Output: `{text, model, integration}`. |
+| `ai.classify` | Has AI pick one of `labels` for some `text`. Output: `{label, model, integration}`. |
 | `ai.extract` | Has AI pull data out of `text`, shaped as a JSON `schema` describes. |
 
-AI steps refuse input carrying secrets, and their failures have `kind: ai`. See [AI providers and steps](ai.md) for every setting and for acting on AI output safely.
+Every AI step takes optional `integration` (an AI provider's key), `connection` and `model`; without them it uses the `ai_model` variable. AI steps refuse input carrying secrets, and their failures have `kind: ai`. See [AI providers and steps](ai.md) for every setting and for acting on AI output safely.
 
 ### Settings every step has
 

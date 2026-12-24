@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -8,16 +8,19 @@
 		CalendarClock,
 		Copy,
 		Download,
+		House,
 		Pencil,
 		RefreshCw,
 		Send,
 		SlidersHorizontal
 	} from '@lucide/svelte';
-	import { Badge, Button, Dialog, Field, Select } from '@usehuxley/ui';
-	import { WidgetGrid } from '@usehuxley/widgets';
+	import { Badge, Button, Dialog, Field, Select, toast } from '@usehuxley/ui';
+	import { WidgetGrid, type GridCell } from '@usehuxley/widgets';
 	import { RANGES } from '#lib/dashboards/spec.ts';
 	import PublishDialog from '#lib/dashboards/PublishDialog.svelte';
 	import ScheduleDialog from '#lib/dashboards/ScheduleDialog.svelte';
+	import AssignForm from '#lib/home/AssignForm.svelte';
+	import Panel from '#lib/home/Panel.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -30,6 +33,21 @@
 	// Other organizations' own versions of this built-in dashboard.
 	let others = $derived(data.dashboard.overrides.filter((o) => o.id !== data.dashboard.id));
 	let scheduling = $state(false);
+	let homing = $state(false);
+	const HOME_FOR: Record<string, string> = {
+		user: 'Person',
+		team: 'Team',
+		role: 'Role',
+		org: 'Everyone'
+	};
+	const homeDone: SubmitFunction = () => {
+		return async ({ result, update }) => {
+			await update({ reset: false });
+			if (result.type === 'success') {
+				toast.push({ title: String(result.data?.message ?? 'Done'), tone: 'success' });
+			}
+		};
+	};
 	let exportQuery = $derived(
 		`range=${encodeURIComponent(data.range)}${data.orgId ? `&org=${encodeURIComponent(data.orgId)}` : ''}`
 	);
@@ -145,6 +163,9 @@
 			{#if data.canSubmit && !pending}
 				<Button onclick={() => (publishing = true)}><Send size={16} /> Submit for Sharing</Button>
 			{/if}
+			{#if data.home}
+				<Button onclick={() => (homing = true)}><House size={16} /> Set as Home for…</Button>
+			{/if}
 			{#if data.canCustomize && data.customizeOrgs.length > 0}
 				<Button
 					onclick={() => {
@@ -222,6 +243,9 @@
 		</div>
 	{/if}
 	<WidgetGrid cells={data.cells} label="Widgets">
+		{#snippet panel(c: GridCell)}
+			<Panel panel={c.panel ?? ''} title={c.title} data={data.panels} />
+		{/snippet}
 		{#snippet empty()}
 			<p class="text-fg-muted">No widgets yet.</p>
 		{/snippet}
@@ -259,6 +283,44 @@
 		</div>
 	</form>
 </Dialog>
+
+{#if data.home}
+	<Dialog bind:open={homing} title="Set as Home for…">
+		<div class="flex flex-col gap-4">
+			<p class="text-sm text-fg-muted">
+				Show {data.dashboard.name} under the greeting on the home page of everyone at an organization,
+				or of a role, a team or a person there. A person’s own Home dashboard comes first, then their
+				team’s, their role’s, and their organization’s.
+			</p>
+			{#if data.home.assigned.length > 0}
+				<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Home for">
+					{#each data.home.assigned as a (a.id)}
+						<li class="flex items-center justify-between gap-3 py-2">
+							<span>
+								<Badge tone="neutral">{HOME_FOR[a.target] ?? a.target}</Badge>
+								{a.target === 'org' ? 'Everyone' : a.targetName} at {a.orgName}
+							</span>
+							<form method="POST" action="?/removeHome" use:enhance={homeDone}>
+								<input type="hidden" name="id" value={a.id} />
+								<Button type="submit" size="sm" variant="ghost">Remove</Button>
+							</form>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<AssignForm
+				dashboardId={data.dashboard.id}
+				orgs={data.home.orgs}
+				teams={data.home.teams}
+				roles={data.home.roles}
+				people={data.home.people}
+				problem={form && 'home' in form ? (form.home as string) : null}
+				onsubmit={homeDone}
+				oncancel={() => (homing = false)}
+			/>
+		</div>
+	</Dialog>
+{/if}
 
 <ScheduleDialog
 	bind:open={scheduling}

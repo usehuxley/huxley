@@ -1,17 +1,22 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Card, Field } from '@usehuxley/ui';
-	import ProviderCard from '#lib/ai/ProviderCard.svelte';
+	import { Badge, Button, Card, EmptyState, Field, Input } from '@usehuxley/ui';
+	import { Sparkles } from '@lucide/svelte';
+	import ChoiceCard from '#lib/ai/ChoiceCard.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	let orgName = $derived(new Map(data.orgs.map((o) => [o.id, o.name])));
 	const testFor = (use: 'chat' | 'embeddings') =>
 		form && 'test' in form && form.test && form.use === use ? form.test : null;
 	const when = (v: string) => new Date(v).toLocaleString();
 	const tone = (outcome: string) =>
 		outcome === 'ok' ? 'success' : outcome === 'refused' ? 'warning' : 'danger';
+	let defaultHere = $derived(data.settings.workflowDefault);
+	let noProviders = $derived(
+		data.providers.chat.length === 0 && data.providers.embeddings.length === 0
+	);
 </script>
 
 <PageTitle title="AI · Settings" />
@@ -21,8 +26,8 @@
 		<div>
 			<h2 class="text-xl font-semibold text-fg">AI</h2>
 			<p class="mt-1 text-sm text-fg-muted">
-				Your own AI provider and key, for AI workflow steps, and an embeddings provider for
-				searching by meaning. Organizations below use them unless they set their own.
+				Which AI provider and model to use. Providers and their keys are integrations; choose them
+				here. Organizations below use these unless they choose their own.
 			</p>
 		</div>
 		{#if data.orgs.length > 1}
@@ -46,25 +51,94 @@
 		<p class="text-sm text-fg" role="status">{form.message}</p>
 	{/if}
 
-	<ProviderCard
+	{#if noProviders}
+		<Card title="AI Providers">
+			<EmptyState
+				title="No AI Providers Yet"
+				description="Add one in Integrations (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI or an OpenAI-compatible server) with your key, then choose it here."
+			>
+				{#snippet icon()}<Sparkles size={20} />{/snippet}
+				{#snippet actions()}
+					<Button href={resolve('/(app)/integrations')}>Go to Integrations</Button>
+				{/snippet}
+			</EmptyState>
+		</Card>
+	{/if}
+
+	<ChoiceCard
 		use="chat"
-		title="AI Provider"
-		empty="Set one below to use AI steps in workflows."
-		provider={data.provider}
+		title="Workflow Default"
+		description="What AI steps in workflows use when they don't choose a model: the ai_model variable. Change it here to move every such workflow to a new model at once."
+		own={defaultHere && defaultHere.orgId === data.orgId ? defaultHere : null}
+		effective={defaultHere}
+		providers={data.providers.chat}
 		orgId={data.orgId}
-		{orgName}
+		action="workflowDefault"
+		removable={false}
+		testable={false}
+	/>
+
+	<ChoiceCard
+		use="chat"
+		title="Chat"
+		description="What the assistant, Explain with AI, ticket insights and other features without a workflow use. None chosen: the workflow default."
+		own={data.settings.chat.own}
+		effective={data.settings.chat.effective}
+		providers={data.providers.chat}
+		orgId={data.orgId}
 		test={testFor('chat')}
 	/>
 
-	<ProviderCard
+	<ChoiceCard
 		use="embeddings"
-		title="Embeddings Provider"
-		empty="Set one below to search tickets by meaning. Anthropic has no embeddings, so this is often another vendor."
-		provider={data.embeddings}
+		title="Embeddings"
+		description="What searching tickets and articles by meaning uses. Anthropic has no embeddings, so this is often another provider. Changing the model embeds everything again."
+		own={data.settings.embeddings.own}
+		effective={data.settings.embeddings.effective}
+		providers={data.providers.embeddings}
 		orgId={data.orgId}
-		{orgName}
 		test={testFor('embeddings')}
 	/>
+
+	<Card title="Budgets">
+		<p class="mb-3 text-sm text-fg-muted">
+			Tokens a connection may use each calendar month, counting every organization that calls
+			through it.
+		</p>
+		{#if data.budgets.length === 0}
+			<p class="text-sm text-fg-muted">No AI provider connections here.</p>
+		{:else}
+			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="AI budgets">
+				{#each data.budgets as b (b.connectionId)}
+					<li class="flex flex-wrap items-end justify-between gap-3 py-2">
+						<span>
+							<span class="font-medium">{b.integrationName}</span>
+							<span class="text-fg-muted">· {b.connectionName}</span>
+							{#if b.shared}<Badge tone="neutral">Shared</Badge>{/if}
+							<span class="block text-xs text-fg-muted">
+								{b.usedThisMonth.toLocaleString()} tokens this month{b.monthlyTokenBudget
+									? ` of ${b.monthlyTokenBudget.toLocaleString()}`
+									: ''}
+							</span>
+						</span>
+						<form method="POST" action="?/budget" use:enhance class="flex items-end gap-2">
+							<input type="hidden" name="connectionId" value={b.connectionId} />
+							<Field label="Monthly Tokens" for="budget-{b.connectionId}" hint="Empty: no limit">
+								<Input
+									id="budget-{b.connectionId}"
+									name="budget"
+									type="number"
+									min="1"
+									value={b.monthlyTokenBudget ?? ''}
+								/>
+							</Field>
+							<Button type="submit" variant="secondary">Save</Button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</Card>
 
 	<Card title="Recent AI Calls">
 		{#if data.calls.length === 0}
@@ -76,6 +150,9 @@
 						<span>
 							<Badge tone={tone(call.outcome)}>{call.outcome}</Badge>
 							<span class="ml-1">{call.feature}</span>
+							{#if call.integration}
+								<span class="text-xs text-fg-muted">{call.integration}</span>
+							{/if}
 							<span class="font-mono text-xs text-fg-muted">{call.model}</span>
 							{#if call.runId}
 								<a

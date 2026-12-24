@@ -24,7 +24,7 @@ serde.workspace = true
 serde_json.workspace = true
 rustls.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
 tokio-rustls.workspace = true
 tonic = { workspace = true, features = ["tls-connect-info"] }
 tonic-prost.workspace = true

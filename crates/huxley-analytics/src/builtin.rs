@@ -283,6 +283,9 @@ mod tests {
         for d in &boards {
             dashboards::check(&d.spec).unwrap();
             for c in &d.spec.cells {
+                if c.panel.is_some() {
+                    continue;
+                }
                 let key = c.widget.as_deref().expect("a library widget");
                 let w = widgets.iter().find(|w| w.key == key).expect("shipped");
                 assert_eq!(w.spec.size, Some(Size { w: c.w, h: c.h }));

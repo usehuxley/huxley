@@ -55,7 +55,8 @@ test.describe('service desk', () => {
 
 		// A queue to put it in.
 		await page.goto('/settings/queues');
-		await page.getByLabel('Name', { exact: true }).fill(queue);
+		await page.getByRole('button', { name: 'New Queue' }).click();
+		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(queue);
 		await page.getByRole('button', { name: 'Create Queue' }).click();
 		await expect(page.getByRole('link', { name: queue })).toBeVisible();
 
@@ -94,7 +95,20 @@ test.describe('service desk', () => {
 		await page.getByRole('textbox', { name: 'Internal note' }).fill('Check the basement.');
 		await page.getByRole('button', { name: 'Add Note' }).click();
 		await expect(page.getByText('Check the basement.')).toBeVisible();
-		await expect(page.getByText('Internal', { exact: true })).toBeVisible();
+		await expect(page.getByText('Internal Note', { exact: true })).toBeVisible();
+
+		// PDF, Escalate and Merge are in the Actions menu (sc-264), which
+		// the keyboard opens and closes too.
+		const actions = page.getByRole('button', { name: 'Actions', exact: true });
+		await actions.focus();
+		await page.keyboard.press('Enter');
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('menuitem', { name: 'Merge' })).toBeVisible();
+		const pdf = menu.getByRole('menuitem', { name: 'Download PDF' });
+		await expect(pdf).toHaveAttribute('href', /\/tickets\/[^/]+\/pdf$/);
+		await page.keyboard.press('Escape');
+		await expect(menu).toBeHidden();
+		await expect(actions).toBeFocused();
 
 		// Resolving needs a resolution.
 		await page.getByLabel('Status').selectOption({ label: 'Resolved' });

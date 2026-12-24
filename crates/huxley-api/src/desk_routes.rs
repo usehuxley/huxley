@@ -160,6 +160,15 @@ pub(crate) async fn allow(
     authed.require_at(state, permission, org_id).await
 }
 
+/// Relating a ticket to a project, or unrelating it (sc-245), also takes
+/// reading projects where the ticket is, with the projects module on there.
+async fn allow_project(state: &AppState, authed: &Authed, org_id: Uuid) -> ApiResult<()> {
+    require_module_at(state, crate::project_routes::MODULE, org_id).await?;
+    authed
+        .require_at(state, permissions::PROJECT_READ, org_id)
+        .await
+}
+
 /// The organization a record belongs to (404 if there's none).
 pub(crate) async fn owner(state: &AppState, table: &str, id: Uuid) -> ApiResult<Uuid> {
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
@@ -384,6 +393,9 @@ pub async fn create_ticket(
     Json(body): Json<NewTicket>,
 ) -> ApiResult<(StatusCode, Json<Ticket>)> {
     allow(&state, &authed, permissions::TICKET_WRITE, body.org_id).await?;
+    if body.project_id.is_some() {
+        allow_project(&state, &authed, body.org_id).await?;
+    }
     let prefix = scoped(&state, &OrgScope::System, async |tx| {
         tickets::prefix_for(tx, body.org_id).await
     })
@@ -475,7 +487,9 @@ pub(crate) async fn report_record(
 }
 
 /// Changes a ticket's fields; send back the `version` you read. `null`
-/// clears queue, requester or assignee; leaving a field out keeps it.
+/// clears queue, requester, assignee or project; leaving a field out keeps
+/// it. Relating it to a project (one of its organization's), or
+/// unrelating it, also takes `project:read` there.
 #[utoipa::path(patch, path = "/api/v1/tickets/{id}", tag = "servicedesk", params(("id" = Uuid, Path)),
     request_body = TicketChanges,
     responses((status = 200, body = Ticket), (status = 409, body = ApiError, content_type = "application/problem+json"),
@@ -487,6 +501,10 @@ pub async fn update_ticket(
     Json(body): Json<TicketChanges>,
 ) -> ApiResult<Json<Ticket>> {
     let scope = ticket_access(&state, &authed, id, permissions::TICKET_WRITE).await?;
+    if body.project_id.is_some() {
+        let org = owner(&state, "sd_tickets", id).await?;
+        allow_project(&state, &authed, org).await?;
+    }
     let ctx = authed.user.ctx.clone();
     Ok(Json(
         scoped(&state, &scope, async |tx| {
@@ -1794,6 +1812,9 @@ pub struct BoardPerson {
     pub appointments: Vec<Appointment>,
     /// Busy time from their synced calendar (with the workforce module).
     pub busy: Vec<huxley_workforce::calendar::BusyBlock>,
+    /// Their sales meetings (with the sales module, sc-255). Only the time
+    /// shows where you can't read the deal or lead.
+    pub meetings: Vec<huxley_sales::activities::Meeting>,
 }
 
 /// The dispatch board: people (a queue's members, or everyone in a queue,
@@ -1849,8 +1870,8 @@ pub async fn dispatch_board(
         to,
     )
     .await?;
+    let ids: Vec<Uuid> = people.iter().map(|p| p.user_id).collect();
     let busy = if workforce {
-        let ids: Vec<Uuid> = people.iter().map(|p| p.user_id).collect();
         let mut blocks = crate::workforce_routes::system(&state, async |tx| {
             huxley_workforce::calendar::between(tx, &ids, from, to).await
         })
@@ -1868,6 +1889,7 @@ pub async fn dispatch_board(
     } else {
         Vec::new()
     };
+    let meetings = board_meetings(&state, &authed, &ids, (from, to)).await?;
     // Why someone's away shows only to those who may see it.
     let mut people = people;
     if workforce {
@@ -1896,10 +1918,46 @@ pub async fn dispatch_board(
                     .filter(|b| b.user_id == p.user_id)
                     .cloned()
                     .collect();
+                p.meetings = meetings
+                    .iter()
+                    .filter(|m| m.user_id == p.user_id)
+                    .cloned()
+                    .collect();
                 p
             })
             .collect(),
     ))
+}
+
+/// Sales meetings of the board's people (with the sales module, sc-255):
+/// all of them, so they show as taken, but what each is about only where
+/// the caller may read sales records.
+async fn board_meetings(
+    state: &AppState,
+    authed: &Authed,
+    ids: &[Uuid],
+    (from, to): (time::OffsetDateTime, time::OffsetDateTime),
+) -> ApiResult<Vec<huxley_sales::activities::Meeting>> {
+    if !huxley_modules_active(state, huxley_sales::MODULE).await? {
+        return Ok(Vec::new());
+    }
+    let mut found = crate::sales_routes::scoped(state, &OrgScope::System, async |tx| {
+        huxley_sales::activities::meetings_between(tx, ids, from, to).await
+    })
+    .await?;
+    let sales = authed
+        .module_scope(state, permissions::SALES_READ, huxley_sales::MODULE)
+        .await?;
+    for m in &mut found {
+        let readable = match &sales {
+            OrgScope::System => true,
+            OrgScope::Orgs(orgs) => orgs.contains(&m.org_id),
+        };
+        if !readable {
+            m.hide_details();
+        }
+    }
+    Ok(found)
 }
 
 async fn huxley_modules_active(state: &AppState, key: &str) -> ApiResult<bool> {
@@ -1968,7 +2026,7 @@ async fn board_people(
                 .fetch_all(&mut *tx)
                 .await?;
             }
-            people.push(BoardPerson { user_id, name, timezone, hours, time_off, appointments: Vec::new(), busy: Vec::new() });
+            people.push(BoardPerson { user_id, name, timezone, hours, time_off, appointments: Vec::new(), busy: Vec::new(), meetings: Vec::new() });
         }
         Ok::<_, huxley_servicedesk::DeskError>(people)
     })

@@ -47,6 +47,54 @@ pub enum VariableType {
     Bool,
     Json,
     Secret,
+    /// Which AI provider, connection and model to use (ADR-140):
+    /// `{ integration, connection?, model? }`. `ai_model` is the default
+    /// for AI steps.
+    #[serde(rename = "ai_model")]
+    #[sqlx(rename = "ai_model")]
+    AiModel,
+}
+
+/// The variable AI steps use when they don't say which model (ADR-140).
+pub const DEFAULT_AI_MODEL: &str = "ai_model";
+
+/// Checks an AI model value's shape: `{ integration, connection?, model? }`
+/// with keys for the integration and connection (lowercase letters, digits
+/// and hyphens) and a model of at most 200 characters.
+pub fn check_ai_model(value: &Json) -> Result<(), String> {
+    let Json::Object(map) = value else {
+        return Err("an AI model is an object: { integration, connection, model }".into());
+    };
+    if let Some(extra) = map
+        .keys()
+        .find(|k| !matches!(k.as_str(), "integration" | "connection" | "model"))
+    {
+        return Err(format!(
+            "{extra:?} isn't part of an AI model (integration, connection, model)"
+        ));
+    }
+    let key = |s: &str| {
+        (1..=64).contains(&s.len())
+            && s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    match map.get("integration") {
+        Some(Json::String(s)) if key(s) => {}
+        Some(Json::String(_)) => return Err("integration is an integration's key".into()),
+        _ => return Err("integration is required: an AI provider's key".into()),
+    }
+    match map.get("connection") {
+        None | Some(Json::Null) => {}
+        Some(Json::String(s)) if s.is_empty() || key(s) => {}
+        _ => return Err("connection is a connection's key".into()),
+    }
+    match map.get("model") {
+        None | Some(Json::Null) => {}
+        Some(Json::String(s)) if s.len() <= 200 => {}
+        _ => return Err("model is text of at most 200 characters".into()),
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -374,6 +422,10 @@ fn check_value(kind: VariableType, value: &Json) -> VariableResult<()> {
         VariableType::Number => value.is_number(),
         VariableType::Bool => value.is_boolean(),
         VariableType::Json => true,
+        VariableType::AiModel => {
+            check_ai_model(value).map_err(VariableError::InvalidValue)?;
+            true
+        }
     };
     if !ok {
         return Err(VariableError::InvalidValue(format!(
@@ -386,7 +438,7 @@ fn check_value(kind: VariableType, value: &Json) -> VariableResult<()> {
                 VariableType::String | VariableType::Secret => "text",
                 VariableType::Number => "number",
                 VariableType::Bool => "true or false",
-                VariableType::Json => "JSON",
+                VariableType::Json | VariableType::AiModel => "JSON",
             }
         )));
     }

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { ArrowDown, ArrowUp } from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, Plus } from '@lucide/svelte';
 	import { Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
@@ -10,6 +10,8 @@
 	type Tier = (typeof data.tiers)[number];
 	let editing: Tier | null = $state(null);
 	let open = $state(false);
+	let creating = $state(false);
+	let createError = $state('');
 	let owner = $state('');
 	$effect(() => {
 		if (!owner && data.providers.length > 0) owner = data.providers[0].value;
@@ -42,6 +44,25 @@
 		ids.splice(index + by, 0, id);
 		return ids;
 	}
+
+	function startCreate() {
+		createError = '';
+		creating = true;
+	}
+
+	/** Creating: errors stay in the dialog; on success it closes. */
+	const created: SubmitFunction =
+		() =>
+		async ({ result, update }) => {
+			await update({ reset: false });
+			if (result.type === 'success') {
+				toast.push({ title: 'Tier added.', tone: 'success' });
+				creating = false;
+			} else if (result.type === 'failure') {
+				const failed = result.data as { message?: string } | undefined;
+				createError = failed?.message ?? 'Something went wrong.';
+			}
+		};
 
 	const done =
 		(message: string, after?: () => void): SubmitFunction =>
@@ -100,6 +121,9 @@
 		title="Support Tiers"
 		description="Escalating a ticket moves it up one tier: to that tier's queue and team, with nobody assigned. A ticket is at the tier it was escalated to, else the tier of its queue; at none, it escalates to the second tier."
 	>
+		{#snippet actions()}
+			<Button onclick={startCreate}><Plus size={16} /> New Tier</Button>
+		{/snippet}
 		{#if groups.length === 0}
 			<p class="text-sm text-fg-muted">No tiers yet.</p>
 		{/if}
@@ -154,28 +178,27 @@
 			</ol>
 		{/each}
 	</Card>
-
-	<Card title="New Tier" description="It's added above the others.">
-		<form
-			method="POST"
-			action="?/create"
-			class="flex flex-col gap-4"
-			use:enhance={done('Tier added.')}
-		>
-			{#if data.providers.length > 1}
-				<Field label="Belongs to" for="tier-org">
-					<Select id="tier-org" name="orgId" bind:value={owner} options={data.providers} />
-				</Field>
-			{:else}
-				<input type="hidden" name="orgId" value={owner} />
-			{/if}
-			{@render fields('tier', owner, null)}
-			<div class="flex justify-end">
-				<Button type="submit" variant="primary">Add Tier</Button>
-			</div>
-		</form>
-	</Card>
 </div>
+
+<Dialog bind:open={creating} title="New Tier" description="It's added above the others.">
+	<form method="POST" action="?/create" class="flex flex-col gap-4" use:enhance={created}>
+		{#if createError}
+			<p role="alert" class="text-sm text-danger">{createError}</p>
+		{/if}
+		{#if data.providers.length > 1}
+			<Field label="Belongs to" for="tier-org">
+				<Select id="tier-org" name="orgId" bind:value={owner} options={data.providers} />
+			</Field>
+		{:else}
+			<input type="hidden" name="orgId" value={owner} />
+		{/if}
+		{@render fields('tier', owner, null)}
+		<div class="flex justify-end gap-2">
+			<Button onclick={() => (creating = false)}>Cancel</Button>
+			<Button type="submit" variant="primary">Add Tier</Button>
+		</div>
+	</form>
+</Dialog>
 
 <Dialog bind:open title="Edit Tier">
 	{#if editing}

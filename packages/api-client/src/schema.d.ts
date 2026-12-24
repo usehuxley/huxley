@@ -112,6 +112,67 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/agents/bindings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Scripts that bind secrets per client, and the bindings for your
+		 *     company's devices.
+		 */
+		get: operations['portal_agent_bindings'];
+		put?: never;
+		/**
+		 * Binds one of your company's vault items to a script's secret, for your
+		 *     devices. It waits for approvals (yours count).
+		 */
+		post: operations['portal_create_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/bindings/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves a binding for your company's devices. */
+		post: operations['portal_approve_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/agents/bindings/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Revokes a binding for your company's devices: runs stop using it at
+		 *     once.
+		 */
+		post: operations['portal_revoke_agent_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/agents/controls': {
 		parameters: {
 			query?: never;
@@ -2786,6 +2847,85 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/bindings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Secret bindings of a script, or for an organization's devices (live
+		 *     first).
+		 */
+		get: operations['list_agent_secret_bindings'];
+		put?: never;
+		/**
+		 * Binds a vault item to a script's bound secret for one organization's
+		 *     devices. It waits for approvals; once there are enough, it replaces
+		 *     that organization's previous binding for the secret.
+		 */
+		post: operations['create_agent_secret_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One binding, with what the browser or the CLI needs to approve it. */
+		get: operations['get_agent_secret_binding'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approves a binding with the caller's approver key. */
+		post: operations['approve_agent_secret_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/bindings/{id}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Revokes a binding: runs stop using it at once (its queued tasks
+		 *     expire), and the next draft policy revokes it on devices too.
+		 */
+		post: operations['revoke_agent_secret_binding'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/devices': {
 		parameters: {
 			query?: never;
@@ -2935,6 +3075,61 @@ export interface paths {
 		 */
 		put: operations['set_agent_policy_rules'];
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/relays': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Relays (ADR-138) in organizations where the caller holds `agent:read`. */
+		get: operations['list_agent_relays'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/relays/{id}/disable': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Switches a relay off: it stops forwarding (and closes its tunnels) at
+		 *     its next heartbeat. Huxley can't make a device a relay; only its local
+		 *     config can.
+		 */
+		post: operations['disable_agent_relay'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/relays/{id}/enable': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Switches a relay that was switched off back on. */
+		post: operations['enable_agent_relay'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -3191,6 +3386,30 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/ai/budgets': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The connections to AI providers that belong to an organization, with
+		 *     their budgets and this month's use.
+		 */
+		get: operations['list_ai_budgets'];
+		/**
+		 * Sets (or removes) a connection's monthly token budget. Needs `ai:manage`
+		 *     at the connection's organization.
+		 */
+		put: operations['set_ai_budget'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/ai/calls': {
 		parameters: {
 			query?: never;
@@ -3208,7 +3427,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/ai/provider': {
+	'/api/v1/ai/settings': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -3216,24 +3435,27 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * An organization's AI provider, or its embeddings provider (never its
-		 *     key), and the one it uses.
+		 * Settings → AI at an organization: its own and the effective choices for
+		 *     chat and embeddings, and the workflow default.
 		 */
-		get: operations['get_ai_provider'];
+		get: operations['get_ai_settings'];
 		/**
-		 * Sets an organization's AI provider; organizations below without their
-		 *     own use it too. The key is stored encrypted and never shown again.
+		 * Sets an organization's choice for chat or embeddings (for it and those
+		 *     below without their own), once it's checked.
 		 */
-		put: operations['set_ai_provider'];
+		put: operations['set_ai_setting'];
 		post?: never;
-		/** Removes an organization's own AI provider (or embeddings provider). */
-		delete: operations['remove_ai_provider'];
+		/**
+		 * Removes an organization's own choice for chat or embeddings: it uses
+		 *     the one above again.
+		 */
+		delete: operations['remove_ai_setting'];
 		options?: never;
 		head?: never;
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/ai/provider/test': {
+	'/api/v1/ai/test': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -3243,11 +3465,12 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Sends a tiny request through the provider the organization uses (it's
-		 *     logged and counts toward the budget). For embeddings, one word is
-		 *     embedded and its dimensions reported.
+		 * Sends a tiny request through an AI model choice, as `orgId` would use
+		 *     it (logged, and counted toward the connection's budget). For
+		 *     embeddings, one word is embedded and its dimensions reported. Needs
+		 *     `ai:manage` there.
 		 */
-		post: operations['test_ai_provider'];
+		post: operations['test_ai_choice'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -8604,6 +8827,73 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/home': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Your Home dashboard: the one assigned to you, your teams, your roles or
+		 *     your organization (in that order), else the built-in Home dashboard;
+		 *     each widget run with your own access.
+		 */
+		get: operations['view_home'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home-dashboards': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Home dashboard assignments: those that apply at an organization (its
+		 *     own, then those above it, nearest first), or those naming a dashboard.
+		 */
+		get: operations['list_home_dashboards'];
+		put?: never;
+		/**
+		 * Sets a Home dashboard for a person, a team, a role or everyone at an
+		 *     organization (and those below it), replacing the one set there for the
+		 *     same target. The dashboard is a shared one of that organization or
+		 *     above it (or a built-in one).
+		 */
+		post: operations['set_home_dashboard'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/home-dashboards/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Removes a Home dashboard assignment: the next one that applies shows
+		 *     instead.
+		 */
+		delete: operations['remove_home_dashboard'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations': {
 		parameters: {
 			query?: never;
@@ -8638,6 +8928,135 @@ export interface paths {
 		 *     the workflow editor's action picker.
 		 */
 		get: operations['list_available_actions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/ai': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds an AI provider as an integration, and its first connection when a
+		 *     key (or a connection) is given. Needs `integration:manage`, and
+		 *     `connection:manage` for the connection.
+		 */
+		post: operations['create_ai_provider'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/ai/models': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The models offered through the connection an organization would use:
+		 *     the integration's own list and the provider's (as last fetched, or
+		 *     fetched now with `refresh`, or the first time for those who may).
+		 *     Fetching calls the provider with the connection's key, so it needs
+		 *     `workflow:write` or `ai:manage` there.
+		 */
+		get: operations['list_ai_models'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/ai/providers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The AI providers an organization can use (the nearest integration with
+		 *     each key, when it's an AI provider), with their connections. For
+		 *     pickers: needs `workflow:read` or `ai:manage` there.
+		 */
+		get: operations['list_ai_providers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/mcp': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds an MCP server as an integration. Its connections then hold the
+		 *     credentials, as for any integration.
+		 */
+		post: operations['create_mcp_server'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/mcp/servers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The MCP servers workflows in an organization can call (the nearest
+		 *     integration with each key, when it's an MCP server), with the
+		 *     connections it can use. For the workflow editor.
+		 */
+		get: operations['list_available_mcp_servers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/mcp/tools': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An MCP server's tools, through the connection a workflow in the
+		 *     organization would use: as last listed, or listed now with `refresh`
+		 *     (or when they never were, for those who may). Listing calls the server
+		 *     with the connection's credentials, so it needs `workflow:write` there,
+		 *     as a test run would.
+		 */
+		get: operations['list_mcp_tools'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -12262,6 +12681,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/reports/defaults/{record}/customize': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts a custom report for a record kind at an organization: a copy of
+		 *     the one its PDFs use there now (the built-in one, or one chosen here or
+		 *     above), published as version 1 and chosen for the kind's PDFs here, so
+		 *     nothing changes until the copy is edited and published again.
+		 */
+		post: operations['customize_report_default'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/reports/preview': {
 		parameters: {
 			query?: never;
@@ -14950,7 +15391,9 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes a ticket's fields; send back the `version` you read. `null`
-		 *     clears queue, requester or assignee; leaving a field out keeps it.
+		 *     clears queue, requester, assignee or project; leaving a field out keeps
+		 *     it. Relating it to a project (one of its organization's), or
+		 *     unrelating it, also takes `project:read` there.
 		 */
 		patch: operations['update_ticket'];
 		trace?: never;
@@ -16243,7 +16686,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * A place's layout (`home`, `company` or `portal`) for an organization:
+		 * A place's layout (`company` or `portal`) for an organization:
 		 *     its own, or the nearest above it.
 		 */
 		get: operations['get_widget_layout'];
@@ -18010,6 +18453,94 @@ export interface components {
 			/** Format: int32 */
 			version?: number | null;
 		};
+		/** @description A binding, as people see it. */
+		AgentSecretBinding: {
+			/** Format: date-time */
+			activeAt?: string | null;
+			approvals: components['schemas']['AgentSecretBindingApproval'][];
+			/**
+			 * Format: int32
+			 * @description ... of which from the client's own approvers (its co-approvals).
+			 */
+			clientRequired: number;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Set when a client's portal contact made it.
+			 */
+			createdByPortal?: string | null;
+			/** @description base64url SHA-384 digest: the passkey's challenge. */
+			digest: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			itemId: string;
+			itemName: string;
+			/**
+			 * Format: uuid
+			 * @description The item's organization.
+			 */
+			itemOrgId: string;
+			/**
+			 * Format: uuid
+			 * @description The client (or the provider) whose devices it's for.
+			 */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			providerOrgId: string;
+			/**
+			 * Format: int32
+			 * @description Approvals it needs (the policy's quorum) ...
+			 */
+			required: number;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			revokedReason?: string | null;
+			/** Format: uuid */
+			scriptId: string;
+			scriptName: string;
+			slot: string;
+			statement: Record<string, never>;
+			/** @description base64url of the exact statement bytes that are signed. */
+			statementBytes: string;
+			/**
+			 * @description `pending` (waiting for approvals), `active` (runs use it) or
+			 *     `revoked`.
+			 */
+			status: string;
+		};
+		/** @description One approval of a binding. */
+		AgentSecretBindingApproval: {
+			/** Format: uuid */
+			approverId: string;
+			approverName: string;
+			/**
+			 * Format: uuid
+			 * @description Set when the client's own approver gave it.
+			 */
+			clientOrgId?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			postQuantum: boolean;
+			/** @description The approver has been revoked: the approval no longer counts. */
+			revoked: boolean;
+		};
+		/** @description A binding and what approving it takes. */
+		AgentSecretBindingState: {
+			binding: components['schemas']['AgentSecretBinding'];
+			/**
+			 * @description The signed policy needs the script's bindings approved in the CLI
+			 *     (`huxley agent approve binding`).
+			 */
+			cliOnly: boolean;
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			rpId: string;
+		};
 		/** @description A task, as people see it. */
 		AgentTask: {
 			/** Format: date-time */
@@ -18234,8 +18765,31 @@ export interface components {
 			from: string;
 			to: string;
 		};
+		/** @description A connection to an AI provider, its budget and this month's use. */
+		AiBudget: {
+			connection: string;
+			/** Format: uuid */
+			connectionId: string;
+			connectionName: string;
+			integration: string;
+			integrationName: string;
+			/**
+			 * Format: int64
+			 * @description Tokens (in and out) a calendar month may use; none: no limit.
+			 */
+			monthlyTokenBudget?: number | null;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			/**
+			 * Format: int64
+			 * @description Tokens used this month, by every organization calling through it.
+			 */
+			usedThisMonth: number;
+		};
 		/** @description A logged call. */
 		AiCall: {
+			connection?: string | null;
 			/** Format: date-time */
 			createdAt: string;
 			error?: string | null;
@@ -18244,6 +18798,11 @@ export interface components {
 			id: string;
 			/** Format: int64 */
 			inputTokens: number;
+			/**
+			 * @description The AI provider's integration key and the connection's, when they
+			 *     still exist.
+			 */
+			integration?: string | null;
 			model: string;
 			/** Format: uuid */
 			orgId: string;
@@ -18253,27 +18812,141 @@ export interface components {
 			/** Format: uuid */
 			runId?: string | null;
 		};
-		/** @description Settings for an organization's provider. */
-		AiProviderInput: {
-			/** @description The API key. Required when first set; omit to keep the current one. */
-			apiKey?: string | null;
-			baseUrl?: string | null;
-			deployment?: string | null;
-			kind: components['schemas']['ProviderKind'];
-			/** @description Default: the provider's default model, where it has one. */
-			model?: string | null;
-			/** Format: int64 */
-			monthlyTokenBudget?: number | null;
+		/**
+		 * @description Where a choice in effect comes from.
+		 * @enum {string}
+		 */
+		AiChoiceSource: 'settings' | 'variable';
+		AiConnectionOption: {
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			status: components['schemas']['ConnectionStatus'];
 		};
-		AiProviderState: {
-			effective?: components['schemas']['AiProviderView'] | null;
-			own?: components['schemas']['AiProviderView'] | null;
+		/** @description A model an AI provider offers. */
+		AiModel: {
+			/** @description What a step's `model` says. */
+			id: string;
+			label?: string | null;
+			use: components['schemas']['AiUse'];
+		};
+		/**
+		 * @description Which AI provider, connection and model to use (ADR-140): what an
+		 *     `ai_model` variable holds, what Settings → AI keeps, and what a step
+		 *     with `integration` means.
+		 */
+		AiModelChoice: {
 			/**
-			 * Format: int64
-			 * @description Tokens the effective provider has used this month, across every
-			 *     organization using it.
+			 * @description A connection key. Default: the nearest connection to the
+			 *     integration the organization may use (its own, then shared ones
+			 *     above it).
 			 */
-			usedThisMonth: number;
+			connection?: string | null;
+			/**
+			 * @description An AI provider integration's key (the nearest with it, at or above
+			 *     the organization using the choice).
+			 */
+			integration: string;
+			/** @description Default: the integration's default model. */
+			model?: string | null;
+		};
+		/** @description A model, as offered for a connection. */
+		AiModelList: {
+			connection: string;
+			/**
+			 * Format: uuid
+			 * @description The connection the list is for.
+			 */
+			connectionId: string;
+			/** @description Why fetching it failed just now, if it did. */
+			error?: string | null;
+			/**
+			 * Format: date-time
+			 * @description When the provider's list was last fetched (none: never, or the
+			 *     provider has no list).
+			 */
+			fetchedAt?: string | null;
+			integration: string;
+			/** @description The provider's list (as last fetched) and the document's, together. */
+			models: components['schemas']['AiModel'][];
+		};
+		/** @description What an AI provider integration is (`Definition::ai`). */
+		AiProfile: {
+			defaultEmbeddingModel?: string | null;
+			defaultModel?: string | null;
+			/** @description Models the document lists (the only list for Azure and Voyage). */
+			models?: components['schemas']['AiModel'][];
+			provider: components['schemas']['AiProviderKind'];
+		};
+		AiProviderCreated: {
+			connection?: components['schemas']['ConnectionView'] | null;
+			integration: components['schemas']['IntegrationDetail'];
+		};
+		/** @description What Add AI Provider asks for. */
+		AiProviderDocument: {
+			defaultEmbeddingModel?: string | null;
+			defaultModel?: string | null;
+			description?: string | null;
+			models?: components['schemas']['AiModel'][];
+			provider: components['schemas']['AiProviderKind'];
+			/** @description Default: the provider's name. */
+			title?: string | null;
+			/**
+			 * @description The API's base URL. Required for Azure OpenAI
+			 *     (`https://<resource>.openai.azure.com`) and compatible servers
+			 *     (e.g. `http://localhost:11434/v1`).
+			 */
+			url?: string | null;
+		};
+		AiProviderFirstConnection: {
+			key?: string | null;
+			name?: string | null;
+			/** @description Usable by the organizations below (default yes). */
+			shared?: boolean | null;
+		};
+		/**
+		 * @description Which API an AI provider speaks.
+		 * @enum {string}
+		 */
+		AiProviderKind:
+			'anthropic' | 'openai' | 'azure_openai' | 'gemini' | 'voyage' | 'openai_compatible';
+		/** @description An AI provider some organization can use: for pickers. */
+		AiProviderOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a choice without `connection` uses.
+			 *     (The profile's default models are filled in from the provider's.)
+			 */
+			connections: components['schemas']['AiConnectionOption'][];
+			/** Format: uuid */
+			id: string;
+			/** @description What a choice's `integration` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			profile: components['schemas']['AiProfile'];
+		};
+		/** @description A new AI provider: its document and, optionally, its first connection. */
+		AiProviderRequest: components['schemas']['AiProviderDocument'] & {
+			/**
+			 * @description The API key for a first connection, shared with the organizations
+			 *     below. Leave it out to add connections later. (OpenAI-compatible
+			 *     servers without a key: send `connection` without a key.)
+			 */
+			apiKey?: string | null;
+			connection?: components['schemas']['AiProviderFirstConnection'] | null;
+			/**
+			 * @description The integration's key. Default: the provider's (`anthropic`,
+			 *     `openai`, …), or one made from the title.
+			 */
+			key?: string | null;
+			/** Format: uuid */
+			orgId: string;
 		};
 		AiProviderTest: {
 			/** @description The model's reply, or what went wrong. */
@@ -18281,26 +18954,46 @@ export interface components {
 			model?: string | null;
 			ok: boolean;
 		};
+		/** @description A choice and where it's set. */
+		AiSetting: {
+			choice: components['schemas']['AiModelChoice'];
+			/**
+			 * Format: uuid
+			 * @description The organization it's set at.
+			 */
+			orgId: string;
+			orgName: string;
+			source: components['schemas']['AiChoiceSource'];
+			/** Format: date-time */
+			updatedAt?: string | null;
+		};
+		/** @description Settings → AI at an organization. */
+		AiSettings: {
+			/** @description What the assistant, Explain with AI and other platform features use. */
+			chat: components['schemas']['AiUseSettings'];
+			/** @description What search by meaning and similar tickets use. */
+			embeddings: components['schemas']['AiUseSettings'];
+			workflowDefault?: components['schemas']['AiSetting'] | null;
+		};
+		/** @description A test of an AI model choice. */
+		AiTestRequest: {
+			choice: components['schemas']['AiModelChoice'];
+			/**
+			 * Format: uuid
+			 * @description The organization the choice is used from.
+			 */
+			orgId: string;
+			use?: components['schemas']['AiUse'] | null;
+		};
 		/**
-		 * @description What a provider is for: answering (chat, structured output, tools) or
-		 *     embeddings. An organization may set one of each.
+		 * @description What a model (or a choice) is for.
 		 * @enum {string}
 		 */
-		AiProviderUse: 'chat' | 'embeddings';
-		/** @description A provider as shown (never with its key). */
-		AiProviderView: {
-			baseUrl?: string | null;
-			deployment?: string | null;
-			/** Format: uuid */
-			id: string;
-			kind: components['schemas']['ProviderKind'];
-			model: string;
-			/** Format: int64 */
-			monthlyTokenBudget?: number | null;
-			/** Format: uuid */
-			orgId: string;
-			/** Format: date-time */
-			updatedAt: string;
+		AiUse: 'chat' | 'embeddings';
+		/** @description One use's choice at an organization. */
+		AiUseSettings: {
+			effective?: components['schemas']['AiSetting'] | null;
+			own?: components['schemas']['AiSetting'] | null;
 		};
 		/** @description A client's alignment with one standard. */
 		Alignment: {
@@ -18625,6 +19318,9 @@ export interface components {
 			workflowName?: string | null;
 		};
 		ApproveAgentAdHocRequest: {
+			approval: Record<string, never>;
+		};
+		ApproveAgentSecretBinding: {
 			approval: Record<string, never>;
 		};
 		ApproveRequest: {
@@ -19558,6 +20254,11 @@ export interface components {
 			hours?: {
 				[key: string]: string[][];
 			} | null;
+			/**
+			 * @description Their sales meetings (with the sales module, sc-255). Only the time
+			 *     shows where you can't read the deal or lead.
+			 */
+			meetings: components['schemas']['SalesMeeting'][];
 			name: string;
 			/** @description Approved time off overlapping the range: `[{ startsOn, endsOn, kind }]`. */
 			timeOff: {
@@ -19660,6 +20361,11 @@ export interface components {
 			key: string;
 			name: string;
 			record: components['schemas']['RecordKind'];
+			/**
+			 * @description A made-up record of its kind (invoices and quotes): what the
+			 *     designer previews without a real one, and lists the fields of.
+			 */
+			sample?: Record<string, never> | null;
 			spec: components['schemas']['ReportSpec'];
 		};
 		/**
@@ -21501,6 +22207,10 @@ export interface components {
 			ticketId: string;
 			title: string;
 		};
+		CustomizeReportRequest: {
+			/** Format: uuid */
+			orgId: string;
+		};
 		Dashboard: {
 			audienceRoles: string[];
 			/**
@@ -21594,7 +22304,7 @@ export interface components {
 		/**
 		 * @description A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns
 		 *     wide and `h` rows high, holding exactly one of a library widget (by
-		 *     key), a one-off widget, or text.
+		 *     key), a one-off widget, text, or a panel.
 		 */
 		DashboardCell: {
 			/** Format: int32 */
@@ -21602,6 +22312,7 @@ export interface components {
 			/** @description Unique in the layout. */
 			id: string;
 			inline?: components['schemas']['WidgetSpec'] | null;
+			panel?: components['schemas']['DashboardPanel'] | null;
 			text?: components['schemas']['TextCell'] | null;
 			/**
 			 * @description The widget's title here (a one-off widget's, or a library widget's
@@ -21659,6 +22370,15 @@ export interface components {
 			orgId: string;
 			orgName: string;
 		};
+		/**
+		 * @description A live panel of the web app (sc-263): each person's own work, drawn by
+		 *     the page, not an analytics query. Home dashboards are made of them (the
+		 *     built-in `home` dashboard), and any staff dashboard can place them.
+		 *     They don't show in the client portal, and exports leave them out.
+		 * @enum {string}
+		 */
+		DashboardPanel:
+			'work-summary' | 'needs-you' | 'approvals' | 'my-runs' | 'get-started' | 'links';
 		/** @description A grid that isn't published (a draft, a submission), rendered. */
 		DashboardPreview: {
 			cells: components['schemas']['RenderedCell'][];
@@ -21831,6 +22551,7 @@ export interface components {
 		/** @description An API, as Huxley uses it. */
 		Definition: {
 			actions: components['schemas']['Action'][];
+			ai?: components['schemas']['AiProfile'] | null;
 			authSchemes: components['schemas']['AuthScheme'][];
 			description?: string | null;
 			/**
@@ -22247,6 +22968,14 @@ export interface components {
 			status: components['schemas']['DeviceStatus'];
 			statusReason?: string | null;
 			suites: string[];
+			/** @description That relay's hostname, when the caller can see it. */
+			viaRelayHostname?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The relay its last check-in came through, as it reported it
+			 *     (ADR-138); none for a direct or proxied connection.
+			 */
+			viaRelayId?: string | null;
 		};
 		/** @description A problem with a workflow document, and where it is. */
 		DiagnosticView: {
@@ -24016,6 +24745,74 @@ export interface components {
 			date: string;
 			name?: string;
 		};
+		/** @description A Home dashboard assignment. */
+		HomeDashboard: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			dashboardId: string;
+			dashboardName: string;
+			/** Format: uuid */
+			id: string;
+			/**
+			 * Format: uuid
+			 * @description Where it's set: for this organization and those below.
+			 */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: int32
+			 * @description Among one person's teams (or roles), lower comes first.
+			 */
+			priority: number;
+			target: components['schemas']['TargetText'];
+			/**
+			 * Format: uuid
+			 * @description The role, team or person (none for an organization default).
+			 */
+			targetId?: string | null;
+			targetName?: string | null;
+		};
+		/**
+		 * @description An assignment to set: for `target` at `org_id`, replacing the one there
+		 *     for the same target.
+		 */
+		HomeDashboardInput: {
+			/**
+			 * Format: uuid
+			 * @description A shared dashboard of the organization or one above it (or a
+			 *     built-in one).
+			 */
+			dashboardId: string;
+			/** Format: uuid */
+			orgId: string;
+			/**
+			 * Format: int32
+			 * @description 0 to 1000 (default 0): among one person's teams (or roles), lower
+			 *     comes first.
+			 */
+			priority?: number;
+			target: components['schemas']['HomeTarget'];
+			/**
+			 * Format: uuid
+			 * @description The role, team or person (leave out for the organization default).
+			 */
+			targetId?: string | null;
+		};
+		/** @description Why this dashboard is your Home dashboard. */
+		HomeFrom: {
+			/** Format: uuid */
+			assignmentId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Where the assignment is set.
+			 */
+			orgId?: string | null;
+			orgName?: string | null;
+			target?: components['schemas']['HomeTarget'] | null;
+			/** @description The role or team's name, or yours. */
+			targetName?: string | null;
+		};
 		HomeLink: {
 			/**
 			 * @description Who sees it: members of these teams (empty: everyone who can see
@@ -24052,6 +24849,24 @@ export interface components {
 			 * @description The version read, to change it only if nobody else has meanwhile.
 			 */
 			version?: number | null;
+		};
+		/**
+		 * @description Who an assignment is for.
+		 * @enum {string}
+		 */
+		HomeTarget: 'org' | 'role' | 'team' | 'user';
+		/** @description Your home page's dashboard, rendered for you. */
+		HomeView: {
+			/** @description You may change this dashboard (open it in the designer). */
+			canEdit: boolean;
+			/**
+			 * @description In reading order. Panels carry no result: the page draws them with
+			 *     your own work.
+			 */
+			cells: components['schemas']['RenderedCell'][];
+			dashboard: components['schemas']['Dashboard'];
+			from: components['schemas']['HomeFrom'];
+			range: string;
 		};
 		/** @description Where an IMAP mailbox fetches from. */
 		ImapSettings: {
@@ -24316,6 +25131,11 @@ export interface components {
 			 *     `oAuth2ClientCredentials`, … (none: the API needs no credentials).
 			 */
 			authKinds: string[];
+			/**
+			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137) or
+			 *     `ai` (an AI provider, ADR-140).
+			 */
+			kind: string;
 		};
 		IntegrationSummary: {
 			/** Format: date-time */
@@ -25566,6 +26386,95 @@ export interface components {
 			status: components['schemas']['ImplementationStatus'];
 			thirdParty?: string | null;
 		};
+		/** @description How a new MCP server's connections authenticate (Add MCP Server). */
+		McpAuth:
+			| {
+					/** @enum {string} */
+					type: 'none';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'bearer';
+			  }
+			| {
+					name: string;
+					/** @enum {string} */
+					type: 'header';
+			  }
+			| {
+					authorizationUrl: string;
+					scopes?: string[];
+					tokenUrl: string;
+					/** @enum {string} */
+					type: 'oauth2';
+			  };
+		McpConnectionOption: {
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			status: components['schemas']['ConnectionStatus'];
+		};
+		/** @description An MCP server a workflow in some organization can call: for pickers. */
+		McpServerOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a step without `connection` uses.
+			 */
+			connections: components['schemas']['McpConnectionOption'][];
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** @description What a step's `server` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description Its endpoint (connections may use another). */
+			url?: string | null;
+		};
+		/**
+		 * @description A new MCP server (ADR-137): written as an MCP server document and
+		 *     imported like a spec.
+		 */
+		McpServerRequest: {
+			/** @description How its connections authenticate. */
+			auth: components['schemas']['McpAuth'];
+			description?: string | null;
+			/** @description Defaults to one made from the name. */
+			key?: string | null;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description The server's Streamable HTTP endpoint, e.g. `https://mcp.example.com/mcp`. */
+			url: string;
+		};
+		/** @description An MCP server's tools through a connection, as cached. */
+		McpTools: {
+			/**
+			 * Format: uuid
+			 * @description The connection they were listed through.
+			 */
+			connectionId: string;
+			connectionKey: string;
+			/**
+			 * Format: date-time
+			 * @description When they were listed; none when they never were (and weren't
+			 *     fetched now).
+			 */
+			fetchedAt?: string | null;
+			protocolVersion?: string | null;
+			/** @description The server's `serverInfo` (`name`, `version`). */
+			serverInfo: Record<string, never>;
+			/**
+			 * @description Each tool: `name`, and `title`, `description`, `inputSchema`,
+			 *     `outputSchema` and `annotations` when the server gives them.
+			 */
+			tools: Record<string, never>[];
+		};
 		/** @description The signed-in user plus permission hints for the UI. */
 		MeView: components['schemas']['UserView'] & {
 			/** @description Feature modules that are enabled and released. */
@@ -25839,6 +26748,24 @@ export interface components {
 			timeoutSecs?: number | null;
 			title: string;
 		};
+		/** @description What to bind. */
+		NewAgentSecretBinding: {
+			/**
+			 * Format: uuid
+			 * @description The vault item that fills the slot there: at that organization, or
+			 *     (for the provider's approvers) at the provider.
+			 */
+			itemId: string;
+			/**
+			 * Format: uuid
+			 * @description The client (or the provider) whose devices it's for.
+			 */
+			orgId: string;
+			/** Format: uuid */
+			scriptId: string;
+			/** @description A slot the script's published version marks as bound. */
+			slot: string;
+		};
 		/** @description What to run, where. */
 		NewAgentTasks: {
 			/**
@@ -25858,10 +26785,13 @@ export interface components {
 			scriptId: string;
 			/**
 			 * @description The vault item that fills each of the version's secret slots, by
-			 *     slot name. Every slot needs one. The caller needs `vault:reveal`
-			 *     where each item is, and an item must belong to each device's own
-			 *     organization or its provider. Each device gets the values sealed to
-			 *     its own key; they're never stored or logged in clear.
+			 *     slot name. Every slot needs one, except a slot bound per client:
+			 *     each device's organization's binding fills it (an item given for a
+			 *     slot that's also limited to some items fills it where there's no
+			 *     binding). The caller needs `vault:reveal` where each item is, and
+			 *     an item must belong to each device's own organization or its
+			 *     provider. Each device gets the values sealed to its own key; they're
+			 *     never stored or logged in clear.
 			 */
 			secrets?: {
 				[key: string]: string;
@@ -26117,6 +27047,11 @@ export interface components {
 			orgId: string;
 			/** @description `p1` to `p4`, instead of the priority matrix. */
 			priority?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The project it's about: one of the organization's projects.
+			 */
+			projectId?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			/**
@@ -27052,6 +27987,18 @@ export interface components {
 			rpId: string;
 			scripts: components['schemas']['PortalScriptApproval'][];
 		};
+		PortalAgentBindings: {
+			/** @description The bindings for your devices, live first (revoked ones too). */
+			bindings: components['schemas']['AgentSecretBinding'][];
+			/** @description Whether you may make, approve and revoke bindings. */
+			canApprove: boolean;
+			/** @description Your company's vault items you can bind (approvers only). */
+			items: components['schemas']['PortalVaultItem'][];
+			me?: components['schemas']['MyApprover'] | null;
+			prfSalt: string;
+			rpId: string;
+			scripts: components['schemas']['PortalBoundScript'][];
+		};
 		/** @description One of the company's devices with the agent. */
 		PortalAgentDevice: {
 			agentVersion?: string | null;
@@ -27196,6 +28143,17 @@ export interface components {
 		PortalAttestInput: {
 			/** @description Your full name. */
 			name: string;
+		};
+		/**
+		 * @description A script whose published version binds secrets per client, and may run
+		 *     on the company's devices.
+		 */
+		PortalBoundScript: {
+			name: string;
+			/** Format: uuid */
+			scriptId: string;
+			/** @description The secrets each client binds. */
+			slots: string[];
 		};
 		PortalBranding: {
 			/** @description The theme's light-mode accent colour (CSS), for reports and emails. */
@@ -27457,6 +28415,16 @@ export interface components {
 			recoveryCodesLeft: number;
 			/** @description An authenticator app is set up. */
 			totp: boolean;
+		};
+		PortalNewBinding: {
+			/**
+			 * Format: uuid
+			 * @description One of your company's vault items.
+			 */
+			itemId: string;
+			/** Format: uuid */
+			scriptId: string;
+			slot: string;
 		};
 		PortalNewPerson: {
 			email: string;
@@ -27836,6 +28804,12 @@ export interface components {
 			/** @description For typing into the app (base32). */
 			secret: string;
 		};
+		/** @description One of the company's vault items with a secret (its name only). */
+		PortalVaultItem: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
 		/** @description How a framework stands in a program. */
 		Posture: {
 			/** Format: int64 */
@@ -27917,7 +28891,8 @@ export interface components {
 			params?: Record<string, never>;
 			/**
 			 * Format: uuid
-			 * @description For a record report: a record to show (default: an empty one).
+			 * @description For a record report: a record to show (default: a made-up invoice or
+			 *     quote for a made-up client; an empty record for the other kinds).
 			 */
 			recordId?: string | null;
 			spec: Record<string, never>;
@@ -28332,8 +29307,6 @@ export interface components {
 			tenantId?: string | null;
 			trustEmail?: boolean | null;
 		};
-		/** @enum {string} */
-		ProviderKind: 'anthropic' | 'openai' | 'azure_openai' | 'openai_compatible' | 'voyage';
 		/** @description What someone with the link sees. */
 		PublicForm: {
 			description?: string | null;
@@ -29104,6 +30077,59 @@ export interface components {
 			registry: number;
 			version: string;
 		};
+		/**
+		 * @description A relay (ADR-138): an agent with `[relay]` in its local config, as it
+		 *     last reported itself.
+		 */
+		RelayView: {
+			/**
+			 * Format: int64
+			 * @description Since the relay process started.
+			 */
+			acceptedConnections: number;
+			/** Format: int32 */
+			activeConnections: number;
+			/**
+			 * Format: int64
+			 * @description Devices whose last check-in, in the last 10 minutes, came through it.
+			 */
+			agents: number;
+			/**
+			 * Format: date-time
+			 * @description When someone last switched it off or on.
+			 */
+			changedAt?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The relay's own device.
+			 */
+			deviceId: string;
+			/** @description The device's status: a relay forwards only while it's active. */
+			deviceStatus: components['schemas']['DeviceStatus'];
+			/** @description Switched off in Huxley when false. */
+			enabled: boolean;
+			/** Format: date-time */
+			firstSeenAt: string;
+			hostname: string;
+			/** Format: int32 */
+			idleTimeoutSecs: number;
+			/** Format: date-time */
+			lastSeenAt: string;
+			listen: string;
+			/**
+			 * @description Whether its relay process (sc-251) was running and listening at the
+			 *     last check-in.
+			 */
+			listening: boolean;
+			/** Format: int32 */
+			maxConnections: number;
+			/** Format: int32 */
+			maxPerSource: number;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: int64 */
+			refusedConnections: number;
+		};
 		RemindInput: {
 			/**
 			 * Format: uuid
@@ -29165,6 +30191,7 @@ export interface components {
 			/** Format: int32 */
 			h: number;
 			id: string;
+			panel?: components['schemas']['DashboardPanel'] | null;
 			result?: components['schemas']['WidgetResult'] | null;
 			text?: components['schemas']['TextCell'] | null;
 			/** @description The widget's title (none for text). */
@@ -30345,6 +31372,28 @@ export interface components {
 		};
 		/** @enum {string} */
 		SalesActivityKind: 'task' | 'call' | 'meeting' | 'note' | 'email';
+		/** @description A sales meeting on someone's calendar, for the dispatch board. */
+		SalesMeeting: {
+			/** @description The opportunity's name, or the lead's company. */
+			about?: string | null;
+			/** Format: date-time */
+			endsAt: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			leadId?: string | null;
+			location?: string | null;
+			/** Format: uuid */
+			opportunityId?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			startsAt: string;
+			/** @description None when you can't read the deal (it still shows as busy). */
+			subject?: string | null;
+			/** Format: uuid */
+			userId: string;
+		};
 		SalesOrder: {
 			/** Format: uuid */
 			agreementId?: string | null;
@@ -30950,6 +31999,14 @@ export interface components {
 			 *     sync leave them out.
 			 */
 			allowedItems?: string[];
+			/**
+			 * @description Filled per client from a signed binding (`{script, slot, client,
+			 *     item}`), which the provider's approvers or the client's own make
+			 *     apart from versions. Part of what approving a version approves.
+			 *     With allowed items too, a client without a binding takes one of
+			 *     those.
+			 */
+			bound?: boolean;
 			/** @description What to fill it with, for the person running it. */
 			description?: string | null;
 			/**
@@ -30963,6 +32020,14 @@ export interface components {
 		 *     these parameters, this script, run as this account.
 		 */
 		ScriptStatement: {
+			/**
+			 * @description The slots each client's approvers fill with a signed binding
+			 *     ([`BindingStatement`]): on a device, the item must be one a valid
+			 *     binding for the device's own organization names (or, if the slot is
+			 *     also in `secretItems`, one of those). Sorted. Left out when no slot
+			 *     is bound, so older statements keep their bytes.
+			 */
+			boundSecrets?: string[];
 			key: string;
 			/** @description `script`. */
 			kind: string;
@@ -31010,6 +32075,11 @@ export interface components {
 		};
 		ScriptSummary: {
 			archived: boolean;
+			/**
+			 * @description The published version's slots filled per client from signed
+			 *     bindings.
+			 */
+			boundSecrets: string[];
 			/**
 			 * Format: int32
 			 * @description The published version, which runs (none: never published).
@@ -31196,11 +32266,20 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
-		SetAiProviderRequest: {
+		SetAiBudgetRequest: {
+			/** Format: uuid */
+			connectionId: string;
+			/**
+			 * Format: int64
+			 * @description Tokens (in and out) per calendar month; none removes the limit.
+			 */
+			monthlyTokenBudget?: number | null;
+		};
+		SetAiSettingRequest: {
+			choice: components['schemas']['AiModelChoice'];
 			/** Format: uuid */
 			orgId: string;
-			provider: components['schemas']['AiProviderInput'];
-			use?: components['schemas']['AiProviderUse'] | null;
+			use: components['schemas']['AiUse'];
 		};
 		SetCurrentRequest: {
 			/** Format: int32 */
@@ -32642,6 +33721,8 @@ export interface components {
 			/** Format: int32 */
 			response?: number | null;
 		};
+		/** @description A target read from its column. */
+		TargetText: components['schemas']['HomeTarget'];
 		/**
 		 * @description Changes to a task's place in its project (send what changes; an empty
 		 *     date clears it).
@@ -32951,6 +34032,12 @@ export interface components {
 			priority: string;
 			/** @description Chosen by someone rather than following the matrix. */
 			priorityOverridden: boolean;
+			/**
+			 * Format: uuid
+			 * @description The project it's about (sc-245): one of its client's projects. Not
+			 *     set on a project's own tasks.
+			 */
+			projectId?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			queueName?: string | null;
@@ -33043,6 +34130,12 @@ export interface components {
 			impact?: number | null;
 			/** @description `p1` to `p4`, or `auto` to follow the priority matrix again. */
 			priority?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The project it's about: one of the ticket's organization's
+			 *     projects; `null` unrelates it.
+			 */
+			projectId?: string | null;
 			/** Format: uuid */
 			queueId?: string | null;
 			/** Format: uuid */
@@ -33863,7 +34956,7 @@ export interface components {
 			value: unknown;
 		};
 		/** @enum {string} */
-		VariableType: 'string' | 'number' | 'bool' | 'json' | 'secret';
+		VariableType: 'string' | 'number' | 'bool' | 'json' | 'secret' | 'ai_model';
 		/** @description One variable and the workflows that read it. */
 		VariableUsage: {
 			key: string;
@@ -34156,7 +35249,7 @@ export interface components {
 		 * @description Where a layout shows.
 		 * @enum {string}
 		 */
-		WidgetPlace: 'home' | 'company' | 'portal';
+		WidgetPlace: 'company' | 'portal';
 		/** @description A widget's answer, or why there's none. */
 		WidgetResult: {
 			answer?: components['schemas']['AnalyticsResult'] | null;
@@ -34519,6 +35612,110 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApproverView'];
+				};
+			};
+		};
+	};
+	portal_agent_bindings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalAgentBindings'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_create_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalNewBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_approve_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalApproveScript'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+		};
+	};
+	portal_revoke_agent_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
 				};
 			};
 		};
@@ -39076,6 +40273,149 @@ export interface operations {
 			};
 		};
 	};
+	list_agent_secret_bindings: {
+		parameters: {
+			query?: {
+				/** @description One script's bindings (needs `agent:read` at its organization). */
+				scriptId?: string;
+				/**
+				 * @description The bindings for one organization's devices, and its clients'
+				 *     (needs `agent:read` there).
+				 */
+				orgId?: string;
+				/** @description Revoked ones too. */
+				includeRevoked?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'][];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	create_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewAgentSecretBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBindingState'];
+				};
+			};
+		};
+	};
+	approve_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApproveAgentSecretBinding'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	revoke_agent_secret_binding: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSecretBinding'];
+				};
+			};
+		};
+	};
 	list_agent_devices: {
 		parameters: {
 			query?: never;
@@ -39349,6 +40689,93 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AgentPolicyRules'];
+				};
+			};
+		};
+	};
+	list_agent_relays: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RelayView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	disable_agent_relay: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The relay's device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RelayView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	enable_agent_relay: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The relay's device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RelayView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -39931,6 +41358,64 @@ export interface operations {
 			};
 		};
 	};
+	list_ai_budgets: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AiBudget'][];
+				};
+			};
+		};
+	};
+	set_ai_budget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetAiBudgetRequest'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_ai_calls: {
 		parameters: {
 			query: {
@@ -39952,12 +41437,10 @@ export interface operations {
 			};
 		};
 	};
-	get_ai_provider: {
+	get_ai_settings: {
 		parameters: {
 			query: {
 				orgId: string;
-				/** @description Which provider: `chat` (the default) or `embeddings`. */
-				use?: components['schemas']['AiProviderUse'] | null;
 			};
 			header?: never;
 			path?: never;
@@ -39970,12 +41453,12 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['AiProviderState'];
+					'application/json': components['schemas']['AiSettings'];
 				};
 			};
 		};
 	};
-	set_ai_provider: {
+	set_ai_setting: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -39984,7 +41467,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['SetAiProviderRequest'];
+				'application/json': components['schemas']['SetAiSettingRequest'];
 			};
 		};
 		responses: {
@@ -39993,7 +41476,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['AiProviderState'];
+					'application/json': components['schemas']['AiSettings'];
 				};
 			};
 			422: {
@@ -40006,12 +41489,12 @@ export interface operations {
 			};
 		};
 	};
-	remove_ai_provider: {
+	remove_ai_setting: {
 		parameters: {
 			query: {
 				orgId: string;
-				/** @description Which provider: `chat` (the default) or `embeddings`. */
-				use?: components['schemas']['AiProviderUse'] | null;
+				/** @description `chat` or `embeddings`. */
+				use: components['schemas']['AiUse'];
 			};
 			header?: never;
 			path?: never;
@@ -40035,18 +41518,18 @@ export interface operations {
 			};
 		};
 	};
-	test_ai_provider: {
+	test_ai_choice: {
 		parameters: {
-			query: {
-				orgId: string;
-				/** @description Which provider: `chat` (the default) or `embeddings`. */
-				use?: components['schemas']['AiProviderUse'] | null;
-			};
+			query?: never;
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
-		requestBody?: never;
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AiTestRequest'];
+			};
+		};
 		responses: {
 			200: {
 				headers: {
@@ -50886,6 +52369,108 @@ export interface operations {
 			};
 		};
 	};
+	view_home: {
+		parameters: {
+			query?: {
+				/** @description A named range (default: the dashboard's). */
+				range?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeView'];
+				};
+			};
+		};
+	};
+	list_home_dashboards: {
+		parameters: {
+			query?: {
+				/**
+				 * @description The assignments that apply at this organization: its own and those
+				 *     above it (`dashboard:manage` there).
+				 */
+				orgId?: string;
+				/**
+				 * @description Or: the assignments naming this dashboard, where you manage
+				 *     dashboards.
+				 */
+				dashboardId?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeDashboard'][];
+				};
+			};
+		};
+	};
+	set_home_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['HomeDashboardInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HomeDashboard'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_home_dashboard: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
 	list_integrations: {
 		parameters: {
 			query?: never;
@@ -50967,6 +52552,209 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ActionOption'][];
+				};
+			};
+		};
+	};
+	create_ai_provider: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AiProviderRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AiProviderCreated'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_ai_models: {
+		parameters: {
+			query: {
+				/** @description The organization that would use them. */
+				orgId: string;
+				/** @description The AI provider's integration key. */
+				integration: string;
+				/** @description A connection key; default the nearest the organization can use. */
+				connection?: string;
+				/** @description Ask the provider now (needs `workflow:write` or `ai:manage`). */
+				refresh?: boolean;
+				/** @description Never ask the provider: only what was last listed. */
+				cachedOnly?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AiModelList'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_ai_providers: {
+		parameters: {
+			query: {
+				/** @description The organization that would use them. */
+				orgId: string;
+				/** @description Only those that can do this: `chat` or `embeddings`. */
+				use?: components['schemas']['AiUse'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AiProviderOption'][];
+				};
+			};
+		};
+	};
+	create_mcp_server: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['McpServerRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_available_mcp_servers: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['McpServerOption'][];
+				};
+			};
+		};
+	};
+	list_mcp_tools: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+				/** @description The MCP server's integration key. */
+				server: string;
+				/** @description A connection key; default the nearest the organization can use. */
+				connection?: string;
+				/** @description List them from the server now (needs `workflow:write` there). */
+				refresh?: boolean;
+				/**
+				 * @description Only what was last listed: never call the server (an empty list
+				 *     when it never was).
+				 */
+				cachedOnly?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['McpTools'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -58464,6 +60252,39 @@ export interface operations {
 			};
 		};
 	};
+	customize_report_default: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				record: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CustomizeReportRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Item'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	preview_report: {
 		parameters: {
 			query?: never;
@@ -63726,6 +65547,8 @@ export interface operations {
 				priority?: string | null;
 				/** @description `requested`: only tickets with a pending escalation request. */
 				escalation?: string | null;
+				/** @description Only tickets related to this project (not its tasks). */
+				projectId?: string | null;
 				/** @description 1 to 200 (default 50). */
 				limit?: number | null;
 				offset?: number | null;

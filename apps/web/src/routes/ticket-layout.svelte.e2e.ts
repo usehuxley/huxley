@@ -44,7 +44,8 @@ async function setUp(stamp: string): Promise<[string, string, string]> {
 
 /**
  * The side panel's sections, in the order shown (without SLA and Who Should
- * Take It, which only some tickets have).
+ * Take It, which only some tickets have, and Project, there while another
+ * spec has the Projects module on).
  */
 const panelOrder = (page: Page) =>
 	page
@@ -52,7 +53,7 @@ const panelOrder = (page: Page) =>
 		.evaluateAll((els) =>
 			els
 				.map((e) => e.getAttribute('data-section'))
-				.filter((id) => id !== 'sla' && id !== 'recommendations')
+				.filter((id) => id !== 'sla' && id !== 'recommendations' && id !== 'project')
 		);
 
 /** Waits for the layout to be saved while `act` runs. */

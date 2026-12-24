@@ -223,6 +223,8 @@ async fn spawn_api(
     if let Err(e) = huxley_api::builtin_dashboards::ensure(db).await {
         tracing::warn!(error = %e, "couldn't install the built-in dashboards");
     }
+    // AI providers set up before ADR-140 become integrations, once.
+    Box::pin(huxley_api::ai_upgrade::convert(db, crypto)).await;
     // The built-in packs Billing and Expenses rely on, once (sc-197).
     Box::pin(huxley_api::finance_packs::ensure(db)).await;
     let state =

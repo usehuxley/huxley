@@ -661,6 +661,46 @@ async fn ticket_steps_create_find_update_and_note() {
 }
 
 #[tokio::test]
+async fn ticket_steps_relate_tickets_to_a_project() {
+    let Some(h) = harness().await else { return };
+    let project = Uuid::now_v7();
+    exec(
+        &h,
+        "INSERT INTO prj_projects (id, org_id, name, start_on) VALUES ($1, $2, 'Office move', '2026-12-01')",
+        &[project, h.client],
+    )
+    .await;
+    let (status, outputs, error) = h
+        .run(
+            &workflow(&format!(
+                r#"  inputs: {{ type: object, properties: {{ client: {{ type: string }} }} }}
+  steps:
+    - id: open
+      type: core.ticket.create
+      with: {{ org_id: "{{{{ inputs.client }}}}", title: "Printer after the move", project_id: "{project}" }}
+    - id: found
+      type: core.ticket.find
+      with: {{ project_id: "{project}", state: all }}
+    - id: clear
+      type: core.ticket.update
+      with: {{ ticket_id: "{{{{ steps.open.output.ticket.id }}}}", project_id: "" }}
+  outputs:
+    opened: "{{{{ steps.open.output.ticket.projectId }}}}"
+    found: "{{{{ steps.found.output.total }}}}"
+    cleared: "{{{{ steps.clear.output.ticket.projectId is none }}}}"
+"#
+            )),
+            json!({ "client": h.client }),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(
+        outputs.unwrap(),
+        json!({ "opened": project.to_string(), "found": 1, "cleared": true })
+    );
+}
+
+#[tokio::test]
 async fn ticket_steps_stay_in_their_organization_and_refuse_secrets() {
     let Some(h) = harness().await else { return };
     // A ticket at another provider, out of this run's reach.

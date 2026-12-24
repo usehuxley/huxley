@@ -43,7 +43,101 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
+/** How a new MCP server's connections sign in, from the Add MCP Server form. */
+function mcpAuth(form: FormData) {
+	switch (formString(form, 'auth')) {
+		case 'bearer':
+			return { type: 'bearer' as const };
+		case 'header':
+			return { type: 'header' as const, name: formString(form, 'headerName').trim() };
+		case 'oauth2':
+			return {
+				type: 'oauth2' as const,
+				authorizationUrl: formString(form, 'authorizationUrl').trim(),
+				tokenUrl: formString(form, 'tokenUrl').trim(),
+				scopes: formString(form, 'scopes')
+					.split(/[\s,]+/)
+					.filter(Boolean)
+			};
+		default:
+			return { type: 'none' as const };
+	}
+}
+
+const AI_PROVIDERS = [
+	'anthropic',
+	'openai',
+	'azure_openai',
+	'gemini',
+	'voyage',
+	'openai_compatible'
+] as const;
+type AiProviderKind = (typeof AI_PROVIDERS)[number];
+
 export const actions: Actions = {
+	addAi: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const kind = formString(form, 'provider');
+		if (!orgId || !(AI_PROVIDERS as readonly string[]).includes(kind)) {
+			return fail(400, { aiMessage: 'Choose an organization and a provider.' });
+		}
+		const optional = (name: string) => formString(form, name).trim() || null;
+		const apiKey = optional('apiKey');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/integrations/ai', {
+			body: {
+				orgId,
+				provider: kind as AiProviderKind,
+				title: optional('title'),
+				url: optional('url'),
+				key: optional('key'),
+				apiKey,
+				// A server without a key still gets a connection.
+				connection: apiKey ? null : {}
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				aiMessage: problemMessage(problem, 'Could not add the AI provider.')
+			});
+		}
+		redirect(303, `/integrations/${data.integration.id}`);
+	},
+	addMcp: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const name = formString(form, 'name').trim();
+		const url = formString(form, 'url').trim();
+		if (!orgId || !name || !url) {
+			return fail(400, { mcpMessage: 'Give the server a name and its URL.' });
+		}
+		const key = formString(form, 'key').trim();
+		const description = formString(form, 'description').trim();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/integrations/mcp', {
+			body: {
+				orgId,
+				name,
+				url,
+				key: key || null,
+				description: description || null,
+				auth: mcpAuth(form)
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				mcpMessage: problemMessage(problem, 'Could not add the MCP server.')
+			});
+		}
+		redirect(303, `/integrations/${data.id}`);
+	},
 	import: async (event) => {
 		const form = await event.request.formData();
 		const orgId = formString(form, 'orgId');

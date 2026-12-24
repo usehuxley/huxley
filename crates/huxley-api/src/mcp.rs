@@ -315,7 +315,9 @@ const KEY: &str = r#"{ "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$", "d
 const SECRET_SLOTS: &str = r#"{ "type": "array", "maxItems": 8, "items": { "type": "object", "required": ["name"], "additionalProperties": false,
     "properties": { "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" }, "description": { "type": "string" },
       "allowedItems": { "type": "array", "maxItems": 20, "items": { "type": "string", "format": "uuid" },
-        "description": "The only vault items a run may fill it from (left out: any the run may use)." } } } }"#;
+        "description": "The only vault items a run may fill it from (left out: any the run may use)." },
+      "bound": { "type": "boolean",
+        "description": "Filled on each client's devices from that client's signed binding (approvers bind items apart from versions)." } } } }"#;
 const PROJECT: &str = r#"{ "type": "string", "format": "uuid", "description": "An engine project (of the same organization) to make it in." }"#;
 
 /// A kind of engine item.

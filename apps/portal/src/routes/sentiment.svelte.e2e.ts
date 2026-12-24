@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi, useAi } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
@@ -83,14 +83,13 @@ async function setUp(api: APIRequestContext, stamp: string, port: number) {
 		}
 	});
 	const { id: clientId } = (await client.json()) as { id: string };
-	const provider = await api.put('/api/v1/ai/provider', {
-		data: {
-			orgId: clientId,
-			use: 'chat',
-			provider: { kind: 'anthropic', baseUrl: `http://127.0.0.1:${port}`, apiKey: 'sk-ant-e2e' }
-		}
+	await useAi(api, {
+		orgId: clientId,
+		provider: 'anthropic',
+		url: `http://127.0.0.1:${port}`,
+		apiKey: 'sk-ant-e2e',
+		uses: ['chat', 'workflows']
 	});
-	expect(provider.status(), await provider.text()).toBe(200);
 	expect((await api.put('/api/v1/modules/cx', { data: { enabled: true } })).status()).toBe(200);
 	const review = await api.post(`/api/v1/packs/builtin/huxley/ai-sentiment?orgId=${clientId}`);
 	expect(review.status(), await review.text()).toBe(201);

@@ -43,8 +43,9 @@ test.describe('API Tokens', () => {
 		await signIn(page);
 		await page.goto('/settings/service-accounts');
 		const name = `Sync ${Date.now().toString(36)}`;
-		await page.getByLabel('Name').fill(name);
-		await page.getByRole('button', { name: 'Create' }).click();
+		await page.getByRole('button', { name: 'New Service Account' }).click();
+		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name);
+		await page.getByRole('button', { name: 'Create Service Account' }).click();
 		await expect(page.getByRole('heading', { name })).toBeVisible();
 
 		await page.getByLabel('Token name').fill('prod');

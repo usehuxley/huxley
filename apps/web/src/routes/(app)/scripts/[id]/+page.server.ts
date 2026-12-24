@@ -87,9 +87,39 @@ export const load: PageServerLoad = async (event) => {
 				runs
 			}
 		: null;
+	// Signed per-client bindings of the version's bound secrets: the
+	// organizations whose devices may run it (the script's, and those
+	// below), and the bindings for them.
+	const boundSlots = agentApprovals?.statement.boundSecrets ?? [];
+	const scriptOrg = script.data.orgId;
+	const agentBindings = boundSlots.length
+		? await (async () => {
+				const [list, orgs] = await Promise.all([
+					client
+						.GET('/api/v1/agents/bindings', {
+							params: { query: { scriptId: event.params.id, includeRevoked: true } }
+						})
+						.then((r) => r.data ?? []),
+					client.GET('/api/v1/orgs').then((r) => r.data ?? [])
+				]);
+				const byId = new Map(orgs.map((o) => [o.id, o]));
+				const below = (id: string): boolean => {
+					for (let o = byId.get(id); o; o = o.parentId ? byId.get(o.parentId) : undefined) {
+						if (o.id === scriptOrg) return true;
+					}
+					return false;
+				};
+				return {
+					list,
+					slots: boundSlots,
+					orgs: orgs.filter((o) => below(o.id)).map((o) => ({ id: o.id, name: o.name }))
+				};
+			})()
+		: null;
 	return {
 		script: script.data,
 		agentApprovals,
+		agentBindings,
 		agentRun,
 		vaultItems,
 		versions: versions.data ?? [],
@@ -108,7 +138,12 @@ export const actions: Actions = {
 		const parametersText = formString(form, 'parameters');
 		const secretsText = formString(form, 'secrets') || '[]';
 		let parameters: Record<string, unknown>;
-		let secrets: { name: string; description?: string | null; allowedItems?: string[] }[];
+		let secrets: {
+			name: string;
+			description?: string | null;
+			allowedItems?: string[];
+			bound?: boolean;
+		}[];
 		try {
 			parameters = JSON.parse(parametersText || '{}') as Record<string, unknown>;
 			secrets = JSON.parse(secretsText) as typeof secrets;

@@ -4256,3 +4256,253 @@ async fn status_reports_are_written_shared_and_shown_in_the_portal() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert!(portal(&s).await.latest_report.is_none());
 }
+
+/// A user with a custom role of these permissions at `org`; signed in.
+async fn sign_in_with(s: &Setup, permissions: &[&str], org: Uuid) -> String {
+    let key = format!("sd_{}", &Uuid::now_v7().simple().to_string()[20..]);
+    sqlx::query("INSERT INTO roles (id, key, name, permissions) VALUES ($1, $2, $2, $3)")
+        .bind(Uuid::now_v7())
+        .bind(&key)
+        .bind(
+            permissions
+                .iter()
+                .map(|p| (*p).to_owned())
+                .collect::<Vec<_>>(),
+        )
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    let email = format!("{}@example.com", unique("desk").replace(' ', "."));
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Desk User", PASSWORD)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+         SELECT $1, $2, id, $3 FROM roles WHERE key = $4",
+    )
+    .bind(Uuid::now_v7())
+    .bind(u.id)
+    .bind(org)
+    .bind(&key)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    login(&s.app, &email).await
+}
+
+/// A project at `org`; its id.
+async fn new_project(s: &Setup, org: Uuid, name: &str) -> String {
+    let body = json!({ "orgId": org, "name": unique(name), "startOn": "2026-12-01" });
+    s.ok(&s.owner, "POST", "/api/v1/projects", Some(body)).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn tickets_are_related_to_their_clients_projects() {
+    let Some(s) = setup().await else { return };
+    onboarding_template(&s).await; // turns projects on
+    let rollout = new_project(&s, s.acme, "Acme rollout").await;
+    let theirs = new_project(&s, s.globex, "Globex rollout").await;
+    let ticket = s
+        .ticket(
+            &s.owner,
+            json!({ "orgId": s.acme, "title": unique("Printer after rollout") }),
+        )
+        .await;
+    let at = url(&ticket);
+    assert_eq!(ticket["projectId"], Value::Null);
+
+    // Related to Acme's own project: recorded, audited and in the event.
+    let related = s
+        .ok(
+            &s.owner,
+            "PATCH",
+            &at,
+            Some(json!({ "version": ticket["version"], "projectId": rollout })),
+        )
+        .await;
+    assert_eq!(related["projectId"], json!(rollout));
+    let activity = s.ok(&s.owner, "GET", &format!("{at}/activity"), None).await;
+    let change = activity
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["details"]["project"].is_object())
+        .unwrap_or_else(|| panic!("{activity}"));
+    assert_eq!(change["details"]["project"]["from"], Value::Null);
+    assert!(
+        change["details"]["project"]["to"]
+            .as_str()
+            .unwrap()
+            .starts_with("Acme rollout")
+    );
+    let id: Uuid = ticket["id"].as_str().unwrap().parse().unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE target_id = $1 AND action = 'ticket.updated' \
+           AND details -> 'change' ? 'project'",
+    )
+    .bind(id)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+    let event: Value = sqlx::query_scalar(
+        "SELECT payload FROM events_outbox WHERE subject_id = $1 AND event_type = 'ticket.updated' \
+          ORDER BY occurred_at DESC, id DESC LIMIT 1",
+    )
+    .bind(id)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(event["projectId"], json!(rollout));
+
+    // The project lists it.
+    let listed = s
+        .ok(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/tickets?state=all&projectId={rollout}"),
+            None,
+        )
+        .await;
+    let ids: Vec<&Value> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["id"])
+        .collect();
+    assert_eq!(ids, [&ticket["id"]]);
+
+    // Another client's project is refused, by the API and by the database.
+    let (status, problem) = s
+        .call(
+            &s.owner,
+            "PATCH",
+            &at,
+            Some(json!({ "version": related["version"], "projectId": theirs })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(field(&problem), "/projectId");
+    let refused = sqlx::query("UPDATE sd_tickets SET project_id = $2 WHERE id = $1")
+        .bind(id)
+        .bind(theirs.parse::<Uuid>().unwrap())
+        .execute(&s.pools.owner)
+        .await;
+    assert!(refused.is_err(), "the foreign key keeps it to the client");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/tickets",
+            Some(json!({ "orgId": s.acme, "title": "x", "projectId": theirs })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn relating_tickets_to_projects_needs_project_access() {
+    let Some(s) = setup().await else { return };
+    onboarding_template(&s).await; // turns projects on
+    let rollout = new_project(&s, s.acme, "Acme rollout").await;
+    let related = s
+        .ticket(
+            &s.owner,
+            json!({ "orgId": s.acme, "title": unique("Opened for it"), "projectId": rollout }),
+        )
+        .await;
+    assert_eq!(related["projectId"], json!(rollout), "opened related to it");
+    let at = url(&related);
+
+    // A project's own tasks aren't related to projects.
+    let detail = s
+        .ok(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/projects/{rollout}/tasks"),
+            Some(json!({ "title": "A task" })),
+        )
+        .await;
+    let task = &detail["tasks"][0];
+    let task_at = format!("/api/v1/tickets/{}", task["ticketId"].as_str().unwrap());
+    let task_ticket = s.ok(&s.owner, "GET", &task_at, None).await;
+    let (status, problem) = s
+        .call(
+            &s.owner,
+            "PATCH",
+            &task_at,
+            Some(json!({ "version": task_ticket["version"], "projectId": rollout })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+
+    // Relating needs project:read as well as ticket:write.
+    let desk_only = sign_in_with(&s, &["org:read", "ticket:read", "ticket:write"], s.acme).await;
+    let (status, _) = s
+        .call(
+            &desk_only,
+            "PATCH",
+            &at,
+            Some(json!({ "version": related["version"], "projectId": null })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // ...and their other edits still work.
+    s.ok(
+        &desk_only,
+        "PATCH",
+        &at,
+        Some(json!({ "version": related["version"], "urgency": 1 })),
+    )
+    .await;
+    let reader = sign_in_with(&s, &["org:read", "ticket:read", "project:read"], s.acme).await;
+    let now = s.ok(&reader, "GET", &at, None).await;
+    let (status, _) = s
+        .call(
+            &reader,
+            "PATCH",
+            &at,
+            Some(json!({ "version": now["version"], "projectId": null })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Unrelated, by someone with both.
+    let tech = login(
+        &s.app,
+        &user(&s.pools, Some(("technician", s.acme))).await.1,
+    )
+    .await;
+    let cleared = s
+        .ok(
+            &tech,
+            "PATCH",
+            &at,
+            Some(json!({ "version": now["version"], "projectId": null })),
+        )
+        .await;
+    assert_eq!(cleared["projectId"], Value::Null);
+
+    // Deleting the project unrelates its tickets.
+    let relate = s.ok(&s.owner, "GET", &at, None).await;
+    s.ok(
+        &s.owner,
+        "PATCH",
+        &at,
+        Some(json!({ "version": relate["version"], "projectId": rollout })),
+    )
+    .await;
+    sqlx::query("DELETE FROM prj_projects WHERE id = $1")
+        .bind(rollout.parse::<Uuid>().unwrap())
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    let after = s.ok(&s.owner, "GET", &at, None).await;
+    assert_eq!(after["projectId"], Value::Null);
+}

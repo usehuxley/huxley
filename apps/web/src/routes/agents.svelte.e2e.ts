@@ -168,8 +168,12 @@ interface SecretsSetUp {
 
 /** Turns the vault on; makes two clients, a vault item in each and one in
  * the provider, and a published script asking for `api_key` (limited to
- * the provider's item with `onlyProvider`). */
-async function secretsSetUp(stamp: string, onlyProvider = false): Promise<SecretsSetUp> {
+ * the provider's item with `onlyProvider`, bound per client with `bound`). */
+async function secretsSetUp(
+	stamp: string,
+	onlyProvider = false,
+	bound = false
+): Promise<SecretsSetUp> {
 	const api = await request.newContext({
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
@@ -218,7 +222,8 @@ async function secretsSetUp(stamp: string, onlyProvider = false): Promise<Secret
 						name: 'api_key',
 						description: 'The backup service key',
 						// Limited to the provider's item when asked.
-						...(onlyProvider ? { allowedItems: [items.provider] } : {})
+						...(onlyProvider ? { allowedItems: [items.provider] } : {}),
+						...(bound ? { bound: true } : {})
 					}
 				]
 			}
@@ -519,5 +524,159 @@ test.describe('Huxley Agent script secrets', () => {
 		const picker = page.getByLabel('Step settings').getByLabel('Vault item for api_key');
 		await expect(picker.locator('option', { hasText: `Backup token ${stamp}` })).toHaveCount(1);
 		await expect(picker.locator('option', { hasText: `A admin ${stamp}` })).toHaveCount(0);
+	});
+	// Signed per-client bindings (sc-229). Approving one takes a passkey,
+	// covered by the API tests; here a binding is made, listed and revoked.
+	test('a secret bound per client takes each client’s binding', async ({ page }) => {
+		test.skip(!dbUrl, 'set HUXLEY_DATABASE__URL (the approval and devices are seeded)');
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = await secretsSetUp(stamp, false, true);
+		const { host, cleanup } = seedRun(s, stamp);
+		try {
+			await signInPage(page, email, password);
+			await page.goto(`/scripts/${s.script.id}`);
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await expect(page.getByLabel('Bound secrets')).toContainText('api_key');
+
+			// No item to choose: the device's client's binding fills it.
+			const run = page.getByRole('region', { name: 'Run on devices' });
+			await run.getByRole('checkbox', { name: new RegExp(host) }).check();
+			await expect(run).toContainText("Each device gets its own client's bound item.");
+			await expect(run.getByLabel('Vault item for api_key')).toHaveCount(0);
+			await expect(run.getByRole('button', { name: /^Run on/ })).toBeEnabled();
+			// Client A has no binding yet, so the server refuses the run.
+			const deviceId = sql(`SELECT id FROM agent_devices WHERE hostname = ${literal(host)}`);
+			const refused = await page.request.post(`/scripts/${s.script.id}/run/confirm`, {
+				data: { version: 1, deviceIds: [deviceId], parameters: {} }
+			});
+			expect(refused.status()).toBe(422);
+			expect(await refused.text()).toContain(host);
+
+			// Bind client A's item: it waits for approvals.
+			const bindings = page.getByRole('region', { name: 'Secret bindings' });
+			await bindings.getByLabel('Organization to bind for').selectOption(s.clientA);
+			const items = bindings.getByLabel('Vault item to bind').locator('option');
+			await expect(items.filter({ hasText: `A admin ${stamp}` })).toHaveCount(1);
+			await expect(items.filter({ hasText: `Backup token ${stamp}` })).toHaveCount(1);
+			await expect(items.filter({ hasText: `B admin ${stamp}` })).toHaveCount(0);
+			await bindings.getByLabel('Vault item to bind').selectOption(s.items.clientA);
+			await bindings.getByRole('button', { name: 'Bind Item' }).click();
+			const listed = bindings.getByRole('list', { name: 'Bindings' }).getByRole('listitem');
+			await expect(listed).toHaveCount(1);
+			await expect(listed).toContainText(`Secrets A ${stamp}`);
+			await expect(listed).toContainText(`api_key from A admin ${stamp}`);
+			await expect(listed).toContainText('Waiting for Approvals');
+			await expect(listed).toContainText('0 of 1 approval');
+
+			// Listed under Settings too, for the provider and its clients.
+			await page.goto(`/settings/agents/bindings?orgId=${s.provider}`);
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await expect(page.getByRole('heading', { name: 'Secret Bindings', level: 2 })).toBeVisible();
+			const row = page
+				.getByRole('list', { name: 'Bindings' })
+				.getByRole('listitem')
+				.filter({ hasText: `Secrets A ${stamp}` });
+			await expect(row).toContainText(`Backup ${stamp}`);
+
+			// Revoked, it stays listed as revoked.
+			await row.getByRole('button', { name: `Revoke the binding for Secrets A ${stamp}` }).click();
+			await expect(page.getByText(/^Revoked$/).first()).toBeVisible();
+			await expect(row).toContainText('Revoked');
+			await expect(row.getByRole('button', { name: /Revoke/ })).toHaveCount(0);
+		} finally {
+			sql(`DELETE FROM agent_secret_bindings WHERE script_id = ${literal(s.script.id)}`);
+			cleanup();
+		}
+	});
+
+	test('the Secrets tab binds a secret per client', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = await secretsSetUp(stamp);
+		await signInPage(page, email, password);
+		await page.goto(`/scripts/${s.script.id}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('tab', { name: 'Secrets' }).click();
+		await page.getByLabel('Bind secret 1 per client').check();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText(/^Draft saved/)).toBeVisible();
+		await expect(page.getByLabel('Secrets summary')).toContainText('api_key is bound per client.');
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, email, password);
+		const draft = (await (await api.get(`/api/v1/scripts/${s.script.id}`)).json()) as {
+			draft: { secrets: { name: string; bound?: boolean }[] };
+		};
+		await api.dispose();
+		expect(draft.draft.secrets).toEqual([
+			{ name: 'api_key', description: 'The backup service key', bound: true }
+		]);
+	});
+});
+
+// Relays (ADR-138). No gateway runs here, so the relay and the device
+// behind it are written straight into the database (a relay reports itself
+// in its heartbeats), and removed again afterwards.
+test.describe('Huxley Agent relays', () => {
+	test.skip(!email || !password || !dbUrl, 'set E2E_EMAIL, E2E_PASSWORD and HUXLEY_DATABASE__URL');
+
+	test('relays are listed, and an administrator can switch one off', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const relayHost = `relay-${stamp}`;
+		const agentHost = `plc-${stamp}`;
+		const provider = sql(
+			`SELECT id FROM organizations WHERE kind = 'provider' ORDER BY created_at LIMIT 1`
+		);
+		const cleanup = () =>
+			sql(
+				`DELETE FROM agent_devices WHERE hostname IN (${literal(agentHost)}, ${literal(relayHost)})`
+			);
+		try {
+			const relay = sql(`
+				INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint,
+				                           identity_key_hash, ceiling, last_seen_at)
+				VALUES (gen_random_uuid(), ${literal(provider)}, 'active', ${literal(relayHost)}, 'linux',
+				        '\\x00', 'seeded', '\\x00', 'inventory', now())
+				RETURNING id`);
+			const agent = sql(`
+				INSERT INTO agent_relays (device_id, org_id, listen, max_connections, max_per_source,
+				                          idle_timeout_secs, active_connections, accepted_connections,
+				                          refused_connections)
+				VALUES (${literal(relay)}, ${literal(provider)}, '0.0.0.0:8445', 512, 16, 300, 1, 5, 0);
+				INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint,
+				                           identity_key_hash, ceiling, last_seen_at, via_relay_id, via_relay_at)
+				VALUES (gen_random_uuid(), ${literal(provider)}, 'active', ${literal(agentHost)}, 'windows',
+				        '\\x00', 'seeded', '\\x00', 'inventory', now(), ${literal(relay)}, now())
+				RETURNING id`);
+
+			await signInPage(page, email, password);
+			await page.goto('/settings/agents');
+			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			const row = page.getByRole('list', { name: 'Relays' }).locator('li', { hasText: relayHost });
+			await expect(row).toContainText('Forwarding');
+			await expect(row).toContainText('0.0.0.0:8445');
+			await expect(row).toContainText('1 device through it');
+			await expect(row).toContainText('5 accepted, 0 refused');
+
+			await row.getByRole('button', { name: 'Switch Off' }).click();
+			await expect(page.getByText(`Switched off the relay on ${relayHost}.`)).toBeVisible();
+			await expect(row).toContainText('Switched Off');
+			await row.getByRole('button', { name: 'Switch On' }).click();
+			await expect(page.getByText(`Switched the relay on ${relayHost} back on.`)).toBeVisible();
+			await expect(row).toContainText('Forwarding');
+
+			// Checking in, but its relay service isn't listening (sc-251).
+			sql(`UPDATE agent_relays SET listening = false WHERE device_id = ${literal(relay)}`);
+			await page.reload();
+			await expect(row).toContainText('Not Listening');
+
+			// The device behind it says how it connects.
+			await page.goto(`/endpoints/${agent}`);
+			await expect(page.getByText('Connected via')).toBeVisible();
+			await expect(page.getByText(`The relay ${relayHost}`)).toBeVisible();
+		} finally {
+			cleanup();
+		}
 	});
 });

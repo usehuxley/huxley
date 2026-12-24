@@ -15,7 +15,16 @@ export type FieldKind =
 	/** The vault item for each secret slot of the step's agent script. */
 	| 'secrets'
 	/** One value or several, typed comma-separated: a string, or a list of them. */
-	| 'list';
+	| 'list'
+	/** An AI step's provider, connection and model (`with.integration`,
+	 * `with.connection`, `with.model`), together (ADR-140). */
+	| 'aiModel'
+	/** Call an MCP tool: the server, its connection, the tool, and the
+	 * tool's arguments as fields from its input schema. */
+	| 'mcpServer'
+	| 'mcpConnection'
+	| 'mcpTool'
+	| 'mcpArguments';
 
 export interface FieldSpec {
 	/** Dotted path within the step, e.g. `with.url`. */
@@ -312,6 +321,12 @@ export const STEPS: StepSpec[] = [
 				label: 'Assignee',
 				kind: 'expression',
 				hint: 'A person’s id'
+			},
+			{
+				path: 'with.project_id',
+				label: 'Project',
+				kind: 'expression',
+				hint: 'A project of the same organization'
 			}
 		]
 	},
@@ -350,6 +365,12 @@ export const STEPS: StepSpec[] = [
 			},
 			{ path: 'with.search', label: 'Search', kind: 'expression', hint: 'Title or number' },
 			{ path: 'with.org_id', label: 'Only this organization', kind: 'expression' },
+			{
+				path: 'with.project_id',
+				label: 'Related to project',
+				kind: 'expression',
+				hint: 'A project’s id'
+			},
 			{ path: 'with.limit', label: 'Limit', kind: 'expression', hint: 'Default 50' }
 		]
 	},
@@ -371,6 +392,12 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.resolution', label: 'Resolution', kind: 'expression' },
 			{ path: 'with.assignee_user_id', label: 'Assignee', kind: 'expression' },
 			{ path: 'with.queue_id', label: 'Queue', kind: 'expression' },
+			{
+				path: 'with.project_id',
+				label: 'Project',
+				kind: 'expression',
+				hint: 'A project of the same organization; null clears'
+			},
 			{ path: 'with.priority', label: 'Priority', kind: 'text', hint: 'p1…p4, or auto' }
 		]
 	},
@@ -821,7 +848,7 @@ export const STEPS: StepSpec[] = [
 		template: { with: { expense_id: '{{ inputs.expenseId }}' } },
 		fields: [
 			{ path: 'with.expense_id', label: 'Expense', kind: 'expression' },
-			{ path: 'with.model', label: 'Model', kind: 'expression' }
+			{ path: 'with.integration', label: 'AI Model', kind: 'aiModel' }
 		]
 	},
 	{
@@ -1146,11 +1173,20 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'core.calendar.write',
 		label: 'Put an appointment in a calendar',
-		description: "Write an appointment to its person's calendar, or update or remove it.",
+		description:
+			"Write a ticket's appointment or a sales meeting to its person's calendar, or update or remove it.",
 		group: 'Actions',
 		module: 'workforce',
 		template: { with: { appointment_id: '{{ trigger.subject_id }}' } },
-		fields: [{ path: 'with.appointment_id', label: 'Appointment', kind: 'expression' }]
+		fields: [
+			{ path: 'with.appointment_id', label: 'Appointment', kind: 'expression' },
+			{
+				path: 'with.activity_id',
+				label: 'Sales meeting (instead)',
+				kind: 'expression',
+				hint: 'A meeting on a deal or lead: leave Appointment empty'
+			}
+		]
 	},
 	{
 		type: 'core.project.status',
@@ -1488,7 +1524,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'ai.prompt',
 		label: 'Ask AI',
-		description: 'Send a prompt to your AI provider; the answer is text.',
+		description: 'Send a prompt to an AI provider; the answer is text.',
 		group: 'Actions',
 		template: { with: { prompt: '' } },
 		fields: [
@@ -1505,12 +1541,7 @@ export const STEPS: StepSpec[] = [
 				hint: 'An email, ticket or page to work on: fenced off, and treated only as data'
 			},
 			{ path: 'with.system', label: 'Instructions (optional)', kind: 'expression' },
-			{
-				path: 'with.model',
-				label: 'Model (optional)',
-				kind: 'text',
-				hint: 'Default: the provider’s'
-			},
+			{ path: 'with.integration', label: 'AI Model', kind: 'aiModel' },
 			{
 				path: 'with.max_tokens',
 				label: 'Longest answer in tokens (optional)',
@@ -1534,7 +1565,7 @@ export const STEPS: StepSpec[] = [
 				hint: 'e.g. ["billing", "outage", "other"]'
 			},
 			{ path: 'with.instructions', label: 'How to choose (optional)', kind: 'expression' },
-			{ path: 'with.model', label: 'Model (optional)', kind: 'text' }
+			{ path: 'with.integration', label: 'AI Model', kind: 'aiModel' }
 		]
 	},
 	{
@@ -1552,7 +1583,7 @@ export const STEPS: StepSpec[] = [
 				hint: '{ "type": "object", "properties": { "name": { "type": "string" } } }'
 			},
 			{ path: 'with.instructions', label: 'Instructions (optional)', kind: 'expression' },
-			{ path: 'with.model', label: 'Model (optional)', kind: 'text' }
+			{ path: 'with.integration', label: 'AI Model', kind: 'aiModel' }
 		]
 	},
 	{
@@ -1663,6 +1694,24 @@ export const STEPS: StepSpec[] = [
 			}
 		],
 		blocks: [EACH_PAGE]
+	},
+	{
+		type: 'mcp.call',
+		label: 'Call an MCP tool',
+		description: 'Call a tool on an MCP server added under Integrations.',
+		group: 'Actions',
+		template: { server: '', tool: '', with: {} },
+		fields: [
+			{ path: 'server', label: 'MCP server', kind: 'mcpServer' },
+			{ path: 'connection', label: 'Connection', kind: 'mcpConnection' },
+			{ path: 'tool', label: 'Tool', kind: 'mcpTool' },
+			{
+				path: 'with',
+				label: 'Arguments',
+				kind: 'mcpArguments',
+				hint: 'An object; values may be expressions'
+			}
+		]
 	},
 	{
 		type: 'approval',
@@ -1977,6 +2026,8 @@ export function summary(step: Step): string {
 			return text(step.workflow);
 		case 'integration.action':
 			return text(step.action);
+		case 'mcp.call':
+			return [text(step.server), text(step.tool)].filter(Boolean).join(' · ');
 		case 'approval':
 			return text(step.title);
 		case 'script':

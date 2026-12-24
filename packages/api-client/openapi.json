@@ -236,6 +236,156 @@
 				]
 			}
 		},
+		"/api/portal/v1/agents/bindings": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Scripts that bind secrets per client, and the bindings for your\ncompany's devices.",
+				"operationId": "portal_agent_bindings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalAgentBindings"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			},
+			"post": {
+				"tags": ["portal"],
+				"summary": "Binds one of your company's vault items to a script's secret, for your\ndevices. It waits for approvals (yours count).",
+				"operationId": "portal_create_agent_binding",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalNewBinding"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/agents/bindings/{id}/approve": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Approves a binding for your company's devices.",
+				"operationId": "portal_approve_agent_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PortalApproveScript"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/agents/bindings/{id}/revoke": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Revokes a binding for your company's devices: runs stop using it at\nonce.",
+				"operationId": "portal_revoke_agent_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/agents/controls": {
 			"put": {
 				"tags": ["portal"],
@@ -6687,6 +6837,208 @@
 				}
 			}
 		},
+		"/api/v1/agents/bindings": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Secret bindings of a script, or for an organization's devices (live\nfirst).",
+				"operationId": "list_agent_secret_bindings",
+				"parameters": [
+					{
+						"name": "scriptId",
+						"in": "query",
+						"description": "One script's bindings (needs `agent:read` at its organization).",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The bindings for one organization's devices, and its clients'\n(needs `agent:read` there).",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "includeRevoked",
+						"in": "query",
+						"description": "Revoked ones too.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AgentSecretBinding"
+									}
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["agents"],
+				"summary": "Binds a vault item to a script's bound secret for one organization's\ndevices. It waits for approvals; once there are enough, it replaces\nthat organization's previous binding for the secret.",
+				"operationId": "create_agent_secret_binding",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewAgentSecretBinding"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/bindings/{id}": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "One binding, with what the browser or the CLI needs to approve it.",
+				"operationId": "get_agent_secret_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBindingState"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/bindings/{id}/approve": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Approves a binding with the caller's approver key.",
+				"operationId": "approve_agent_secret_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ApproveAgentSecretBinding"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/bindings/{id}/revoke": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Revokes a binding: runs stop using it at once (its queued tasks\nexpire), and the next draft policy revokes it on devices too.",
+				"operationId": "revoke_agent_secret_binding",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AgentSecretBinding"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/devices": {
 			"get": {
 				"tags": ["agents"],
@@ -7041,6 +7393,114 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/AgentPolicyRules"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/relays": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Relays (ADR-138) in organizations where the caller holds `agent:read`.",
+				"operationId": "list_agent_relays",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/RelayView"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/relays/{id}/disable": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Switches a relay off: it stops forwarding (and closes its tunnels) at\nits next heartbeat. Huxley can't make a device a relay; only its local\nconfig can.",
+				"operationId": "disable_agent_relay",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The relay's device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RelayView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/relays/{id}/enable": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Switches a relay that was switched off back on.",
+				"operationId": "enable_agent_relay",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The relay's device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RelayView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -7819,6 +8279,74 @@
 				}
 			}
 		},
+		"/api/v1/ai/budgets": {
+			"get": {
+				"tags": ["ai"],
+				"summary": "The connections to AI providers that belong to an organization, with\ntheir budgets and this month's use.",
+				"operationId": "list_ai_budgets",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AiBudget"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["ai"],
+				"summary": "Sets (or removes) a connection's monthly token budget. Needs `ai:manage`\nat the connection's organization.",
+				"operationId": "set_ai_budget",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetAiBudgetRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/ai/calls": {
 			"get": {
 				"tags": ["ai"],
@@ -7851,11 +8379,11 @@
 				}
 			}
 		},
-		"/api/v1/ai/provider": {
+		"/api/v1/ai/settings": {
 			"get": {
 				"tags": ["ai"],
-				"summary": "An organization's AI provider, or its embeddings provider (never its\nkey), and the one it uses.",
-				"operationId": "get_ai_provider",
+				"summary": "Settings → AI at an organization: its own and the effective choices for\nchat and embeddings, and the workflow default.",
+				"operationId": "get_ai_settings",
 				"parameters": [
 					{
 						"name": "orgId",
@@ -7865,22 +8393,6 @@
 							"type": "string",
 							"format": "uuid"
 						}
-					},
-					{
-						"name": "use",
-						"in": "query",
-						"description": "Which provider: `chat` (the default) or `embeddings`.",
-						"required": false,
-						"schema": {
-							"oneOf": [
-								{
-									"$ref": "#/components/schemas/AiProviderUse"
-								},
-								{
-									"type": "null"
-								}
-							]
-						}
 					}
 				],
 				"responses": {
@@ -7888,7 +8400,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/AiProviderState"
+									"$ref": "#/components/schemas/AiSettings"
 								}
 							}
 						}
@@ -7897,13 +8409,13 @@
 			},
 			"put": {
 				"tags": ["ai"],
-				"summary": "Sets an organization's AI provider; organizations below without their\nown use it too. The key is stored encrypted and never shown again.",
-				"operationId": "set_ai_provider",
+				"summary": "Sets an organization's choice for chat or embeddings (for it and those\nbelow without their own), once it's checked.",
+				"operationId": "set_ai_setting",
 				"requestBody": {
 					"content": {
 						"application/json": {
 							"schema": {
-								"$ref": "#/components/schemas/SetAiProviderRequest"
+								"$ref": "#/components/schemas/SetAiSettingRequest"
 							}
 						}
 					},
@@ -7914,7 +8426,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/AiProviderState"
+									"$ref": "#/components/schemas/AiSettings"
 								}
 							}
 						}
@@ -7932,8 +8444,8 @@
 			},
 			"delete": {
 				"tags": ["ai"],
-				"summary": "Removes an organization's own AI provider (or embeddings provider).",
-				"operationId": "remove_ai_provider",
+				"summary": "Removes an organization's own choice for chat or embeddings: it uses\nthe one above again.",
+				"operationId": "remove_ai_setting",
 				"parameters": [
 					{
 						"name": "orgId",
@@ -7947,17 +8459,10 @@
 					{
 						"name": "use",
 						"in": "query",
-						"description": "Which provider: `chat` (the default) or `embeddings`.",
-						"required": false,
+						"description": "`chat` or `embeddings`.",
+						"required": true,
 						"schema": {
-							"oneOf": [
-								{
-									"$ref": "#/components/schemas/AiProviderUse"
-								},
-								{
-									"type": "null"
-								}
-							]
+							"$ref": "#/components/schemas/AiUse"
 						}
 					}
 				],
@@ -7975,38 +8480,21 @@
 				}
 			}
 		},
-		"/api/v1/ai/provider/test": {
+		"/api/v1/ai/test": {
 			"post": {
 				"tags": ["ai"],
-				"summary": "Sends a tiny request through the provider the organization uses (it's\nlogged and counts toward the budget). For embeddings, one word is\nembedded and its dimensions reported.",
-				"operationId": "test_ai_provider",
-				"parameters": [
-					{
-						"name": "orgId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"format": "uuid"
+				"summary": "Sends a tiny request through an AI model choice, as `orgId` would use\nit (logged, and counted toward the connection's budget). For\nembeddings, one word is embedded and its dimensions reported. Needs\n`ai:manage` there.",
+				"operationId": "test_ai_choice",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AiTestRequest"
+							}
 						}
 					},
-					{
-						"name": "use",
-						"in": "query",
-						"description": "Which provider: `chat` (the default) or `embeddings`.",
-						"required": false,
-						"schema": {
-							"oneOf": [
-								{
-									"$ref": "#/components/schemas/AiProviderUse"
-								},
-								{
-									"type": "null"
-								}
-							]
-						}
-					}
-				],
+					"required": true
+				},
 				"responses": {
 					"200": {
 						"content": {
@@ -22738,6 +23226,134 @@
 				}
 			}
 		},
+		"/api/v1/home": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Your Home dashboard: the one assigned to you, your teams, your roles or\nyour organization (in that order), else the built-in Home dashboard;\neach widget run with your own access.",
+				"operationId": "view_home",
+				"parameters": [
+					{
+						"name": "range",
+						"in": "query",
+						"description": "A named range (default: the dashboard's).",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/home-dashboards": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Home dashboard assignments: those that apply at an organization (its\nown, then those above it, nearest first), or those naming a dashboard.",
+				"operationId": "list_home_dashboards",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The assignments that apply at this organization: its own and those\nabove it (`dashboard:manage` there).",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "dashboardId",
+						"in": "query",
+						"description": "Or: the assignments naming this dashboard, where you manage\ndashboards.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/HomeDashboard"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["analytics"],
+				"summary": "Sets a Home dashboard for a person, a team, a role or everyone at an\norganization (and those below it), replacing the one set there for the\nsame target. The dashboard is a shared one of that organization or\nabove it (or a built-in one).",
+				"operationId": "set_home_dashboard",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/HomeDashboardInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeDashboard"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/home-dashboards/{id}": {
+			"delete": {
+				"tags": ["analytics"],
+				"summary": "Removes a Home dashboard assignment: the next one that applies shows\ninstead.",
+				"operationId": "remove_home_dashboard",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/integrations": {
 			"get": {
 				"tags": ["integrations"],
@@ -22838,6 +23454,323 @@
 									"items": {
 										"$ref": "#/components/schemas/ActionOption"
 									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/ai": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Adds an AI provider as an integration, and its first connection when a\nkey (or a connection) is given. Needs `integration:manage`, and\n`connection:manage` for the connection.",
+				"operationId": "create_ai_provider",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AiProviderRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AiProviderCreated"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/ai/models": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The models offered through the connection an organization would use:\nthe integration's own list and the provider's (as last fetched, or\nfetched now with `refresh`, or the first time for those who may).\nFetching calls the provider with the connection's key, so it needs\n`workflow:write` or `ai:manage` there.",
+				"operationId": "list_ai_models",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization that would use them.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "integration",
+						"in": "query",
+						"description": "The AI provider's integration key.",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "connection",
+						"in": "query",
+						"description": "A connection key; default the nearest the organization can use.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "refresh",
+						"in": "query",
+						"description": "Ask the provider now (needs `workflow:write` or `ai:manage`).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "cachedOnly",
+						"in": "query",
+						"description": "Never ask the provider: only what was last listed.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AiModelList"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/ai/providers": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The AI providers an organization can use (the nearest integration with\neach key, when it's an AI provider), with their connections. For\npickers: needs `workflow:read` or `ai:manage` there.",
+				"operationId": "list_ai_providers",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization that would use them.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "use",
+						"in": "query",
+						"description": "Only those that can do this: `chat` or `embeddings`.",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/AiUse"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AiProviderOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/mcp": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Adds an MCP server as an integration. Its connections then hold the\ncredentials, as for any integration.",
+				"operationId": "create_mcp_server",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/McpServerRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/IntegrationDetail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/mcp/servers": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The MCP servers workflows in an organization can call (the nearest\nintegration with each key, when it's an MCP server), with the\nconnections it can use. For the workflow editor.",
+				"operationId": "list_available_mcp_servers",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a workflow belongs to.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/McpServerOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/mcp/tools": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "An MCP server's tools, through the connection a workflow in the\norganization would use: as last listed, or listed now with `refresh`\n(or when they never were, for those who may). Listing calls the server\nwith the connection's credentials, so it needs `workflow:write` there,\nas a test run would.",
+				"operationId": "list_mcp_tools",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a workflow belongs to.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "server",
+						"in": "query",
+						"description": "The MCP server's integration key.",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "connection",
+						"in": "query",
+						"description": "A connection key; default the nearest the organization can use.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "refresh",
+						"in": "query",
+						"description": "List them from the server now (needs `workflow:write` there).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "cachedOnly",
+						"in": "query",
+						"description": "Only what was last listed: never call the server (an empty list\nwhen it never was).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/McpTools"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -33270,6 +34203,53 @@
 				}
 			}
 		},
+		"/api/v1/reports/defaults/{record}/customize": {
+			"post": {
+				"tags": ["reports"],
+				"summary": "Starts a custom report for a record kind at an organization: a copy of\nthe one its PDFs use there now (the built-in one, or one chosen here or\nabove), published as version 1 and chosen for the kind's PDFs here, so\nnothing changes until the copy is edited and published again.",
+				"operationId": "customize_report_default",
+				"parameters": [
+					{
+						"name": "record",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CustomizeReportRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/reports/preview": {
 			"post": {
 				"tags": ["reports"],
@@ -40273,6 +41253,16 @@
 						}
 					},
 					{
+						"name": "projectId",
+						"in": "query",
+						"description": "Only tickets related to this project (not its tasks).",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"description": "1 to 200 (default 50).",
@@ -40418,7 +41408,7 @@
 			},
 			"patch": {
 				"tags": ["servicedesk"],
-				"summary": "Changes a ticket's fields; send back the `version` you read. `null`\nclears queue, requester or assignee; leaving a field out keeps it.",
+				"summary": "Changes a ticket's fields; send back the `version` you read. `null`\nclears queue, requester, assignee or project; leaving a field out keeps\nit. Relating it to a project (one of its organization's), or\nunrelating it, also takes `project:read` there.",
 				"operationId": "update_ticket",
 				"parameters": [
 					{
@@ -43822,7 +44812,7 @@
 		"/api/v1/widget-layouts/{place}": {
 			"get": {
 				"tags": ["analytics"],
-				"summary": "A place's layout (`home`, `company` or `portal`) for an organization:\nits own, or the nearest above it.",
+				"summary": "A place's layout (`company` or `portal`) for an organization:\nits own, or the nearest above it.",
 				"operationId": "get_widget_layout",
 				"parameters": [
 					{
@@ -48496,6 +49486,188 @@
 					}
 				}
 			},
+			"AgentSecretBinding": {
+				"type": "object",
+				"description": "A binding, as people see it.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"providerOrgId",
+					"scriptId",
+					"scriptName",
+					"slot",
+					"itemId",
+					"itemName",
+					"itemOrgId",
+					"status",
+					"statement",
+					"statementBytes",
+					"digest",
+					"approvals",
+					"required",
+					"clientRequired",
+					"createdAt"
+				],
+				"properties": {
+					"activeAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"approvals": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AgentSecretBindingApproval"
+						}
+					},
+					"clientRequired": {
+						"type": "integer",
+						"format": "int32",
+						"description": "... of which from the client's own approvers (its co-approvals).",
+						"minimum": 0
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdByPortal": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Set when a client's portal contact made it."
+					},
+					"digest": {
+						"type": "string",
+						"description": "base64url SHA-384 digest: the passkey's challenge."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"itemId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"itemName": {
+						"type": "string"
+					},
+					"itemOrgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The item's organization."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The client (or the provider) whose devices it's for."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"providerOrgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"required": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Approvals it needs (the policy's quorum) ...",
+						"minimum": 0
+					},
+					"revokedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"revokedReason": {
+						"type": ["string", "null"]
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"scriptName": {
+						"type": "string"
+					},
+					"slot": {
+						"type": "string"
+					},
+					"statement": {
+						"type": "object"
+					},
+					"statementBytes": {
+						"type": "string",
+						"description": "base64url of the exact statement bytes that are signed."
+					},
+					"status": {
+						"type": "string",
+						"description": "`pending` (waiting for approvals), `active` (runs use it) or\n`revoked`."
+					}
+				}
+			},
+			"AgentSecretBindingApproval": {
+				"type": "object",
+				"description": "One approval of a binding.",
+				"required": ["approverId", "approverName", "postQuantum", "revoked", "createdAt"],
+				"properties": {
+					"approverId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"approverName": {
+						"type": "string"
+					},
+					"clientOrgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Set when the client's own approver gave it."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"postQuantum": {
+						"type": "boolean"
+					},
+					"revoked": {
+						"type": "boolean",
+						"description": "The approver has been revoked: the approval no longer counts."
+					}
+				}
+			},
+			"AgentSecretBindingState": {
+				"type": "object",
+				"description": "A binding and what approving it takes.",
+				"required": ["binding", "rpId", "prfSalt", "cliOnly"],
+				"properties": {
+					"binding": {
+						"$ref": "#/components/schemas/AgentSecretBinding"
+					},
+					"cliOnly": {
+						"type": "boolean",
+						"description": "The signed policy needs the script's bindings approved in the CLI\n(`huxley agent approve binding`)."
+					},
+					"me": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MyApprover",
+								"description": "The caller's approver key at the provider, to approve with."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"prfSalt": {
+						"type": "string"
+					},
+					"rpId": {
+						"type": "string"
+					}
+				}
+			},
 			"AgentTask": {
 				"type": "object",
 				"description": "A task, as people see it.",
@@ -49040,6 +50212,55 @@
 					}
 				}
 			},
+			"AiBudget": {
+				"type": "object",
+				"description": "A connection to an AI provider, its budget and this month's use.",
+				"required": [
+					"connectionId",
+					"connection",
+					"connectionName",
+					"orgId",
+					"integration",
+					"integrationName",
+					"shared",
+					"usedThisMonth"
+				],
+				"properties": {
+					"connection": {
+						"type": "string"
+					},
+					"connectionId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"connectionName": {
+						"type": "string"
+					},
+					"integration": {
+						"type": "string"
+					},
+					"integrationName": {
+						"type": "string"
+					},
+					"monthlyTokenBudget": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Tokens (in and out) a calendar month may use; none: no limit."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"usedThisMonth": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Tokens used this month, by every organization calling through it."
+					}
+				}
+			},
 			"AiCall": {
 				"type": "object",
 				"description": "A logged call.",
@@ -49054,6 +50275,9 @@
 					"createdAt"
 				],
 				"properties": {
+					"connection": {
+						"type": ["string", "null"]
+					},
 					"createdAt": {
 						"type": "string",
 						"format": "date-time"
@@ -49071,6 +50295,10 @@
 					"inputTokens": {
 						"type": "integer",
 						"format": "int64"
+					},
+					"integration": {
+						"type": ["string", "null"],
+						"description": "The AI provider's integration key and the connection's, when they\nstill exist."
 					},
 					"model": {
 						"type": "string"
@@ -49092,67 +50320,273 @@
 					}
 				}
 			},
-			"AiProviderInput": {
+			"AiChoiceSource": {
+				"type": "string",
+				"description": "Where a choice in effect comes from.",
+				"enum": ["settings", "variable"]
+			},
+			"AiConnectionOption": {
 				"type": "object",
-				"description": "Settings for an organization's provider.",
-				"required": ["kind"],
+				"required": ["id", "key", "name", "orgId", "shared", "status"],
 				"properties": {
-					"apiKey": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ConnectionStatus"
+					}
+				}
+			},
+			"AiModel": {
+				"type": "object",
+				"description": "A model an AI provider offers.",
+				"required": ["id", "use"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "What a step's `model` says."
+					},
+					"label": {
+						"type": ["string", "null"]
+					},
+					"use": {
+						"$ref": "#/components/schemas/AiUse"
+					}
+				}
+			},
+			"AiModelChoice": {
+				"type": "object",
+				"description": "Which AI provider, connection and model to use (ADR-140): what an\n`ai_model` variable holds, what Settings → AI keeps, and what a step\nwith `integration` means.",
+				"required": ["integration"],
+				"properties": {
+					"connection": {
 						"type": ["string", "null"],
-						"description": "The API key. Required when first set; omit to keep the current one."
+						"description": "A connection key. Default: the nearest connection to the\nintegration the organization may use (its own, then shared ones\nabove it)."
 					},
-					"baseUrl": {
-						"type": ["string", "null"]
-					},
-					"deployment": {
-						"type": ["string", "null"]
-					},
-					"kind": {
-						"$ref": "#/components/schemas/ProviderKind"
+					"integration": {
+						"type": "string",
+						"description": "An AI provider integration's key (the nearest with it, at or above\nthe organization using the choice)."
 					},
 					"model": {
 						"type": ["string", "null"],
-						"description": "Default: the provider's default model, where it has one."
-					},
-					"monthlyTokenBudget": {
-						"type": ["integer", "null"],
-						"format": "int64"
+						"description": "Default: the integration's default model."
 					}
 				},
 				"additionalProperties": false
 			},
-			"AiProviderState": {
+			"AiModelList": {
 				"type": "object",
-				"required": ["usedThisMonth"],
+				"description": "A model, as offered for a connection.",
+				"required": ["integration", "connectionId", "connection", "models"],
 				"properties": {
-					"effective": {
-						"oneOf": [
-							{
-								"$ref": "#/components/schemas/AiProviderView",
-								"description": "The one it uses: its own, or the nearest above it."
-							},
-							{
-								"type": "null"
-							}
-						]
+					"connection": {
+						"type": "string"
 					},
-					"own": {
-						"oneOf": [
-							{
-								"$ref": "#/components/schemas/AiProviderView",
-								"description": "This organization's own provider."
-							},
-							{
-								"type": "null"
-							}
-						]
+					"connectionId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The connection the list is for."
 					},
-					"usedThisMonth": {
-						"type": "integer",
-						"format": "int64",
-						"description": "Tokens the effective provider has used this month, across every\norganization using it."
+					"error": {
+						"type": ["string", "null"],
+						"description": "Why fetching it failed just now, if it did."
+					},
+					"fetchedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When the provider's list was last fetched (none: never, or the\nprovider has no list)."
+					},
+					"integration": {
+						"type": "string"
+					},
+					"models": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AiModel"
+						},
+						"description": "The provider's list (as last fetched) and the document's, together."
 					}
 				}
+			},
+			"AiProfile": {
+				"type": "object",
+				"description": "What an AI provider integration is (`Definition::ai`).",
+				"required": ["provider"],
+				"properties": {
+					"defaultEmbeddingModel": {
+						"type": ["string", "null"]
+					},
+					"defaultModel": {
+						"type": ["string", "null"]
+					},
+					"models": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AiModel"
+						},
+						"description": "Models the document lists (the only list for Azure and Voyage)."
+					},
+					"provider": {
+						"$ref": "#/components/schemas/AiProviderKind"
+					}
+				}
+			},
+			"AiProviderCreated": {
+				"type": "object",
+				"required": ["integration"],
+				"properties": {
+					"connection": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConnectionView"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"integration": {
+						"$ref": "#/components/schemas/IntegrationDetail"
+					}
+				}
+			},
+			"AiProviderDocument": {
+				"type": "object",
+				"description": "What Add AI Provider asks for.",
+				"required": ["provider"],
+				"properties": {
+					"defaultEmbeddingModel": {
+						"type": ["string", "null"]
+					},
+					"defaultModel": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"models": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AiModel"
+						}
+					},
+					"provider": {
+						"$ref": "#/components/schemas/AiProviderKind"
+					},
+					"title": {
+						"type": ["string", "null"],
+						"description": "Default: the provider's name."
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "The API's base URL. Required for Azure OpenAI\n(`https://<resource>.openai.azure.com`) and compatible servers\n(e.g. `http://localhost:11434/v1`)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"AiProviderFirstConnection": {
+				"type": "object",
+				"properties": {
+					"key": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"shared": {
+						"type": ["boolean", "null"],
+						"description": "Usable by the organizations below (default yes)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"AiProviderKind": {
+				"type": "string",
+				"description": "Which API an AI provider speaks.",
+				"enum": ["anthropic", "openai", "azure_openai", "gemini", "voyage", "openai_compatible"]
+			},
+			"AiProviderOption": {
+				"type": "object",
+				"description": "An AI provider some organization can use: for pickers.",
+				"required": ["id", "orgId", "key", "name", "profile", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AiConnectionOption"
+						},
+						"description": "The connections the organization can use: its own, then shared\nones above it. The first is what a choice without `connection` uses.\n(The profile's default models are filled in from the provider's.)"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "What a choice's `integration` says."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"profile": {
+						"$ref": "#/components/schemas/AiProfile"
+					}
+				}
+			},
+			"AiProviderRequest": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/AiProviderDocument"
+					},
+					{
+						"type": "object",
+						"required": ["orgId"],
+						"properties": {
+							"apiKey": {
+								"type": ["string", "null"],
+								"description": "The API key for a first connection, shared with the organizations\nbelow. Leave it out to add connections later. (OpenAI-compatible\nservers without a key: send `connection` without a key.)"
+							},
+							"connection": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/AiProviderFirstConnection",
+										"description": "The first connection's settings (default: named after the\nprovider, shared)."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"key": {
+								"type": ["string", "null"],
+								"description": "The integration's key. Default: the provider's (`anthropic`,\n`openai`, …), or one made from the title."
+							},
+							"orgId": {
+								"type": "string",
+								"format": "uuid"
+							}
+						}
+					}
+				],
+				"description": "A new AI provider: its document and, optionally, its first connection."
 			},
 			"AiProviderTest": {
 				"type": "object",
@@ -49170,43 +50604,114 @@
 					}
 				}
 			},
-			"AiProviderUse": {
-				"type": "string",
-				"description": "What a provider is for: answering (chat, structured output, tools) or\nembeddings. An organization may set one of each.",
-				"enum": ["chat", "embeddings"]
-			},
-			"AiProviderView": {
+			"AiSetting": {
 				"type": "object",
-				"description": "A provider as shown (never with its key).",
-				"required": ["id", "orgId", "kind", "model", "updatedAt"],
+				"description": "A choice and where it's set.",
+				"required": ["choice", "source", "orgId", "orgName"],
 				"properties": {
-					"baseUrl": {
-						"type": ["string", "null"]
-					},
-					"deployment": {
-						"type": ["string", "null"]
-					},
-					"id": {
-						"type": "string",
-						"format": "uuid"
-					},
-					"kind": {
-						"$ref": "#/components/schemas/ProviderKind"
-					},
-					"model": {
-						"type": "string"
-					},
-					"monthlyTokenBudget": {
-						"type": ["integer", "null"],
-						"format": "int64"
+					"choice": {
+						"$ref": "#/components/schemas/AiModelChoice"
 					},
 					"orgId": {
 						"type": "string",
-						"format": "uuid"
+						"format": "uuid",
+						"description": "The organization it's set at."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"source": {
+						"$ref": "#/components/schemas/AiChoiceSource"
 					},
 					"updatedAt": {
-						"type": "string",
+						"type": ["string", "null"],
 						"format": "date-time"
+					}
+				}
+			},
+			"AiSettings": {
+				"type": "object",
+				"description": "Settings → AI at an organization.",
+				"required": ["chat", "embeddings"],
+				"properties": {
+					"chat": {
+						"$ref": "#/components/schemas/AiUseSettings",
+						"description": "What the assistant, Explain with AI and other platform features use."
+					},
+					"embeddings": {
+						"$ref": "#/components/schemas/AiUseSettings",
+						"description": "What search by meaning and similar tickets use."
+					},
+					"workflowDefault": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiSetting",
+								"description": "The `ai_model` variable in effect: what workflow AI steps use when\nthey don't name a model."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"AiTestRequest": {
+				"type": "object",
+				"description": "A test of an AI model choice.",
+				"required": ["orgId", "choice"],
+				"properties": {
+					"choice": {
+						"$ref": "#/components/schemas/AiModelChoice"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization the choice is used from."
+					},
+					"use": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiUse",
+								"description": "`chat` (the default) or `embeddings`."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"AiUse": {
+				"type": "string",
+				"description": "What a model (or a choice) is for.",
+				"enum": ["chat", "embeddings"]
+			},
+			"AiUseSettings": {
+				"type": "object",
+				"description": "One use's choice at an organization.",
+				"properties": {
+					"effective": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiSetting",
+								"description": "The choice in effect: its own, the nearest above, or (chat) the\n`ai_model` variable."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"own": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiSetting",
+								"description": "This organization's own choice in Settings → AI."
+							},
+							{
+								"type": "null"
+							}
+						]
 					}
 				}
 			},
@@ -50055,6 +51560,16 @@
 				}
 			},
 			"ApproveAgentAdHocRequest": {
+				"type": "object",
+				"required": ["approval"],
+				"properties": {
+					"approval": {
+						"type": "object"
+					}
+				},
+				"additionalProperties": false
+			},
+			"ApproveAgentSecretBinding": {
 				"type": "object",
 				"required": ["approval"],
 				"properties": {
@@ -52312,7 +53827,7 @@
 			"BoardPerson": {
 				"type": "object",
 				"description": "One person on the dispatch board.",
-				"required": ["userId", "name", "timeOff", "appointments", "busy"],
+				"required": ["userId", "name", "timeOff", "appointments", "busy", "meetings"],
 				"properties": {
 					"appointments": {
 						"type": "array",
@@ -52341,6 +53856,13 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"meetings": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SalesMeeting"
+						},
+						"description": "Their sales meetings (with the sales module, sc-255). Only the time\nshows where you can't read the deal or lead."
 					},
 					"name": {
 						"type": "string"
@@ -52638,6 +54160,10 @@
 					},
 					"record": {
 						"$ref": "#/components/schemas/RecordKind"
+					},
+					"sample": {
+						"type": ["object", "null"],
+						"description": "A made-up record of its kind (invoices and quotes): what the\ndesigner previews without a real one, and lists the fields of."
 					},
 					"spec": {
 						"$ref": "#/components/schemas/ReportSpec"
@@ -56883,6 +58409,17 @@
 					}
 				}
 			},
+			"CustomizeReportRequest": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"Dashboard": {
 				"type": "object",
 				"required": [
@@ -57039,7 +58576,7 @@
 			},
 			"DashboardCell": {
 				"type": "object",
-				"description": "A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns\nwide and `h` rows high, holding exactly one of a library widget (by\nkey), a one-off widget, or text.",
+				"description": "A cell of the grid: at column `x` (0 to 11) and row `y`, `w` columns\nwide and `h` rows high, holding exactly one of a library widget (by\nkey), a one-off widget, text, or a panel.",
 				"required": ["id", "x", "y", "w", "h"],
 				"properties": {
 					"h": {
@@ -57056,6 +58593,17 @@
 							{
 								"$ref": "#/components/schemas/WidgetSpec",
 								"description": "A one-off widget, saved with the dashboard."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"panel": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/DashboardPanel",
+								"description": "A live panel of the web app (each viewer's own work)."
 							},
 							{
 								"type": "null"
@@ -57178,6 +58726,11 @@
 						"type": "string"
 					}
 				}
+			},
+			"DashboardPanel": {
+				"type": "string",
+				"description": "A live panel of the web app (sc-263): each person's own work, drawn by\nthe page, not an analytics query. Home dashboards are made of them (the\nbuilt-in `home` dashboard), and any staff dashboard can place them.\nThey don't show in the client portal, and exports leave them out.",
+				"enum": ["work-summary", "needs-you", "approvals", "my-runs", "get-started", "links"]
 			},
 			"DashboardPreview": {
 				"type": "object",
@@ -57629,6 +59182,17 @@
 						"items": {
 							"$ref": "#/components/schemas/Action"
 						}
+					},
+					"ai": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiProfile",
+								"description": "For an AI provider (`source_format: ai`, ADR-140): which provider\nit is and its models."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"authSchemes": {
 						"type": "array",
@@ -58621,6 +60185,15 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"viaRelayHostname": {
+						"type": ["string", "null"],
+						"description": "That relay's hostname, when the caller can see it."
+					},
+					"viaRelayId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The relay its last check-in came through, as it reported it\n(ADR-138); none for a direct or proxied connection."
 					}
 				}
 			},
@@ -62738,6 +64311,124 @@
 				},
 				"additionalProperties": false
 			},
+			"HomeDashboard": {
+				"type": "object",
+				"description": "A Home dashboard assignment.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"target",
+					"dashboardId",
+					"dashboardName",
+					"priority",
+					"createdAt"
+				],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"dashboardId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"dashboardName": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Where it's set: for this organization and those below."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"priority": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Among one person's teams (or roles), lower comes first."
+					},
+					"target": {
+						"$ref": "#/components/schemas/TargetText"
+					},
+					"targetId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The role, team or person (none for an organization default)."
+					},
+					"targetName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"HomeDashboardInput": {
+				"type": "object",
+				"description": "An assignment to set: for `target` at `org_id`, replacing the one there\nfor the same target.",
+				"required": ["orgId", "target", "dashboardId"],
+				"properties": {
+					"dashboardId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "A shared dashboard of the organization or one above it (or a\nbuilt-in one)."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"priority": {
+						"type": "integer",
+						"format": "int32",
+						"description": "0 to 1000 (default 0): among one person's teams (or roles), lower\ncomes first."
+					},
+					"target": {
+						"$ref": "#/components/schemas/HomeTarget"
+					},
+					"targetId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The role, team or person (leave out for the organization default)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"HomeFrom": {
+				"type": "object",
+				"description": "Why this dashboard is your Home dashboard.",
+				"properties": {
+					"assignmentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Where the assignment is set."
+					},
+					"orgName": {
+						"type": ["string", "null"]
+					},
+					"target": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/HomeTarget",
+								"description": "Who the assignment is for (none: the built-in Home dashboard, as no\nassignment applies)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"targetName": {
+						"type": ["string", "null"],
+						"description": "The role or team's name, or yours."
+					}
+				}
+			},
 			"HomeLink": {
 				"type": "object",
 				"required": ["id", "orgId", "name", "url", "audienceTeams", "version", "updatedAt"],
@@ -62820,6 +64511,38 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"HomeTarget": {
+				"type": "string",
+				"description": "Who an assignment is for.",
+				"enum": ["org", "role", "team", "user"]
+			},
+			"HomeView": {
+				"type": "object",
+				"description": "Your home page's dashboard, rendered for you.",
+				"required": ["dashboard", "range", "cells", "from", "canEdit"],
+				"properties": {
+					"canEdit": {
+						"type": "boolean",
+						"description": "You may change this dashboard (open it in the designer)."
+					},
+					"cells": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RenderedCell"
+						},
+						"description": "In reading order. Panels carry no result: the page draws them with\nyour own work."
+					},
+					"dashboard": {
+						"$ref": "#/components/schemas/Dashboard"
+					},
+					"from": {
+						"$ref": "#/components/schemas/HomeFrom"
+					},
+					"range": {
+						"type": "string"
+					}
+				}
 			},
 			"ImapSettings": {
 				"type": "object",
@@ -63446,7 +65169,7 @@
 					},
 					{
 						"type": "object",
-						"required": ["actionCount", "authKinds"],
+						"required": ["actionCount", "authKinds", "kind"],
 						"properties": {
 							"actionCount": {
 								"type": "integer",
@@ -63459,6 +65182,10 @@
 									"type": "string"
 								},
 								"description": "How connections can authenticate: `apiKey`, `basic`, `bearer`,\n`oAuth2ClientCredentials`, … (none: the API needs no credentials)."
+							},
+							"kind": {
+								"type": "string",
+								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137) or\n`ai` (an AI provider, ADR-140)."
 							}
 						}
 					}
@@ -66593,6 +68320,196 @@
 					}
 				}
 			},
+			"McpAuth": {
+				"oneOf": [
+					{
+						"type": "object",
+						"description": "No credentials.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["none"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "`Authorization: Bearer <token>`.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["bearer"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A key in a header, e.g. `X-API-Key`.",
+						"required": ["name", "type"],
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["header"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "OAuth 2.0 authorization code with PKCE: someone signs in.",
+						"required": ["authorizationUrl", "tokenUrl", "type"],
+						"properties": {
+							"authorizationUrl": {
+								"type": "string"
+							},
+							"scopes": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"tokenUrl": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["oauth2"]
+							}
+						}
+					}
+				],
+				"description": "How a new MCP server's connections authenticate (Add MCP Server)."
+			},
+			"McpConnectionOption": {
+				"type": "object",
+				"required": ["id", "key", "name", "orgId", "shared", "status"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ConnectionStatus"
+					}
+				}
+			},
+			"McpServerOption": {
+				"type": "object",
+				"description": "An MCP server a workflow in some organization can call: for pickers.",
+				"required": ["id", "orgId", "key", "name", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/McpConnectionOption"
+						},
+						"description": "The connections the organization can use: its own, then shared\nones above it. The first is what a step without `connection` uses."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "What a step's `server` says."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "Its endpoint (connections may use another)."
+					}
+				}
+			},
+			"McpServerRequest": {
+				"type": "object",
+				"description": "A new MCP server (ADR-137): written as an MCP server document and\nimported like a spec.",
+				"required": ["orgId", "name", "url", "auth"],
+				"properties": {
+					"auth": {
+						"$ref": "#/components/schemas/McpAuth",
+						"description": "How its connections authenticate."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "Defaults to one made from the name."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"url": {
+						"type": "string",
+						"description": "The server's Streamable HTTP endpoint, e.g. `https://mcp.example.com/mcp`."
+					}
+				},
+				"additionalProperties": false
+			},
+			"McpTools": {
+				"type": "object",
+				"description": "An MCP server's tools through a connection, as cached.",
+				"required": ["connectionId", "connectionKey", "tools", "serverInfo"],
+				"properties": {
+					"connectionId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The connection they were listed through."
+					},
+					"connectionKey": {
+						"type": "string"
+					},
+					"fetchedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When they were listed; none when they never were (and weren't\nfetched now)."
+					},
+					"protocolVersion": {
+						"type": ["string", "null"]
+					},
+					"serverInfo": {
+						"type": "object",
+						"description": "The server's `serverInfo` (`name`, `version`)."
+					},
+					"tools": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "Each tool: `name`, and `title`, `description`, `inputSchema`,\n`outputSchema` and `annotations` when the server gives them."
+					}
+				}
+			},
 			"MeView": {
 				"allOf": [
 					{
@@ -67151,6 +69068,32 @@
 				},
 				"additionalProperties": false
 			},
+			"NewAgentSecretBinding": {
+				"type": "object",
+				"description": "What to bind.",
+				"required": ["scriptId", "slot", "orgId", "itemId"],
+				"properties": {
+					"itemId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The vault item that fills the slot there: at that organization, or\n(for the provider's approvers) at the provider."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The client (or the provider) whose devices it's for."
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"slot": {
+						"type": "string",
+						"description": "A slot the script's published version marks as bound."
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewAgentTasks": {
 				"type": "object",
 				"description": "What to run, where.",
@@ -67182,7 +69125,7 @@
 					},
 					"secrets": {
 						"type": "object",
-						"description": "The vault item that fills each of the version's secret slots, by\nslot name. Every slot needs one. The caller needs `vault:reveal`\nwhere each item is, and an item must belong to each device's own\norganization or its provider. Each device gets the values sealed to\nits own key; they're never stored or logged in clear.",
+						"description": "The vault item that fills each of the version's secret slots, by\nslot name. Every slot needs one, except a slot bound per client:\neach device's organization's binding fills it (an item given for a\nslot that's also limited to some items fills it where there's no\nbinding). The caller needs `vault:reveal` where each item is, and\nan item must belong to each device's own organization or its\nprovider. Each device gets the values sealed to its own key; they're\nnever stored or logged in clear.",
 						"additionalProperties": {
 							"type": "string",
 							"format": "uuid"
@@ -67743,6 +69686,11 @@
 					"priority": {
 						"type": ["string", "null"],
 						"description": "`p1` to `p4`, instead of the priority matrix."
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about: one of the organization's projects."
 					},
 					"queueId": {
 						"type": ["string", "null"],
@@ -69773,6 +71721,53 @@
 					}
 				}
 			},
+			"PortalAgentBindings": {
+				"type": "object",
+				"required": ["scripts", "bindings", "items", "rpId", "prfSalt", "canApprove"],
+				"properties": {
+					"bindings": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AgentSecretBinding"
+						},
+						"description": "The bindings for your devices, live first (revoked ones too)."
+					},
+					"canApprove": {
+						"type": "boolean",
+						"description": "Whether you may make, approve and revoke bindings."
+					},
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalVaultItem"
+						},
+						"description": "Your company's vault items you can bind (approvers only)."
+					},
+					"me": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MyApprover",
+								"description": "Your approver key, to approve with."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"prfSalt": {
+						"type": "string"
+					},
+					"rpId": {
+						"type": "string"
+					},
+					"scripts": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalBoundScript"
+						}
+					}
+				}
+			},
 			"PortalAgentDevice": {
 				"type": "object",
 				"description": "One of the company's devices with the agent.",
@@ -70119,6 +72114,27 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"PortalBoundScript": {
+				"type": "object",
+				"description": "A script whose published version binds secrets per client, and may run\non the company's devices.",
+				"required": ["scriptId", "name", "slots"],
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"slots": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The secrets each client binds."
+					}
+				}
 			},
 			"PortalBranding": {
 				"type": "object",
@@ -70795,6 +72811,25 @@
 						"description": "An authenticator app is set up."
 					}
 				}
+			},
+			"PortalNewBinding": {
+				"type": "object",
+				"required": ["scriptId", "slot", "itemId"],
+				"properties": {
+					"itemId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "One of your company's vault items."
+					},
+					"scriptId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"slot": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
 			},
 			"PortalNewPerson": {
 				"type": "object",
@@ -71824,6 +73859,20 @@
 					}
 				}
 			},
+			"PortalVaultItem": {
+				"type": "object",
+				"description": "One of the company's vault items with a secret (its name only).",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
 			"Posture": {
 				"type": "object",
 				"description": "How a framework stands in a program.",
@@ -71970,7 +74019,7 @@
 					"recordId": {
 						"type": ["string", "null"],
 						"format": "uuid",
-						"description": "For a record report: a record to show (default: an empty one)."
+						"description": "For a record report: a record to show (default: a made-up invoice or\nquote for a made-up client; an empty record for the other kinds)."
 					},
 					"spec": {
 						"type": "object"
@@ -72996,10 +75045,6 @@
 						"type": ["boolean", "null"]
 					}
 				}
-			},
-			"ProviderKind": {
-				"type": "string",
-				"enum": ["anthropic", "openai", "azure_openai", "openai_compatible", "voyage"]
 			},
 			"PublicForm": {
 				"type": "object",
@@ -74854,6 +76899,100 @@
 				},
 				"additionalProperties": false
 			},
+			"RelayView": {
+				"type": "object",
+				"description": "A relay (ADR-138): an agent with `[relay]` in its local config, as it\nlast reported itself.",
+				"required": [
+					"deviceId",
+					"orgId",
+					"hostname",
+					"deviceStatus",
+					"enabled",
+					"listen",
+					"maxConnections",
+					"maxPerSource",
+					"idleTimeoutSecs",
+					"activeConnections",
+					"listening",
+					"acceptedConnections",
+					"refusedConnections",
+					"agents",
+					"firstSeenAt",
+					"lastSeenAt"
+				],
+				"properties": {
+					"acceptedConnections": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Since the relay process started."
+					},
+					"activeConnections": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"agents": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Devices whose last check-in, in the last 10 minutes, came through it."
+					},
+					"changedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When someone last switched it off or on."
+					},
+					"deviceId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The relay's own device."
+					},
+					"deviceStatus": {
+						"$ref": "#/components/schemas/DeviceStatus",
+						"description": "The device's status: a relay forwards only while it's active."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Switched off in Huxley when false."
+					},
+					"firstSeenAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"hostname": {
+						"type": "string"
+					},
+					"idleTimeoutSecs": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"lastSeenAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"listen": {
+						"type": "string"
+					},
+					"listening": {
+						"type": "boolean",
+						"description": "Whether its relay process (sc-251) was running and listening at the\nlast check-in."
+					},
+					"maxConnections": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"maxPerSource": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"refusedConnections": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
 			"RemindInput": {
 				"type": "object",
 				"properties": {
@@ -74962,6 +77101,17 @@
 					},
 					"id": {
 						"type": "string"
+					},
+					"panel": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/DashboardPanel",
+								"description": "A live panel the page draws with the viewer's own work (staff pages\nonly; never sent to the portal)."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"result": {
 						"oneOf": [
@@ -77983,6 +80133,52 @@
 				"type": "string",
 				"enum": ["task", "call", "meeting", "note", "email"]
 			},
+			"SalesMeeting": {
+				"type": "object",
+				"description": "A sales meeting on someone's calendar, for the dispatch board.",
+				"required": ["id", "orgId", "userId", "startsAt", "endsAt"],
+				"properties": {
+					"about": {
+						"type": ["string", "null"],
+						"description": "The opportunity's name, or the lead's company."
+					},
+					"endsAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"leadId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"location": {
+						"type": ["string", "null"]
+					},
+					"opportunityId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"startsAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"subject": {
+						"type": ["string", "null"],
+						"description": "None when you can't read the deal (it still shows as busy)."
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"SalesOrder": {
 				"type": "object",
 				"required": [
@@ -79505,6 +81701,10 @@
 						},
 						"description": "The only vault items a run may fill it from (empty: any item the\nrun's other checks allow). Part of what approving a version\napproves. Item IDs belong to one installation, so packs and Git\nsync leave them out."
 					},
+					"bound": {
+						"type": "boolean",
+						"description": "Filled per client from a signed binding (`{script, slot, client,\nitem}`), which the provider's approvers or the client's own make\napart from versions. Part of what approving a version approves.\nWith allowed items too, a client without a binding takes one of\nthose."
+					},
 					"description": {
 						"type": ["string", "null"],
 						"description": "What to fill it with, for the person running it."
@@ -79534,6 +81734,13 @@
 					"parametersSha384"
 				],
 				"properties": {
+					"boundSecrets": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The slots each client's approvers fill with a signed binding\n([`BindingStatement`]): on a device, the item must be one a valid\nbinding for the device's own organization names (or, if the slot is\nalso in `secretItems`, one of those). Sorted. Left out when no slot\nis bound, so older statements keep their bytes."
+					},
 					"key": {
 						"type": "string"
 					},
@@ -79617,6 +81824,7 @@
 					"language",
 					"secretSlots",
 					"secretItems",
+					"boundSecrets",
 					"revision",
 					"draftChanged",
 					"archived",
@@ -79626,6 +81834,13 @@
 				"properties": {
 					"archived": {
 						"type": "boolean"
+					},
+					"boundSecrets": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The published version's slots filled per client from signed\nbindings."
 					},
 					"currentVersion": {
 						"type": ["integer", "null"],
@@ -80055,27 +82270,35 @@
 					}
 				]
 			},
-			"SetAiProviderRequest": {
+			"SetAiBudgetRequest": {
 				"type": "object",
-				"required": ["orgId", "provider"],
+				"required": ["connectionId"],
 				"properties": {
+					"connectionId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"monthlyTokenBudget": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Tokens (in and out) per calendar month; none removes the limit."
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetAiSettingRequest": {
+				"type": "object",
+				"required": ["orgId", "use", "choice"],
+				"properties": {
+					"choice": {
+						"$ref": "#/components/schemas/AiModelChoice"
+					},
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
 					},
-					"provider": {
-						"$ref": "#/components/schemas/AiProviderInput"
-					},
 					"use": {
-						"oneOf": [
-							{
-								"$ref": "#/components/schemas/AiProviderUse",
-								"description": "Which provider: `chat` (the default) or `embeddings`."
-							},
-							{
-								"type": "null"
-							}
-						]
+						"$ref": "#/components/schemas/AiUse"
 					}
 				},
 				"additionalProperties": false
@@ -83391,6 +85614,10 @@
 					}
 				}
 			},
+			"TargetText": {
+				"$ref": "#/components/schemas/HomeTarget",
+				"description": "A target read from its column."
+			},
 			"TaskChanges": {
 				"type": "object",
 				"description": "Changes to a task's place in its project (send what changes; an empty\ndate clears it).",
@@ -84031,6 +86258,11 @@
 						"type": "boolean",
 						"description": "Chosen by someone rather than following the matrix."
 					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about (sc-245): one of its client's projects. Not\nset on a project's own tasks."
+					},
 					"queueId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -84213,6 +86445,11 @@
 					"priority": {
 						"type": ["string", "null"],
 						"description": "`p1` to `p4`, or `auto` to follow the priority matrix again."
+					},
+					"projectId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The project it's about: one of the ticket's organization's\nprojects; `null` unrelates it."
 					},
 					"queueId": {
 						"type": ["string", "null"],
@@ -86053,7 +88290,7 @@
 			},
 			"VariableType": {
 				"type": "string",
-				"enum": ["string", "number", "bool", "json", "secret"]
+				"enum": ["string", "number", "bool", "json", "secret", "ai_model"]
 			},
 			"VariableUsage": {
 				"type": "object",
@@ -86759,7 +88996,7 @@
 			"WidgetPlace": {
 				"type": "string",
 				"description": "Where a layout shows.",
-				"enum": ["home", "company", "portal"]
+				"enum": ["company", "portal"]
 			},
 			"WidgetResult": {
 				"type": "object",

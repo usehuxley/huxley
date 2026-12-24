@@ -30,6 +30,8 @@ Go to **Business → Agreements** to see every agreement you can see, across all
 
 Click an agreement to open its organization's **Agreements** tab, where you can change it.
 
+If you can manage agreements (`agreement:manage`), **New Agreement** adds one from here: choose the **Organization** it's for (a client, a provider or your MSP), then fill it in as in [Add an agreement](#add-an-agreement).
+
 ## See a client's agreements
 
 1. Go to **Clients → Clients** and open the client.
@@ -45,21 +47,24 @@ An agreement can also belong to your MSP (or another provider): it then applies 
 
 ## Add an agreement
 
-1. Open the client and click the **Agreements** tab.
-2. Click **New Agreement**.
-3. Fill in the basics:
+1. Open the client and click the **Agreements** tab, then click **New Agreement**. Or go to **Business → Agreements**, click **New Agreement** and choose the client under **Organization**.
+2. Fill in the basics:
    - **Agreement name**, **Kind** and **Currency**.
    - **Status**: leave it as **Draft** while you set it up, and change it to **Active** when it should start counting.
    - **Starts**, and **Ends** (leave **Ends** empty if it's ongoing).
-4. For **Managed services** and **Block hours**, fill in **What it covers**:
+3. For **Managed services** and **Block hours**, fill in **What it covers**:
    - Leave **All work types** ticked, or untick it and choose the work types the agreement covers.
    - Optionally tick asset types. Time is then covered only on tickets linked to an asset of one of those types. This needs the Assets module.
    - **Hours included a month** (managed services; leave it empty for unlimited) or **Hours in the block** (block hours).
-5. Under **Rates for billable time (per hour)**, set the **Default rate**. Click **A Rate for a Work Type** to charge a different rate for a particular work type.
-6. Set the **Billing increment (minutes)**. Billable time on each entry rounds up to it, for example to 15 minutes.
-7. Under **Recurring lines (the fee)**, click **Add a Line** for each recurring charge. Pick a **Product** from the catalog or type a **Description**, then set the **Quantity**, the **Unit price** (leave it empty to use the product's price) and how often it's **Billed**: **Monthly**, **Quarterly** or **Annual**.
-8. Optionally choose an **SLA** for the client's new tickets (see [SLA](#sla)), a **Priority** (lower goes first when several agreements apply), the **Renewal notice (days)**, and tick **Renews automatically**.
-9. Add any **Notes** and click **Save**.
+4. Under **Rates for billable time (per hour)**, set the **Default rate**. Click **A Rate for a Work Type** to charge a different rate for a particular work type.
+5. Set the **Billing increment (minutes)**. Billable time on each entry rounds up to it, for example to 15 minutes.
+6. Under **Recurring lines (the fee)**, add each recurring charge:
+   - **Add from the catalog…** adds a line for a recurring product from the [catalog](catalog.md). The line gets the product's name and billing, and its price is shown in **Unit price**. If you can see costs, the line also shows the product's cost and the margin. One-time products aren't listed here, because they go on a quote or an invoice.
+   - **Add a Line** adds an empty line. Pick a **Product**, or type a **Description** for something that isn't in the catalog.
+
+   Then set the **Quantity**. Leave the **Unit price** empty to use the product's price: the line then follows the catalog when the price changes. Check how often it's **Billed**: **Monthly**, **Quarterly** or **Annual**.
+7. Optionally choose an **SLA** for the client's new tickets (see [SLA](#sla)), a **Priority** (lower goes first when several agreements apply), the **Renewal notice (days)**, and tick **Renews automatically**.
+8. Add any **Notes** and click **Save**.
 
 <Video title="Setting up a managed services agreement" summary="45–60s: open a client, Agreements tab, New Agreement, choose Managed services, untick All work types and pick two, set 10 hours a month and a default rate, add a monthly recurring line from the catalog, set Active and Save" />
 
@@ -121,7 +126,7 @@ See [Service desk](servicedesk.md) for SLAs themselves.
 
 - **Your standard rate.** Time with no agreement is billed at the **Default hourly rate** in **Settings → Billing**. You don't need an agreement just to bill ordinary work. See [Invoicing](billing.md#for-administrators).
 - **A typical setup** is a **Managed services** agreement on each managed client covering the work types in their plan, with other work billed at your default rate or a client-specific **Time and materials** agreement.
-- **Agreements at your MSP.** The **Agreements** tab is only on client pages. To add an agreement at your MSP (for example a time-and-materials agreement that covers every client below it), use the API.
+- **Agreements at your MSP.** To add an agreement at your MSP (for example a time-and-materials agreement that covers every client below it), use **New Agreement** on **Business → Agreements** and choose your MSP as the **Organization**.
 - **Only approved time.** With **Bill only time on approved timesheets** on in **Settings → Billing** (the client's provider's setting), the usage shown here and billing runs count only time on approved timesheets. See [Billing settings](billing.md#billing-settings) and [Timesheets](workforce.md#timesheets).
 - Changes are recorded in the audit log as `agreement.created`, `agreement.updated` and `agreement.deleted`.
 

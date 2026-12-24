@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import {
 	expect,
@@ -121,20 +121,14 @@ test.describe('tickets by meaning', () => {
 				}),
 				201
 			);
-			await ok(
-				api.put('/api/v1/ai/provider', {
-					data: {
-						orgId: client.id,
-						use: 'embeddings',
-						provider: {
-							kind: 'openai_compatible',
-							model: `embed-${stamp}`,
-							baseUrl: `http://127.0.0.1:${port}/v1`,
-							apiKey: 'sk-e2e-embed'
-						}
-					}
-				})
-			);
+			await useAi(api, {
+				orgId: client.id,
+				provider: 'openai_compatible',
+				model: `embed-${stamp}`,
+				url: `http://127.0.0.1:${port}/v1`,
+				apiKey: 'sk-e2e-embed',
+				uses: ['embeddings']
+			});
 			const tickets: string[] = [];
 			for (const [title, description] of [
 				['Second floor', 'The toner light is on and nothing comes out'],

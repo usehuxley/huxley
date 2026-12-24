@@ -230,9 +230,25 @@ The names are part of what approvers sign, so a version that adds or renames a s
 
 The allowed items are part of what approvers sign too: adding, changing or removing them makes a new version that needs approving again. The approvals panel lists them under the secrets, and **Run on devices** and the workflow step only offer them. Huxley refuses a run that fills the secret from another item, and each device checks it again before it runs anything.
 
-Use this when a script works on one system and should only ever get that system's credential. For a provider-wide script that should use each client's own credential, list every client's item, or leave the list empty.
+Use this when a script works on one system and should only ever get that system's credential. For a provider-wide script that should use each client's own credential, bind the secret per client instead (below).
 
-Vault item IDs only mean something in this Huxley. [Packs](packs.md) and [Git sync](git-sync.md) carry a script's secrets without their allowed items. Installing a pack, or syncing a script back in, keeps the allowed items this Huxley already has for secrets with the same name. A new script arrives with no limits.
+Vault item IDs only mean something in this Huxley. [Packs](packs.md) and [Git sync](git-sync.md) carry a script's secrets without their allowed items. Installing a pack, or syncing a script back in, keeps the allowed items this Huxley already has for secrets with the same name. A new script arrives with no limits. Whether a secret is bound per client does travel with the script.
+
+### Bind a secret per client
+
+A provider-wide script, such as one that resets a local admin password on every client's devices, should use each client's own credential. Listing every client's item would mean a new version, and new approvals, whenever you add a client. A **binding** avoids that: it says which vault item fills a secret on one organization's devices, and approvers sign it on its own, apart from the version.
+
+1. On the script's **Secrets** tab, tick **Bind per client** for the secret. Save and publish: binding is part of what approvers sign, so the version needs approving again.
+2. Once it's approved, the script's side panel shows **Secret bindings**. Choose the organization and one of its vault items (or one of your own), and click **Bind Item**. You need `agent:approve` for that organization and `vault:read` where the item is.
+3. Approvers approve the binding with their passkey, as they approve versions. It needs as many approvals as a version: your quorum, from your approvers or the client's own, plus the client's co-approvals if they require them. Then it's **Active**.
+
+A client's own approvers can bind and approve too, in the portal (see [What clients see and control](#what-clients-see-and-control)), but only for their own devices and their own vault items.
+
+When you run the script, you don't choose an item for a bound secret: each device gets the item its client's binding names. A device whose client has no active binding stops the whole run before anything is sent, and the error names it. If the secret also has **Allowed items**, a run can fill it from one of them for clients without a binding; a binding then takes precedence for its client.
+
+Each organization has at most one active binding per secret. Binding a new item and getting it approved replaces the old one (shown as **Replaced**). **Revoke** stops it at once: Huxley stops using it for new runs and expires queued runs that carry it. The next signed policy lists its approvals as revoked, so devices refuse it too. You need `agent:approve` or `agent:manage` to revoke one.
+
+**Settings → Huxley Agent → Secret Bindings** lists the bindings for an organization and its clients, across scripts. The audit log records `agent.secret_binding_created`, `_approved`, `_activated` and `_revoked`, and each run's `agent.task_created` names the binding behind each secret.
 
 **Fill them when you run it.** Under **Run on devices**, **Secrets** lists each one with a choice of vault items. You need `vault:reveal` where each item is, and each item must belong to the device's own client or to your organization (the provider). On a run across several clients, only the provider's items fit every device. The run is refused before anything is sent if any of this doesn't hold.
 
@@ -292,11 +308,90 @@ You need an API token (from your profile, under **API Tokens**) and your approve
 export HUXLEY_SERVER=https://huxley.example.com HUXLEY_TOKEN=…
 huxley agent approve script <script id> --version 3
 huxley agent approve adhoc <run id>
+huxley agent approve binding <binding id>
 ```
 
-The command fetches the statement, source and parameter schema (or, for an ad-hoc run, the parameters and devices) and checks their hashes itself. It prints everything and asks you to type `approve`. For a script whose secrets are limited to some vault items, it lists each secret's allowed items by ID, with the item's name and organization when your token can see it. Then it asks for your security key's PIN and a touch. The API token only carries the approval: without your security key, it can't make one.
+The command fetches the statement, source and parameter schema (or, for an ad-hoc run, the parameters and devices) and checks their hashes itself. It prints everything and asks you to type `approve`. For a script whose secrets are limited to some vault items, it lists each secret's allowed items by ID, with the item's name and organization when your token can see it. For a binding, it prints the script, secret, organization and vault item the binding names, and checks them against the signed statement. Then it asks for your security key's PIN and a touch. The API token only carries the approval: without your security key, it can't make one.
 
 The `huxley` command needs to be built with security-key support (`cargo build -p huxley-server --features fido2`, which needs hidapi). The server's container image leaves it out.
+
+## Proxies
+
+The agent reaches the gateway through an HTTP proxy that accepts `CONNECT` (most do, for HTTPS). It works the proxy out in this order, after any [relays](#devices-without-internet-access-relays) and before connecting directly:
+
+1. **The proxy in the config file**, with a username and password if the proxy asks for one (HTTP Basic):
+
+   ```toml
+   proxy = "proxy.corp.example:3128"
+   proxy_username = "huxley-agent"   # optional
+   proxy_password = "…"              # optional
+   ```
+
+   The password goes only to this proxy, never to one the agent finds by itself. Keep the config file readable by administrators only (`chmod 600` on Linux and macOS): the core warns at start if anyone can read a config with a password in it.
+2. **`HTTPS_PROXY`** (or `https_proxy`, then `ALL_PROXY`) in the network process's environment, unless `NO_PROXY` covers the gateway. It may carry its own credentials: `http://user:password@proxy:3128`. On Linux the network service reads `/etc/environment` and `/etc/huxley-agent/environment`; elsewhere set it on the service (`launchctl setenv` doesn't reach daemons: add `EnvironmentVariables` to `com.usehuxley.agent.net.plist`, or on Windows the service's `Environment` registry value).
+3. **The operating system's proxy settings:**
+   - **Windows:** WinHTTP's proxy (`netsh winhttp set proxy`) and the Internet Settings proxy WinHTTP sees for the service, including a proxy auto-config (PAC) script, which WinHTTP fetches and runs itself. Add `proxy_pac = "http://wpad.corp.example/wpad.dat"` to name a PAC file, or `proxy_auto_detect = true` to look for one with WPAD (off by default: anyone on the network can answer a WPAD lookup).
+   - **macOS:** the system's **Secure Web Proxy (HTTPS)** and its bypass list, as `scutil --proxy` shows them. PAC files and auto-discovery aren't supported yet: name the proxy in the config instead.
+   - **Linux:** there's no system-wide setting beyond the environment, so only step 2. PAC files aren't supported (the agent would need a JavaScript engine to run them).
+
+Turn steps 2 and 3 off with `system_proxy = false`. `huxley-agent status` lists the proxies it would try. Proxies that need Kerberos or NTLM (Negotiate) aren't supported yet; give the agent a proxy account with Basic, or let the gateway's address through the proxy without authentication.
+
+Whatever proxy is used, the agent's TLS runs end to end with the gateway inside the tunnel and checks the CA pinned at install, so a wrong or hostile proxy can only stop the connection, not read or change it.
+
+## Devices without internet access: relays
+
+A device that can't reach the internet can reach the gateway through a **relay**: another device with the agent, on the same network, that can. The relay passes the connection on without opening it: the device's encrypted connection runs all the way to the gateway, so the relay can't read or change anything, and can't run anything on the device. A relay forwards only to your gateway, never anywhere else.
+
+Everything works through a relay: enrolment, approval, inventory, scripts and updates.
+
+### Make a device a relay
+
+Pick a device that's always on and can reach the gateway, enrol it like any other, and add a `[relay]` section to its config file (it must be the last section):
+
+```toml
+[relay]
+listen = "0.0.0.0:8445"           # the address and port other devices connect to
+# max_connections = 512           # tunnels open at once
+# max_per_source = 16             # tunnels open at once from one address
+# idle_timeout_secs = 300         # closes a tunnel with no traffic for this long
+# allow = ["10.20.0.0/16"]        # only these networks may connect (default: any)
+```
+
+Restart the agent. The relay service (`huxley-agent-relay`, `com.usehuxley.agent.relay` or `HuxleyAgentRelay`) then listens on that port: it's installed on every device and does nothing until the config has a `[relay]` section. Let the other devices in through the device's firewall on that port:
+
+- **Windows:** install with `msiexec /i huxley-agent.msi RELAY_PORT=8445` (or `install.ps1 -RelayPort 8445`). The installer adds an inbound Windows Firewall rule, **Huxley agent relay (in)**, for that TCP port and the relay service only. An upgrade without `RELAY_PORT` keeps the rule, and uninstalling removes it. By hand: `New-NetFirewallRule -DisplayName "Huxley agent relay (in)" -Direction Inbound -Service HuxleyAgentRelay -Protocol TCP -LocalPort 8445 -Action Allow`.
+- **Linux:** if `agent.toml` already has a `[relay]` section when the package installs, the install prints the port and the `firewall-cmd` or `ufw` command that opens it. Install with `HUXLEY_AGENT_RELAY_FIREWALL=1` (e.g. `sudo HUXLEY_AGENT_RELAY_FIREWALL=1 apt install ./huxley-agent.deb`) and the package opens it itself in `firewalld` or `ufw`, whichever is running. Removing the package doesn't close it. With `nftables` or `iptables` rules of your own, open it there.
+- **macOS:** the installer has an optional choice, **Let Relay Connections Through the Firewall** (off unless you pick it under **Customize**). It allows incoming connections to `huxley-agent` in the application firewall, which works per program, not per port. Of the agent's daemons, only the relay listens. Unattended: `sudo installer -pkg huxley-agent.pkg -target / -applyChoiceChangesXML relay-firewall-choice.xml`, with the file from `packaging/macos/` in the repository. Until the agent is signed with a Developer ID, pick the choice again when you upgrade, because the firewall may treat the new binary as a new program.
+
+The relay starts forwarding once the device is approved. Only the device's own config can make it a relay: Huxley can't turn a device into one.
+
+### Point devices at a relay
+
+In each device's config file, list the relays with the other top-level keys (above any `[relay]` section):
+
+```toml
+relays = ["10.20.0.5:8445", "10.20.0.6:8445"]
+direct = false   # optional: never try the gateway directly
+```
+
+The device tries each relay in turn, then the `proxy` if there is one, then any [system proxy](#proxies), then the gateway directly unless `direct = false`. Each try gets 10 seconds. Leave `direct` on for laptops that move between networks.
+
+When you create an enrolment token under **Settings → Huxley Agent**, fill in **Relays (optional)** and the install config it shows includes the `relays` line.
+
+### See and switch off relays
+
+**Settings → Huxley Agent → Relays** lists every relay: its status (**Forwarding**, **Switched Off**, **Offline** after 10 minutes without a check-in, **Not Listening** when the device checks in but its relay service isn't running or can't open the port, or **Device Not Active**), the address it listens on, how many devices checked in through it in the last 10 minutes, and its connection counts. A device's page under **Engine → Endpoints** shows **Connected via** with the relay its last check-in came through.
+
+With *Create enrolment tokens, and approve and revoke Huxley Agent devices* (`agent:manage`), **Switch Off** stops a relay within a minute: it closes its open connections and refuses new ones. **Switch On** undoes it. Both are in the audit log (`agent.relay_disabled`, `agent.relay_enabled`). Revoking the relay's device also stops the relay. Huxley can't make a device a relay; that takes the device's own config. The trigger event `agent.relay_added` fires when a device first reports itself as a relay.
+
+### What a relay can and can't do
+
+- It sees which devices connect, when, and how much they send. It can't see what they send: not tokens, inventory, scripts or results.
+- If it changes a byte, the connection fails, and the device moves on to its next relay or route.
+- If it stops forwarding, devices behind it go offline until it's back or they reach another route.
+- It logs each connection (the source address, the bytes each way and how long it lasted) and each refusal, never what was sent.
+
+The details are in the [threat model](agent-threat-model.md#agent-relay) and ADR-138.
 
 ## What clients see and control
 
@@ -307,6 +402,8 @@ In the client portal, under **Huxley Agent**, a client's administrators (`portal
 - every run on their devices: script and version (or ad-hoc), who approved it, status, exit code and the first lines of output, with **Export for Audits (CSV)**.
 
 With `portal.agent:manage`, they can **lower** what the agent may do on their devices (to inventory only, or approved scripts only), and turn ad-hoc scripts off. Huxley stops sending scripts as soon as they save; devices enforce it themselves once the next signed policy includes it. They can also require **co-approval**: up to five approvals from their own approvers (`portal.agent:approve`) as well as yours. Their approvals never count towards yours, or yours towards theirs. See [Client portal](portal.md#huxley-agent).
+
+Under **Secret Bindings**, they see which of their vault items fills each of your scripts' bound secrets on their devices. Their approvers (`portal.agent:approve`) can bind one of their own items, approve a binding with their passkey, and revoke one. They can't bind another organization's item, or bind for another organization's devices.
 
 ## Use the agent in workflows
 
@@ -326,7 +423,7 @@ The workflow editor has these steps, under **Actions** and **Data**:
 - A waiting step checks its tasks every 10 seconds. By default it waits as long as an offline device may still pick the task up, plus the script's timeout. The step's `timeout` overrides that.
 - Script output (`stdout`, `stderr`) comes from the device: don't use it to decide anything sensitive without checking it.
 
-Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`) and `agent.device_online` (with `offlineSince`).
+Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`), `agent.device_online` (with `offlineSince`) and `agent.relay_added` (a device reported itself as a relay; with `deviceId`, `hostname` and `listen`).
 
 ### Evidence for audits and GRC
 
@@ -455,7 +552,15 @@ The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dum
 | `ca_pem` | The agent CA certificates the gateway must chain to |
 | `state_dir` | Keys, state and the local audit log. Default `/var/lib/huxley-agent`, `/Library/Application Support/Huxley Agent` or `C:\ProgramData\Huxley\Agent`. |
 | `update_root` | The pinned update root. Default `/etc/huxley-agent/update-root.json`, `/Library/Application Support/Huxley Agent/update-root.json` or `C:\ProgramData\Huxley\Agent\update-root.json`. Without it the agent never updates itself. |
-| `socket`, `exec_socket`, `net_user`, `net_uid` | The local sockets and the network process's account. Leave them at their defaults. |
+| `relays` | Relays to reach the gateway through, as `host:port`, tried in order. See [Devices without internet access: relays](#devices-without-internet-access-relays). |
+| `proxy` | An HTTP proxy (`host:port`) that accepts `CONNECT`, tried after the relays. See [Proxies](#proxies). |
+| `proxy_username`, `proxy_password` | HTTP Basic credentials for `proxy`, sent only to it. |
+| `system_proxy` | `true` (the default) to also try `HTTPS_PROXY` and the operating system's proxy settings after `proxy`; `false` to not look. |
+| `proxy_pac` | Windows: the URL of a proxy auto-config (PAC) file for WinHTTP to evaluate. |
+| `proxy_auto_detect` | Windows: `true` to look for a PAC file with WPAD. Default `false`. |
+| `direct` | `true` (the default) to try the gateway directly after the relays and the proxies; `false` to never connect directly. |
+| `[relay]` | Makes this device a relay for others: see [Make a device a relay](#make-a-device-a-relay). |
+| `socket`, `exec_socket`, `relay_socket`, `net_user`, `net_uid`, `relay_user` | The local sockets and the network and relay processes' accounts. Leave them at their defaults. |
 
 ```toml
 gateway = "agents.example.com:8444"
@@ -471,16 +576,18 @@ ca_pem = """
 
 ### The agent's processes
 
-The agent is one binary, `huxley-agent`, run as three services:
+The agent is one binary, `huxley-agent`, run as four services:
 
-| | Core | Network | Exec |
-|---|---|---|---|
-| Does | Holds the identity key, the key for sealed secrets, the state and the local audit log. Checks every task. **No network.** | The only part on the network. Holds no keys: the core signs its TLS handshakes. | Runs the scripts the core has verified, with the device's network. Holds no keys. |
-| Linux (systemd) | `huxley-agent-core`, root; seccomp and Landlock (Linux 6.7+) refuse IP sockets, and the unit adds `IPAddressDeny=any` | `huxley-agent-net`, user `huxley-agent`; refuses to run as root | `huxley-agent-exec`, root; runs from `/run/huxley-agent/exec.sock` (0600), each run in `/var/lib/huxley-agent-exec` |
-| macOS (launchd) | `com.usehuxley.agent.core`, root, under a launchd sandbox profile that refuses IP traffic | `com.usehuxley.agent.net`, user `_huxleyagent` | `com.usehuxley.agent.exec`, root; runs from `/var/run/huxley-agent/exec.sock` |
-| Windows (services) | `HuxleyAgentCore`, LocalSystem; Windows Firewall blocks its service SID both ways; keys encrypted with DPAPI | `HuxleyAgentNet`, `NT SERVICE\HuxleyAgentNet` | `HuxleyAgentExec`, LocalSystem; runs from the pipe `\\.\pipe\huxley-agent-exec`, which admits only SYSTEM; each run in `C:\ProgramData\Huxley\Agent\runs` |
+| | Core | Network | Exec | Relay |
+|---|---|---|---|---|
+| Does | Holds the identity key, the key for sealed secrets, the state and the local audit log. Checks every task. **No network.** | Talks to the gateway. Holds no keys: the core signs its TLS handshakes. | Runs the scripts the core has verified, with the device's network. Holds no keys. | Only on a relay: takes other devices' connections on the LAN and passes them to the gateway. Holds no keys and can't reach the core. Idle otherwise. |
+| Linux (systemd) | `huxley-agent-core`, root; seccomp and Landlock (Linux 6.7+) refuse IP sockets, and the unit adds `IPAddressDeny=any` | `huxley-agent-net`, user `huxley-agent`; refuses to run as root | `huxley-agent-exec`, root; runs from `/run/huxley-agent/exec.sock` (0600), each run in `/var/lib/huxley-agent-exec` | `huxley-agent-relay`, user `huxley-agent-relay`; refuses to run as root or as `huxley-agent` |
+| macOS (launchd) | `com.usehuxley.agent.core`, root, under a launchd sandbox profile that refuses IP traffic | `com.usehuxley.agent.net`, user `_huxleyagent` | `com.usehuxley.agent.exec`, root; runs from `/var/run/huxley-agent/exec.sock` | `com.usehuxley.agent.relay`, user `_huxleyagentrelay` |
+| Windows (services) | `HuxleyAgentCore`, LocalSystem; Windows Firewall blocks its service SID both ways; keys encrypted with DPAPI | `HuxleyAgentNet`, `NT SERVICE\HuxleyAgentNet` | `HuxleyAgentExec`, LocalSystem; runs from the pipe `\\.\pipe\huxley-agent-exec`, which admits only SYSTEM; each run in `C:\ProgramData\Huxley\Agent\runs` | `HuxleyAgentRelay`, `NT SERVICE\HuxleyAgentRelay` |
 
 The core and the network process talk over `/run/huxley-agent/core.sock` (macOS: `/var/run/huxley-agent/core.sock`; Windows: `\\.\pipe\huxley-agent-core`), and each checks who's on the other end. The core checks everything the network process brings back: a certificate must chain to a pinned CA, carry this device's key and name this device. Why a third process? Anything the core started would inherit its no-network sandbox, which can't be undone. A compromised exec process can run code as root on its own device, but can't sign anything, open secrets or approve a script.
+
+Why a fourth? The relay is the only part that takes connections from the LAN. It runs under its own account, which can't open the core's socket, and talks only to the network process, over `/run/huxley-agent-relay/relay.sock` (macOS: `/var/run/huxley-agent-relay/relay.sock`; Windows: `\\.\pipe\huxley-agent-relay`). The network process tells it where to listen and whether the gateway lets it forward, and passes its connection counts on in the heartbeat. A bug in the relay's listener can't get the device's TLS handshakes signed.
 
 **The identity key** is ECDSA P-256:
 
@@ -492,7 +599,7 @@ A device keeps the backing it enrolled with, since its certificate is bound to t
 
 On the device:
 
-- `huxley-agent status` shows the gateway, ceiling, enrolment status, device ID, key backing, organization, certificate expiry, the pinned signing root's fingerprint, the policy version and the pinned CAs' SHA-384 fingerprints.
+- `huxley-agent status` shows the gateway, the routes to it (relays, proxies, direct), whether the device is a relay, the ceiling, enrolment status, device ID, key backing, organization, certificate expiry, the pinned signing root's fingerprint, the policy version and the pinned CAs' SHA-384 fingerprints.
 - `huxley-agent verify-log` checks the local audit log's hash chain. The log records the core starting, enrolment, certificates, status changes, every policy and task accepted or refused, updates, and any signing request it refused.
 
 #### What a script sees
@@ -530,7 +637,7 @@ The server checks an uploaded policy as devices do, and devices check it again: 
 
 ### What a device checks before running anything
 
-A device runs a script only from a **task** that passes every check in its core. A task carries the **envelope** (signed by a dispatch key the policy lists, naming this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account and the limits), the approved **statement** (which names the script's secrets, if it has any) and its **approvals**, the **source** and **parameter schema**, and optional **secrets** sealed to the device's `x25519+ml-kem-1024` key for this task.
+A device runs a script only from a **task** that passes every check in its core. A task carries the **envelope** (signed by a dispatch key the policy lists, naming this task, this device and organization, a single-use nonce, when it's valid (at most 7 days), the parameters, the account and the limits), the approved **statement** (which names the script's secrets, if it has any) and its **approvals**, the **source** and **parameter schema**, optional **secrets** sealed to the device's `x25519+ml-kem-1024` key for this task, and the signed **bindings** for any secrets bound per client.
 
 The core refuses the task unless:
 
@@ -542,7 +649,7 @@ The core refuses the task unless:
 6. Enough distinct approvers in the policy approved it: revoked approvals don't count, both halves are needed unless the policy says otherwise, approvals must come from an origin the policy lists, and CLI-only scripts need CLI approvals. A client's co-approvals are counted separately.
 7. The parameters fit the approved schema (for ad-hoc runs, they're exactly the approved ones, and this device is listed).
 8. The secrets are exactly the ones the envelope names (by their SHA-384), or there are none; and only a statement that declares secrets gets any.
-9. When the statement limits a secret to some vault items, the envelope names one of them as the item that filled it.
+9. When the statement limits a secret to some vault items, the envelope names one of them as the item that filled it. When the statement **binds** a secret per client, the task carries a signed **binding** for this device's organization that names that item (or, if the secret is limited too, the item is on the list). Each binding must be for this script, a secret it binds and this organization, and approved by enough approvers the policy allows for that organization (the provider's or its own), none of them revoked.
 10. Once the secrets are opened, just before the run, each one's name is one the statement declares. Otherwise the task is reported as `rejected` and nothing runs.
 
 Every verdict goes in the device's local audit log, with the reason when a task is refused, and is reported back to Huxley.

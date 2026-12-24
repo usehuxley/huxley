@@ -1,35 +1,78 @@
 {
 	"name": "@usehuxley/sdk",
 	"version": "0.1.0",
-	"private": true,
 	"license": "MIT",
 	"type": "module",
 	"description": "Write Huxley workflows in TypeScript; they compile to HWF (usehuxley.io/v1)",
+	"keywords": [
+		"huxley",
+		"hwf",
+		"workflow",
+		"automation",
+		"msp"
+	],
+	"homepage": "https://docs.usehuxley.io/sdk",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/usehuxley/huxley.git",
+		"directory": "packages/sdk"
+	},
+	"bugs": {
+		"url": "https://github.com/usehuxley/huxley/issues"
+	},
 	"exports": {
 		".": {
 			"types": "./src/index.ts",
 			"default": "./src/index.ts"
-		}
+		},
+		"./package.json": "./package.json"
 	},
 	"bin": {
 		"huxley-sdk": "./src/cli.ts"
 	},
+	"files": [
+		"dist",
+		"src",
+		"!src/**/*.test.ts"
+	],
+	"sideEffects": false,
 	"engines": {
 		"node": ">=24"
 	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true,
+		"exports": {
+			".": {
+				"types": "./dist/index.d.ts",
+				"default": "./dist/index.js"
+			},
+			"./package.json": "./package.json"
+		},
+		"types": "./dist/index.d.ts",
+		"bin": {
+			"huxley-sdk": "./dist/cli.js"
+		}
+	},
 	"scripts": {
 		"generate": "node scripts/generate-types.ts",
+		"build": "rm -rf dist && tsc -p tsconfig.build.json",
+		"prepack": "pnpm run build",
+		"prepublishOnly": "node scripts/publish-guard.ts",
+		"smoke": "sh scripts/smoke-test.sh",
 		"check": "tsc --noEmit -p tsconfig.json",
 		"lint": "prettier --check .",
 		"format": "prettier --write .",
 		"test:unit": "vitest"
+	},
+	"dependencies": {
+		"yaml": "^2.8.1"
 	},
 	"devDependencies": {
 		"@types/node": "^26",
 		"json-schema-to-typescript": "^16.0.0",
 		"prettier": "^3.10.1",
 		"typescript": "^6.0.3",
-		"vitest": "^5.1.0",
-		"yaml": "^2.8.1"
+		"vitest": "^5.1.0"
 	}
 }

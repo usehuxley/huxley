@@ -784,6 +784,7 @@ fn build_task(
         source: run.source.clone(),
         parameters_schema: String::new(),
         secrets: None,
+        bindings: Vec::new(),
     };
     // Exactly the device's checks.
     task::verify(

@@ -31,7 +31,7 @@ pub struct Stale {
     /// What to embed: the title, then the description.
     pub text: String,
     pub content_hash: String,
-    /// The model its organization's embeddings provider uses now.
+    /// The embeddings model Settings → AI chooses for its organization now.
     pub model: String,
 }
 
@@ -47,7 +47,7 @@ pub async fn stale(conn: &mut PgConnection, root: Uuid, limit: i64) -> DeskResul
            FROM sd_tickets t \
            JOIN organizations o ON o.id = t.org_id \
           CROSS JOIN LATERAL ( \
-                SELECT p.model FROM ai_providers p JOIN organizations po ON po.id = p.org_id \
+                SELECT p.model FROM ai_settings p JOIN organizations po ON po.id = p.org_id \
                  WHERE p.purpose = 'embeddings' AND po.path @> o.path \
                  ORDER BY nlevel(po.path) DESC LIMIT 1) pm \
            LEFT JOIN sd_ticket_embeddings e ON e.ticket_id = t.id \

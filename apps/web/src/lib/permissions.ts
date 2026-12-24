@@ -12,11 +12,17 @@ export const SETTINGS_SECTIONS = [
 	},
 	{
 		key: 'fields',
-		label: 'Fields & Tags',
+		label: 'Fields',
 		permission: 'custom_field:manage',
 		group: 'Organization'
 	},
-	{ key: 'security', label: 'Security', permission: 'security:policy:manage', group: 'Security' },
+	{ key: 'tags', label: 'Tags', permission: 'tag:manage', group: 'Organization' },
+	{
+		key: 'home',
+		label: 'Home Dashboards',
+		permission: 'dashboard:manage',
+		group: 'Organization'
+	},
 	{ key: 'sso', label: 'Single Sign-On', permission: 'security:policy:manage', group: 'Security' },
 	{ key: 'audit', label: 'Audit Log', permission: 'audit:read', group: 'Security' },
 	{
@@ -110,6 +116,13 @@ export const SETTINGS_SECTIONS = [
 	{
 		key: 'calendars',
 		label: 'Calendars',
+		permission: 'workforce:manage',
+		module: 'workforce',
+		group: 'Workforce'
+	},
+	{
+		key: 'timesheets',
+		label: 'Timesheets',
 		permission: 'workforce:manage',
 		module: 'workforce',
 		group: 'Workforce'

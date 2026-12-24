@@ -32,6 +32,7 @@ The trust boundaries are:
 5. **CLI ↔ security key** (CTAP2): root ceremonies and CLI approvals. The CLI computes and shows what it signs itself.
 6. **net ↔ core** on the endpoint: a local socket or named pipe with peer credentials checked. Core trusts nothing net says.
 7. **core ↔ exec** on the endpoint: a root-only socket (a SYSTEM-only pipe on Windows) that net can't open.
+8. **Agent ↔ relay** (LAN, optional, ADR-138): plain HTTP `CONNECT` to a relay, an enrolled agent with relaying switched on in its local config, whose relay process (its own account, sc-251) takes the connection. The agent's TLS to the gateway (boundary 1) runs inside the tunnel unchanged, so the relay sees only ciphertext.
 
 ## STRIDE per component
 
@@ -71,6 +72,25 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 | Stealing a device's identity key (to impersonate it) | With a TPM, the key is made in it and can't leave it: on Linux a `fixedTPM` primary key under the owner hierarchy (`/dev/tpmrm0`), on Windows a non-exportable Platform Crypto Provider key. Without a TPM, when the Linux owner hierarchy has a password, and on macOS until the agent is signed for the Secure Enclave, it's a root-only file (DPAPI-encrypted on Windows). A device enrolled with its TPM stops rather than accept a different key |
 | A compromised net using the identity key | The key stays in core; net presents the certificate, and core signs only TLS 1.3 client `CertificateVerify` messages (64 spaces, the client context string, a SHA-256 or SHA-384 transcript hash), refusing and logging anything else |
 | A compromised net feeding core a certificate or CA | Core accepts a certificate only if it chains to a CA trusted now, carries this device's identity key, and names this device and an organization; a new CA bundle only if it shares a CA with the current one |
+
+### Agent relay
+
+A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its relay process listens on the LAN and forwards `CONNECT` tunnels to its own configured gateway, without terminating TLS. The relay process runs under its own account (`huxley-agent-relay`, `_huxleyagentrelay`, `NT SERVICE\HuxleyAgentRelay`), apart from the network process (sc-251). It can't open the core's socket or pipe, and reads none of the agent's files; it talks only to the network process, over a relay socket that admits only the relay's account. The network process tells it where to listen, the gateway's address, and whether it may forward, and takes back only its connection counts, which go into the heartbeat.
+
+| Threat | Example | Control |
+|---|---|---|
+| **S**poofing | A rogue relay (or a LAN attacker answering on the relay's address) posing as the gateway | It can't: the agent's TLS handshake inside the tunnel checks the gateway certificate against the CA pinned at install, and the gateway checks the device's client certificate. A fake relay can only fail the connection |
+| | A relay claiming to be another relay | The `Huxley-Relay` header the agent reports is attribution only, never used for a security decision |
+| **T**ampering | A relay changing bytes in the tunnel | TLS 1.3 record authentication fails and the connection drops; tasks, policy and updates are signed end to end anyway |
+| | A relay used to reach other hosts (an open proxy) | The relay answers `403` unless the `CONNECT` target is exactly its own configured gateway `host:port`, and connects nowhere else; it doesn't chain to other relays |
+| **R**epudiation | "No device used that relay" | Agents report the relay in each heartbeat (`via_relay`); the relay logs each connection's source, outcome, byte counts and duration, never payload |
+| **I**nformation disclosure | A compromised relay recording traffic | It sees ciphertext (X25519MLKEM768 key exchange, so recordings stay safe against a future quantum attacker), the `CONNECT` line (the gateway's name), timing, sizes and the source addresses of the devices using it |
+| **D**enial of service | A relay dropping or delaying traffic | Not prevented: that's what a relay can always do. Agents fall back to the next relay, the proxy, or a direct connection, as their config allows |
+| | A connection flood against the relay | At most `max_connections` (512) tunnels, `max_per_source` (16) per source address, an optional `allow` list of source networks, a 4 KiB request head read within 10 seconds, and an idle timeout (300 seconds) |
+| **E**levation | A LAN attacker exploiting the relay listener | It runs in the relay process: unprivileged, under its own account, holding no keys, and unable to reach the core, so it can't get TLS handshakes signed or act as the device towards the gateway. It parses only one bounded request head before copying bytes blindly. A compromised relay process can forward or drop tunnels (as below) and send the network process made-up counters, which only change the numbers Huxley shows |
+| | A compromised relay process attacking the network process | The relay socket carries one request type (counters, length-prefixed JSON, unknown fields refused); the network process answers with what to do and nothing else |
+| | Another local user posing as the network process to the relay (Unix) | The relay checks that the relay socket's peer is the network process's uid, and that it isn't running as that uid itself. On Windows the relay pipe's access list names only SYSTEM and the two services |
+| | Turning any device into a relay remotely | Relaying is switched on only in the local `agent.toml`; Huxley can switch a relay off but never on. A revoked, quarantined or disabled relay stops forwarding at its next heartbeat |
 
 ### Agent gateway
 
@@ -117,12 +137,25 @@ Scripts need the network, and anything the core starts would inherit its sandbox
 | An implementor's re-signing used to launder a modified build | `huxley agent sign` re-signs only a file listed in the upstream repository (checked from a pinned root) or carrying the upstream release signature; the re-signed file differs from the official build only by its signature |
 | A provider's own repository served to another provider's devices | Each device verifies only the repository its pinned update root signs; the gateway picks `providers/<id>/` by the device's own provider |
 
+### Proxies
+
+The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in `agent.toml`, `HTTPS_PROXY`, or the OS settings (Windows WinHTTP, PAC and optional WPAD; macOS system proxy).
+
+| Threat | Example | Control |
+|---|---|---|
+| A hostile proxy (a spoofed WPAD answer, a poisoned PAC file, a wrong `HTTPS_PROXY`) reading or changing traffic | It can't: the agent's TLS to the gateway runs inside the tunnel and checks the pinned CA, as through a relay. It can drop the connection, and see the gateway's name, timing and sizes |
+| Proxy credentials sent to the wrong proxy | The `proxy_username`/`proxy_password` from agent.toml go only to the configured `proxy`, never to one found in the environment or the OS settings. WinHTTP is told not to send the machine's own credentials (`fAutoLogonIfChallenged` off). WPAD is off unless `proxy_auto_detect = true` |
+| Proxy credentials read from disk | They sit in agent.toml beside the enrolment token; the core warns if the file is world-readable on Unix (Windows keeps the folder to SYSTEM and admins). The network process gets the `Proxy-Authorization` value from the core, never logs it, and Debug output hides it |
+| A credential smuggling extra headers into the `CONNECT` | Control characters in the username, password or header value are refused |
+
 ### Residual risks (stated, not solved)
 
 - An attacker who holds the server can wait for a legitimate browser approval and swap what it covers. The mitigations above reduce this risk, but don't remove it.
 - An attacker who controls both the server and its KMS access can sign policies in KMS mode. That's why offline mode is recommended.
 - A device installed while the server is compromised can be given an attacker's root. To avoid this, deploy the root fingerprint through the MSP's own channel and check it out of band.
 - The server-side guards (blast radius, quotas) don't hold against a compromised server.
+- On Windows, a local process that creates the `\\.\pipe\huxley-agent-relay` pipe before the network service does could tell the relay where to forward. It needs code running on the relay device already, and the agents' TLS to the gateway still fails against anything but the gateway; the core's own pipe has the same limit.
+- A compromised relay that ignores being disabled keeps forwarding. It gains nothing by it (it still sees only ciphertext it can't change), but Huxley can't force it to stop: revoke the device and remove the relay from the agents' config.
 
 ## Protocol
 

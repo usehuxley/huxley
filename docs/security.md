@@ -12,7 +12,7 @@ All of these are under **Settings**, in the **Security** group unless noted.
 
 | To do this | Go to | Permission needed | Guide |
 |---|---|---|---|
-| Require a second factor for people who use single sign-on | **Settings → Security** | `security:policy:manage` | [Require multi-factor sign-in](accounts.md#require-multi-factor-sign-in-for-single-sign-on) |
+| Require a second factor for people who use single sign-on | **Settings → Single Sign-On** (MFA Requirements) | `security:policy:manage` | [Require multi-factor sign-in](accounts.md#require-multi-factor-sign-in-for-single-sign-on) |
 | Let people sign in with Entra ID, Google, Okta and others | **Settings → Single Sign-On** | `security:policy:manage` | [Set up single sign-on](accounts.md#set-up-single-sign-on) |
 | Create and disable accounts from your identity provider | **Settings → Single Sign-On** (the provider) | `security:policy:manage` | [Provisioning (SCIM)](scim.md) |
 | See who did what, and when | **Settings → Audit Log** | `audit:read` | [The audit log](operations.md#the-audit-log) |

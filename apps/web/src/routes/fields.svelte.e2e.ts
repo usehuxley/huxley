@@ -27,6 +27,10 @@ test.describe('custom fields and tags', () => {
 		await page.getByLabel('Options').fill('Gold\nSilver');
 		await page.getByRole('button', { name: 'Add Field' }).click();
 		await expect(page.getByText(fieldLabel)).toBeVisible();
+		// Tags have their own page, next to Fields (sc-246).
+		const menu = page.getByRole('complementary', { name: 'Settings menu' });
+		await menu.getByRole('link', { name: 'Tags', exact: true }).click();
+		await expect(page).toHaveURL(/\/settings\/tags$/);
 		await page.getByLabel('Tag name').fill(tagName);
 		await page.getByLabel('Color').selectOption('warning');
 		await page.getByRole('button', { name: 'Add Tag' }).click();

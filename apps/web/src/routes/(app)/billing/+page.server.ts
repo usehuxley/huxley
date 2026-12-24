@@ -43,6 +43,10 @@ export const load: PageServerLoad = async (event) => {
 		to,
 		q,
 		canWrite: user.grantedPermissions.includes('billing:write'),
+		// The payroll export (timesheets), for those who keep the workforce.
+		payroll:
+			user.activeModules.includes('workforce') &&
+			user.grantedPermissions.includes('workforce:manage'),
 		setup: await modulePacks(event, 'billing')
 	};
 };

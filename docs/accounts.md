@@ -22,11 +22,11 @@ Someone with no roles can sign in but sees nothing. What a person sees also depe
 
 ## Organizations
 
-**Settings → Organizations** shows your whole organization tree. Use it to add clients and divisions, rename them, move them, and open each one's settings.
+**Settings → Organizations** shows your whole organization tree. Use it to add clients and divisions, rename them, move them, and open each one's settings. Each organization has a badge: **Parent Provider** on the organization at the top (your MSP), **Provider** on your own brands or divisions, and **Client** on customers.
 
 **Before you start:** you need **View organizations** (`org:read`) to see the tree. Adding, renaming, moving and archiving each need their own permission: `org:create`, `org:update`, `org:move` and `org:archive`.
 
-<Screenshot alt="Settings → Organizations: the Organization Tree with the MSP at the top, client organizations indented below it with guide lines, a Client badge beside each, and the ⋮ actions menu open on one client showing Open, Open in New Tab, Copy Link, Add Sub-Organization…, Rename…, Move… and Archive…" />
+<Screenshot alt="Settings → Organizations: the Organization Tree with the MSP at the top marked Parent Provider, client organizations indented below it with guide lines, a Client badge beside each, and the ⋮ actions menu open on one client showing Open, Open in New Tab, Copy Link, Add Sub-Organization…, Rename…, Move… and Archive…" />
 
 ### Find an organization
 
@@ -67,7 +67,7 @@ Changing settings needs **Change organization settings** (`org:settings:manage`)
 
 ### Custom fields and tags
 
-**Settings → Fields & Tags** (`custom_field:manage`) is where you define your own fields for organizations: typed, optionally required, and optionally limited to one client's part of the tree. Tags are shared labels you can put on records; managing them needs `tag:manage`.
+**Settings → Fields** (`custom_field:manage`) is where you define your own fields for organizations: typed, optionally required, and optionally limited to one client's part of the tree. **Settings → Tags** (`tag:manage`) is where you create and delete tags: shared labels you can put on records.
 
 ## Users
 
@@ -132,9 +132,9 @@ You can't do these to yourself: change your own details from your profile. Only 
 
 ### Create a team and add people
 
-1. Go to **Settings → Teams**.
-2. Under **New Team**, type a **Team name** (for example "Service desk") and an optional **Description**, then click **Create Team**.
-3. Open the team. Under **Members**, pick someone in **Add member** and click **Add**. Repeat for each person.
+1. Go to **Settings → Teams** and click **New Team**.
+2. Type a **Name** (for example "Service desk") and an optional **Description**, then click **Create Team**. Huxley opens the new team.
+3. Under **Members**, pick someone in **Add member** and click **Add**. Repeat for each person.
 4. Under **Roles**, choose a **Role** and where it applies (**At**), leave **And below** ticked to include sub-organizations, and click **Assign Role**.
 
 A team member marked **Lead** reviews the other members' timesheets (see [Workforce](workforce.md)).
@@ -192,11 +192,11 @@ Passkeys only work at the address they were created for. If you move Huxley to a
 
 ### Require multi-factor sign-in for single sign-on
 
-People who sign in with single sign-on use their identity provider's checks instead of a Huxley passkey. **Settings → Security** lets you require a second factor for them anyway, when their provider doesn't report one.
+People who sign in with single sign-on use their identity provider's checks instead of a Huxley passkey. The **MFA Requirements** section of **Settings → Single Sign-On** lets you require a second factor for them anyway, when their provider doesn't report one.
 
 **Before you start:** you need **Set sign-in security policy** (`security:policy:manage`).
 
-1. Go to **Settings → Security**.
+1. Go to **Settings → Single Sign-On** and scroll to **MFA Requirements**.
 2. Choose who it covers:
    - **Require for Everyone** covers every user.
    - Under **By Role**, click **Require** beside a role to cover everyone holding it, at any organization.
@@ -205,7 +205,7 @@ People who sign in with single sign-on use their identity provider's checks inst
 
 Covered people whose provider doesn't report multi-factor sign-in must add a passkey in Huxley, and can do nothing else until they have. Whether a provider's sign-in counts is set on the provider itself, with **Counts as multi-factor** (below).
 
-<Screenshot alt="Settings → Security: the 'Require multi-factor sign-in for everyone' card with its Require for Everyone button, the By role list with a Required badge on Administrator, and the By organization card with an organization picker and Require button" />
+<Screenshot alt="Settings → Single Sign-On, MFA Requirements: the 'Require multi-factor sign-in for everyone' card with its Require for Everyone button, the By role list with a Required badge on Administrator, and the By organization card with an organization picker and Require button" />
 
 ### Set up single sign-on
 
@@ -277,9 +277,9 @@ A **service account** is an identity for an integration or script rather than a 
 
 **Before you start:** you need **Create service accounts and manage their API tokens** (`service_account:manage`).
 
-1. Go to **Settings → Service Accounts**.
-2. Under **New Service Account**, type a **Name** (for example "RMM sync") and a **Description**, and click **Create**.
-3. Open it and click **Manage Roles** to give it roles, just as for a person.
+1. Go to **Settings → Service Accounts** and click **New Service Account**.
+2. Type a **Name** (for example "RMM sync") and a **Description**, and click **Create Service Account**. Huxley opens the new service account.
+3. Click **Manage Roles** to give it roles, just as for a person.
 4. Back on the service account, under **API Tokens**, create a token as above. Service account tokens can also be set to **Never** expire.
 
 To make a token for a service account, you need every permission the token would carry: narrow it with **Only selected permissions** to what you hold. **Disable** stops all its tokens working.
@@ -337,7 +337,7 @@ You can send an announcement by hand to staff or to clients, for example about p
 
 Staff see it in the bell. Client contacts see it as a banner in the portal until they read or dismiss it (or it ends), and under **Notifications** there. It's emailed when you ask, unless the person turned announcement emails off; **critical** ones always arrive and are always emailed when you ask.
 
-**Sent Notifications** lists what's been sent, how many it reached and how many have read it. On an announcement's page, **End Banner Now** ends its portal banner early.
+**Sent Notifications** (click the bell, then **Sent Notifications**) lists what's been sent, how many it reached and how many have read it. On an announcement's page, **End Banner Now** ends its portal banner early.
 
 Workflows can send announcements too, with the [`core.announce`](workflows.md#steps) step. The history shows those as from the workflow.
 

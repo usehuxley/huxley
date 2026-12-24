@@ -92,7 +92,6 @@
 							),
 							{ href: '/approvals', label: 'Approvals' },
 							{ href: '/notifications', label: 'Notifications' },
-							...item(can('notification:send'), '/notifications/sent', 'Sent Notifications'),
 							...item(can('ai:use'), '/assistant', 'Assistant')
 						]
 					}
@@ -260,6 +259,11 @@
 						label: 'Finance',
 						items: [
 							...item(on('billing') && can('billing:read'), '/billing', 'Billing'),
+							...item(
+								on('workforce') && can('workforce:manage'),
+								'/billing/payroll',
+								'Payroll Export'
+							),
 							...item(on('contracts') && can('agreement:read'), '/agreements', 'Agreements'),
 							...item(
 								on('expenses') && (can('expense:write') || can('expense:read')),

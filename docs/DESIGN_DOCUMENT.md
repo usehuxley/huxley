@@ -288,7 +288,7 @@ ui:
 | `approval` / `human_task` | Park until a user acts, via a form, the ticket UI, email link, or Teams/Slack |
 | `return` / `fail` | End the run with outputs or an error |
 
-**Step types**: `integration.action`, `http.request`, `script` (library or inline), `transform` (Jinja → value), `set_var` (run-scoped), `dataset.query` / `dataset.upsert`, `ai.prompt` / `ai.classify` / `ai.extract`, `core.*` (platform actions such as create ticket, update asset, send email, notify), `mcp.call` (call an external MCP server tool; a post-1.0 candidate).
+**Step types**: `integration.action`, `http.request`, `script` (library or inline), `transform` (Jinja → value), `set_var` (run-scoped), `dataset.query` / `dataset.upsert`, `ai.prompt` / `ai.classify` / `ai.extract`, `core.*` (platform actions such as create ticket, update asset, send email, notify), `mcp.call` (call a tool on an external MCP server, registered as an integration with a connection; ADR-137).
 
 ### 6.3 Expressions: Jinja via minijinja
 
@@ -518,7 +518,7 @@ The agent runs it only if all of these hold:
 - Each slot is filled at run time from a **vault item** (§8.5). Whoever fills it (the person running it, or the identity a workflow run acts as) needs `vault:reveal` at the item's organization, and the item must belong to each target device's own client or its provider, checked per device. Workflows pass only item IDs (`core.agent.run_script` `secrets: { slot: item id }`); values never enter the workflow's context.
 - The server reveals each item once per run (a recorded vault reveal) and seals `{ slot: value }` to each device's key, bound to the task ID. The envelope carries the sealed JSON's SHA-384. Values are never stored unsealed or logged; the run's audit record names the vault items.
 - The device accepts secrets only when they match the envelope's digest and the statement declares slots; once opened, every name must be a declared slot, or the task is rejected before anything runs.
-- A version may **limit a slot to some vault items** (sc-227, up to 20 IDs; the statement's `secretItems`, left out when nothing is limited). The server refuses other items, and the envelope names the item behind each limited slot so the device checks it against the approved list. Packs and Git sync leave the IDs out. Per-client signed bindings for provider-wide scripts are planned (sc-229).
+- A version may **limit a slot to some vault items** (sc-227, up to 20 IDs; the statement's `secretItems`, left out when nothing is limited). The server refuses other items, and the envelope names the item behind each limited slot so the device checks it against the approved list. Packs and Git sync leave the IDs out. A version may also mark a slot **bound** (sc-229, `boundSecrets`): each client's item then comes from a separately signed binding `{script, slot, client, item}`, approved by the provider's approvers or that client's own and kept apart from versions. The task carries the device's client's binding, and the device checks its approvals against the policy (ADR-123, third amendment). A slot both listed and bound takes either.
 - Ad-hoc runs never carry secrets.
 
 **Ad-hoc scripts** are allowed with a **passkey tap per run**. The approver's hybrid approval covers the envelope itself (script content + parameters + target devices), so it works for that run only. They're off by default per org, and they can be turned off per client (§6.10.8).
@@ -629,7 +629,8 @@ They talk over a local channel with ACLs (named pipe / Unix socket, peer credent
 
 - **Outbound only.** The endpoint has no listening ports.
 - A gRPC stream (HTTP/2 over TLS 1.3) to the agent gateway, with mTLS. The gateway CA is pinned at install. Key exchange is X25519MLKEM768 only (§6.10.3.8). Long-poll fallback for proxies that break HTTP/2.
-- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). This is how sites without direct internet access are served; relays are out of scope for now (§6.10.11).
+- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). Built 2026-12-23 (sc-248): after the relays, the configured `proxy` (optionally with HTTP Basic credentials, sent only to it), then `HTTPS_PROXY`/`NO_PROXY`, then the OS settings: WinHTTP and Internet Settings on Windows, including PAC and opt-in WPAD evaluated by WinHTTP; the HTTPS proxy and exceptions on macOS. Not yet: PAC on macOS and Linux, Negotiate/NTLM proxy authentication.
+- **Relays** (ADR-138, 2026-12-23) for devices that can't reach the internet: an enrolled agent with `[relay]` in its local config also accepts `CONNECT` tunnels on the LAN, only to its own configured gateway, and forwards them without terminating TLS. Agents list relays in their config (`relays`), tried in order before the proxy and a direct connection, and report the relay they came through in heartbeats. Huxley shows relays under Settings → Huxley Agent and can switch one off, never on.
 - Jittered reconnect with backoff, so a gateway restart doesn't cause a thundering herd.
 
 ##### 6.10.4.4 Identity and enrolment
@@ -803,7 +804,7 @@ Decided 2026-12-02:
 - **Blast-radius guard:** §6.10.5.4.
 - **Licensing:** the agent is free, with no device limits, under the same license as Huxley. Limits are operational only: published tested capacity per gateway replica, scaled out by adding replicas.
 - **Linux without systemd:** systemd only in A1; OpenRC/Alpine in a 1.x follow-up if asked for. The core process's network isolation is done in-agent (Landlock + seccomp, §6.10.4.2), so it doesn't depend on systemd.
-- **Relays:** out of scope for A1–A4. Sites without direct internet use their existing HTTP(S) proxy (§6.10.4.3). If relays are built later, a relay only forwards the TLS connection without terminating it: mTLS stays end to end between agent and gateway, and tasks are signed, so a compromised relay can only drop traffic.
+- **Relays:** out of scope for A1–A4. Sites without direct internet use their existing HTTP(S) proxy (§6.10.4.3). If relays are built later, a relay only forwards the TLS connection without terminating it: mTLS stays end to end between agent and gateway, and tasks are signed, so a compromised relay can only drop traffic. Built on 2026-12-23 that way (ADR-138, §6.10.4.3).
 
 Recorded in ADR-117, amended by ADR-123 (2026-12-06: before 1.0, and the cryptographic suites in §6.10.3.8). Build order: plan Phase 15.
 
@@ -1312,7 +1313,8 @@ Datasets let users pull data from integrations into Huxley so it can be queried,
 ### 10.1 AI provider layer
 
 - A `huxley-ai` crate with a `ModelProvider` trait covering chat, tool calls, structured output, embeddings, and streaming. Implementations: Anthropic, OpenAI, Azure OpenAI, and generic OpenAI-compatible.
-- Keys are stored as encrypted connections and inherited down the org tree. Model selection is set per feature.
+- Providers are integrations (`source_format: ai`, ADR-140): Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI and OpenAI-compatible servers. Keys are stored as encrypted connections and shared down the org tree.
+- Model selection: AI steps name an integration and model, or a variable of type AI model; by default they use the `ai_model` variable. Platform features without a workflow (assistant, Explain with AI, embeddings) use Settings → AI's chat and embeddings choices.
 
 ### 10.2 MCP server
 

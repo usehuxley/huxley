@@ -6,11 +6,12 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [devices, tokens, orgs, scripts] = await Promise.all([
+	const [devices, tokens, orgs, scripts, relays] = await Promise.all([
 		client.GET('/api/v1/agents/devices'),
 		client.GET('/api/v1/agents/tokens'),
 		client.GET('/api/v1/orgs'),
-		client.GET('/api/v1/scripts')
+		client.GET('/api/v1/scripts'),
+		client.GET('/api/v1/agents/relays')
 	]);
 	// 404 means agents are off (agents.enabled).
 	if (devices.response.status === 404) {
@@ -18,6 +19,7 @@ export const load: PageServerLoad = async (event) => {
 			enabled: false as const,
 			devices: [],
 			tokens: [],
+			relays: [],
 			orgs: [],
 			approvers: [],
 			scripts: []
@@ -54,6 +56,7 @@ export const load: PageServerLoad = async (event) => {
 		enabled: true as const,
 		devices: devices.data,
 		tokens: tokens.data,
+		relays: relays.data ?? [],
 		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
 		approvers,
 		// Published scripts, for which ones need approvals from the CLI.
@@ -218,6 +221,28 @@ export const actions: Actions = {
 			return fail(response.status, { message: problemMessage(problem, 'Could not save it.') });
 		}
 		return { message: 'Saved the update settings.' };
+	},
+	setRelay: async (event) => {
+		const form = await event.request.formData();
+		const id = formString(form, 'id');
+		const on = formString(form, 'enabled') === 'true';
+		const client = api(event);
+		const params = { params: { path: { id } } };
+		const {
+			data,
+			error: problem,
+			response
+		} = on
+			? await client.POST('/api/v1/agents/relays/{id}/enable', params)
+			: await client.POST('/api/v1/agents/relays/{id}/disable', params);
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not change it.') });
+		}
+		return {
+			message: on
+				? `Switched the relay on ${data.hostname} back on.`
+				: `Switched off the relay on ${data.hostname}. It stops forwarding within a minute.`
+		};
 	},
 	revokeApprover: async (event) => {
 		const id = formString(await event.request.formData(), 'id');

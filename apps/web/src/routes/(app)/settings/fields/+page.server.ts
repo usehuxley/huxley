@@ -9,17 +9,15 @@ type FieldType = components['schemas']['FieldType'];
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [fields, tags, orgs] = await Promise.all([
+	const [fields, orgs] = await Promise.all([
 		client.GET('/api/v1/custom-fields', {
 			params: { query: { entityType: 'organization', includeArchived: true } }
 		}),
-		client.GET('/api/v1/tags'),
 		client.GET('/api/v1/orgs')
 	]);
-	if (!fields.data || !tags.data) error(503, 'Could not load fields and tags.');
+	if (!fields.data) error(503, 'Could not load fields.');
 	return {
 		fields: fields.data,
-		tags: tags.data,
 		orgs: (orgs.data ?? []).filter((o) => o.status === 'active')
 	};
 };
@@ -61,32 +59,5 @@ export const actions: Actions = {
 		if (response.status !== 200)
 			return fail(response.status, { message: 'Could not change the field.' });
 		return { message: archived ? 'Field archived.' : 'Field restored.' };
-	},
-
-	createTag: async (event) => {
-		const form = await event.request.formData();
-		const { error: problem, response } = await api(event).POST('/api/v1/tags', {
-			body: {
-				name: formString(form, 'name'),
-				color: formString(form, 'color') || 'neutral',
-				description: ''
-			}
-		});
-		if (response.status !== 201) {
-			return fail(response.status, {
-				message: problemMessage(problem, 'Could not create the tag.')
-			});
-		}
-		return { message: 'Tag created.' };
-	},
-
-	deleteTag: async (event) => {
-		const form = await event.request.formData();
-		const { response } = await api(event).DELETE('/api/v1/tags/{id}', {
-			params: { path: { id: formString(form, 'id') } }
-		});
-		if (response.status !== 204)
-			return fail(response.status, { message: 'Could not delete the tag.' });
-		return { message: 'Tag deleted.' };
 	}
 };

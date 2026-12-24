@@ -99,13 +99,13 @@ The ticket gets its reference and its SLA deadlines straight away. If its queue 
 
 Click a ticket to open it. Like other records, it opens as a tab in the top bar.
 
-<Screenshot alt="A ticket page: the top bar with the reference, title, status, priority and SLA badges and the Assign to Me, Ask the Assistant, Escalate, Merge and PDF buttons; the description and the conversation in the main column; the side panel with Status, Properties, Who Should Take It, SLA and Details" />
+<Screenshot alt="A ticket page: the top bar with the reference, title, status, priority and SLA badges and the Assign to Me and Ask the Assistant buttons and the Actions menu; the description and the conversation in the main column; the side panel with Status, Properties, Who Should Take It, SLA and Details" />
 
 The page has three parts:
 
-- **The top bar:** the title, reference, status, priority and the SLA countdown, with the buttons for the whole ticket: **Assign to Me**, **Ask the Assistant**, **Escalate** (or **Request Escalation**), **Merge** and **PDF**. The two buttons at the far right are **Customize Layout** and the button that hides or shows the side panel.
-- **The main column:** the **Description**, then the **Conversation** (every reply, internal note and change, oldest first) with the reply box under it. Other cards, such as **Insight**, **Actions**, **Assets** or **Knowledge**, sit above or below the conversation.
-- **The side panel:** **Status**, **Properties**, **Who Should Take It**, **SLA**, **Details**, **Time**, **Appointments** and **Linked Tickets**.
+- **The top bar:** the title, reference, status, priority and the SLA countdown, with the buttons for the whole ticket: **Assign to Me**, **Ask the Assistant**, and the **Actions** menu, which holds **Escalate** (or **Request Escalation**), **Merge** and **Download PDF**. Open it with a click, or with Enter or Space when it has focus; the arrow keys move through it and Escape closes it. The two buttons at the far right are **Customize Layout** and the button that hides or shows the side panel.
+- **The main column:** the **Description**, then the **Conversation** (every reply, internal note and change; see [Read the conversation](#read-the-conversation)) with the reply box. Other cards, such as **Insight**, **Actions**, **Assets** or **Knowledge**, sit above or below the conversation.
+- **The side panel:** **Status**, **Properties**, **Who Should Take It**, **SLA**, **Project**, **Details**, **Time**, **Appointments** and **Linked Tickets**.
 
 **Who else is here.** If someone else has the ticket open, a line at the top of the conversation says so, and says when they're writing a reply. Check it before you answer, so two people don't reply to the same requester.
 
@@ -113,12 +113,28 @@ The page has three parts:
 
 Click **Assign to Me** in the top bar. To give it to someone else, use **Properties** (below) or **Who Should Take It**.
 
+### Read the conversation
+
+The conversation holds two kinds of entry:
+
+- **Messages** are cards, each with who wrote it and a label saying whose voice it is:
+  - **Client:** the requester or another contact, from the portal or by email. Teal edge.
+  - **Technician:** a reply from your team, which the requester sees. Accent-coloured edge.
+  - **Internal Note:** only your team sees it. Lock icon, yellow edge and background.
+  - **Resolution:** how the ticket was resolved. Green edge and background.
+- **Activity** is what was done to the ticket, one short line each with an icon: created, status changes, assignments and other edits, links, merges, escalations, SLA alerts and Actions run. Lines from workflows, schedules and integrations show the Huxley mark.
+
+Above the conversation:
+
+- **All**, **Messages** and **Activity** choose what's shown, for this visit.
+- **Oldest First** and **Newest First** choose the order. Your choice is kept for every ticket, in every browser. Newest first, the reply box moves to the top, where the next entry goes.
+
 ### Reply to the requester or add an internal note
 
-The box under the conversation writes either kind of note:
+The reply box (under the conversation, or above it when it's newest first) writes either kind of note:
 
 - **Reply:** the requester sees it. It's emailed to them, and they see it in the portal. Your first reply meets the ticket's first response deadline.
-- **Internal note:** only your team sees it. Internal notes have a lock badge and a yellow background in the conversation.
+- **Internal note:** only your team sees it. Internal notes are labelled **Internal Note**, with a lock icon and a yellow background, in the conversation.
 
 1. Choose **Reply** or **Internal note**.
 2. Write it in the box.
@@ -188,11 +204,24 @@ Under **Linked Tickets** in the side panel:
 
 The link shows on both tickets, and either side can remove it with the **×**.
 
+### Relate a ticket to a project
+
+When a support ticket comes in about a project that's under way (a printer that stopped working after the office move, say), relate it to the project. Under **Project** in the side panel:
+
+1. Type part of the project's name.
+2. Pick it from the list. Only the client's own projects show, and only those not completed or cancelled.
+
+The project's name links to the project, and the ticket shows under **Related Tickets** on the project's page. Pick another project to change it, or click the **×** to remove it. A ticket is related to one project at most.
+
+You need to be able to change tickets and to see projects at the client, with the Projects module on. Without project access the **Project** section doesn't show. Project tasks don't have it either: they're in their project already.
+
+Workflows can set it too: `project_id` on [`core.ticket.create` and `core.ticket.update`](workflows.md), and `core.ticket.find` finds a project's related tickets. Ticket events carry `projectId`.
+
 ### Merge a duplicate
 
 When the same request arrives twice, merge the duplicate into the ticket you're keeping:
 
-1. Open the duplicate and click **Merge** in the top bar.
+1. Open the duplicate and choose **Actions → Merge** in the top bar.
 2. Under **Merge into**, type the reference of the ticket to keep. It must be for the same client.
 3. Click **Merge**.
 
@@ -204,7 +233,7 @@ The **Actions** card lists the tasks your team has automated for tickets, such a
 
 ### Download a ticket as a PDF
 
-Click **PDF** in the top bar. Anyone who can view the ticket can download it. The PDF holds the ticket's details and its public conversation, with your brand at the top. Your administrators can change how it looks; see [Reports](reports.md#record-pdfs).
+Choose **Actions → Download PDF** in the top bar. Anyone who can view the ticket can download it. The PDF holds the ticket's details and its public conversation, with your brand at the top. Your administrators can change how it looks; see [Reports](reports.md#record-pdfs).
 
 ### Ask the assistant
 
@@ -234,19 +263,19 @@ Each tier has a queue, a team, or both. **Escalating** a ticket moves it up one 
 
 ### Escalate a ticket
 
-If you're allowed to escalate (`ticket:escalate`), you'll see **Escalate** in the ticket's top bar, even if you can't otherwise edit the ticket:
+If you're allowed to escalate (`ticket:escalate`), you'll see **Escalate** in the ticket's **Actions** menu, even if you can't otherwise edit the ticket:
 
-1. Click **Escalate**.
+1. Choose **Actions → Escalate**.
 2. Under **Reason**, say what's been tried and why the ticket needs the next tier.
 3. Click **Escalate**.
 
-The ticket moves to the next tier's queue and team, nobody is assigned, and your reason goes on its history. A ticket at no tier escalates to the second tier. The button doesn't show for a ticket at the top tier, for closed tickets, or when no tiers are set up.
+The ticket moves to the next tier's queue and team, nobody is assigned, and your reason goes on its history. A ticket at no tier escalates to the second tier. **Escalate** isn't in the menu for a ticket at the top tier, for closed tickets, or when no tiers are set up.
 
 ### Ask for escalation
 
-If you work tickets but can't escalate them yourself, you'll see **Request Escalation** instead:
+If you work tickets but can't escalate them yourself, you'll see **Request Escalation** in the **Actions** menu instead:
 
-1. Click **Request Escalation**.
+1. Choose **Actions → Request Escalation**.
 2. Under **Reason**, say what's been tried and why it needs the next tier.
 3. Click **Request Escalation**.
 
@@ -290,7 +319,7 @@ Some sections can't move or be hidden: the **Description** always comes first, a
 
 **Desk → Dispatch** shows who's booked, away or off for the week, one row per person.
 
-- Each day shows the person's appointments (click one to open its ticket), and, with the [Workforce](workforce.md) module, their working hours ("Off" on days they don't work) and their time off.
+- Each day shows the person's appointments (click one to open its ticket), their [sales meetings](sales.md#meetings-in-calendars) (click one to open its deal or lead), and, with the [Workforce](workforce.md) module, their working hours ("Off" on days they don't work) and their time off.
 - People appear once they're members of a queue or are booked on a ticket. Choose a **Queue** to see only its members.
 - Use the arrows to move between weeks.
 
@@ -384,8 +413,8 @@ Several service desk features run as workflows from **built-in packs**: email, d
 
 ### Set up queues
 
-1. Go to **Settings → Service Queues**.
-2. In **New Queue**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
+1. Go to **Settings → Service Queues** and click **New Queue**.
+2. Choose which organization it **Belongs to** (usually your MSP), and give it a **Name** and **Description**. Write the description for people and for AI triage, which reads it to choose a queue.
 3. Choose how new tickets are assigned under **Dispatch** (see [Dispatch](#dispatch)).
 4. Tick its **Members**: the people and teams who work it.
 5. Click **Create Queue**.
@@ -409,8 +438,8 @@ Automatic dispatch needs the built-in **Service desk dispatch** pack. Its *Dispa
 
 ### Set up support tiers
 
-1. Go to **Settings → Support Tiers**.
-2. In **New Tier**, choose which organization it **Belongs to** (usually your MSP), and give it a **Name** such as "Tier 2".
+1. Go to **Settings → Support Tiers** and click **New Tier**.
+2. Choose which organization it **Belongs to** (usually your MSP), and give it a **Name** such as "Tier 2".
 3. Choose its **Queue** (where escalated tickets go) and its **Team** (who escalated tickets are assigned to). You can choose one or both. With **No queue**, an escalated ticket keeps its queue; with **No team**, it has no team.
 4. Click **Add Tier**. A new tier goes on top of the others.
 
@@ -612,7 +641,7 @@ Ticket changes emit events that [workflows](workflows.md) can be triggered by:
 - `ticket.insight_requested` (from **Refresh** on the Insight card)
 - `email.received` in a mailbox's organization, for each email kept
 
-Ticket events carry `actorId` (who made the change; none for the system or a requester), and the assignee's `assigneeUserId` and `assigneeTeamId`.
+Ticket events carry `actorId` (who made the change; none for the system or a requester), the assignee's `assigneeUserId` and `assigneeTeamId`, and the `projectId` of the project it's related to (if any).
 
 ### In workflows
 

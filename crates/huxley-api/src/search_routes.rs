@@ -298,7 +298,7 @@ pub async fn search_tickets(
             .await
             .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
         let provider =
-            huxley_ai::store::effective(tx, params.org_id, huxley_ai::store::Use::Embeddings)
+            huxley_ai::settings::effective(tx, params.org_id, huxley_ai::Use::Embeddings)
                 .await
                 .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
         Ok((available, provider))
@@ -311,7 +311,7 @@ pub async fn search_tickets(
     }
     let Some(provider) = provider else {
         return Ok(Json(MeaningSearch::unavailable(
-            "Set up an embeddings provider first (Settings → AI).",
+            "Choose an embeddings model first (Settings → AI).",
         )));
     };
     let purpose = huxley_ai::Purpose {
@@ -344,9 +344,14 @@ pub async fn search_tickets(
         .module_scope(&state, permissions::TICKET_READ, huxley_servicedesk::MODULE)
         .await?;
     let hits = scoped(&state, &scope, async |tx| {
-        huxley_servicedesk::embeddings::search(tx, &provider.model, &vector, 20)
-            .await
-            .map_err(|e| sqlx::Error::Protocol(e.to_string()))
+        huxley_servicedesk::embeddings::search(
+            tx,
+            provider.choice.model.as_deref().unwrap_or_default(),
+            &vector,
+            20,
+        )
+        .await
+        .map_err(|e| sqlx::Error::Protocol(e.to_string()))
     })
     .await?;
     Ok(Json(MeaningSearch {

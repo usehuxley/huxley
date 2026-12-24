@@ -105,7 +105,7 @@ async fn read_scope(state: &AppState, authed: &Authed) -> ApiResult<OrgScope> {
 
 /// Whether the caller may change a stored dashboard: their own, or shared
 /// where they hold `dashboard:manage`.
-async fn can_change(state: &AppState, authed: &Authed, d: &Dashboard) -> bool {
+pub(crate) async fn can_change(state: &AppState, authed: &Authed, d: &Dashboard) -> bool {
     if d.owner_user_id.is_some() {
         return d.owner_user_id == Some(authed.user.auth.user.id);
     }
@@ -232,14 +232,14 @@ async fn above_scope(state: &AppState, scope: &OrgScope, org: Uuid) -> ApiResult
 
 /// Installs or updates the built-in dashboards, if they need it. A
 /// failure is logged: the dashboards already there still show.
-async fn ensure_builtins(state: &AppState) {
+pub(crate) async fn ensure_builtins(state: &AppState) {
     if let Err(e) = huxley_reports::builtin_dashboards::ensure(&state.db).await {
         tracing::warn!(error = %e, "couldn't install the built-in dashboards");
     }
 }
 
 /// Whether a built-in dashboard's module is on (or it needs none).
-async fn module_on(state: &AppState, d: &Dashboard) -> bool {
+pub(crate) async fn module_on(state: &AppState, d: &Dashboard) -> bool {
     match &d.module {
         Some(m) => crate::module_routes::require_module(state, m).await.is_ok(),
         None => true,

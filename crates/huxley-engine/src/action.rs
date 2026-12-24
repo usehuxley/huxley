@@ -42,6 +42,9 @@ pub(crate) fn integration_keys(workflow: &Workflow) -> BTreeSet<String> {
             {
                 out.insert(integration.to_owned());
             }
+            if let Step::McpCall(s) = step {
+                out.insert(s.server.clone());
+            }
             for (_, block) in step.blocks() {
                 visit(block, out);
             }
@@ -56,7 +59,7 @@ pub(crate) fn integration_keys(workflow: &Workflow) -> BTreeSet<String> {
 
 /// The integration `key` refers to from `org_id`: its id and current
 /// version. Nearest organization first.
-async fn find_integration(
+pub(crate) async fn find_integration(
     conn: &mut PgConnection,
     org_id: Uuid,
     key: &str,
@@ -102,7 +105,7 @@ pub(crate) async fn pin(
 }
 
 /// The run's pinned version of `key`, pinning it now if it wasn't.
-async fn pinned(
+pub(crate) async fn pinned(
     conn: &mut PgConnection,
     run_id: Uuid,
     org_id: Uuid,
@@ -181,7 +184,7 @@ async fn usable_connections(
 }
 
 /// The workflow a call is for: the run's, or the one a poll named.
-async fn workflow_of(
+pub(crate) async fn workflow_of(
     conn: &mut PgConnection,
     run_id: Option<Uuid>,
     input: &Json,
@@ -230,7 +233,7 @@ async fn binding(
 
 /// The connection a step names (or doesn't), as `workflow_id` (when the
 /// call is for a workflow) means it from `org_id`.
-async fn named_connection(
+pub(crate) async fn named_connection(
     conn: &mut PgConnection,
     org_id: Uuid,
     workflow_id: Option<Uuid>,
@@ -457,39 +460,16 @@ fn text(value: &Json) -> String {
     }
 }
 
-/// The `http.request` input for an action call.
-fn request(
-    action: &Action,
-    base_url: &str,
+/// Puts a connection's credentials where its auth scheme says: headers,
+/// query parameters or cookies. `token` is the OAuth 2.0 (or token
+/// exchange) access token, for schemes that use one.
+pub(crate) fn credentials(
     auth: &ResolvedAuth,
-    extra_headers: &[(String, String)],
     token: Option<&str>,
-    inputs: &Json,
-) -> Result<Json, Json> {
-    let mut path = action.path.clone();
-    let mut query = Map::new();
-    let mut headers = Map::new();
-    let mut cookies = Vec::new();
-    for param in &action.parameters {
-        let value = &inputs[&param.name];
-        if value.is_null() {
-            continue;
-        }
-        match param.location {
-            ParamLocation::Path => {
-                let encoded: String =
-                    url::form_urlencoded::byte_serialize(text(value).as_bytes()).collect();
-                path = path.replace(&format!("{{{}}}", param.name), &encoded.replace('+', "%20"));
-            }
-            ParamLocation::Query => {
-                query.insert(param.name.clone(), value.clone());
-            }
-            ParamLocation::Header => {
-                headers.insert(param.name.clone(), Json::String(text(value)));
-            }
-            ParamLocation::Cookie => cookies.push(format!("{}={}", param.name, text(value))),
-        }
-    }
+    headers: &mut Map<String, Json>,
+    query: &mut Map<String, Json>,
+    cookies: &mut Vec<String>,
+) {
     match auth {
         ResolvedAuth::None => {}
         ResolvedAuth::ApiKey {
@@ -525,6 +505,42 @@ fn request(
             }
         }
     }
+}
+
+/// The `http.request` input for an action call.
+fn request(
+    action: &Action,
+    base_url: &str,
+    auth: &ResolvedAuth,
+    extra_headers: &[(String, String)],
+    token: Option<&str>,
+    inputs: &Json,
+) -> Result<Json, Json> {
+    let mut path = action.path.clone();
+    let mut query = Map::new();
+    let mut headers = Map::new();
+    let mut cookies = Vec::new();
+    for param in &action.parameters {
+        let value = &inputs[&param.name];
+        if value.is_null() {
+            continue;
+        }
+        match param.location {
+            ParamLocation::Path => {
+                let encoded: String =
+                    url::form_urlencoded::byte_serialize(text(value).as_bytes()).collect();
+                path = path.replace(&format!("{{{}}}", param.name), &encoded.replace('+', "%20"));
+            }
+            ParamLocation::Query => {
+                query.insert(param.name.clone(), value.clone());
+            }
+            ParamLocation::Header => {
+                headers.insert(param.name.clone(), Json::String(text(value)));
+            }
+            ParamLocation::Cookie => cookies.push(format!("{}={}", param.name, text(value))),
+        }
+    }
+    credentials(auth, token, &mut headers, &mut query, &mut cookies);
     for (name, value) in extra_headers {
         headers.insert(name.clone(), json!(value));
     }

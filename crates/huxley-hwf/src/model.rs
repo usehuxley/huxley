@@ -448,6 +448,10 @@ pub enum Step {
     /// Call an action of an imported integration through a connection.
     #[serde(rename = "integration.action")]
     IntegrationAction(IntegrationActionStep),
+    /// Call a tool on an external MCP server (an integration of kind MCP
+    /// server) through a connection (ADR-137).
+    #[serde(rename = "mcp.call")]
+    McpCall(McpCallStep),
     /// Run `then` or `else` depending on a condition.
     #[serde(rename = "if")]
     If(IfStep),
@@ -875,6 +879,21 @@ step!(IntegrationActionStep {
     /// `{pages, items_seen, truncated}` (ADR-128).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub each_page: Vec<Step>,
+});
+
+step!(McpCallStep {
+    /// The MCP server's integration key, e.g. `vendor-docs` (this
+    /// organization's or the nearest one above that has it).
+    pub server: String,
+    /// A connection key. Default: the nearest connection to the server
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The tool's name, as the server lists it.
+    pub tool: String,
+    /// The tool's arguments: an object (values may be expressions).
+    #[serde(default, rename = "with", skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<Value>,
 });
 
 step!(WaitForCallbackStep {
@@ -1355,6 +1374,19 @@ const fn is_true(value: &bool) -> bool {
 }
 
 impl Step {
+    /// For steps that call an AI provider (ADR-140): the `integration` and
+    /// `connection` they name, if any. `None` for other steps.
+    pub fn ai_target(&self) -> Option<(Option<&str>, Option<&str>)> {
+        let (integration, connection) = match self {
+            Self::AiPrompt(s) => (&s.ai.integration, &s.ai.connection),
+            Self::AiClassify(s) => (&s.ai.integration, &s.ai.connection),
+            Self::AiExtract(s) => (&s.ai.integration, &s.ai.connection),
+            Self::ExpenseReadReceipt(s) => (&s.read.integration, &s.read.connection),
+            _ => return None,
+        };
+        Some((integration.as_deref(), connection.as_deref()))
+    }
+
     /// The fields every step has.
     #[allow(clippy::too_many_lines)] // one line per kind of step
     pub fn common(&self) -> Common<'_> {
@@ -1378,6 +1410,7 @@ impl Step {
             HttpRequest,
             GraphqlRequest,
             IntegrationAction,
+            McpCall,
             If,
             Switch,
             Foreach,
@@ -1479,6 +1512,7 @@ impl Step {
             Self::HttpRequest(_) => "http.request",
             Self::GraphqlRequest(_) => "graphql.request",
             Self::IntegrationAction(_) => "integration.action",
+            Self::McpCall(_) => "mcp.call",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
             Self::Foreach(_) => "foreach",
@@ -1838,7 +1872,8 @@ pub struct TicketEmailReply {
 /// ticket type's key, default `incident`), `impact` and `urgency` (1 high …
 /// 3 low), `priority` (`p1`…`p4`, instead of the matrix), `queue_id`,
 /// `requester_id` (a contact there), `assignee_user_id`,
-/// `assignee_team_id` and `source` (default `workflow`). The SLA applies as
+/// `assignee_team_id`, `project_id` (a project of the same organization the
+/// ticket is about) and `source` (default `workflow`). The SLA applies as
 /// usual. Output: `{ ticket }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1865,6 +1900,8 @@ pub struct TicketCreate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee_team_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Value>,
 }
 
@@ -1881,8 +1918,8 @@ pub struct TicketGet {
 /// Tickets to find (`core.ticket.find`) among the run's organization and
 /// those below it (or `org_id`'s): by `queue_id`, `assignee` (a person's
 /// id, or `none`), `state` (`open`, the default, `resolved`, `closed` or
-/// `all`), `search` (title or number) and `priority` (e.g. `p1,p2`), most
-/// urgent first, at most
+/// `all`), `search` (title or number), `priority` (e.g. `p1,p2`) and
+/// `project_id` (tickets related to that project), most urgent first, at most
 /// `limit` (default 50). Output: `{ tickets, total }`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1900,14 +1937,17 @@ pub struct TicketFind {
     /// Only these priorities, comma-separated: e.g. `p1,p2`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<Value>,
+    /// Only tickets related to this project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Value>,
 }
 
 /// Changes to a ticket (`core.ticket.update`): any of `title`,
 /// `description`, `impact`, `urgency`, `priority` (or `auto`), and
-/// `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`
-/// (`null` clears); then `status` (a status's key), with `resolution` where
+/// `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,
+/// `project_id` (`null` clears); then `status` (a status's key), with `resolution` where
 /// the status needs one. Applied to the ticket as it is now. Output:
 /// `{ ticket }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1932,6 +1972,8 @@ pub struct TicketUpdate {
     pub assignee_user_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee_team_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2403,8 +2445,9 @@ pub struct InvoiceStatus {
 }
 
 /// An expense whose receipt to read (`core.expense.read_receipt`):
-/// `expense_id` (from `expense.receipt_added`), and optionally a `model`.
-/// The organization's AI provider reads the receipt (a photo or PDF) for
+/// `expense_id` (from `expense.receipt_added`), and optionally the
+/// `integration`, `connection` and `model` (as for `ai.prompt`; default
+/// the `ai_model` variable). The AI provider reads the receipt (a photo or PDF) for
 /// the amount, tax, currency, date, vendor and what was bought; what it
 /// read is kept beside the entry for the person to confirm, never applied
 /// by itself. Output: the reading (anything unread is null).
@@ -2412,6 +2455,16 @@ pub struct InvoiceStatus {
 #[serde(deny_unknown_fields)]
 pub struct ExpenseReadReceipt {
     pub expense_id: Value,
+    /// An AI provider integration's key (ADR-140), e.g. `openai`: this
+    /// organization's or the nearest above. Default: the `ai_model`
+    /// variable's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The model, or an AI model variable (as for `ai.prompt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Value>,
 }
@@ -2687,15 +2740,20 @@ pub struct CalendarSync {
     pub user_id: Option<Value>,
 }
 
-/// An appointment to write to its person's calendar
-/// (`core.calendar.write`): `appointment_id`. When writing back is on (and
-/// their calendar is Microsoft 365) the event is created, kept in step when
-/// the appointment moves or changes hands, and removed when it's cancelled.
-/// Output: `{ written, action, event_id }` or `{ written: false, reason }`.
+/// An appointment or a sales meeting to write to its person's calendar
+/// (`core.calendar.write`): `appointment_id` (a ticket's appointment) or
+/// `activity_id` (a meeting on a deal or lead), one of them. When writing
+/// back is on (and their calendar is Microsoft 365) the event is created,
+/// kept in step when it moves or changes hands, and removed when it's
+/// cancelled. Output: `{ written, action, event_id }` or `{ written: false,
+/// reason }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalendarWrite {
-    pub appointment_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appointment_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_id: Option<Value>,
 }
 
 /// What to gather for status reports (`core.project.status`): one
@@ -2947,7 +3005,19 @@ pub struct AiPrompt {
     /// Instructions for the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<String>,
-    /// Another model than the provider's (e.g. a faster one).
+    /// An AI provider integration's key (ADR-140), e.g. `openai`: this
+    /// organization's or the nearest above. Default: the `ai_model`
+    /// variable's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The model, e.g. `claude-haiku-5-5`, or an AI model variable
+    /// (`{{ vars.ai_fast }}`) for the integration, connection and model
+    /// together. Default: the integration's default model, or the
+    /// `ai_model` variable's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2965,6 +3035,16 @@ pub struct AiClassify {
     /// What the labels mean, or how to choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    /// An AI provider integration's key (ADR-140), e.g. `openai`: this
+    /// organization's or the nearest above. Default: the `ai_model`
+    /// variable's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The model, or an AI model variable (as for `ai.prompt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }
@@ -2979,6 +3059,16 @@ pub struct AiExtract {
     pub schema: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    /// An AI provider integration's key (ADR-140), e.g. `openai`: this
+    /// organization's or the nearest above. Default: the `ai_model`
+    /// variable's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The model, or an AI model variable (as for `ai.prompt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }

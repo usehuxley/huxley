@@ -95,6 +95,13 @@ pub struct SecretSlot {
     /// sync leave them out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_items: Vec<Uuid>,
+    /// Filled per client from a signed binding (`{script, slot, client,
+    /// item}`), which the provider's approvers or the client's own make
+    /// apart from versions. Part of what approving a version approves.
+    /// With allowed items too, a client without a binding takes one of
+    /// those.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bound: bool,
 }
 
 /// The most secret slots a script declares.
@@ -182,6 +189,7 @@ pub fn secret_slots(given: &[SecretSlot]) -> ScriptResult<Vec<SecretSlot>> {
             name: name.to_owned(),
             description: description.map(str::to_owned),
             allowed_items,
+            bound: slot.bound,
         });
     }
     Ok(out)
@@ -214,6 +222,9 @@ pub struct ScriptSummary {
     #[sqlx(json)]
     #[schema(value_type = std::collections::HashMap<String, Vec<Uuid>>)]
     pub secret_items: std::collections::BTreeMap<String, Vec<Uuid>>,
+    /// The published version's slots filled per client from signed
+    /// bindings.
+    pub bound_secrets: Vec<String>,
     /// The draft's revision, for saving it (it changes with each save).
     pub revision: i32,
     /// The draft differs from the published version (or nothing is).
@@ -363,6 +374,9 @@ const SUMMARY: &str = "id, org_id, key, name, description, language, current_ver
         FROM script_versions sv, jsonb_array_elements(sv.secrets) e \
        WHERE sv.script_id = scripts.id AND sv.version = scripts.current_version \
          AND jsonb_array_length(coalesce(e->'allowedItems', '[]'::jsonb)) > 0) AS secret_items, \
+     ARRAY(SELECT e->>'name' FROM script_versions sv, jsonb_array_elements(sv.secrets) e \
+            WHERE sv.script_id = scripts.id AND sv.version = scripts.current_version \
+              AND (e->>'bound')::boolean IS TRUE ORDER BY 1) AS bound_secrets, \
      revision, \
      (current_version IS NULL OR NOT EXISTS (SELECT 1 FROM script_versions v \
        WHERE v.script_id = scripts.id AND v.version = scripts.current_version \
@@ -816,6 +830,7 @@ mod tests {
             name: name.into(),
             description: None,
             allowed_items: items.to_vec(),
+            bound: false,
         }
     }
 

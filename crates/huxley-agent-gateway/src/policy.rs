@@ -154,6 +154,8 @@ pub async fn draft(
     let dispatch_keys = crate::dispatch::policy_keys(&mut *conn, org_id).await?;
     let controls = crate::controls::for_policy(&mut *conn, org_id).await?;
     let rules = crate::adhoc::rules(&mut *conn, org_id).await?;
+    // Revoked secret bindings' approvals stop counting on devices too.
+    let revoked_bindings = crate::bindings::revoked_approval_ids(&mut *conn, org_id).await?;
     // Keep the current policy's rules; the version moves on and the
     // approvers are the live ones.
     if let Some((version, signed)) = current {
@@ -177,6 +179,11 @@ pub async fn draft(
             policy.approvals.cli_only_adhoc = rules.cli_only_adhoc;
             policy.approvals.client_quorum = controls.client_quorum;
             policy.approvals.client_rp = client_rp;
+            for id in revoked_bindings {
+                if !policy.revoked_approvals.contains(&id) {
+                    policy.revoked_approvals.push(id);
+                }
+            }
             return Ok(policy);
         }
     }
@@ -199,7 +206,7 @@ pub async fn draft(
             client_quorum: controls.client_quorum,
             client_rp,
         },
-        revoked_approvals: Vec::new(),
+        revoked_approvals: revoked_bindings,
         ceilings: huxley_agent_proto::policy::Ceilings {
             per_client: controls.ceilings,
             ..huxley_agent_proto::policy::Ceilings::default()

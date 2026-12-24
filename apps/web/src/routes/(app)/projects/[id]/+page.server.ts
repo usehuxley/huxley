@@ -40,7 +40,17 @@ export const load: PageServerLoad = async (event) => {
 	const canWrite = user.grantedPermissions.includes('project:write');
 	const suggestions = canWrite ? await suggest(event, project.data) : {};
 	const asked = event.url.searchParams.get('view');
+	// Service tickets related to it (sc-245), for those who read tickets.
+	const related =
+		user.activeModules.includes('servicedesk') && user.grantedPermissions.includes('ticket:read')
+			? ((
+					await client.GET('/api/v1/tickets', {
+						params: { query: { projectId: event.params.id, state: 'all', limit: 200 } }
+					})
+				).data?.items ?? [])
+			: null;
 	return {
+		related,
 		project: project.data,
 		people: people.people,
 		agreements,

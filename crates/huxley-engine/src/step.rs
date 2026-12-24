@@ -247,6 +247,10 @@ impl Engine {
                 Ok(Err(failure)) => Executed::Failed(failure),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },
+            Step::McpCall(_) => match self.call_mcp(run_id, org_id, input).await {
+                Ok(result) => result.into(),
+                Err(e) => Executed::Failed(error("internal", e.to_string())),
+            },
             Step::Notify(_) => Executed::Notify(input.clone()),
             Step::Announce(_) => Executed::Announce(input.clone()),
             Step::Email(_) => self.send_email(input).await.into(),

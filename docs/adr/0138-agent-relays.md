@@ -1,0 +1,82 @@
+# ADR-138: Agent relays: a CONNECT forwarder on an enrolled agent, TLS end to end
+
+- **Status:** Accepted
+- **Date:** 2026-12-23
+- **Extends:** ADR-117, ADR-123 (design §6.10.4.3, §6.10.11)
+
+## Context
+
+The Huxley Agent connects outbound to the agent gateway (§6.10.4.3). Some devices can't: isolated server VLANs, OT networks, sites where only one machine may reach the internet. ADR-117 left relays for later, and the design (§6.10.11) fixed one rule for them: a relay only forwards the TLS connection without terminating it, so mTLS stays end to end between agent and gateway, and a compromised relay can only drop traffic. The product owner asked for relays now (sc-236).
+
+What already exists, and shapes the choice:
+
+- Everything an agent does with the gateway goes over **one gRPC connection**: enrolment, polling, heartbeats, inventory, policy, tasks and reports, and updates (TUF metadata and the release in pieces, `GetUpdateChunk`). Nothing is fetched from anywhere else. So a relay that carries that one connection carries everything.
+- Everything that decides what runs on a device is signed end to end (policy by the org root, envelopes by a dispatch key, approvals by approvers, updates by TUF roles). Transport security only decides who the agent talks to.
+- The agent's network process (`net`) is unprivileged and holds no keys. It's already the part that handles untrusted network data.
+- The agent has no proxy support yet: the design promised `HTTPS_PROXY`-style proxies, but `net` connects with a plain TCP socket.
+
+## Decision
+
+### A relay is an enrolled agent with relaying switched on
+
+A relay isn't a separate product or binary. It's an ordinary agent device (enrolled with a token, approved, with its own certificate, inventory and updates) whose `agent.toml` has a `[relay]` section. The device's network process then also listens on the LAN and forwards connections to the gateway.
+
+This gives the relay its own identity for free: it's the device. Huxley shows its status and last-seen time, and revoking or quarantining the device stops the relay. It runs on Windows, macOS and Linux, and updates like any agent.
+
+Rejected:
+
+- **A separate `huxley-relay` binary with its own enrolment.** It would duplicate the core (keys, TPM, state, certificate renewal) for a process that needs none of it to forward bytes.
+- **A relay process under its own account, beside `net`.** Better isolation of the LAN listener from `net`, which can ask the core to sign TLS handshakes. But it needs a local status channel in both directions (counters out, the gateway's on/off back in) on three platforms. The listener's attack surface is small (below), and a compromised `net` is already covered by the threat model: it can act as this one device towards the gateway, which can't make the device run anything. It can be split out later without changing the wire protocol.
+
+Opening a listening port is an exception to "outbound only" (§6.10.4.3), so it's **opt-in by local config only**: Huxley can't turn a device into a relay. Huxley can only switch a relay off.
+
+### Wire protocol: HTTP CONNECT, restricted to the gateway
+
+Agents talk to a relay with plain HTTP/1.1 `CONNECT` over TCP. The relay:
+
+1. reads one request head (at most 4 KiB, within 10 seconds);
+2. answers `405` to anything but `CONNECT`, and `403` unless the target is **exactly** its own configured gateway `host:port` (host compared case-insensitively). It never connects anywhere else, so it isn't an open proxy;
+3. connects to the gateway directly (relays don't chain through other relays), answers `200` with a `Huxley-Relay: <device id>` header, and from then on copies bytes both ways without parsing them.
+
+The agent then does its normal TLS 1.3 handshake (X25519MLKEM768 only, pinned CA, client certificate signed by its core) through the tunnel. The relay sees only ciphertext and the `CONNECT` line, which names the gateway (public anyway). It can't read or change the traffic: any change fails the TLS record authentication and the connection drops.
+
+CONNECT was chosen over a raw TCP forwarder (a fixed port forward) because the same client code then works with ordinary HTTP proxies, and the head lets the relay refuse other destinations explicitly and identify itself. SNI and ALPN pass through untouched inside the tunnel.
+
+The agent gains a plain HTTP proxy route (`proxy = "host:port"`) from the same code: an unauthenticated `CONNECT` proxy. System proxy settings, PAC and authenticated proxies (§6.10.4.3) are still to do. (Added by sc-248: Basic credentials for `proxy`, then `HTTPS_PROXY` and the OS settings, after the configured proxy and before direct.)
+
+### How agents find relays
+
+From `agent.toml`, set by the MSP's deployment channel like the rest of it:
+
+```toml
+relays = ["10.0.0.5:8445", "10.0.0.6:8445"]   # tried in order
+proxy = "proxy.corp.example:3128"              # optional
+direct = true                                  # try the gateway directly last (default true)
+```
+
+Each new connection tries the relays in order, then the proxy, then the gateway directly unless `direct = false`, with a 10-second connect timeout each. Enrolment, polling, check-in and updates all use this list, since they're all the one gateway connection. The gateway doesn't push relay lists: a device that can't reach the gateway can't receive one, and agent config stays something only the local deployment changes. A pushed list (for failover between sites) can come later if asked for.
+
+### Relays in Huxley
+
+- A relay reports itself in its heartbeat: its listen address, the limits it runs with, and connection counters (active, accepted and refused since it started). The gateway records it in `agent_relays` (one row per relay device, in the device's organization) and answers with `relay_enabled`.
+- A relay forwards only while its device is active **and** the gateway's last answer said it's enabled. It stops at the next heartbeat (within a minute) when the device is revoked or quarantined (the gateway refuses the heartbeat) or the relay is disabled. A new relay is **enabled** when first seen: the local administrator already chose it by editing the config.
+- Agents report which relay they connected through (`via_relay` in the heartbeat, from the `Huxley-Relay` header), and the gateway stores it on the device. It's attribution, not security: the relay picks the header, so a lying relay can only mislabel itself. The gateway sees the relay's address as every relayed agent's peer address.
+- Settings → Huxley Agent gets a **Relays** card (status, last seen, listen address, connections, agents connected through it, Enable/Disable, which needs `agent:manage` and is audited). A device page shows **Connected Via**.
+
+### Limits
+
+Set in `[relay]`, with defaults: `max_connections = 512`, `max_per_source = 16` (per client IP), `idle_timeout_secs = 300` (agents send something at least every minute), and `allow = [...]`, an optional list of source networks (CIDR) allowed to connect (default: any). Over a limit, the relay closes the connection and counts it as refused.
+
+The relay logs each connection's source address, outcome, bytes each way and duration, and each refusal with its reason, never any payload.
+
+### Not in scope
+
+Relay chaining, TLS between agent and relay, relay discovery (DNS, broadcast), pushed relay lists, a relay inside the gateway's own network, and showing relays in the client portal. OpenRC (planned alongside relays) stays a separate follow-up.
+
+## Consequences
+
+- Devices without internet access can enrol, check in, run approved scripts and update through a relay, with the same end-to-end guarantees as a direct connection.
+- A relay device has a listening port, so its `net` process parses LAN input (one bounded request head). The threat model gains a trust boundary for it.
+- A compromised relay can drop, delay or observe the timing and size of traffic, and see which devices use it. It can't read or change the traffic, impersonate the gateway or the devices, or reach anywhere but the gateway.
+- **Amended (sc-251, 2026-12-23):** the listener now runs as its own process after all (`huxley-agent relay`, under its own account on each platform), the alternative rejected above. The network process opens a relay socket (Unix socket checked by uid, or a named pipe whose access list names the relay service) and answers the relay process's polls every 2 seconds with where to listen, the gateway's address and whether it may forward; the relay process sends back its counters, and whether it's listening (`RelayStatus.listening`, `agent_relays.listening`, migration 20270301000372; shown as **Not Listening**). The relay process can't reach the core, so a bug in the LAN-facing parser can't get TLS handshakes signed. The wire protocol is unchanged.
+- Migrations 20270301000344 onwards: `agent_relays`, and `via_relay_id`/`via_relay_at` on `agent_devices`.

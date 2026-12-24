@@ -31,7 +31,7 @@ pub struct Stale {
     /// The published title, then text.
     pub text: String,
     pub content_hash: String,
-    /// The model its organization's embeddings provider uses now.
+    /// The embeddings model Settings → AI chooses for its organization now.
     pub model: String,
 }
 
@@ -47,7 +47,7 @@ pub async fn stale(conn: &mut PgConnection, root: Uuid, limit: i64) -> KbResult<
            JOIN kb_revisions r ON r.article_id = a.id AND r.number = a.published_revision \
            JOIN organizations o ON o.id = a.org_id \
           CROSS JOIN LATERAL ( \
-                SELECT p.model FROM ai_providers p JOIN organizations po ON po.id = p.org_id \
+                SELECT p.model FROM ai_settings p JOIN organizations po ON po.id = p.org_id \
                  WHERE p.purpose = 'embeddings' AND po.path @> o.path \
                  ORDER BY nlevel(po.path) DESC LIMIT 1) pm \
            LEFT JOIN kb_article_embeddings e ON e.article_id = a.id \

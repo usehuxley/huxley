@@ -366,3 +366,42 @@ fn integration_event_triggers() {
         assert!(found.contains(expected), "{expected} not in {found}");
     }
 }
+
+#[test]
+fn ai_steps_name_integrations_and_connections_by_key() {
+    let ok = with_steps(
+        "    - { id: a, type: ai.prompt, with: { prompt: hi, integration: openai, connection: acme, model: gpt-5-mini } }\n\
+         \x20   - { id: b, type: ai.classify, with: { text: x, labels: [a, b], model: \"{{ vars.ai_fast }}\" } }\n\
+         \x20   - { id: c, type: ai.extract, with: { text: x, schema: { type: object }, connection: own } }\n",
+    );
+    assert!(parse_yaml(&ok).is_ok(), "{:?}", parse_yaml(&ok).err());
+    let bad = with_steps(
+        "    - { id: a, type: ai.prompt, with: { prompt: hi, integration: \"{{ vars.x }}\" } }\n\
+         \x20   - { id: b, type: ai.classify, with: { text: x, labels: [a], integration: openai, connection: Not OK } }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in ["[0].with.integration", "[1].with.connection"] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}
+
+#[test]
+fn mcp_call_steps_are_checked() {
+    let ok = with_steps(
+        "    - { id: a, type: mcp.call, server: vendor-docs, tool: search_docs, with: { query: \"{{ trigger.q }}\" } }\n    - { id: b, type: mcp.call, server: vendor-docs, connection: acme, tool: tickets.list, with: \"{{ trigger.args }}\" }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    assert_eq!(workflow.spec.steps[0].type_name(), "mcp.call");
+    let bad = with_steps(
+        "    - { id: a, type: mcp.call, server: \"{{ x }}\", connection: Bad, tool: \"two words\", with: [1] }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in [
+        "steps[0].server",
+        "steps[0].connection",
+        "steps[0].tool",
+        "steps[0].with",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}

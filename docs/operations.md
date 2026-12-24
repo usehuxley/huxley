@@ -232,7 +232,7 @@ Managed WAF rules sometimes block legitimate traffic. Add exceptions as needed:
 
 Don't put the WAF's bot challenges on these paths: the callers are machines.
 
-The script runner gateway (port 8443) and the agent gateway (port 8444) use mutual TLS. Never route them through the CDN.
+The script runner gateway (port 8443) and the agent gateway (port 8444) use mutual TLS. Never route them through the CDN. The same goes for anything between agents and the agent gateway: an [agent relay](agents.md#devices-without-internet-access-relays) or an HTTP proxy must pass the connection through with `CONNECT`, never end TLS itself.
 
 ## Rate limits
 

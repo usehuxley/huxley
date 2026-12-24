@@ -13,18 +13,21 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use huxley_agent_proto::client::{Proxy, Route};
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
     EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, GetUpdateChunkRequest,
-    GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest, RenewRequest,
-    ReportTaskRequest,
+    GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest, RelayStatus,
+    RenewRequest, ReportTaskRequest,
 };
 use huxley_agent_proto::{client, tls};
 use tokio_util::sync::CancellationToken;
 use tonic::Code;
 use tonic::transport::Channel;
 
+use crate::config::RelaySettings;
 use crate::ipc::{CoreClient, Phase, Request, Response};
+use crate::relay::RelayLink;
 use crate::signer::CoreCertResolver;
 
 /// How often the agent does things. Shorter in tests.
@@ -94,6 +97,78 @@ struct Hello {
     cert_pem: Option<String>,
     cert_expires_at: Option<i64>,
     policy_version: u64,
+    device_id: Option<uuid::Uuid>,
+    /// How to reach the gateway, in order (ADR-138).
+    routes: Vec<Route>,
+    relay: Option<RelaySettings>,
+    relay_socket: Option<PathBuf>,
+    relay_uid: Option<u32>,
+}
+
+/// Relays first, then the configured proxy, then the system's proxies,
+/// then direct (unless switched off). A system proxy that's also the
+/// configured one is tried once, with the configured credentials.
+fn routes(
+    relays: Vec<String>,
+    proxy: Option<Proxy>,
+    system: Vec<Proxy>,
+    direct: bool,
+) -> Vec<Route> {
+    let mut routes: Vec<Route> = relays.into_iter().map(Route::Relay).collect();
+    let configured = proxy.as_ref().map(|p| p.address.to_ascii_lowercase());
+    routes.extend(proxy.map(Route::Proxy));
+    routes.extend(
+        system
+            .into_iter()
+            .filter(|p| Some(p.address.to_ascii_lowercase()) != configured)
+            .map(Route::Proxy),
+    );
+    if direct || routes.is_empty() {
+        routes.push(Route::Direct);
+    }
+    routes
+}
+
+/// How long a system proxy lookup is reused (a PAC file or WPAD can take
+/// seconds to answer).
+const PROXY_LOOKUP_TTL: Duration = Duration::from_mins(5);
+
+type ProxyCache = Option<(std::time::Instant, String, crate::proxy::Lookup, Vec<Proxy>)>;
+static SYSTEM_PROXIES: std::sync::Mutex<ProxyCache> = std::sync::Mutex::new(None);
+
+/// The system's proxies for `gateway`, looked up off the runtime and
+/// reused for a while.
+async fn system_proxies(gateway: &str, lookup: crate::proxy::Lookup) -> Vec<Proxy> {
+    if !lookup.enabled {
+        return Vec::new();
+    }
+    if let Ok(cache) = SYSTEM_PROXIES.lock()
+        && let Some((at, g, l, found)) = cache.as_ref()
+        && at.elapsed() < PROXY_LOOKUP_TTL
+        && g == gateway
+        && *l == lookup
+    {
+        return found.clone();
+    }
+    let (g, l) = (gateway.to_owned(), lookup.clone());
+    let found = tokio::task::spawn_blocking(move || crate::proxy::system(&g, &l))
+        .await
+        .unwrap_or_default();
+    if !found.is_empty() {
+        tracing::info!(
+            proxies = %found.iter().map(|p| p.address.as_str()).collect::<Vec<_>>().join(", "),
+            "found system proxies"
+        );
+    }
+    if let Ok(mut cache) = SYSTEM_PROXIES.lock() {
+        *cache = Some((
+            std::time::Instant::now(),
+            gateway.to_owned(),
+            lookup,
+            found.clone(),
+        ));
+    }
+    found
 }
 
 async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
@@ -106,26 +181,60 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             cert_pem,
             cert_expires_at,
             policy_version,
-        } => Ok(Hello {
-            phase,
-            gateway,
-            server_name,
-            ca_pem,
-            cert_pem,
-            cert_expires_at,
-            policy_version,
-        }),
+            device_id,
+            relays,
+            proxy,
+            proxy_authorization,
+            system_proxy,
+            proxy_pac,
+            proxy_auto_detect,
+            direct,
+            relay,
+            relay_socket,
+            relay_uid,
+        } => {
+            let system = system_proxies(
+                &gateway,
+                crate::proxy::Lookup {
+                    enabled: system_proxy,
+                    pac_url: proxy_pac,
+                    auto_detect: proxy_auto_detect,
+                },
+            )
+            .await;
+            let proxy = proxy.map(|address| Proxy {
+                address,
+                authorization: proxy_authorization,
+                system: false,
+            });
+            Ok(Hello {
+                phase,
+                gateway,
+                server_name,
+                ca_pem,
+                cert_pem,
+                cert_expires_at,
+                policy_version,
+                device_id,
+                routes: routes(relays, proxy, system, direct),
+                relay,
+                relay_socket,
+                relay_uid,
+            })
+        }
         other => anyhow::bail!("unexpected answer from the core: {other:?}"),
     }
 }
 
 async fn anonymous(h: &Hello) -> anyhow::Result<AgentGatewayClient<Channel>> {
-    Ok(client::connect(
+    Ok(client::connect_via(
         &h.gateway,
         &h.server_name,
         tls::client_config(&h.ca_pem, None)?,
+        &h.routes,
     )
-    .await?)
+    .await?
+    .client)
 }
 
 async fn enrol(core: &mut CoreClient, h: &Hello) -> anyhow::Result<()> {
@@ -215,14 +324,25 @@ async fn poll(core: &mut CoreClient, h: &Hello) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn device_client(
-    h: &Hello,
-    socket: &std::path::Path,
-) -> anyhow::Result<AgentGatewayClient<Channel>> {
+async fn device_client(h: &Hello, socket: &std::path::Path) -> anyhow::Result<client::Connection> {
     let chain = tls::certs(h.cert_pem.as_deref().unwrap_or_default())?;
     let resolver = Arc::new(CoreCertResolver::new(chain, socket.to_owned()));
     let config = tls::client_config_with_resolver(&h.ca_pem, resolver)?;
-    Ok(client::connect(&h.gateway, &h.server_name, config).await?)
+    Ok(client::connect_via(&h.gateway, &h.server_name, config, &h.routes).await?)
+}
+
+fn relay_status(relay: &RelayLink) -> RelayStatus {
+    let r = relay.report();
+    RelayStatus {
+        listening: r.listening,
+        listen: r.listen,
+        max_connections: r.max_connections,
+        max_per_source: r.max_per_source,
+        idle_timeout_secs: r.idle_timeout_secs,
+        active_connections: r.active,
+        accepted_connections: r.accepted,
+        refused_connections: r.refused,
+    }
 }
 
 /// What was last sent, kept for the life of the network process.
@@ -368,9 +488,11 @@ async fn check_in(
     h: &Hello,
     socket: &std::path::Path,
     timing: Timing,
+    relay: Option<&RelayLink>,
     stop: &CancellationToken,
 ) -> anyhow::Result<()> {
-    let mut gateway = device_client(h, socket).await?;
+    let connection = device_client(h, socket).await?;
+    let mut gateway = connection.client.clone();
     let mut sent = InventoryState::default();
     let mut policy_version = h.policy_version;
     let mut policy_checked: Option<std::time::Instant> = None;
@@ -418,11 +540,20 @@ async fn check_in(
                 suites,
                 hostname,
                 os_version,
+                relay: relay.map(relay_status),
+                via_relay: connection.relay().unwrap_or_default(),
             })
             .await
         {
-            Ok(_) => {}
+            Ok(reply) => {
+                if let Some(relay) = relay {
+                    relay.set_enabled(reply.into_inner().relay_enabled);
+                }
+            }
             Err(status) if status.code() == Code::PermissionDenied => {
+                if let Some(relay) = relay {
+                    relay.set_enabled(false);
+                }
                 tracing::warn!("the gateway refused this device: revoked or quarantined");
                 return expect_ok(
                     core.call(&Request::StatusChanged {
@@ -532,14 +663,24 @@ async fn update(
 /// Runs the network process until `stop`.
 pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> anyhow::Result<()> {
     let mut backoff = timing.backoff_min;
+    let mut relay: Option<Arc<RelayLink>> = None;
     while !stop.is_cancelled() {
         let outcome = async {
             let mut core = CoreClient::connect(&socket).await?;
             let h = hello(&mut core).await?;
+            if relay.is_none() {
+                relay = start_relay(&h, &stop);
+            }
+            if let Some(relay) = &relay {
+                relay.set_device(h.device_id);
+                if h.phase != Phase::Active {
+                    relay.set_enabled(false);
+                }
+            }
             match h.phase {
                 Phase::NeedsEnrolment => enrol(&mut core, &h).await.map(|()| Duration::ZERO),
                 Phase::Pending => poll(&mut core, &h).await.map(|()| timing.poll),
-                Phase::Active => check_in(&mut core, &h, &socket, timing, &stop)
+                Phase::Active => check_in(&mut core, &h, &socket, timing, relay.as_deref(), &stop)
                     .await
                     .map(|()| Duration::ZERO),
                 // An administrator has to act; look again now and then.
@@ -564,4 +705,72 @@ pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> an
         }
     }
     Ok(())
+}
+
+/// Opens the relay socket for the relay process when the config makes
+/// this device a relay (ADR-138, sc-251). The relay forwards nothing until
+/// the gateway says it may. A socket that can't be opened is tried again
+/// on the next round.
+fn start_relay(h: &Hello, stop: &CancellationToken) -> Option<Arc<RelayLink>> {
+    let settings = h.relay.clone()?;
+    let path = h.relay_socket.clone()?;
+    let listener = match crate::transport::bind_relay(&path, h.relay_uid) {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::error!(socket = %path.display(), error = %e, "can't open the relay socket");
+            return None;
+        }
+    };
+    tracing::info!(socket = %path.display(), listen = %settings.listen, "waiting for the relay process");
+    let link = RelayLink::new(settings, h.gateway.clone());
+    tokio::spawn(crate::relay::serve_link(
+        listener,
+        link.clone(),
+        stop.clone(),
+    ));
+    Some(link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_go_relays_then_proxy_then_system_then_direct() {
+        let sys = |a: &str| Proxy {
+            address: a.into(),
+            authorization: None,
+            system: true,
+        };
+        let mine = Proxy {
+            address: "proxy:3128".into(),
+            authorization: Some("Basic dTpw".into()),
+            system: false,
+        };
+        let names = |r: &[Route]| r.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let all = routes(
+            vec!["r1:8445".into(), "r2:8445".into()],
+            Some(mine.clone()),
+            vec![sys("PROXY:3128"), sys("env:8080")],
+            true,
+        );
+        assert_eq!(
+            names(&all),
+            [
+                "relay r1:8445",
+                "relay r2:8445",
+                "proxy proxy:3128",
+                "system proxy env:8080",
+                "direct"
+            ]
+        );
+        // The configured proxy keeps its credentials.
+        assert_eq!(all[2], Route::Proxy(mine));
+        assert_eq!(
+            names(&routes(vec![], None, vec![sys("env:8080")], false)),
+            ["system proxy env:8080"]
+        );
+        // Nothing else to try: direct, whatever the config says.
+        assert_eq!(names(&routes(vec![], None, vec![], false)), ["direct"]);
+    }
 }

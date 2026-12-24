@@ -8,6 +8,11 @@
 //! Everything else (choosing the backing, encoding signatures, what may be
 //! signed) stays in `huxley-agent`, in safe code.
 //!
+//! It also asks WinHTTP for the proxy to use (sc-248, [`winhttp`]): the
+//! Internet Settings and WinHTTP proxies, and a URL's proxy from a PAC file
+//! or WPAD, which WinHTTP evaluates. Parsing what comes back stays in
+//! `huxley-agent`.
+//!
 //! On other platforms it compiles to a stub that finds no key.
 
 use std::fmt;
@@ -33,8 +38,30 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The Internet Settings proxy configuration (WinHTTP's view of it).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IeConfig {
+    /// "Automatically detect settings" (WPAD).
+    pub auto_detect: bool,
+    /// "Use setup script": the PAC file's URL.
+    pub auto_config_url: Option<String>,
+    /// The manual proxy (`host:port`, or `http=…;https=…`).
+    pub proxy: Option<String>,
+    /// Its bypass list (`;`-separated, may hold `<local>`).
+    pub bypass: Option<String>,
+}
+
+/// A named proxy and its bypass list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProxyConfig {
+    pub proxy: Option<String>,
+    pub bypass: Option<String>,
+}
+
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub mod winhttp;
 #[cfg(windows)]
 pub use windows::{PlatformKey, endorsement_key};
 

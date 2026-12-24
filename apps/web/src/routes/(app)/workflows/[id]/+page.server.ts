@@ -23,9 +23,14 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	if (workflow.response.status === 404) error(404, 'Workflow not found.');
 	if (!workflow.data) error(503, 'Could not load the workflow.');
-	const actions = await client.GET('/api/v1/integrations/actions', {
-		params: { query: { orgId: workflow.data.orgId } }
-	});
+	const [actions, mcpServers] = await Promise.all([
+		client.GET('/api/v1/integrations/actions', {
+			params: { query: { orgId: workflow.data.orgId } }
+		}),
+		client.GET('/api/v1/integrations/mcp/servers', {
+			params: { query: { orgId: workflow.data.orgId } }
+		})
+	]);
 	// Only those who manage service accounts may pick one to run as.
 	const { user } = await event.parent();
 	const accounts = user.grantedPermissions.includes('service_account:manage')
@@ -53,7 +58,12 @@ export const load: PageServerLoad = async (event) => {
 		: [[], []];
 	const agentScripts = scriptList
 		.filter((s) => s.currentVersion && !s.archived)
-		.map((s) => ({ key: s.key, secrets: s.secretSlots, secretItems: s.secretItems ?? {} }));
+		.map((s) => ({
+			key: s.key,
+			secrets: s.secretSlots,
+			secretItems: s.secretItems ?? {},
+			boundSecrets: s.boundSecrets ?? []
+		}));
 	const vaultItems = agentScripts.some((s) => s.secrets.length)
 		? vaultList
 				.filter((i) => i.hasSecret)
@@ -64,6 +74,17 @@ export const load: PageServerLoad = async (event) => {
 		agentScripts,
 		vaultItems,
 		actions: actions.data ?? [],
+		mcpServers: (mcpServers.data ?? []).map((s) => ({
+			key: s.key,
+			name: s.name,
+			description: s.description,
+			connections: s.connections.map((c) => ({
+				key: c.key,
+				name: c.name,
+				shared: c.shared,
+				status: c.status
+			}))
+		})),
 		serviceAccounts: accounts
 			.filter((a) => a.status === 'active')
 			.map((a) => ({ id: a.id, name: a.displayName })),

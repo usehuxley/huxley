@@ -164,10 +164,10 @@ Team leads review their team's timesheets. Go to **Settings → Teams**, open th
 
 ### Timesheet settings and payroll
 
-On **Business → Team → Timesheets**, people with `workforce:manage` also see:
+Both need `workforce:manage`. **Business → Team → Timesheets** links to them.
 
-- **Settings**: **Periods** (**Weekly** or **Every two weeks**) and **A period starts on** (the first day of a period). Click **Save**. Whether only approved time is billed is set in **Settings → Billing** (**Bill only time on approved timesheets**), which the card links to; it applies to billing runs and [agreement usage](agreements.md) alike. See [Billing settings](billing.md#billing-settings).
-- **Payroll Export**: pick **From** and **To** and click **Download CSV**. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays for someone without working hours).
+- **Settings → Timesheets** (in the **Workforce** group): **Periods** (**Weekly** or **Every two weeks**) and **A period starts on** (the first day of a period). Click **Save**. Whether only approved time is billed is set in **Settings → Billing** (**Bill only time on approved timesheets**), which the page links to; it applies to billing runs and [agreement usage](agreements.md) alike. See [Billing settings](billing.md#billing-settings).
+- **Business → Finance → Payroll Export** (also a button on **Billing**): pick **From** and **To** and click **Download CSV**. It holds approved timesheets' time by person, day and work type, and approved time off as each scheduled day's hours (8 hours on weekdays for someone without working hours).
 
 The built-in **Timesheet reminders** pack (`huxley/timesheet-reminders`) adds three workflows. Install it and switch on their triggers; you can change their schedules and wording like any workflow:
 
@@ -193,6 +193,8 @@ Huxley can read people's work calendars so dispatch, the dispatch board and capa
 
 **Appointments in calendars.** With write-back on, the Calendar sync pack's **Put appointments in calendars** workflow creates an event in the person's Microsoft 365 calendar when an appointment is booked (subject: the ticket reference and title; location: the client; with a link to the ticket), moves it when the appointment moves, moves it between calendars when it's reassigned, and removes it when it's cancelled. Huxley's own events aren't counted as extra busy time.
 
+**Sales meetings in calendars.** The same pack's **Put sales meetings in calendars** workflow does the same for meetings on deals and leads: the event goes in the meeting owner's calendar, with the meeting's subject and place and a link to the deal or lead (see [Meetings in calendars](sales.md#meetings-in-calendars)). If you installed the pack before it had this workflow, update it from **Packs**.
+
 **Conflicts.** When a sync finds busy or out-of-office time overlapping someone's upcoming appointment, it raises `calendar.conflict` once for that clash, so a workflow can tell the dispatcher.
 
 ## Permissions
@@ -201,7 +203,7 @@ Huxley can read people's work calendars so dispatch, the dispatch board and capa
 |---|---|---|
 | `workforce:read` | See people's skills, certifications and availability. Must be granted at the root or at a provider; a grant at a client organization isn't enough | Technician, Read-only |
 | `time_off_reason:read` | See the kind of others' time off (for example sick) and its notes. Without it, others' time off shows as private, here and on the dispatch board | Owner, Admin |
-| `workforce:manage` | Keep the skills and certifications lists, verify skills, keep anyone's record, decide time off, set requirements, review timesheets of people nobody leads, timesheet settings, payroll export, **Settings → Calendars** | Owner, Admin |
+| `workforce:manage` | Keep the skills and certifications lists, verify skills, keep anyone's record, decide time off, set requirements, review timesheets of people nobody leads, **Settings → Timesheets**, **Payroll Export**, **Settings → Calendars** | Owner, Admin |
 | `timesheet:submit` | See and submit your own timesheets | Technician |
 | `timesheet:approve` | Review the timesheets of people in teams you lead | Owner, Admin |
 

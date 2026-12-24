@@ -26,7 +26,13 @@
 		version: number;
 		parameters: unknown;
 		/** The version's secret slots. */
-		secrets?: { name: string; description?: string | null; allowedItems?: string[] }[];
+		secrets?: {
+			name: string;
+			description?: string | null;
+			allowedItems?: string[];
+			/** Filled on each client's devices from that client's binding. */
+			bound?: boolean;
+		}[];
 		/** Vault items with a secret that the person can see. */
 		vaultItems?: { id: string; name: string; orgId: string; orgName: string }[];
 		providerOrgId?: string | null;
@@ -58,7 +64,10 @@
 				.map(([name, id]) => [name, id])
 		) as Record<string, string>
 	);
-	let missing = $derived(secrets.filter((s) => !picked[s.name]).map((s) => s.name));
+	// A bound secret needs no pick: each device's client's binding fills
+	// it (a pick, where the version also allows some items, is for clients
+	// without one).
+	let missing = $derived(secrets.filter((s) => !s.bound && !picked[s.name]).map((s) => s.name));
 
 	let values = $state<Record<string, unknown>>({});
 	let chosen = $state<string[]>([]);
@@ -79,9 +88,7 @@
 			deviceIds: chosen,
 			parameters: values,
 			timeoutSecs: timeout,
-			...(secrets.length
-				? { secrets: Object.fromEntries(secrets.map((s) => [s.name, picked[s.name]])) }
-				: {})
+			...(Object.keys(picked).length ? { secrets: picked } : {})
 		};
 		try {
 			const check = await postJson<{ statement: string; challenge: string; reason: string } | null>(
@@ -162,16 +169,28 @@
 						<label class="flex flex-col gap-1">
 							<span class="font-mono text-fg">{slot.name}</span>
 							{#if slot.description}<span class="text-fg-subtle">{slot.description}</span>{/if}
-							<select
-								bind:value={filled[slot.name]}
-								aria-label="Vault item for {slot.name}"
-								class="rounded-control border border-border-strong bg-surface px-2 py-1.5 text-fg"
-							>
-								<option value={undefined}>Choose a vault item…</option>
-								{#each choicesFor(slot) as item (item.id)}
-									<option value={item.id}>{item.name} · {item.orgName}</option>
-								{/each}
-							</select>
+							{#if slot.bound}
+								<span class="text-[12px] text-fg-subtle">
+									Each device gets its own client's bound item.
+									{slot.allowedItems?.length
+										? 'For clients without a binding, choose one of the allowed items.'
+										: 'A device whose client has no binding stops the run.'}
+								</span>
+							{/if}
+							{#if !slot.bound || slot.allowedItems?.length}
+								<select
+									bind:value={filled[slot.name]}
+									aria-label="Vault item for {slot.name}"
+									class="rounded-control border border-border-strong bg-surface px-2 py-1.5 text-fg"
+								>
+									<option value={undefined}>
+										{slot.bound ? 'No item for clients without a binding' : 'Choose a vault item…'}
+									</option>
+									{#each choicesFor(slot) as item (item.id)}
+										<option value={item.id}>{item.name} · {item.orgName}</option>
+									{/each}
+								</select>
+							{/if}
 							{#if slot.allowedItems?.length}
 								<span class="text-[12px] text-fg-subtle">
 									This version allows only {slot.allowedItems.length}
