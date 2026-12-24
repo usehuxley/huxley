@@ -134,6 +134,8 @@ No settings are lost when an instance upgrades. On startup after migration 356, 
 
 Then `/api/v1/ai/provider` goes away (no shims before 1.0) in favour of `/api/v1/ai/settings`, `/api/v1/ai/budgets` and `/api/v1/ai/test`; the empty `ai_providers` table is dropped in a later migration.
 
+**Amended (sc-286):** migration 388 drops `ai_providers` and `ai_calls.provider_id`, and the startup conversion is removed. An instance upgrading from before migration 356 must start a build between 356 and 387 once first, or set its AI providers up again.
+
 ## Consequences
 
 - An MSP can run several AI providers at once and choose per workflow, per step or per client, and moves every default workflow to a new model with one variable edit.
