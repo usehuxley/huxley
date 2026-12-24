@@ -1,6 +1,6 @@
 [package]
 name = "huxley-ai"
-description = "AI providers (bring your own key) as integrations: Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, OpenAI-compatible; chat, embeddings, model choices, budgets and call logs"
+description = "AI providers (bring your own key) as integrations: Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, Amazon Bedrock, OpenAI-compatible; chat, embeddings, model choices, budgets and call logs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,9 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+aws-credential-types.workspace = true
+aws-sigv4.workspace = true
+aws-smithy-runtime-api.workspace = true
 huxley-core.workspace = true
 huxley-crypto.workspace = true
 huxley-db.workspace = true
@@ -18,6 +21,7 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+url.workspace = true
 tokio.workspace = true
 time.workspace = true
 utoipa.workspace = true

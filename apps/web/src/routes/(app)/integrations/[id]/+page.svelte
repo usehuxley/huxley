@@ -31,11 +31,16 @@
 	let schemeOptions = $derived([
 		...definition.authSchemes.map((s) => ({
 			value: s.key,
-			label: `${describeAuth(s)} (${s.key})`
+			label: `${describeAuth(s, definition.ai)} (${s.key})`
 		})),
 		{ value: '', label: 'No authentication' }
 	]);
-	let schemeFields = $derived(fieldsFor(definition.authSchemes.find((s) => s.key === schemeKey)));
+	let schemeFields = $derived(
+		fieldsFor(
+			definition.authSchemes.find((s) => s.key === schemeKey),
+			definition.ai
+		)
+	);
 	let serverVariables = $derived(definition.servers[0]?.variables ?? []);
 	let connectionOptions = $derived(
 		data.connections.map((c) => ({
@@ -356,7 +361,7 @@
 				<ul class="flex flex-col gap-2 text-sm">
 					{#each definition.authSchemes as scheme (scheme.key)}
 						<li>
-							<span class="text-fg">{describeAuth(scheme)}</span>
+							<span class="text-fg">{describeAuth(scheme, definition.ai)}</span>
 							<span class="font-mono text-xs text-fg-muted">{scheme.key}</span>
 						</li>
 					{/each}

@@ -45,12 +45,17 @@ ai:
 | `azure_openai` | yes | yes | API key, `api-key` header | none (the resource's URL) | the document's `models` (deployment names) |
 | `gemini` | yes | yes | API key, `Authorization: Bearer` | `https://generativelanguage.googleapis.com/v1beta/openai` | `GET /models` |
 | `voyage` | no | yes | API key, `Authorization: Bearer` | `https://api.voyageai.com` | the document's `models` |
+| `bedrock` | yes | no | AWS access key, requests signed (SigV4) | `https://bedrock-runtime.<region>.amazonaws.com` | `GET /foundation-models` and `GET /inference-profiles` on `bedrock.<region>.amazonaws.com` |
 | `openai_compatible` | yes | yes | Bearer token, or none | none (required) | `GET /models` |
 
 - **OpenAI-compatible** covers self-hosted and third-party servers that speak Chat Completions: Ollama (`http://host:11434/v1`), vLLM, LM Studio, LiteLLM, OpenRouter, Mistral, Groq and the like. The key is optional, since a local Ollama has none.
 - **Google Gemini** ships because Google serves an OpenAI-compatible endpoint (chat, JSON-schema output, tools and embeddings), so it costs a preset, not new wire code. It's its own kind so the form needs only a key and Settings can name it.
 - **Azure OpenAI**: the model *is* the deployment's name (Azure routes by deployment). The `deployment` field of ADR-031 goes away; the migration uses the old deployment name as the model.
-- **AWS Bedrock is not shipped now.** It needs AWS SigV4 request signing, AWS credentials (access key, secret, session token, or a role) and the Converse API's own message format: new wire code and a new credential model, not a preset. Bedrock models can still be used through an OpenAI-compatible gateway (Bedrock's OpenAI-compatible endpoint with a Bedrock API key, LiteLLM, or AWS's Bedrock Access Gateway). A native Bedrock provider is a follow-up.
+- **Amazon Bedrock** (amended, sc-286): calls go to the **Converse API** (`POST /model/{modelId}/converse`), which takes one message format for every model Bedrock hosts. The document names the AWS **region** (`ai.region`, or a runtime URL that names it, such as a FIPS or VPC endpoint); the URL defaults to `https://bedrock-runtime.<region>.amazonaws.com`.
+  - **Credentials** are an IAM access key, held in the connection like any key: its auth scheme is HTTP basic, with the **access key ID** as the `username` setting and the **secret access key** as the `password` secret (the UI labels them so). Huxley never sends them: each request is signed with AWS Signature Version 4 for the region and the `bedrock` service, by the `aws-sigv4` crate (Apache-2.0, already in the tree through the KMS client). Calls still go through the engine's egress client. Session tokens, roles and instance credentials aren't offered: a stored temporary key would expire.
+  - **Structured output** is a forced tool call (one tool, `answer`, whose input schema is the schema asked for, with `toolChoice` set to it), which every Bedrock model with tool use supports. Tools and multi-turn chat use Converse's `toolConfig`, `toolUse` and `toolResult` blocks; the assistant's message is sent back as it came.
+  - **Models**: the control plane's foundation models that answer on demand, and its inference profiles (newer models, such as Claude's, are called only through a cross-region profile like `us.anthropic.…`). Model ids and ARNs go in the path percent-encoded.
+  - **Not yet**: embeddings (Bedrock has no Converse call for them; each model has its own `InvokeModel` body), streaming (`ConverseStream` uses AWS's binary event stream: the assistant gets the turn whole), and Bedrock API keys (bearer tokens). Bedrock can still be reached through an OpenAI-compatible gateway for those.
 - OAuth sign-in (for example Azure OpenAI with Entra ID) isn't offered for AI providers yet; keys only.
 
 **Add AI Provider** on the Integrations page asks for the provider, a name, the base URL where needed, and optionally the API key; it writes the document, creates the integration (`POST /api/v1/integrations/ai`, `integration:manage`) and, when a key is given, its first connection (shared with the organizations below by default, `connection:manage`). People who prefer files can import the document like a spec, and packs and Git sync carry it like any integration (the key never travels; it stays in the connection).
@@ -143,7 +148,7 @@ Then `/api/v1/ai/provider` goes away (no shims before 1.0) in favour of `/api/v1
 - Platform features and workflows can use different models, but don't have to: Chat falls back to `ai_model`.
 - Budgets are per key (connection) rather than per settings row; an organization that wants a separate budget gets its own connection.
 - `huxley-ai` depends on `huxley-integrations` to resolve connections.
-- Follow-ups: native AWS Bedrock; OAuth (Entra ID) for Azure OpenAI; per-feature choices in Settings (for example a cheaper model for Explain with AI); an `ai.embed` step if workflows need embeddings.
+- Follow-ups: Bedrock embeddings, streaming and API keys; OAuth (Entra ID) for Azure OpenAI; per-feature choices in Settings (for example a cheaper model for Explain with AI); an `ai.embed` step if workflows need embeddings.
 
 ## Implementation
 

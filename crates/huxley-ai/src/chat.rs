@@ -125,6 +125,10 @@ fn build(
         max_tokens,
         attachment: None,
     };
+    if endpoint.kind == ProviderKind::Bedrock {
+        let max_tokens = if max_tokens == 0 { 16_000 } else { max_tokens };
+        return crate::bedrock::chat(endpoint, system, messages, tools, max_tokens);
+    }
     let http = crate::provider::build(endpoint, key, &probe)?;
     let mut body = http.body;
     if endpoint.kind == ProviderKind::Anthropic {
@@ -189,6 +193,9 @@ fn echoable(content: Vec<Json>) -> Vec<Json> {
 
 /// The assistant turn in a successful response.
 fn read(endpoint: &Endpoint, body: &Json) -> Result<Turn, AiError> {
+    if endpoint.kind == ProviderKind::Bedrock {
+        return crate::bedrock::read_turn(endpoint, body);
+    }
     if endpoint.kind == ProviderKind::Anthropic {
         if body["stop_reason"] == "refusal" {
             let why = body["stop_details"]["explanation"]
@@ -269,10 +276,7 @@ pub async fn turn(
     max_tokens: u32,
 ) -> Result<Turn, AiError> {
     let Http { url, headers, body } = build(endpoint, key, system, messages, tools, max_tokens)?;
-    let mut call = http.post(&url).timeout(TIMEOUT).json(&body);
-    for (header, value) in headers {
-        call = call.header(header, value);
-    }
+    let call = crate::provider::post(http, endpoint, key, &url, headers, &body)?.timeout(TIMEOUT);
     let response = call
         .send()
         .await
@@ -304,6 +308,18 @@ pub async fn turn_streaming(
     on_text: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<Turn, AiError> {
     use crate::stream::{AnthropicStream, OpenAiStream, SseParser, Step};
+
+    // Bedrock streams in AWS's binary event stream: not read yet, so the
+    // turn comes whole.
+    if endpoint.kind == ProviderKind::Bedrock {
+        let turn = turn(http, endpoint, key, system, messages, tools, max_tokens).await?;
+        if let Message::Assistant { text, .. } = &turn.message
+            && !text.is_empty()
+        {
+            on_text(text);
+        }
+        return Ok(turn);
+    }
 
     let Http {
         url,
@@ -370,6 +386,7 @@ mod tests {
             model: "m".into(),
             base_url: Some("https://x.test".into()),
             deployment: None,
+            region: None,
         }
     }
 

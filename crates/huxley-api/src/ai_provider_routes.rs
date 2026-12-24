@@ -62,6 +62,10 @@ pub struct CreateRequest {
     /// servers without a key: send `connection` without a key.)
     #[serde(default)]
     pub api_key: Option<String>,
+    /// Amazon Bedrock: the IAM access key ID that goes with `apiKey`, the
+    /// secret access key.
+    #[serde(default)]
+    pub access_key_id: Option<String>,
     /// The first connection's settings (default: named after the
     /// provider, shared).
     #[serde(default)]
@@ -121,6 +125,17 @@ pub async fn create(
     if wants_connection && api_key.is_none() && !provider.key_optional() {
         return Err(ApiError::validation().with_field_error("apiKey", "the provider's API key"));
     }
+    let access_key_id = body
+        .access_key_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty());
+    if provider.uses_aws_keys() && api_key.is_some() && access_key_id.is_none() {
+        return Err(ApiError::validation().with_field_error(
+            "accessKeyId",
+            "the access key ID that goes with the secret access key",
+        ));
+    }
     let document = ai_integration::document(&body.document);
     // Check the document before writing anything.
     huxley_integrations::import_value(document.clone()).map_err(|e| {
@@ -174,10 +189,10 @@ pub async fn create(
             .map(|n| n.trim().to_owned())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| integration.summary.name.clone());
-        let mut secrets = BTreeMap::new();
-        if let Some(k) = api_key {
-            secrets.insert(provider.secret_field().to_owned(), k.to_owned());
-        }
+        let (settings, secrets) = api_key.map_or_else(
+            || (serde_json::Map::new(), BTreeMap::new()),
+            |k| ai_integration::key_fields(provider, access_key_id, k),
+        );
         let input = ConnectionInput {
             name,
             key: first
@@ -185,6 +200,7 @@ pub async fn create(
                 .filter(|k| !k.trim().is_empty()),
             auth_scheme: api_key.map(|_| ai_integration::SCHEME_KEY.to_owned()),
             secrets,
+            settings,
             shared: first.and_then(|c| c.shared).unwrap_or(true),
             ..ConnectionInput::default()
         };
