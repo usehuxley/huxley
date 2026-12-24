@@ -62,6 +62,14 @@ async function setUp(stamp: string): Promise<string> {
 		data: { relays: ['10.20.0.5:8445'] }
 	});
 	expect(list.status(), await list.text()).toBe(200);
+	// And a list for one of its sites (sc-288).
+	const site = await api.post(`/api/v1/orgs/${clientId}/sites`, { data: { name: 'Plant 2' } });
+	expect(site.status(), await site.text()).toBe(201);
+	const { id: siteId } = (await site.json()) as { id: string };
+	const siteList = await api.put(`/api/v1/agents/site-relay-lists/${siteId}`, {
+		data: { relays: ['10.30.0.5:8445'] }
+	});
+	expect(siteList.status(), await siteList.text()).toBe(200);
 	await api.dispose();
 	return email;
 }
@@ -86,5 +94,7 @@ test.describe('Huxley Agent in the portal', () => {
 		// Read-only: no relays of its own yet, and the ones its provider pushes.
 		await expect(page.getByText('None of your devices is a relay.')).toBeVisible();
 		await expect(page.getByText('10.20.0.5:8445')).toBeVisible();
+		await expect(page.getByText('At Plant 2, your devices try these instead:')).toBeVisible();
+		await expect(page.getByText('10.30.0.5:8445')).toBeVisible();
 	});
 });

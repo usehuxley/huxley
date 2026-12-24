@@ -3202,6 +3202,73 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/site-relay-lists': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Site relay lists (sc-288) in organizations where the caller holds
+		 *     `agent:read`. A device at a site with a list (through its CRM asset)
+		 *     gets that list instead of its organization's.
+		 */
+		get: operations['list_agent_site_relay_lists'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/site-relay-lists/{site_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Sets a site's relay list. The site's devices pick it up at their next
+		 *     heartbeat, in place of their organization's list. Needs `agent:manage`
+		 *     in the site's organization.
+		 */
+		put: operations['set_agent_site_relay_list'];
+		post?: never;
+		/**
+		 * Removes a site's relay list: its devices go back to their
+		 *     organization's list at their next heartbeat.
+		 */
+		delete: operations['remove_agent_site_relay_list'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/sites': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Sites with Huxley Agent devices (through the CRM assets they're linked
+		 *     to), in organizations where the caller holds `agent:read`: the sites a
+		 *     relay list can be set for (sc-288).
+		 */
+		get: operations['list_agent_sites'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/standing-approvals': {
 		parameters: {
 			query?: never;
@@ -18588,6 +18655,22 @@ export interface components {
 			prfSalt: string;
 			rpId: string;
 		};
+		/**
+		 * @description A site with Huxley Agent devices (through their CRM assets), which a
+		 *     relay list can be set for.
+		 */
+		AgentSiteView: {
+			/**
+			 * Format: int64
+			 * @description Devices at the site, revoked ones left out.
+			 */
+			devices: number;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			siteId: string;
+		};
 		/** @description A task, as people see it. */
 		AgentTask: {
 			/** Format: date-time */
@@ -28151,6 +28234,11 @@ export interface components {
 			 */
 			relays: components['schemas']['PortalAgentRelay'][];
 			root?: components['schemas']['PortalAgentRoot'] | null;
+			/**
+			 * @description Relay lists for some of your sites (sc-288): devices at that site
+			 *     (through their asset) get the site's list instead of `relay_list`.
+			 */
+			siteRelayLists: components['schemas']['PortalSiteRelayList'][];
 		};
 		/** @description The client's answer from the portal. */
 		PortalAnswer: {
@@ -28826,6 +28914,13 @@ export interface components {
 		};
 		PortalSetPassword: {
 			password: string;
+		};
+		/** @description A site's relay list, read-only. */
+		PortalSiteRelayList: {
+			relays: string[];
+			/** Format: uuid */
+			siteId: string;
+			siteName: string;
 		};
 		PortalSsoCallback: {
 			code: string;
@@ -33063,6 +33158,21 @@ export interface components {
 			 * @description The version you read (updates only).
 			 */
 			version?: number | null;
+		};
+		/**
+		 * @description A site's relay list (sc-288): for the devices at that site (through
+		 *     their CRM asset), in place of their organization's list.
+		 */
+		SiteRelayListView: {
+			/** Format: date-time */
+			changedAt: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description `host:port`, tried in order. */
+			relays: string[];
+			/** Format: uuid */
+			siteId: string;
+			siteName: string;
 		};
 		Skill: {
 			/** @description e.g. `Microsoft 365`, `Networking`. */
@@ -41047,6 +41157,130 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_site_relay_lists: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SiteRelayListView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_agent_site_relay_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The CRM site */
+				site_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetRelayList'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SiteRelayListView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_agent_site_relay_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The CRM site */
+				site_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_sites: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AgentSiteView'][];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

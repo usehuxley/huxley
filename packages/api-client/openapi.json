@@ -7706,6 +7706,153 @@
 				}
 			}
 		},
+		"/api/v1/agents/site-relay-lists": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Site relay lists (sc-288) in organizations where the caller holds\n`agent:read`. A device at a site with a list (through its CRM asset)\ngets that list instead of its organization's.",
+				"operationId": "list_agent_site_relay_lists",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/SiteRelayListView"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/site-relay-lists/{site_id}": {
+			"put": {
+				"tags": ["agents"],
+				"summary": "Sets a site's relay list. The site's devices pick it up at their next\nheartbeat, in place of their organization's list. Needs `agent:manage`\nin the site's organization.",
+				"operationId": "set_agent_site_relay_list",
+				"parameters": [
+					{
+						"name": "site_id",
+						"in": "path",
+						"description": "The CRM site",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetRelayList"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SiteRelayListView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["agents"],
+				"summary": "Removes a site's relay list: its devices go back to their\norganization's list at their next heartbeat.",
+				"operationId": "remove_agent_site_relay_list",
+				"parameters": [
+					{
+						"name": "site_id",
+						"in": "path",
+						"description": "The CRM site",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/sites": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Sites with Huxley Agent devices (through the CRM assets they're linked\nto), in organizations where the caller holds `agent:read`: the sites a\nrelay list can be set for (sc-288).",
+				"operationId": "list_agent_sites",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AgentSiteView"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/standing-approvals": {
 			"get": {
 				"tags": ["agents"],
@@ -49785,6 +49932,29 @@
 					}
 				}
 			},
+			"AgentSiteView": {
+				"type": "object",
+				"description": "A site with Huxley Agent devices (through their CRM assets), which a\nrelay list can be set for.",
+				"required": ["siteId", "orgId", "name", "devices"],
+				"properties": {
+					"devices": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Devices at the site, revoked ones left out."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"siteId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"AgentTask": {
 				"type": "object",
 				"description": "A task, as people see it.",
@@ -72060,7 +72230,15 @@
 			},
 			"PortalAgents": {
 				"type": "object",
-				"required": ["devices", "caFingerprints", "controls", "canManage", "relays", "relayList"],
+				"required": [
+					"devices",
+					"caFingerprints",
+					"controls",
+					"canManage",
+					"relays",
+					"relayList",
+					"siteRelayLists"
+				],
 				"properties": {
 					"caFingerprints": {
 						"type": "array",
@@ -72107,6 +72285,13 @@
 								"type": "null"
 							}
 						]
+					},
+					"siteRelayLists": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalSiteRelayList"
+						},
+						"description": "Relay lists for some of your sites (sc-288): devices at that site\n(through their asset) get the site's list instead of `relay_list`."
 					}
 				}
 			},
@@ -73853,6 +74038,26 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"PortalSiteRelayList": {
+				"type": "object",
+				"description": "A site's relay list, read-only.",
+				"required": ["siteId", "siteName", "relays"],
+				"properties": {
+					"relays": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"siteId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"siteName": {
+						"type": "string"
+					}
+				}
 			},
 			"PortalSsoCallback": {
 				"type": "object",
@@ -84120,6 +84325,35 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"SiteRelayListView": {
+				"type": "object",
+				"description": "A site's relay list (sc-288): for the devices at that site (through\ntheir CRM asset), in place of their organization's list.",
+				"required": ["siteId", "orgId", "siteName", "relays", "changedAt"],
+				"properties": {
+					"changedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"relays": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "`host:port`, tried in order."
+					},
+					"siteId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"siteName": {
+						"type": "string"
+					}
+				}
 			},
 			"Skill": {
 				"type": "object",

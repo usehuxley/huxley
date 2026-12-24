@@ -97,6 +97,18 @@ pub struct PortalAgents {
     /// The relays your provider has your devices try, after the ones in
     /// each device's own config (sc-249). Empty: none.
     pub relay_list: Vec<String>,
+    /// Relay lists for some of your sites (sc-288): devices at that site
+    /// (through their asset) get the site's list instead of `relay_list`.
+    pub site_relay_lists: Vec<PortalSiteRelayList>,
+}
+
+/// A site's relay list, read-only.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalSiteRelayList {
+    pub site_id: Uuid,
+    pub site_name: String,
+    pub relays: Vec<String>,
 }
 
 /// One of the company's relays, read-only.
@@ -188,10 +200,7 @@ pub async fn agents(
             last_seen_at: r.last_seen_at,
         })
         .collect();
-    let relay_list = registry::relay_list(&mut tx, org)
-        .await
-        .map_err(|e| ApiError::internal(&e))?
-        .unwrap_or_default();
+    let (relay_list, site_relay_lists) = relay_lists(&mut tx, org).await?;
     tx.commit().await.map_err(db_err)?;
     let ca_fingerprints = huxley_agent_proto::tls::certs(&bundle)
         .unwrap_or_default()
@@ -230,7 +239,31 @@ pub async fn agents(
         can_manage: authed.principal.can(Perm::AgentsManage),
         relays,
         relay_list,
+        site_relay_lists,
     }))
+}
+
+/// The relay lists the company's devices get: its own, and its sites'.
+async fn relay_lists(
+    conn: &mut sqlx::PgConnection,
+    org: Uuid,
+) -> ApiResult<(Vec<String>, Vec<PortalSiteRelayList>)> {
+    let list = registry::relay_list(&mut *conn, org)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .unwrap_or_default();
+    let sites = registry::list_site_relay_lists(&mut *conn)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .into_iter()
+        .filter(|l| l.org_id == org)
+        .map(|l| PortalSiteRelayList {
+            site_id: l.site_id,
+            site_name: l.site_name,
+            relays: l.relays,
+        })
+        .collect();
+    Ok((list, sites))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
