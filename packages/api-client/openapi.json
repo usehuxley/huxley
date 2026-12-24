@@ -77744,8 +77744,12 @@
 			"RecordReport": {
 				"type": "object",
 				"description": "The report a record kind renders with at an organization.",
-				"required": ["record", "label", "here"],
+				"required": ["record", "label", "here", "canManage"],
 				"properties": {
+					"canManage": {
+						"type": "boolean",
+						"description": "You may change it here (`report:manage` at the organization)."
+					},
 					"chosen": {
 						"oneOf": [
 							{

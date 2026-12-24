@@ -184,7 +184,7 @@ To change it, go to **Settings → Billing**. The **Invoice PDF** card shows the
 3. Check it in **Preview**. It shows a sample invoice; pick one of your latest invoices under **Preview With** to see a real one.
 4. Click **Save Draft**, then publish it. From then on, invoice PDFs for that provider's clients use it.
 
-Afterwards the card's **Edit Template** opens it again. **Use Another Template** picks any published invoice report at that provider or above, and **Reset to Default** goes back to the one above (or the built-in one). A client can have its own invoice template: see [Reports](reports.md#change-how-invoices-quotes-or-other-records-look).
+Afterwards the card's **Edit Template** opens it again. **Use Another Template** picks any published invoice report at that provider or above, and **Reset to Default** goes back to the one above (or the built-in one). A client can have its own invoice template: open the client, go to its **PDF Templates** tab and click **Customize** on the **Invoice PDF** card (the same card, for that client only). The tab shows to people who can manage reports at that client.
 
 Changing templates needs permission to manage reports (`report:manage`). Huxley doesn't calculate tax: lines carry their tax code (`row.taxCode`) and your accounting system works out the tax.
 

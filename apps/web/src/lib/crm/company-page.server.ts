@@ -5,6 +5,7 @@ import { companyViewKey, type CompanyView } from '#lib/crm/view.ts';
 import { actionsFor } from '#lib/forms/actions.server.ts';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { loadRecordPdf, recordPdfActions, type RecordPdf } from '#lib/server/recordPdf.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { components } from '@usehuxley/api-client';
 import type { Actions, RequestEvent, ServerLoadEvent } from '@sveltejs/kit';
@@ -190,6 +191,24 @@ export async function loadCompany(
 						.catch(() => ({ data: undefined }))
 				).data?.cells ?? [])
 			: [];
+	// A client's own invoice and quote templates (sc-285), for those who
+	// may manage reports at this client.
+	const pdfKinds = isClient
+		? (
+				[
+					['invoice', 'billing'],
+					['quote', 'sales']
+				] as const
+			)
+				.filter(([, module]) => has(module, 'report:manage'))
+				.map(([record]) => record)
+		: [];
+	const allOrgs = pdfKinds.length > 0 ? ((await client.GET('/api/v1/orgs')).data ?? []) : [];
+	const pdfs = (
+		await Promise.all(
+			pdfKinds.map((record) => loadRecordPdf(event, record, allOrgs, user.grantedPermissions, id))
+		)
+	).filter((p): p is RecordPdf => p !== null && p.orgs.some((o) => o.canManage));
 	// This month's usage of each active agreement.
 	const usage = Object.fromEntries(
 		await Promise.all(
@@ -238,6 +257,7 @@ export async function loadCompany(
 		canWriteAssets: user.grantedPermissions.includes('asset:write'),
 		canWriteDocs: user.grantedPermissions.includes('kb:write'),
 		canManageVault: user.grantedPermissions.includes('vault:manage'),
+		pdfs,
 		search,
 		tab: event.url.searchParams.get('tab') ?? 'overview'
 	};
@@ -336,6 +356,7 @@ function vaultBody(form: FormData) {
 type ProviderInput = components['schemas']['PortalIdentityProviderInput'];
 
 export const companyActions = {
+	...recordPdfActions,
 	teamAdd: async (event) => {
 		const form = await event.request.formData();
 		const { error: problem, response } = await api(event).POST('/api/v1/orgs/{id}/account-team', {
