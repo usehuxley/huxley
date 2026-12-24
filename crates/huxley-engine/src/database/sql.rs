@@ -151,6 +151,10 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
             "definition",
             "a Redis database runs Redis commands, not SQL",
         )),
+        DbEngine::Cosmos | DbEngine::Dynamodb | DbEngine::AzureTables => Err(error(
+            "definition",
+            "this database runs NoSQL steps, not SQL",
+        )),
     }
 }
 

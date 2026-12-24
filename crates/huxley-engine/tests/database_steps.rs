@@ -6,7 +6,12 @@
 //! `HUXLEY_TEST_REDIS_URL` points at a Redis or Valkey server
 //! (`redis://user:pass@host:port`), over TLS too when
 //! `HUXLEY_TEST_REDIS_TLS_URL` (`rediss://…`, its host name in the
-//! certificate) and `HUXLEY_TEST_REDIS_CA` (the CA's PEM file) are set.
+//! certificate) and `HUXLEY_TEST_REDIS_CA` (the CA's PEM file) are set;
+//! `nosql.*` on emulators: `HUXLEY_TEST_DYNAMODB_URL` (`DynamoDB` Local,
+//! `http://host:port`), `HUXLEY_TEST_AZURITE_URL` (Azurite's table
+//! service, `http://host:port/devstoreaccount1`) and
+//! `HUXLEY_TEST_COSMOS_URL` (the Cosmos DB emulator over http,
+//! `http://host:port`).
 
 use std::time::{Duration, Instant};
 
@@ -916,4 +921,801 @@ async fn redis_over_tls_checks_the_certificate() {
         .await;
     let failure = h.failure(h.client, &ping("tls-off")).await;
     assert_eq!(failure["kind"], "connection", "{failure}");
+}
+
+// ---- Cloud stores: Cosmos DB, DynamoDB, Table Storage (nosql.*) ----
+
+/// Base64 of HMAC-SHA256, for setting up emulators the way their
+/// services sign.
+fn hmac_b64(key_b64: &str, text: &str) -> String {
+    use base64::Engine as _;
+    use hmac::{KeyInit, Mac};
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let key = b64.decode(key_b64).unwrap();
+    let mut mac = <hmac::Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&key).unwrap();
+    mac.update(text.as_bytes());
+    b64.encode(mac.finalize().into_bytes())
+}
+
+fn http_date() -> String {
+    const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let now = time::OffsetDateTime::now_utc();
+    format!(
+        "{}, {:02} {} {} {:02}:{:02}:{:02} GMT",
+        DAYS[usize::from(now.weekday().number_days_from_monday())],
+        now.day(),
+        MONTHS[usize::from(u8::from(now.month())) - 1],
+        now.year(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    )
+}
+
+impl Harness {
+    /// Registers a cloud store `key` with one shared connection,
+    /// `<key>-main`, with these settings besides the user name.
+    async fn add_store(
+        &self,
+        key: &str,
+        doc: &Json,
+        username: &str,
+        password: &str,
+        settings: &Json,
+    ) {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let integration = store::create(&mut tx, &ctx, self.msp, Some(key), &doc.to_string())
+            .await
+            .unwrap();
+        let mut all = settings.as_object().cloned().unwrap_or_default();
+        all.insert("username".into(), json!(username));
+        let input = ConnectionInput {
+            name: "main".into(),
+            key: Some(format!("{key}-main")),
+            auth_scheme: Some("login".into()),
+            settings: all,
+            secrets: [("password".to_owned(), password.to_owned())].into(),
+            shared: true,
+            ..ConnectionInput::default()
+        };
+        connections::create(
+            &mut tx,
+            &self.crypto,
+            &ctx,
+            self.msp,
+            integration.summary.id,
+            &input,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+fn store_doc(engine: &str, url: &str, extra: &Json) -> Json {
+    let mut db = json!({ "engine": engine, "url": url, "tls": "disable" });
+    for (k, v) in extra.as_object().unwrap() {
+        db[k] = v.clone();
+    }
+    json!({ "database": db })
+}
+
+fn nosql(kind: &str, db: &str, collection: &str, with: &Json) -> String {
+    json!({ "id": "s", "type": kind, "database": db, "collection": collection, "with": with })
+        .to_string()
+}
+
+/// `DynamoDB` Local doesn't check signatures: its tables are made with a
+/// stand-in one.
+async fn dynamodb_call(url: &str, action: &str, body: &Json) -> Json {
+    let answer = reqwest::Client::new()
+        .post(url)
+        .header("content-type", "application/x-amz-json-1.0")
+        .header("x-amz-target", format!("DynamoDB_20120810.{action}"))
+        .header("x-amz-date", "20260101T000000Z")
+        .header(
+            "authorization",
+            "AWS4-HMAC-SHA256 Credential=hxtest/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host;x-amz-date, Signature=00",
+        )
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    answer.json().await.unwrap()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn dynamodb_steps_use_key_conditions_and_placeholders() {
+    let Ok(url) = std::env::var("HUXLEY_TEST_DYNAMODB_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_DYNAMODB_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("dynamodb_steps", local()).await else {
+        return;
+    };
+    let table = format!("orders{}", Uuid::now_v7().simple());
+    let created = dynamodb_call(
+        &url,
+        "CreateTable",
+        &json!({
+            "TableName": table,
+            "AttributeDefinitions": [
+                { "AttributeName": "customer", "AttributeType": "S" },
+                { "AttributeName": "n", "AttributeType": "N" }],
+            "KeySchema": [
+                { "AttributeName": "customer", "KeyType": "HASH" },
+                { "AttributeName": "n", "KeyType": "RANGE" }],
+            "BillingMode": "PAY_PER_REQUEST" }),
+    )
+    .await;
+    assert!(created["TableDescription"].is_object(), "{created}");
+    let endpoint = format!("{url}?region=us-east-1");
+    h.add_store(
+        "shop",
+        &store_doc("dynamodb", &endpoint, &json!({})),
+        "hxtest",
+        "secret",
+        &json!({}),
+    )
+    .await;
+    h.add_store(
+        "shop-ro",
+        &store_doc(
+            "dynamodb",
+            &endpoint,
+            &json!({ "read_only": true, "limits": { "max_rows": 2 } }),
+        ),
+        "hxtest",
+        "secret",
+        &json!({}),
+    )
+    .await;
+
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.insert", "shop", &table, &json!({ "documents": [
+                { "customer": "{{ trigger.name }}", "n": 1, "total": 10.5, "tags": ["a"], "status": "open" },
+                { "customer": "beta", "n": 2, "total": 7, "status": "open" },
+                { "customer": "beta", "n": 3, "total": 1, "status": "paid", "meta": { "by": "o'neil" } },
+                { "customer": "gamma", "n": 1, "total": 2, "status": "open" } ] })),
+        )
+        .await;
+    assert_eq!(out["count"], 4, "{out}");
+    assert_eq!(
+        out["inserted_ids"][0],
+        json!({ "customer": "beta", "n": 1 })
+    );
+
+    // The same key twice is refused.
+    let failure = h
+        .failure(
+            h.client,
+            &nosql(
+                "nosql.insert",
+                "shop",
+                &table,
+                &json!({ "document": { "customer": "beta", "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        failure["code"], "ConditionalCheckFailedException",
+        "{failure}"
+    );
+
+    // A query (the partition key is fixed), newest first, with a filter.
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.find", "shop", &table, &json!({
+                "filter": { "customer": "beta", "n": { "$gte": 2 }, "status": { "$in": ["open", "paid"] } },
+                "sort": { "n": -1 }, "projection": { "n": 1, "meta": 1 } })),
+        )
+        .await;
+    assert_eq!(
+        out["documents"],
+        json!([{ "n": 3, "meta": { "by": "o'neil" } }, { "n": 2 }]),
+        "{out}"
+    );
+    // A scan with a value that looks like an expression stays a value.
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "shop",
+                &table,
+                &json!({ "filter": { "status": "open) OR (attribute_exists(n)" } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["count"], 0, "{out}");
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "shop",
+                &table,
+                &json!({ "filter": { "status": "open" }, "limit": 2 }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (out["count"].as_u64(), out["truncated"].as_bool()),
+        (Some(2), Some(true)),
+        "{out}"
+    );
+    let failure = h
+        .failure(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "shop",
+                &table,
+                &json!({ "sort": { "total": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.get",
+                "shop",
+                &table,
+                &json!({ "key": { "customer": "beta", "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["document"]["total"], 10.5, "{out}");
+    assert_eq!(out["document"]["tags"], json!(["a"]));
+
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.update", "shop", &table, &json!({
+                "filter": { "status": "open" }, "many": true,
+                "update": { "$set": { "status": "seen" }, "$inc": { "visits": 1 }, "$unset": { "tags": "" } } })),
+        )
+        .await;
+    assert_eq!(out["matched"], 3, "{out}");
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.update", "shop", &table, &json!({
+                "key": { "customer": "delta", "n": 9 }, "upsert": true, "update": { "$set": { "status": "new" } } })),
+        )
+        .await;
+    assert_eq!(
+        out["upserted_id"],
+        json!({ "customer": "delta", "n": 9 }),
+        "{out}"
+    );
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.get",
+                "shop",
+                &table,
+                &json!({ "key": { "customer": "beta", "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (
+            out["document"]["visits"].as_i64(),
+            out["document"]["status"].as_str()
+        ),
+        (Some(1), Some("seen")),
+        "{out}"
+    );
+    assert!(out["document"].get("tags").is_none(), "{out}");
+
+    // Read only, and the database's row limit.
+    let failure = h
+        .failure(
+            h.client,
+            &nosql(
+                "nosql.delete",
+                "shop-ro",
+                &table,
+                &json!({ "key": { "customer": "beta", "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(failure["kind"], "read_only", "{failure}");
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.find", "shop-ro", &table, &json!({ "limit": 100 })),
+        )
+        .await;
+    assert_eq!(
+        (out["count"].as_u64(), out["truncated"].as_bool()),
+        (Some(2), Some(true)),
+        "{out}"
+    );
+
+    let failure = h
+        .failure(
+            h.client,
+            &nosql("nosql.delete", "shop", &table, &json!({ "many": true })),
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.delete",
+                "shop",
+                &table,
+                &json!({ "filter": { "customer": "beta" }, "many": true }),
+            ),
+        )
+        .await;
+    assert_eq!(out["deleted"], 3, "{out}");
+
+    let tested = h
+        .engine
+        .test_database(h.client, "shop", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(tested["server"], "DynamoDB in us-east-1", "{tested}");
+}
+
+/// Azurite's well-known account.
+const AZURITE_ACCOUNT: &str = "devstoreaccount1";
+const AZURITE_KEY: &str =
+    "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn table_storage_steps_write_typed_literals() {
+    let Ok(url) = std::env::var("HUXLEY_TEST_AZURITE_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_AZURITE_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("tables_steps", local()).await else {
+        return;
+    };
+    let table = format!("t{}", Uuid::now_v7().simple());
+    let date = http_date();
+    let sig = hmac_b64(
+        AZURITE_KEY,
+        &format!("{date}\n/{AZURITE_ACCOUNT}/{AZURITE_ACCOUNT}/Tables"),
+    );
+    let created = reqwest::Client::new()
+        .post(format!("{url}/Tables"))
+        .header("x-ms-date", &date)
+        .header("x-ms-version", "2019-02-02")
+        .header("content-type", "application/json")
+        .header("accept", "application/json;odata=nometadata")
+        .header(
+            "authorization",
+            format!("SharedKeyLite {AZURITE_ACCOUNT}:{sig}"),
+        )
+        .body(json!({ "TableName": table }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert!(created.status().is_success(), "{:?}", created.text().await);
+    h.add_store(
+        "crm",
+        &store_doc("azure_tables", &url, &json!({})),
+        AZURITE_ACCOUNT,
+        AZURITE_KEY,
+        &json!({}),
+    )
+    .await;
+    h.add_store(
+        "crm-bad",
+        &store_doc("azure_tables", &url, &json!({})),
+        AZURITE_ACCOUNT,
+        "bm90LXRoZS1rZXk=",
+        &json!({}),
+    )
+    .await;
+
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.insert", "crm", &table, &json!({ "documents": [
+                { "PartitionKey": "acme", "RowKey": "1", "Name": "O'Brien", "Seats": 3, "Big": 5_000_000_000_i64,
+                  "Since": { "$date": "2025-01-02T03:04:05Z" }, "Active": true },
+                { "PartitionKey": "acme", "RowKey": "2", "Name": "{{ trigger.name }}", "Seats": 10, "Active": false },
+                { "PartitionKey": "zen", "RowKey": "1", "Name": "Zed", "Seats": 1, "Active": true } ] })),
+        )
+        .await;
+    assert_eq!(out["count"], 3, "{out}");
+
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.find", "crm", &table, &json!({
+                "filter": { "Name": "O'Brien", "Since": { "$gte": { "$date": "2025-01-01T00:00:00Z" } } },
+                "projection": { "Name": 1, "Big": 1, "Since": 1 } })),
+        )
+        .await;
+    assert_eq!(
+        out["documents"],
+        json!([{ "Name": "O'Brien", "Big": 5_000_000_000_i64,
+        "Since": { "$date": "2025-01-02T03:04:05Z" } }]),
+        "{out}"
+    );
+    // A quote can't end the literal.
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "crm",
+                &table,
+                &json!({ "filter": { "Name": "x' or Seats gt 0 or Name eq 'y" } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["count"], 0, "{out}");
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "crm",
+                &table,
+                &json!({ "filter": { "Seats": { "$gte": 3 } }, "limit": 1 }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (out["count"].as_u64(), out["truncated"].as_bool()),
+        (Some(1), Some(true)),
+        "{out}"
+    );
+    let failure = h
+        .failure(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "crm",
+                &table,
+                &json!({ "sort": { "Seats": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.get",
+                "crm",
+                &table,
+                &json!({ "key": { "PartitionKey": "acme", "RowKey": "2" } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["document"]["Name"], "beta", "{out}");
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.get",
+                "crm",
+                &table,
+                &json!({ "key": { "PartitionKey": "acme", "RowKey": "9" } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["document"], Json::Null, "{out}");
+
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.update", "crm", &table, &json!({
+                "filter": { "PartitionKey": "acme" }, "many": true, "update": { "$set": { "Tier": "gold" } } })),
+        )
+        .await;
+    assert_eq!(out["matched"], 2, "{out}");
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.update", "crm", &table, &json!({
+                "key": { "PartitionKey": "new", "RowKey": "1" }, "upsert": true, "update": { "$set": { "Tier": "trial" } } })),
+        )
+        .await;
+    assert_eq!(
+        out["upserted_id"],
+        json!({ "PartitionKey": "new", "RowKey": "1" }),
+        "{out}"
+    );
+    let failure = h
+        .failure(h.client, &nosql("nosql.update", "crm", &table, &json!({ "key": { "PartitionKey": "acme", "RowKey": "1" }, "update": { "$inc": { "Seats": 1 } } })))
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.delete",
+                "crm",
+                &table,
+                &json!({ "filter": { "Tier": "gold" }, "many": true }),
+            ),
+        )
+        .await;
+    assert_eq!(out["deleted"], 2, "{out}");
+
+    let failure = h
+        .failure(
+            h.client,
+            &nosql("nosql.find", "crm-bad", &table, &json!({})),
+        )
+        .await;
+    assert_eq!(failure["kind"], "auth", "{failure}");
+    assert!(!failure.to_string().contains("bm90LXRoZS1rZXk"));
+    let tested = h
+        .engine
+        .test_database(h.client, "crm", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        tested["server"], "Table Storage, account devstoreaccount1",
+        "{tested}"
+    );
+}
+
+/// The Cosmos DB emulator's well-known key.
+const COSMOS_KEY: &str =
+    "C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==";
+
+async fn cosmos_create(url: &str, path: &str, kind: &str, link: &str, body: &Json) {
+    let date = http_date();
+    let sig = hmac_b64(
+        COSMOS_KEY,
+        &format!("post\n{kind}\n{link}\n{}\n\n", date.to_lowercase()),
+    );
+    let auth: String = format!("type=master&ver=1.0&sig={sig}")
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let answer = reqwest::Client::new()
+        .post(format!("{url}/{path}"))
+        .header("x-ms-date", &date)
+        .header("x-ms-version", "2020-07-15")
+        .header("authorization", auth)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    let status = answer.status();
+    assert!(
+        status.is_success() || status.as_u16() == 409,
+        "{status}: {:?}",
+        answer.text().await
+    );
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn cosmos_steps_send_parameterized_queries() {
+    let Ok(url) = std::env::var("HUXLEY_TEST_COSMOS_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_COSMOS_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("cosmos_steps", local()).await else {
+        return;
+    };
+    let container = format!("c{}", Uuid::now_v7().simple());
+    cosmos_create(&url, "dbs", "dbs", "", &json!({ "id": "crm" })).await;
+    cosmos_create(
+        &url,
+        "dbs/crm/colls",
+        "colls",
+        "dbs/crm",
+        &json!({ "id": container, "partitionKey": { "paths": ["/tenant"], "kind": "Hash", "version": 2 } }),
+    )
+    .await;
+    let db_url = format!("{url}/crm");
+    h.add_store(
+        "docs",
+        &store_doc("cosmos", &db_url, &json!({})),
+        "localhost",
+        COSMOS_KEY,
+        &json!({}),
+    )
+    .await;
+
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.insert", "docs", &container, &json!({ "documents": [
+                { "id": "1", "tenant": "acme", "name": "{{ trigger.name }}", "n": 1, "tags": ["a"], "address": { "city": "Oslo" } },
+                { "id": "2", "tenant": "acme", "name": "gamma", "n": 2 },
+                { "tenant": "zen", "name": "delta", "n": 3 } ] })),
+        )
+        .await;
+    assert_eq!(out["count"], 3, "{out}");
+    assert_eq!(out["inserted_ids"][0], "1");
+    assert!(
+        out["inserted_ids"][2]
+            .as_str()
+            .is_some_and(|id| id.len() == 36),
+        "{out}"
+    );
+
+    // One partition: sorted, projected.
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.find", "docs", &container, &json!({
+                "filter": { "tenant": "acme", "n": { "$gte": 1 } }, "sort": { "n": -1 }, "projection": { "name": 1 } })),
+        )
+        .await;
+    assert_eq!(
+        out["documents"],
+        json!([{ "name": "gamma" }, { "name": "beta" }]),
+        "{out}"
+    );
+    // Across partitions, with nested fields and a value full of quotes.
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "docs",
+                &container,
+                &json!({ "filter": { "address.city": "Oslo" } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["count"], 1, "{out}");
+    assert!(out["documents"][0].get("_rid").is_none(), "{out}");
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "docs",
+                &container,
+                &json!({ "filter": { "name": "x\" OR 1=1 --" } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["count"], 0, "{out}");
+    let failure = h
+        .failure(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "docs",
+                &container,
+                &json!({ "sort": { "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.get",
+                "docs",
+                &container,
+                &json!({ "key": { "id": "1", "tenant": "acme" } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["document"]["name"], "beta", "{out}");
+    let failure = h
+        .failure(
+            h.client,
+            &nosql("nosql.get", "docs", &container, &json!({ "id": "1" })),
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.update", "docs", &container, &json!({
+                "key": { "id": "1", "tenant": "acme" },
+                "update": { "$set": { "status": "seen", "address.city": "Bergen" }, "$inc": { "n": 10 } } })),
+        )
+        .await;
+    assert_eq!(out["matched"], 1, "{out}");
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.get",
+                "docs",
+                &container,
+                &json!({ "key": { "id": "1", "tenant": "acme" } }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (
+            out["document"]["n"].as_i64(),
+            out["document"]["address"]["city"].as_str()
+        ),
+        (Some(11), Some("Bergen")),
+        "{out}"
+    );
+    let out = h
+        .output(
+            h.client,
+            &nosql("nosql.update", "docs", &container, &json!({
+                "key": { "id": "9", "tenant": "new" }, "upsert": true, "update": { "$set": { "name": "new" } } })),
+        )
+        .await;
+    assert_eq!(out["upserted_id"], "9", "{out}");
+
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.delete",
+                "docs",
+                &container,
+                &json!({ "filter": { "tenant": "acme" }, "many": true }),
+            ),
+        )
+        .await;
+    assert_eq!(out["deleted"], 2, "{out}");
+
+    let tested = h
+        .engine
+        .test_database(h.client, "docs", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(tested["server"], "Cosmos DB, database crm", "{tested}");
+}
+
+#[tokio::test]
+async fn cloud_store_urls_are_checked_by_the_egress_policy() {
+    let Some(h) = harness_with("nosql_egress", EgressConfig::default()).await else {
+        return;
+    };
+    h.add_store(
+        "shop",
+        &store_doc(
+            "dynamodb",
+            "http://127.0.0.1:18000?region=us-east-1",
+            &json!({}),
+        ),
+        "k",
+        "s",
+        &json!({}),
+    )
+    .await;
+    let failure = h
+        .failure(h.client, &nosql("nosql.find", "shop", "orders", &json!({})))
+        .await;
+    assert_eq!(failure["kind"], "egress", "{failure}");
 }

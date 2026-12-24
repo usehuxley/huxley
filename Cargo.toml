@@ -169,6 +169,8 @@ minijinja-contrib = { version = "3.1", features = ["pycompat", "datetime", "time
 argon2 = { version = "0.6", features = ["zeroize"] }
 sha1 = "0.11"
 sha2 = "0.11"
+# HMAC-SHA256 for Cosmos DB and Azure Storage request signing (ADR-143).
+hmac = "0.13"
 getrandom = "0.4"
 subtle = "2.6"
 ring = "0.17"

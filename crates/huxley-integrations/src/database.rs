@@ -41,6 +41,13 @@ pub const SCHEME_KEY: &str = "login";
 /// credentials: they override the document's TLS.
 pub const TLS_MODE_SETTING: &str = "tls_mode";
 pub const TLS_CA_SETTING: &str = "tls_ca";
+/// How a connection to a cloud store signs in ([`Credential`]).
+pub const AUTH_SETTING: &str = "auth";
+/// The Microsoft Entra tenant (directory) ID, for `auth: entra`.
+pub const TENANT_SETTING: &str = "tenant";
+/// The Entra sign-in host for `auth: entra`, for national clouds.
+/// Default: `https://login.microsoftonline.com`.
+pub const AUTHORITY_SETTING: &str = "authority";
 
 /// Default and largest row limits.
 pub const DEFAULT_MAX_ROWS: u32 = 1000;
@@ -64,10 +71,24 @@ pub enum Engine {
     Mssql,
     /// Redis and Valkey (and `ElastiCache`, `MemoryDB`, Azure Cache for Redis).
     Redis,
+    /// Azure Cosmos DB for `NoSQL` (its REST API).
+    Cosmos,
+    /// Amazon `DynamoDB` (its JSON API, signed with an IAM access key).
+    Dynamodb,
+    /// Azure Table Storage (and Cosmos DB for Table).
+    AzureTables,
 }
 
 impl Engine {
-    pub const ALL: [Self; 4] = [Self::Postgres, Self::Mysql, Self::Mssql, Self::Redis];
+    pub const ALL: [Self; 7] = [
+        Self::Postgres,
+        Self::Mysql,
+        Self::Mssql,
+        Self::Redis,
+        Self::Cosmos,
+        Self::Dynamodb,
+        Self::AzureTables,
+    ];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -75,6 +96,9 @@ impl Engine {
             Self::Mysql => "MySQL / MariaDB",
             Self::Mssql => "SQL Server",
             Self::Redis => "Redis / Valkey",
+            Self::Cosmos => "Azure Cosmos DB",
+            Self::Dynamodb => "Amazon DynamoDB",
+            Self::AzureTables => "Azure Table Storage",
         }
     }
 
@@ -84,13 +108,22 @@ impl Engine {
             Self::Mysql => "mysql",
             Self::Mssql => "mssql",
             Self::Redis => "redis",
+            Self::Cosmos => "cosmos",
+            Self::Dynamodb => "dynamodb",
+            Self::AzureTables => "azure_tables",
         }
+    }
+
+    /// Whether it's reached over HTTP (a cloud store's REST API).
+    pub const fn is_http(self) -> bool {
+        matches!(self, Self::Cosmos | Self::Dynamodb | Self::AzureTables)
     }
 
     pub const fn family(self) -> DatabaseFamily {
         match self {
             Self::Postgres | Self::Mysql | Self::Mssql => DatabaseFamily::Sql,
             Self::Redis => DatabaseFamily::Redis,
+            Self::Cosmos | Self::Dynamodb | Self::AzureTables => DatabaseFamily::Nosql,
         }
     }
 
@@ -100,6 +133,7 @@ impl Engine {
             Self::Mysql => 3306,
             Self::Mssql => 1433,
             Self::Redis => 6379,
+            Self::Cosmos | Self::Dynamodb | Self::AzureTables => 443,
         }
     }
 
@@ -112,6 +146,8 @@ impl Engine {
             Self::Mssql => &["mssql", "sqlserver"],
             // `rediss://` always uses TLS.
             Self::Redis => &["redis", "rediss"],
+            // `http://` only for emulators, with TLS off.
+            Self::Cosmos | Self::Dynamodb | Self::AzureTables => &["https", "http"],
         }
     }
 
@@ -122,6 +158,7 @@ impl Engine {
             Self::Mysql => "?".into(),
             Self::Mssql => format!("@P{n}"),
             Self::Redis => format!("argument {n}"),
+            Self::Cosmos | Self::Dynamodb | Self::AzureTables => format!("value {n}"),
         }
     }
 
@@ -129,6 +166,13 @@ impl Engine {
         let description = match self {
             Self::Mssql => "SQL login and password",
             Self::Redis => "User name (default, for a password only) and password",
+            Self::Cosmos => {
+                "The account key as the password (or, with auth: entra, an app's client ID and secret)"
+            }
+            Self::Dynamodb => "Access key ID (user name) and secret access key (password)",
+            Self::AzureTables => {
+                "Account name (optional) and account key, or a SAS token (auth: sas), or an app's client ID and secret (auth: entra)"
+            }
             _ => "Database user name and password",
         };
         json!({ "type": "http", "scheme": "basic", "description": description })
@@ -152,6 +196,35 @@ pub enum TlsMode {
 impl TlsMode {
     pub fn parse(text: &str) -> Option<Self> {
         serde_json::from_value(json!(text)).ok()
+    }
+}
+
+/// How a connection to a cloud store signs in (its `auth` setting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = DatabaseCredential)]
+pub enum Credential {
+    /// The account key (Cosmos DB, Table Storage) or IAM access key
+    /// (`DynamoDB`): the default.
+    Key,
+    /// A shared access signature as the password (Table Storage).
+    Sas,
+    /// A Microsoft Entra app (client ID and secret, and the tenant).
+    Entra,
+}
+
+impl Credential {
+    pub fn parse(text: &str) -> Option<Self> {
+        serde_json::from_value(json!(text)).ok()
+    }
+
+    /// Whether `engine` signs in this way.
+    pub const fn fits(self, engine: Engine) -> bool {
+        match self {
+            Self::Key => engine.is_http(),
+            Self::Sas => matches!(engine, Engine::AzureTables),
+            Self::Entra => matches!(engine, Engine::Cosmos | Engine::AzureTables),
+        }
     }
 }
 
@@ -202,6 +275,8 @@ fn text(value: &Json) -> Option<String> {
 pub struct Target {
     pub host: String,
     pub port: u16,
+    /// The database (Cosmos DB), the account (Table Storage on an
+    /// emulator, whose URLs name it), or a database's name or number.
     pub database: Option<String>,
     /// The URL's query parameters (driver options), as given.
     pub options: Vec<(String, String)>,
@@ -243,17 +318,86 @@ pub fn parse_url(engine: Engine, url: &str) -> Result<Target, String> {
         if engine == Engine::Redis && decoded.parse::<u16>().is_err() {
             return Err("a Redis URL's path is the database number, e.g. /0".into());
         }
+        if engine == Engine::Dynamodb {
+            return Err("a DynamoDB URL is the endpoint, without a path".into());
+        }
         Some(decoded)
     };
+    if engine == Engine::Cosmos && database.is_none() {
+        return Err(
+            "a Cosmos DB URL ends with the database, e.g. https://acme.documents.azure.com/crm"
+                .into(),
+        );
+    }
+    if engine.is_http() {
+        for (name, _) in parsed.query_pairs() {
+            if !(engine == Engine::Dynamodb && name == "region") {
+                return Err(format!("the URL can't have the option {name:?}"));
+            }
+        }
+        if engine == Engine::Dynamodb && dynamodb_region(&parsed).is_none() {
+            return Err(
+                "the URL names the region: https://dynamodb.<region>.amazonaws.com, or ?region= for another endpoint"
+                    .into(),
+            );
+        }
+    }
     Ok(Target {
         host,
-        port: parsed.port().unwrap_or(engine.default_port()),
+        port: parsed
+            .port()
+            .or_else(|| {
+                engine
+                    .is_http()
+                    .then(|| parsed.port_or_known_default())
+                    .flatten()
+            })
+            .unwrap_or(engine.default_port()),
         database,
         options: parsed
             .query_pairs()
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
             .collect(),
     })
+}
+
+/// A `DynamoDB` endpoint's region: `?region=`, or the host's
+/// (`dynamodb.<region>.amazonaws.com`).
+fn dynamodb_region(url: &url::Url) -> Option<String> {
+    let good = |r: &str| {
+        !r.is_empty()
+            && r.len() <= 32
+            && r.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    if let Some((_, r)) = url.query_pairs().find(|(k, _)| k == "region") {
+        return good(&r).then(|| r.into_owned());
+    }
+    let host = url.host_str()?;
+    let rest = host.strip_prefix("dynamodb.")?;
+    let (region, domain) = rest.split_once('.')?;
+    (domain.starts_with("amazonaws.") && good(region)).then(|| region.to_owned())
+}
+
+/// The region a `DynamoDB` URL signs for.
+pub fn region_of(url: &str) -> Option<String> {
+    url::Url::parse(url.trim())
+        .ok()
+        .and_then(|u| dynamodb_region(&u))
+}
+
+/// Whether a cloud store's URL may use `tls`: `http://` (an emulator)
+/// only with TLS off, `https://` only with it on.
+pub fn check_http_tls(url: &str, tls: TlsMode) -> Result<(), String> {
+    let plain = url.trim().to_ascii_lowercase().starts_with("http://");
+    match (plain, tls) {
+        (true, TlsMode::Disable) | (false, TlsMode::Require | TlsMode::Verify) => Ok(()),
+        (true, _) => Err(
+            "an http:// URL sends everything unencrypted: set TLS to disable to allow it (for an emulator)"
+                .into(),
+        ),
+        (false, TlsMode::Disable) => Err("an https:// URL uses TLS: use http:// to turn it off".into()),
+    }
 }
 
 fn percent_decode(text: &str) -> String {
@@ -388,6 +532,9 @@ pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
         }
         _ => return Err(bad("database.tls is a mode or an object")),
     };
+    if engine.is_http() {
+        check_http_tls(&filled, tls).map_err(|e| bad(format!("database.tls: {e}")))?;
+    }
     let read_only = match &db["read_only"] {
         Json::Null => false,
         Json::Bool(b) => *b,
@@ -484,6 +631,10 @@ pub struct DocumentInput {
     pub port: Option<u16>,
     #[serde(default)]
     pub database: Option<String>,
+    /// `DynamoDB`'s region, when the host doesn't name it (`DynamoDB`
+    /// Local, a VPC endpoint).
+    #[serde(default)]
+    pub region: Option<String>,
     #[serde(default)]
     pub tls: TlsMode,
     #[serde(default)]
@@ -526,11 +677,18 @@ impl DocumentInput {
         } else {
             host.to_owned()
         };
-        let mut url = format!(
-            "{}://{host}:{}",
-            self.engine.schemes()[0],
-            self.port.unwrap_or(self.engine.default_port())
-        );
+        let scheme = if self.engine.is_http() && self.tls == TlsMode::Disable {
+            "http"
+        } else {
+            self.engine.schemes()[0]
+        };
+        let mut url = match (self.engine.is_http(), self.port) {
+            (true, None) => format!("{scheme}://{host}"),
+            (_, port) => format!(
+                "{scheme}://{host}:{}",
+                port.unwrap_or(self.engine.default_port())
+            ),
+        };
         if let Some(db) = self
             .database
             .as_deref()
@@ -539,6 +697,15 @@ impl DocumentInput {
         {
             url.push('/');
             url.push_str(&path_segment(db));
+        }
+        if let Some(region) = self
+            .region
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+        {
+            url.push_str("?region=");
+            url.push_str(&path_segment(region));
         }
         Some(url)
     }
@@ -760,6 +927,67 @@ mod tests {
         assert!(parse_url(Engine::Redis, "redis://cache.example.com/sessions").is_err());
         assert!(parse_url(Engine::Redis, "postgres://cache.example.com").is_err());
         assert_eq!(Engine::Redis.family(), DatabaseFamily::Redis);
+    }
+
+    #[test]
+    fn cloud_store_urls_name_what_they_need() {
+        let t = parse_url(Engine::Cosmos, "https://acme.documents.azure.com/crm").unwrap();
+        assert_eq!((t.port, t.database.as_deref()), (443, Some("crm")));
+        assert!(parse_url(Engine::Cosmos, "https://acme.documents.azure.com").is_err());
+        let t = parse_url(Engine::Dynamodb, "https://dynamodb.eu-west-2.amazonaws.com").unwrap();
+        assert_eq!(t.port, 443);
+        assert_eq!(
+            region_of("https://dynamodb.eu-west-2.amazonaws.com").as_deref(),
+            Some("eu-west-2")
+        );
+        assert_eq!(
+            region_of("http://127.0.0.1:8000?region=us-east-1").as_deref(),
+            Some("us-east-1")
+        );
+        assert!(parse_url(Engine::Dynamodb, "http://127.0.0.1:8000").is_err());
+        assert!(
+            parse_url(
+                Engine::Dynamodb,
+                "https://dynamodb.us-east-1.amazonaws.com/t"
+            )
+            .is_err()
+        );
+        assert!(
+            parse_url(
+                Engine::AzureTables,
+                "https://acme.table.core.windows.net?sv=1"
+            )
+            .is_err()
+        );
+        let t = parse_url(
+            Engine::AzureTables,
+            "http://127.0.0.1:10002/devstoreaccount1",
+        )
+        .unwrap();
+        assert_eq!(
+            (t.port, t.database.as_deref()),
+            (10002, Some("devstoreaccount1"))
+        );
+        assert_eq!(
+            parse_url(Engine::AzureTables, "http://localhost")
+                .unwrap()
+                .port,
+            80
+        );
+        assert!(check_http_tls("http://localhost:8081/db", TlsMode::Verify).is_err());
+        assert!(check_http_tls("https://a.example/db", TlsMode::Disable).is_err());
+        assert!(check_http_tls("http://localhost:8081/db", TlsMode::Disable).is_ok());
+        assert!(Credential::Sas.fits(Engine::AzureTables) && !Credential::Sas.fits(Engine::Cosmos));
+        assert!(!Credential::Entra.fits(Engine::Dynamodb));
+        assert_eq!(Engine::Dynamodb.family(), DatabaseFamily::Nosql);
+        let input: DocumentInput = serde_json::from_value(json!({
+            "engine": "dynamodb", "host": "localhost", "port": 8000,
+            "region": "us-east-1", "tls": "disable" }))
+        .unwrap();
+        assert_eq!(
+            input.url().unwrap(),
+            "http://localhost:8000?region=us-east-1"
+        );
     }
 
     #[test]

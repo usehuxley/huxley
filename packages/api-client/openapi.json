@@ -59890,6 +59890,11 @@
 					}
 				}
 			},
+			"DatabaseCredential": {
+				"type": "string",
+				"description": "How a connection to a cloud store signs in (its `auth` setting).",
+				"enum": ["key", "sas", "entra"]
+			},
 			"DatabaseDocument": {
 				"type": "object",
 				"description": "What Add Database asks for.",
@@ -59920,6 +59925,10 @@
 					"readOnly": {
 						"type": "boolean"
 					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "`DynamoDB`'s region, when the host doesn't name it (`DynamoDB`\nLocal, a VPC endpoint)."
+					},
 					"statementTimeout": {
 						"type": ["integer", "null"],
 						"format": "int32",
@@ -59946,12 +59955,12 @@
 			"DatabaseEngine": {
 				"type": "string",
 				"description": "Which database server it is.",
-				"enum": ["postgres", "mysql", "mssql", "redis"]
+				"enum": ["postgres", "mysql", "mssql", "redis", "cosmos", "dynamodb", "azure_tables"]
 			},
 			"DatabaseFamilyName": {
 				"type": "string",
 				"description": "Which kind of database steps use.",
-				"enum": ["sql", "redis"]
+				"enum": ["sql", "redis", "nosql"]
 			},
 			"DatabaseFirstConnection": {
 				"type": "object",
@@ -60049,6 +60058,17 @@
 						"type": "object",
 						"required": ["orgId"],
 						"properties": {
+							"auth": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/DatabaseCredential",
+										"description": "How the first connection signs in to a cloud store (default\n`key`): `sas` (Table Storage: the password is the token) or `entra`\n(Cosmos DB, Table Storage: the user name is the app's client ID,\nthe password its secret)."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"connection": {
 								"oneOf": [
 									{
@@ -60070,6 +60090,10 @@
 							},
 							"password": {
 								"type": ["string", "null"]
+							},
+							"tenant": {
+								"type": ["string", "null"],
+								"description": "The Entra tenant (directory) ID, for `auth: entra`."
 							},
 							"username": {
 								"type": ["string", "null"],

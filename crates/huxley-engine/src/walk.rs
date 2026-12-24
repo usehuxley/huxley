@@ -569,6 +569,17 @@ impl<'a> Walker<'a> {
                 });
                 self.external(step, &value, frame)
             }
+            Step::NosqlFind(s)
+            | Step::NosqlGet(s)
+            | Step::NosqlInsert(s)
+            | Step::NosqlUpdate(s)
+            | Step::NosqlDelete(s) => {
+                let value = json!({
+                    "database": s.database, "connection": s.connection,
+                    "collection": s.collection, "with": s.operation, "timeout": s.timeout,
+                });
+                self.external(step, &value, frame)
+            }
             Step::If(s) => self.if_step(step, s, frame),
             Step::Switch(s) => self.switch_step(step, s, frame),
             Step::Foreach(s) => self.foreach_step(step, s, frame),

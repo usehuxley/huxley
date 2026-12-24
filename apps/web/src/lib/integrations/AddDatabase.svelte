@@ -5,7 +5,13 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { Button, Dialog, Field, Input, Select } from '@usehuxley/ui';
-	import { DATABASE_ENGINES, TLS_MODES } from './databases.ts';
+	import {
+		CLOUD_STORES,
+		DATABASE_ENGINES,
+		TLS_MODES,
+		credentialsFor,
+		loginLabels
+	} from './databases.ts';
 
 	let {
 		open = $bindable(false),
@@ -24,13 +30,25 @@
 	let chosen = $derived(DATABASE_ENGINES.find((e) => e.value === engine) ?? DATABASE_ENGINES[0]);
 	let tls = $state('verify');
 	let redis = $derived(engine === 'redis');
+	let cloud = $derived(CLOUD_STORES.includes(engine));
+	let auth = $state('key');
+	let credentials = $derived(credentialsFor(engine));
+	let labels = $derived(loginLabels(engine, auth));
+	$effect(() => {
+		if (!credentials.some((c) => c.value === auth)) auth = 'key';
+	});
+	const HOSTS: Record<string, string> = {
+		cosmos: 'acme.documents.azure.com',
+		dynamodb: 'dynamodb.us-east-1.amazonaws.com',
+		azure_tables: 'acme.table.core.windows.net'
+	};
 	let adding = $state(false);
 </script>
 
 <Dialog
 	bind:open
 	title="Add a Database"
-	description="A server workflows can query with SQL or Redis steps. Values are always sent as parameters."
+	description="A server or cloud store workflows can use with SQL, Redis or NoSQL steps. Values are always sent as parameters or data, never pasted into a query."
 >
 	<form
 		method="POST"
@@ -66,34 +84,64 @@
 			<Field label="Key" for="db-key" hint="Optional; what workflows name it by">
 				<Input id="db-key" name="key" pattern="[a-z][a-z0-9\-]*" maxlength={64} />
 			</Field>
-			<Field label="Host" for="db-host" hint="A name or IP address the Huxley server can reach">
-				<Input id="db-host" name="host" required placeholder="db.example.com" />
+			<Field
+				label={cloud ? 'Endpoint Host' : 'Host'}
+				for="db-host"
+				hint={cloud
+					? 'Or an emulator’s host (with TLS off)'
+					: 'A name or IP address the Huxley server can reach'}
+			>
+				<Input id="db-host" name="host" required placeholder={HOSTS[engine] ?? 'db.example.com'} />
 			</Field>
 			<Field label="Port" for="db-port" hint="Default: {chosen.port}">
 				<Input id="db-port" name="port" type="number" min={1} max={65535} />
 			</Field>
-			<Field
-				label="Database"
-				for="db-database"
-				hint={redis
-					? 'Optional; its number, default 0'
-					: "Optional; the server's default otherwise"}
-			>
-				<Input id="db-database" name="database" maxlength={128} />
-			</Field>
+			{#if engine === 'dynamodb'}
+				<Field
+					label="Region"
+					for="db-region"
+					hint="Only when the host doesn't name it (DynamoDB Local, a VPC endpoint)"
+				>
+					<Input id="db-region" name="region" maxlength={32} placeholder="us-east-1" />
+				</Field>
+			{:else}
+				<Field
+					label={engine === 'azure_tables' ? 'Account' : 'Database'}
+					for="db-database"
+					hint={redis
+						? 'Optional; its number, default 0'
+						: engine === 'cosmos'
+							? 'The database the containers are in'
+							: engine === 'azure_tables'
+								? 'Only for an emulator, whose URLs name it (devstoreaccount1)'
+								: "Optional; the server's default otherwise"}
+				>
+					<Input id="db-database" name="database" maxlength={128} required={engine === 'cosmos'} />
+				</Field>
+			{/if}
 			<Field label="TLS" for="db-tls">
 				<Select id="db-tls" name="tls" options={TLS_MODES} bind:value={tls} />
 			</Field>
+			{#if credentials.length > 1}
+				<Field label="Sign In With" for="db-auth">
+					<Select id="db-auth" name="auth" options={credentials} bind:value={auth} />
+				</Field>
+			{/if}
+			{#if auth === 'entra'}
+				<Field label="Tenant ID" for="db-tenant" hint="The Entra directory (tenant) ID">
+					<Input id="db-tenant" name="tenant" required autocomplete="off" />
+				</Field>
+			{/if}
 			<Field
-				label="User Name"
+				label={labels.username}
 				for="db-username"
 				hint={redis
 					? 'Optional; default for a password only'
-					: 'Optional; or add connections later'}
+					: labels.usernameHint || 'Optional; or add connections later'}
 			>
 				<Input id="db-username" name="username" autocomplete="off" />
 			</Field>
-			<Field label="Password" for="db-password" hint="Stored encrypted; never shown again">
+			<Field label={labels.password} for="db-password" hint="Stored encrypted; never shown again">
 				<Input id="db-password" name="password" type="password" autocomplete="off" />
 			</Field>
 		</div>
@@ -118,7 +166,9 @@
 				<span class="block text-xs text-fg-muted">
 					{redis
 						? 'Only commands that read run (GET, HGETALL, …). A user that can only read is the real guarantee.'
-						: 'SQL Execute steps are refused, and queries run in read-only transactions where the server supports them. A login that can only read is the real guarantee.'}
+						: cloud
+							? 'Only finds and gets run. A key or role that can only read is the real guarantee.'
+							: 'SQL Execute steps are refused, and queries run in read-only transactions where the server supports them. A login that can only read is the real guarantee.'}
 				</span>
 			</span>
 		</label>

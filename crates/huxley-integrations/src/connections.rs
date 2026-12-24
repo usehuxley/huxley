@@ -268,10 +268,54 @@ fn check(
                 })?;
             }
         }
+        if let Some(auth) = input.settings.get(crate::database::AUTH_SETTING)
+            && !auth.is_null()
+            && auth.as_str().is_none_or(|a| {
+                !a.is_empty()
+                    && !crate::database::Credential::parse(a)
+                        .is_some_and(|c| c.fits(profile.engine))
+            })
+        {
+            let allowed = match profile.engine {
+                crate::database::Engine::Cosmos => "key or entra",
+                crate::database::Engine::AzureTables => "key, sas or entra",
+                _ => "key",
+            };
+            return Err(invalid(
+                &format!("settings.{}", crate::database::AUTH_SETTING),
+                allowed,
+            ));
+        }
+        for field in [
+            crate::database::TENANT_SETTING,
+            crate::database::AUTHORITY_SETTING,
+        ] {
+            if let Some(v) = input.settings.get(field)
+                && !(v.is_null() || v.as_str().is_some_and(|t| t.len() <= 200))
+            {
+                return Err(invalid(&format!("settings.{field}"), "text"));
+            }
+        }
+        if let Some(authority) = input
+            .settings
+            .get(crate::database::AUTHORITY_SETTING)
+            .and_then(Json::as_str)
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            && !authority.starts_with("https://")
+        {
+            return Err(invalid(
+                &format!("settings.{}", crate::database::AUTHORITY_SETTING),
+                "an https:// URL, e.g. https://login.microsoftonline.us",
+            ));
+        }
         let mut rest = input.clone();
         rest.base_url = None;
         rest.settings.remove(crate::database::TLS_MODE_SETTING);
         rest.settings.remove(crate::database::TLS_CA_SETTING);
+        rest.settings.remove(crate::database::AUTH_SETTING);
+        rest.settings.remove(crate::database::TENANT_SETTING);
+        rest.settings.remove(crate::database::AUTHORITY_SETTING);
         if definition.servers.is_empty() {
             rest.base_url = Some("https://placeholder.invalid".into());
         }

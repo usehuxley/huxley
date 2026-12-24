@@ -42,6 +42,61 @@ export const DATABASE_TLS_FIELDS: ConnectionField[] = [
 	}
 ];
 
+const ENTRA_FIELDS: ConnectionField[] = [
+	{
+		name: 'tenant',
+		label: 'Tenant ID',
+		secret: false,
+		hint: 'For auth entra: the Entra directory (tenant) ID'
+	},
+	{
+		name: 'authority',
+		label: 'Sign-in host',
+		secret: false,
+		hint: 'Optional, for national clouds: e.g. https://login.microsoftonline.us'
+	}
+];
+
+/** A cloud store's login fields (ADR-143), by engine. */
+const CLOUD_STORE_FIELDS: Record<string, ConnectionField[]> = {
+	dynamodb: [
+		{ name: 'username', label: 'Access Key ID', secret: false },
+		{ name: 'password', label: 'Secret Access Key', secret: true }
+	],
+	cosmos: [
+		{
+			name: 'auth',
+			label: 'Sign in with',
+			secret: false,
+			hint: 'key (the default) or entra'
+		},
+		{
+			name: 'username',
+			label: 'Account name or client ID',
+			secret: false,
+			hint: "The account (any text) for a key; the app's client ID for entra"
+		},
+		{ name: 'password', label: 'Account key or client secret', secret: true },
+		...ENTRA_FIELDS
+	],
+	azure_tables: [
+		{
+			name: 'auth',
+			label: 'Sign in with',
+			secret: false,
+			hint: 'key (the default), sas or entra'
+		},
+		{
+			name: 'username',
+			label: 'Account name or client ID',
+			secret: false,
+			hint: "The storage account for a key or SAS; the app's client ID for entra"
+		},
+		{ name: 'password', label: 'Account key, SAS token or client secret', secret: true },
+		...ENTRA_FIELDS
+	]
+};
+
 /** How an auth scheme reads to a person. */
 export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
 	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
@@ -119,6 +174,10 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 		];
 	}
 	if (scheme.type === 'basic' && isDatabase(ai)) {
+		const engine = ai?.engine ?? '';
+		if (CLOUD_STORE_FIELDS[engine]) {
+			return [...CLOUD_STORE_FIELDS[engine], ...DATABASE_TLS_FIELDS];
+		}
 		return [
 			{ name: 'username', label: 'User name', secret: false },
 			{ name: 'password', label: 'Password', secret: true },

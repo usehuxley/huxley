@@ -3107,11 +3107,15 @@ dependencies = [
 name = "huxley-engine"
 version = "0.1.0"
 dependencies = [
+ "aws-credential-types",
+ "aws-sigv4",
+ "aws-smithy-runtime-api",
  "axum",
  "base64 0.23.1",
  "bytes",
  "futures-util",
  "getrandom 0.4.3",
+ "hmac 0.13.0",
  "huxley-advisory",
  "huxley-agent-crypto",
  "huxley-agent-gateway",
