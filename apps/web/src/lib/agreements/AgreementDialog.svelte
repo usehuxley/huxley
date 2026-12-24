@@ -57,17 +57,23 @@
 		if (!l.description.trim()) l.description = p.name;
 		l.billing = billingOf(p);
 	}
-	/** The line's cost and margin, for those who see costs. */
+	/**
+	 * The line's cost and margin, for those who see costs: the cost it was
+	 * saved with (sc-281) while its product stays the same, else the
+	 * product's cost today (what it'll be saved with).
+	 */
 	function costOf(l: (typeof lines)[number]): string | null {
 		const p = l.productId ? productById.get(l.productId) : undefined;
-		if (!p?.cost) return null;
-		const price = Number(l.unitPrice.trim() || p.price || NaN);
-		const cost = Number(p.cost);
+		const saved = l.savedCost && l.productId === l.savedProductId ? l.savedCost : null;
+		const unitCost = saved ?? p?.cost;
+		if (!unitCost) return null;
+		const price = Number(l.unitPrice.trim() || p?.price || NaN);
+		const cost = Number(unitCost);
 		const margin =
 			Number.isFinite(price) && price > 0
 				? ` · ${Math.round(((price - cost) / price) * 100)}% margin`
 				: '';
-		return `Cost ${money(p.cost, p.currency)} each${margin}`;
+		return `Cost ${money(unitCost, p?.currency ?? currency)} each${margin}`;
 	}
 	const covers = (k: AgreementKind) => k === 'managed' || k === 'block_hours';
 	let orgId = $state('');
@@ -92,7 +98,12 @@
 	let slaPolicyId = $state('');
 	let defaultRate = $state('');
 	let rates: { workTypeId: string; hourlyRate: string }[] = $state([]);
+	// `id`, `savedProductId` and `savedCost`: the saved line it came from,
+	// which keeps its cost while its product stays the same.
 	let lines: {
+		id?: string;
+		savedProductId?: string;
+		savedCost?: string | null;
 		productId: string;
 		description: string;
 		quantity: string;
@@ -126,6 +137,9 @@
 			.filter((r) => r.workTypeId)
 			.map((r) => ({ workTypeId: r.workTypeId ?? '', hourlyRate: r.hourlyRate }));
 		lines = (a?.lines ?? []).map((l) => ({
+			id: l.id,
+			savedProductId: l.productId ?? '',
+			savedCost: l.unitCost ?? null,
 			productId: l.productId ?? '',
 			description: l.description,
 			quantity: l.quantity,
@@ -164,6 +178,7 @@
 			lines: lines
 				.filter((l) => l.productId || l.description.trim())
 				.map((l) => ({
+					...(l.id ? { id: l.id } : {}),
 					productId: l.productId || null,
 					description: l.description.trim() || null,
 					quantity: l.quantity,

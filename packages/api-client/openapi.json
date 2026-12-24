@@ -50205,6 +50205,10 @@
 					"quantity": {
 						"type": "string"
 					},
+					"unitCost": {
+						"type": ["string", "null"],
+						"description": "Its cost each, kept from when it was saved (sc-281): the product's\ncost then, unless set. Only with `cost:read` where the agreement is."
+					},
 					"unitPrice": {
 						"type": ["string", "null"],
 						"description": "Its own price (none: the product's)."
@@ -50234,12 +50238,21 @@
 						"type": ["string", "null"],
 						"description": "Default: the product's name."
 					},
+					"id": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The saved line this is (from `lines[].id`): it keeps its cost while\nits product stays the same."
+					},
 					"productId": {
 						"type": ["string", "null"],
 						"format": "uuid"
 					},
 					"quantity": {
 						"type": "string"
+					},
+					"unitCost": {
+						"type": ["string", "null"],
+						"description": "Its cost each (needs `cost:read`). Default: the saved line's, else\nthe product's cost."
 					},
 					"unitPrice": {
 						"type": ["string", "null"]
