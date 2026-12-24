@@ -128,10 +128,18 @@ When maps are on (**Settings → Maps**), a client's **Overview** shows a map of
 
 A site's pin comes from its address or from a location set by hand:
 
-- **From the address:** after you save a site, Huxley looks its address up in the background, usually within a few seconds, and keeps the answer. Changing the address looks it up again. While it's waiting the map says **Finding this address on the map…**. If the address isn't found, or the lookup keeps failing, set the location by hand.
+- **From the address:** after you save a site, Huxley looks its address up in the background, usually within a few seconds, and keeps the answer. If the whole address isn't found, Huxley tries again with its parts (street, city, region and postal code). Changing the address looks it up again. While it's waiting the map says **Finding this address on the map…**. If the address isn't found, or the lookup keeps failing, set the location by hand.
 - **By hand:** a location you set stays where you put it, even if the address changes, until you switch back to **Find it from the address**.
 
 <Screenshot alt="A client's Overview tab with the Primary Office card: a street map with a pin on the primary site, and the site's address below it" />
+
+**Directions:** a site with a location has a **Directions** button (on the Primary Office card, on the Sites tab and in the map window). It opens the directions link set in **Settings → Maps**, OpenStreetMap's by default, in a new tab.
+
+**All clients on one map:** on **Clients**, click **Map** to see every client site you can see on one map. Filter it by client, site or city; click a pin for the site, a link to its client and directions. Sites without a location aren't on it (the page counts them). It shows up to 5000 sites.
+
+**Dark mode:** in dark mode the map tiles are darkened with a filter, whatever tile server you use.
+
+**In the client portal:** the portal's **Sites** page lists the company's sites, on a map with directions when maps are on (see [Client portal](portal.md#other-pages-in-the-portal)).
 
 ## For administrators
 
@@ -152,6 +160,7 @@ Set up maps under **Settings → Maps**. This needs `crm:configure`. The setting
 - **Tile server URL** is where maps are drawn from: an XYZ raster tile URL with `{z}`, `{x}` and `{y}`, such as OpenStreetMap's `https://tile.openstreetmap.org/{z}/{x}/{y}.png` (the default). `{s}` (a subdomain, from **Subdomains**) and `{r}` (`@2x` on high-density screens) are optional. A key in the URL's query string, as commercial tile services use, is fine: browsers see the URL anyway.
 - **Attribution** and **Attribution link** are shown in the corner of every map. Tile providers require one: OpenStreetMap's is **© OpenStreetMap contributors**, linking to `https://www.openstreetmap.org/copyright`.
 - **Look up site addresses** turns address lookup (geocoding) on and off. Off, people set locations by hand, and no address leaves Huxley.
+- **Directions link** is where a site's **Directions** button goes: a URL with `{lat}` and `{lon}`, which become the site's latitude and longitude. The default is OpenStreetMap's `https://www.openstreetmap.org/directions?to={lat}%2C{lon}`; for Google Maps use `https://www.google.com/maps/dir/?api=1&destination={lat},{lon}`. Leave it empty for no button.
 - **Geocoder URL** is a Nominatim-compatible search endpoint: OpenStreetMap's Nominatim (`https://nominatim.openstreetmap.org/search`, the default), your own Nominatim, or a commercial service with a Nominatim-style API. A key can go in its query string.
 
 **Site Locations** counts how many sites were found from their address, set by hand, are waiting, weren't found, or failed. **Look Up Again** retries those not found or failed, for example after you point lookup at another geocoder.
@@ -159,12 +168,12 @@ Set up maps under **Settings → Maps**. This needs `crm:configure`. The setting
 What leaves Huxley:
 
 - **Tiles:** people's browsers load map tiles straight from the tile server. It sees their IP address and which areas they look at, but not which client or site.
-- **Addresses:** with lookup on, the Huxley server sends each site's first address line, city, region, postal code and country to the geocoder, once per change, at most one request a second for the whole instance, with a `User-Agent` that names Huxley (never anyone's email). This follows the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/). Turning lookup on, or changing the geocoder, looks up the sites that have an address but no location yet.
+- **Addresses:** with lookup on, the Huxley server sends each site's first address line, city, region, postal code and country to the geocoder, once per change (twice when the whole address isn't found: then by its parts), at most one request a second for the whole instance, with a `User-Agent` that names Huxley (never anyone's email). This follows the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/). Turning lookup on, or changing the geocoder, looks up the sites that have an address but no location yet.
 
 OpenStreetMap's servers are free for light use under their [tile](https://operations.osmfoundation.org/policies/tiles/) and Nominatim policies. For heavy use, or to keep everything on your own network, run your own tile server and Nominatim, or use a commercial provider.
 
 ::: tip
-Address lookups go out from the scheduler through the same egress policy as workflow steps. A geocoder on your own network needs its host in `engine.egress.private_hosts` (see [Configuration](configuration.md)). The staff app allows the tile server in its Content Security Policy automatically.
+Address lookups go out from the scheduler through the same egress policy as workflow steps. A geocoder on your own network needs its host in `engine.egress.private_hosts` (see [Configuration](configuration.md)). The staff app and the client portal allow the tile server in their Content Security Policy automatically.
 :::
 
 ### Custom fields and tags
@@ -214,8 +223,10 @@ Four steps work with these records. They act on the run's organization and those
 |---|---|
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` |
 | `core.contact.upsert` | Updates the matching contact (by email or an external id), or adds one. Fields left out keep their values. |
-| `core.company.get` | Company details, sites and account team (`steps.x.output.team[]`: `roleName`, `userId`, `userName`, `userEmail`) |
+| `core.company.get` | Company details, sites and account team (`steps.x.output.team[]`: `roleName`, `userId`, `userName`, `userEmail`). Each site in `steps.x.output.sites[]` has `latitude` and `longitude` once it has a location (`null` before), with `locationSource` (`address` or `manual`) and `geocodeStatus`. |
 | `core.company.update` | Changes the company details given; `null` clears `website`, `phone` or `notes` |
+
+To work out how far apart two places are, use `distance_km(lat1, lon1, lat2, lon2)` in an expression (see [Expressions](expressions.md#filters-and-functions)), for example the nearest site to a technician: `{{ distance_km(site.latitude, site.longitude, inputs.lat, inputs.lon) | round(1) }}` km.
 
 Their outputs are the same objects the API returns, so their fields are in camelCase (`steps.person.output.contact.lastName`), while their inputs are in snake_case.
 
@@ -233,7 +244,8 @@ Their outputs are the same objects the API returns, so their fields are in camel
 | `GET`/`POST /api/v1/orgs/{id}/account-team` | A client's account team; `POST { userId, roleId }` |
 | `DELETE /api/v1/account-team/{id}` | Takes someone off the team in one role |
 | `GET`/`POST /api/v1/account-team-roles`, `PUT`/`DELETE /api/v1/account-team-roles/{id}` | The roles (`DELETE` archives) |
-| `GET /api/v1/maps` | How maps are drawn: the tile server and attribution (with `crm:read`) |
+| `GET /api/v1/companies/sites` | Every client site with a location, in the organizations where you hold `crm:read` (at most 5000), and how many have none yet |
+| `GET /api/v1/maps` | How maps are drawn: the tile server, attribution and directions link (with `crm:read`) |
 | `GET`/`PUT /api/v1/maps/settings` | Settings → Maps, with counts of site locations (`crm:configure`) |
 | `POST /api/v1/maps/settings/relocate` | Looks up again the sites not found or failed |
 

@@ -33,12 +33,16 @@ export async function loadCompanies(
 	// Adding one makes an organization: `org:create` where it goes (the API
 	// checks it there too).
 	const canCreate = user.grantedPermissions.includes('org:create');
-	const [list, orgs, view] = await Promise.all([
+	const [list, orgs, view, maps] = await Promise.all([
 		client.GET('/api/v1/companies', { params: { query: { search: search || undefined, kind } } }),
 		canCreate ? client.GET('/api/v1/orgs') : Promise.resolve({ data: undefined }),
 		client.GET('/api/v1/me/ui-preferences/{key}', {
 			params: { path: { key: companyViewKey(kind) } }
-		})
+		}),
+		// The all-clients map (sc-295) is there when maps are on.
+		kind === 'client'
+			? client.GET('/api/v1/maps').catch(() => ({ data: undefined }))
+			: Promise.resolve({ data: undefined })
 	]);
 	if (list.response.status === 404) error(404, 'Clients and contacts are turned off.');
 	if (!list.data) error(503, `Could not load ${kind}s.`);
@@ -48,7 +52,8 @@ export async function loadCompanies(
 		companies: list.data,
 		search,
 		parents: canCreate ? parentOptions(orgs.data ?? [], kind) : [],
-		view: shown
+		view: shown,
+		mapsOn: maps.data?.enabled ?? false
 	};
 }
 

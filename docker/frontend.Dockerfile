@@ -15,6 +15,8 @@ COPY apps/web/package.json apps/web/
 COPY apps/portal/package.json apps/portal/
 COPY packages/ui/package.json packages/ui/
 COPY packages/api-client/package.json packages/api-client/
+# Maps need leaflet installed for the apps that use them.
+COPY packages/maps/package.json packages/maps/
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter "@usehuxley/${APP}..."
 COPY packages packages

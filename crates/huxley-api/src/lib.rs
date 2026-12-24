@@ -107,6 +107,7 @@ pub mod portal_project_routes;
 pub mod portal_quote_routes;
 pub mod portal_routes;
 pub mod portal_sign_routes;
+pub mod portal_site_routes;
 pub mod portal_sso_routes;
 pub mod portal_ticket_routes;
 pub mod problem;

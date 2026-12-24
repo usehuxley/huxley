@@ -99,6 +99,7 @@ Everything in Jinja's built-ins works (`lower`, `upper`, `trim`, `join`, `map`, 
 | `parse_feed` | RSS, Atom or JSON feed text to `{feed, items}`, like the [`feed.read`](workflows.md#feeds) step's output (no network: the text must be in hand) | `{{ (steps.get.output.body \| parse_feed).items \| length }}` |
 | `default_if_none(value)` | A fallback for `null` as well as missing values | `{{ phone \| default_if_none('none') }}` |
 | `uuid()` | A new unique id (UUIDv7) | `{{ uuid() }}` |
+| `distance_km(lat1, lon1, lat2, lon2)` | The straight-line (great-circle) distance in kilometres between two points, such as two [sites](crm.md#site-maps)' `latitude` and `longitude` | `{{ distance_km(a.latitude, a.longitude, b.latitude, b.longitude) \| round(1) }}` |
 | `lookup(dataset, column=value, …)` | One row of a [dataset](datasets.md#looking-up-one-row), or `none` | `{{ lookup('m365-users', upn=inputs.email).display_name }}` |
 | `snippet(key, render=false, …)` | A [snippet](snippets.md)'s text (a JSON snippet's value). With `render=true` or other named arguments, its own `{{ }}` are filled in first | `{{ snippet('welcome-email', render=true) }}` |
 | `secrets.generate(length=24)` | A random password, 8 to 256 characters | `{{ secrets.generate(length=32) }}` |
