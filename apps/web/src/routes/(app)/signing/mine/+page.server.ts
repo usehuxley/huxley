@@ -22,6 +22,9 @@ export const actions: Actions = {
 			params: { path: { recipient: formString(form, 'recipient') } }
 		});
 		if (!data) return failed(response.status, e, 'That document isn’t waiting for you any more.');
-		redirect(303, data.url);
+		// The signing page is on the client portal: another origin, and a
+		// form post can't redirect there (CSP form-action 'self'), so the
+		// enhanced form navigates itself.
+		redirect(303, data.url, { external: [new URL(data.url).origin] });
 	}
 };

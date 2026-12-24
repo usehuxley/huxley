@@ -1,6 +1,6 @@
 <!-- Email a dashboard or a report on a schedule: made as a workflow. -->
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Button, Dialog, Field, Select } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';

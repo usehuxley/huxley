@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { Badge, Button, EmptyState } from '@usehuxley/ui';
 	import { RECIPIENT_STATUSES, day, label, recipientTone } from '#lib/signing/labels.ts';
@@ -52,7 +53,17 @@
 							</td>
 							<td class="px-4 py-2.5 text-fg-muted">{d.completed ? '' : day(d.expiresAt)}</td>
 							<td class="px-4 py-2.5 text-right">
-								<form method="POST" action="?/open">
+								<!-- Enhanced: the page's form-action CSP would block a plain
+								     form whose answer redirects to the portal. -->
+								<form
+									method="POST"
+									action="?/open"
+									use:enhance={() =>
+										async ({ result, update }) => {
+											if (result.type === 'redirect') window.location.assign(result.location);
+											else await update();
+										}}
+								>
 									<input type="hidden" name="recipient" value={d.recipientId} />
 									<Button
 										type="submit"

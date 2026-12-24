@@ -545,7 +545,7 @@ These need the [Service desk](servicedesk.md) module.
 | Type | Settings and output |
 |---|---|
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` (`{ entra: "<object id>" }`) among the run's organization and below. Output: `{ contacts, total }`. Needs [Clients and contacts](crm.md). |
-| `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id`, or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values. Output: `{ contact, created }`. |
+| `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id`, or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values, and so do fields given as `null`, so a sync that maps a missing source field to `null` doesn't wipe it. With `clear_nulls: true`, `null` clears `email`, `phone`, `mobile` or `job_title` instead (names are never cleared). Output: `{ contact, created }`. |
 | `core.company.get` | An organization's company details, sites and account team (`org_id`, default the run's). Output: `{ company, sites }`. |
 | `core.company.update` | Changes `status`, `relationship`, `website`, `phone` or `notes`; the rest stays, and `null` clears `website`, `phone` or `notes`. Output: `{ company }`. |
 | `core.csat.survey` | Asks a resolved ticket's requester (`ticket`) how it went, unless their company opted out or sampling leaves it out (see [Satisfaction and NPS](csat.md)). Output: `{sent, skipped, survey, emailed}`. |
@@ -713,9 +713,11 @@ steps:
 - **New items** are told apart by their `id`. `feed.read` makes that stable even when a feed has no ids, so undated items work too. `item_id` picks another field, and `on: new_or_changed` also starts runs for items whose content changed.
 - **The first check** only records what's there, as for any poll; so does the first after the trigger changes.
 - **Unchanged feeds** aren't downloaded again: the feed's `etag` and `last_modified` are kept between checks and sent back, and a `304 Not Modified` ends the check.
-- **Limits:** a check reads up to 500 items. The feed is fetched with the same address rules and size limit as `http.request`. A feed that needs headers (such as a token) needs the pattern below.
+- **Headers:** `headers` are sent with each request. Their values are expressions over `vars`, `secrets` and `org`, so a token stays in a [secret variable](#variables-and-secrets) rather than in the document: `headers: { Authorization: "Bearer {{ secrets.feed_token }}" }`. A header that looks like a credential (`Authorization`, `Cookie`, or a name with `token`, `key`, `secret`, `password` or `auth`) must be an expression. Secret values are masked in the trigger's error and in each run's `trigger`.
+- **Limits:** a check reads up to 500 items. The feed is fetched with the same address rules and size limit as `http.request`.
+- **What's remembered:** an item that's dropped out of the feed (or the action's list) is forgotten after 30 days, and a trigger remembers at most 5,000 items, forgetting the longest unseen first. An item still in the latest check is never forgotten, so it doesn't start a second run. One that comes back after it's forgotten counts as new.
 
-To read a feed in a step instead (for example to send a digest, or with headers), run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
+To read a feed in a step instead (for example to send a digest), run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
 
 ```yaml
 triggers:

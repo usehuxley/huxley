@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button, Card } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 

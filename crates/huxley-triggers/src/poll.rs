@@ -10,7 +10,14 @@
 //! - A feed poll (`feed:` instead of `action:`) reads the feed as
 //!   `feed.read` does, keyed on each item's stable `id`. The feed's `etag`
 //!   and `last_modified` are kept in `poll_state` and sent back, so an
-//!   unchanged feed answers 304 and nothing more happens.
+//!   unchanged feed answers 304 and nothing more happens. Its `headers`
+//!   are expressions over the organization's variables and secrets,
+//!   evaluated for each check; secret values are masked in what's kept
+//!   (the trigger's error, the runs' `trigger`).
+//! - `poll_items` is pruned after each check: rows not in that check's
+//!   result and not seen for [`PRUNE_AFTER_DAYS`], and beyond the newest
+//!   [`KEEP_ITEMS`]. An item in the latest result is never pruned, so it
+//!   can't start a second run.
 
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_engine::{Engine, StartRun};
@@ -27,6 +34,11 @@ use crate::TriggerResult;
 pub const MAX_ITEMS: usize = 500;
 /// Most polls one pass checks.
 const BATCH: usize = 20;
+/// Seen items not in the latest result are forgotten after this many days
+/// (if one comes back after that, it counts as new).
+pub const PRUNE_AFTER_DAYS: i32 = 30;
+/// Most seen items kept per trigger; the longest unseen go first.
+pub const KEEP_ITEMS: i64 = 5000;
 
 #[derive(sqlx::FromRow)]
 struct DuePoll {
@@ -122,7 +134,7 @@ async fn check(engine: &Engine, poll: &DuePoll) -> TriggerResult<usize> {
         return Ok(0);
     };
     let (items, feed, state) = match &config.feed {
-        Some(url) => match read_feed(engine, poll, url).await? {
+        Some(url) => match read_feed(engine, poll, &config, url).await? {
             Some(read) => read,
             // Unchanged since the last check, or failed (recorded).
             None => return Ok(0),
@@ -152,8 +164,30 @@ async fn check(engine: &Engine, poll: &DuePoll) -> TriggerResult<usize> {
     .bind(state)
     .execute(&mut *tx)
     .await?;
+    prune(&mut tx, poll.id).await?;
     tx.commit().await?;
     Ok(started)
+}
+
+/// Forgets seen items that left the result long ago, or past the newest
+/// [`KEEP_ITEMS`]. Runs in the check's transaction, where every item of
+/// the result was just stamped `last_seen = now()`: those are never
+/// pruned, so dedupe still holds for everything the source still lists.
+async fn prune(tx: &mut PgConnection, trigger: Uuid) -> TriggerResult<()> {
+    sqlx::query(
+        "DELETE FROM poll_items p \
+          WHERE p.trigger_id = $1 AND p.last_seen < now() \
+            AND (p.last_seen < now() - make_interval(days => $2) \
+                 OR p.item_key IN ( \
+                    SELECT item_key FROM poll_items WHERE trigger_id = $1 \
+                     ORDER BY last_seen DESC, item_key OFFSET $3))",
+    )
+    .bind(trigger)
+    .bind(PRUNE_AFTER_DAYS)
+    .bind(KEEP_ITEMS)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 /// Calls the poll's list action: its items, or `None` once a failure is
@@ -195,13 +229,76 @@ async fn list(
 /// state to send back next time.
 type FeedRead = (Vec<Json>, Option<Json>, Option<Json>);
 
+/// A feed poll's headers, evaluated: `Ok((headers, secret values))`, or
+/// `Err(message)` naming the header whose expression failed.
+async fn feed_headers(
+    engine: &Engine,
+    poll: &DuePoll,
+    config: &PollTrigger,
+) -> TriggerResult<Result<(Json, Vec<String>), String>> {
+    if config.headers.is_empty() {
+        return Ok(Ok((json!({}), Vec::new())));
+    }
+    let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
+    let variables = engine.org_variables(&mut tx, poll.org_id).await?;
+    tx.commit().await?;
+    let secrets: Vec<String> = variables.secrets.values().cloned().collect();
+    let scope = huxley_expr::Scope::new()
+        .with("org", &json!({ "id": poll.org_id }))
+        .with("vars", &Json::Object(variables.vars))
+        .with("env", &json!({}))
+        .with_secrets(variables.secrets);
+    let mut headers = serde_json::Map::new();
+    for (name, value) in &config.headers {
+        match engine.expr().eval_str(value, &scope) {
+            Ok(done) => {
+                let text = match done.value {
+                    Json::String(s) => s,
+                    Json::Null => continue,
+                    other => other.to_string(),
+                };
+                headers.insert(name.clone(), Json::String(text));
+            }
+            Err(e) => {
+                let message = format!("headers.{name}: {e}");
+                return Ok(Err(mask(&message, &secrets)));
+            }
+        }
+    }
+    Ok(Ok((Json::Object(headers), secrets)))
+}
+
+/// `text` with any secret value masked.
+fn mask(text: &str, secrets: &[String]) -> String {
+    huxley_expr::redact(
+        &Json::String(text.to_owned()),
+        secrets.iter().map(String::as_str),
+    )
+    .as_str()
+    .unwrap_or_default()
+    .to_owned()
+}
+
 /// Reads the poll's feed with the last check's `etag`/`last_modified`.
 /// `None` if it's unchanged (the check is still recorded) or failed (the
 /// failure is).
-async fn read_feed(engine: &Engine, poll: &DuePoll, url: &str) -> TriggerResult<Option<FeedRead>> {
+async fn read_feed(
+    engine: &Engine,
+    poll: &DuePoll,
+    config: &PollTrigger,
+    url: &str,
+) -> TriggerResult<Option<FeedRead>> {
+    let (headers, secrets) = match feed_headers(engine, poll, config).await? {
+        Ok(evaluated) => evaluated,
+        Err(message) => {
+            record_error(engine, poll.id, &message).await?;
+            return Ok(None);
+        }
+    };
     let state = poll.poll_state.clone().unwrap_or(Json::Null);
     let input = json!({
         "url": url,
+        "headers": headers,
         "etag": state["etag"],
         "last_modified": state["last_modified"],
         "limit": MAX_ITEMS,
@@ -212,10 +309,12 @@ async fn read_feed(engine: &Engine, poll: &DuePoll, url: &str) -> TriggerResult<
             let message = failure["message"]
                 .as_str()
                 .unwrap_or("the feed couldn't be read");
-            record_error(engine, poll.id, message).await?;
+            record_error(engine, poll.id, &mask(message, &secrets)).await?;
             return Ok(None);
         }
     };
+    // A feed that echoes a secret back doesn't put it in a run.
+    let read = huxley_expr::redact(&read, secrets.iter().map(String::as_str));
     if read["not_modified"] == true {
         let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
         sqlx::query(

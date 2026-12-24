@@ -7,7 +7,8 @@
 	manage reports at that organization.
 -->
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { FileText, Pencil, Wand2 } from '@lucide/svelte';
 	import { Badge, Button, Card, Field, Select, toast } from '@usehuxley/ui';
@@ -15,7 +16,6 @@
 
 	let { pdf }: { pdf: RecordPdf } = $props();
 
-	let noun = $derived(pdf.label.toLowerCase());
 	let picked = $state<Record<string, string>>({});
 
 	const said: SubmitFunction =
@@ -36,8 +36,8 @@
 	<Card
 		title={pdf.orgs.length > 1 ? `${pdf.label} PDF: ${o.name}` : `${pdf.label} PDF`}
 		description={pdf.client
-			? `How ${o.name}’s ${noun} PDFs look: downloads, the portal and emailed ${noun}s. Customize it to give ${o.name} a template of its own.`
-			: `How ${noun} PDFs look: downloads, the portal and emailed ${noun}s. Clients below use it unless they have their own.`}
+			? `How ${o.name}’s ${pdf.noun} PDFs look${pdf.goesTo ? `: ${pdf.goesTo}` : ''}. Customize it to give ${o.name} a template of its own.`
+			: `How ${pdf.noun} PDFs look${pdf.goesTo ? `: ${pdf.goesTo}` : ''}. Clients below use it unless they have their own.`}
 	>
 		<section class="flex flex-col gap-4" aria-label="{pdf.label} PDF template">
 			<div class="flex flex-wrap items-center gap-3">
@@ -86,7 +86,7 @@
 				</div>
 				<p class="text-[13px] text-fg-muted">
 					{#if o.chosen && o.here}
-						Edit it in the designer and publish: {noun} PDFs use the published version.
+						Edit it in the designer and publish: {pdf.noun} PDFs use the published version.
 					{:else}
 						Customize makes an editable copy of this template, uses it here and opens it in the
 						designer. Nothing changes until you publish an edit.

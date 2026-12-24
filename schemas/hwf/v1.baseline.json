@@ -498,8 +498,12 @@
     },
     "ContactUpsert": {
       "additionalProperties": false,
-      "description": "A contact to create or update (`core.contact.upsert`). It's matched by\n`match` (`email`, the default, or an external id's system, e.g.\n`entra`) among the contacts of `org_id` (default: the run's\norganization); a match is updated with the fields given, otherwise a\ncontact is created there. Output: `{ contact, created }`.",
+      "description": "A contact to create or update (`core.contact.upsert`). It's matched by\n`match` (`email`, the default, or an external id's system, e.g.\n`entra`) among the contacts of `org_id` (default: the run's\norganization); a match is updated with the fields given, otherwise a\ncontact is created there. A field that's `null` keeps its value unless\n`clear_nulls` is true. Output: `{ contact, created }`.",
       "properties": {
+        "clear_nulls": {
+          "description": "`true`: a field given as `null` (or an expression that comes out\n`null`) clears `email`, `phone`, `mobile` or `job_title`, so the\ncontact mirrors its source. By default `null` keeps the value, so a\nsync that maps a missing field to `null` doesn't wipe it. Names are\nnever cleared.",
+          "type": "boolean"
+        },
         "email": true,
         "external_ids": {
           "description": "Identities elsewhere, merged into the contact's: `{ entra: \"…\" }`."
@@ -8813,6 +8817,13 @@
                 "string",
                 "null"
               ]
+            },
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Headers to send with a feed's request, e.g. `Authorization: \"Bearer\n{{ secrets.feed_token }}\"`. Values are expressions over `vars`,\n`secrets` and `org`: keep tokens in secret variables, not in the\ndocument. Only for a feed.",
+              "type": "object"
             },
             "id": {
               "type": [

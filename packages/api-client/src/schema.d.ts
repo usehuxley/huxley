@@ -1746,7 +1746,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds a task, call, meeting or note to a lead, opportunity, quote or
-		 *     contact. A task given to someone else tells them.
+		 *     contact. A task given to someone else tells them. A meeting can't be
+		 *     booked over its owner's ticket appointment.
 		 */
 		post: operations['create_activity'];
 		delete?: never;
@@ -5347,6 +5348,28 @@ export interface paths {
 		 *     organization or one above it.
 		 */
 		post: operations['create_connection'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/connections/oauth-client': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Huxley's client ID metadata document (MCP 2025-11-25): providers that
+		 *     accept these fetch it, at this URL, which is Huxley's client ID with
+		 *     them. Public, since the provider fetches it without credentials. 404
+		 *     until `auth.public_url` is an https address.
+		 */
+		get: operations['connection_oauth_client_metadata'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -12058,9 +12081,10 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Each person's hours a week against what's booked: appointments and the
-		 *     remaining estimates of their project tasks, spread over the tasks'
-		 *     dates. Over-booked weeks are flagged.
+		 * Each person's hours a week against what's booked: appointments, sales
+		 *     meetings and the remaining estimates of their project tasks, spread over
+		 *     the tasks' dates. Bookings at organizations outside your scope count as
+		 *     other hours, without details. Over-booked weeks are flagged.
 		 */
 		get: operations['project_capacity'];
 		put?: never;
@@ -16820,6 +16844,48 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/users/{id}/passkey-grants': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The person's passkey grants, and whether they can have one. */
+		get: operations['list_passkey_grants'];
+		put?: never;
+		/**
+		 * Lets a person who signs in only with single sign-on add one passkey
+		 *     without "Sign In Again", for an identity provider that never sends
+		 *     `auth_time` (ADR-124). It lasts 30 minutes, works only from a sign-in
+		 *     after it's issued, and is used up by the passkey it adds. It signs
+		 *     nobody in. Issuing one revokes any other still waiting; the person is
+		 *     told. Only an owner can give one to an owner.
+		 */
+		post: operations['issue_passkey_grant'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/users/{id}/passkey-grants/{grant_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Revokes a passkey grant that hasn't been used. */
+		delete: operations['revoke_passkey_grant'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/users/{id}/password-reset': {
 		parameters: {
 			query?: never;
@@ -20502,6 +20568,13 @@ export interface components {
 			  }
 			| {
 					authorizationUrl: string;
+					/**
+					 * @description The provider accepts a client ID metadata document (MCP
+					 *     2025-11-25): Huxley's client ID is the URL of its own client
+					 *     metadata, so nothing is registered
+					 *     (`x-huxley-client-id-metadata-document` on the flow, ADR-141).
+					 */
+					clientIdMetadataDocument?: boolean;
 					refreshUrl?: string | null;
 					/**
 					 * @description Where Huxley registers itself as a client (RFC 7591), when the
@@ -27113,6 +27186,12 @@ export interface components {
 			| {
 					authorizationUrl: string;
 					/**
+					 * @description The authorization server accepts a client ID metadata document
+					 *     (MCP 2025-11-25), as discovered: Huxley's client ID is then the
+					 *     URL of its own metadata (ADR-141).
+					 */
+					clientIdMetadataDocument?: boolean;
+					/**
 					 * @description Where Huxley registers itself as a client (RFC 7591), as
 					 *     discovered: connections then need no client ID (ADR-141).
 					 */
@@ -27125,6 +27204,12 @@ export interface components {
 		/** @description What discovery found: enough to fill in Add MCP Server's OAuth fields. */
 		McpAuthDiscovery: {
 			authorizationUrl: string;
+			/**
+			 * @description The authorization server accepts a client ID metadata document
+			 *     (`client_id_metadata_document_supported`): Huxley's client ID is
+			 *     then the URL of its own metadata, and nothing is registered.
+			 */
+			clientIdMetadataDocument: boolean;
 			/** @description The authorization server's issuer. */
 			issuer: string;
 			/** @description Things worth knowing that didn't stop discovery. */
@@ -28288,6 +28373,38 @@ export interface components {
 			/** @description `credential.toJSON()` from `navigator.credentials.get`. */
 			credential: Record<string, never>;
 		};
+		/**
+		 * @description A one-time passkey grant (sc-299): it lets a person who signs in only
+		 *     with single sign-on add one passkey without "Sign In Again".
+		 */
+		PasskeyGrantView: {
+			/** @description Not used, revoked or expired. */
+			active: boolean;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Who issued it. */
+			issuedByName?: string | null;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			/**
+			 * Format: date-time
+			 * @description When it added a passkey.
+			 */
+			usedAt?: string | null;
+		};
+		PasskeyGrants: {
+			/** @description The latest, newest first. */
+			grants: components['schemas']['PasskeyGrantView'][];
+			/**
+			 * @description Why this person can't be given one (they have a password, say), or
+			 *     none if they can.
+			 */
+			ineligible?: string | null;
+		};
 		PasskeyView: {
 			/** Format: date-time */
 			createdAt: string;
@@ -28421,6 +28538,12 @@ export interface components {
 			 * @description Their sales meetings that week (with the sales module).
 			 */
 			meetingHours: number;
+			/**
+			 * Format: double
+			 * @description Appointments and meetings that week you can't see (at organizations
+			 *     outside your scope): only their hours.
+			 */
+			otherHours: number;
 			/** @description Booked beyond capacity. */
 			over: boolean;
 			/**
@@ -30081,6 +30204,20 @@ export interface components {
 			preset: components['schemas']['Preset'];
 			roleClaim?: string | null;
 			scopes: string[];
+			/**
+			 * @description Whether its latest "Sign In Again" sent `auth_time`, which that needs
+			 *     (ADR-124). None before the first.
+			 */
+			signInAgainAuthTime?: boolean | null;
+			/** Format: date-time */
+			signInAgainAuthTimeAt?: string | null;
+			/**
+			 * @description Whether its latest ordinary sign-in sent `auth_time` (sc-299). None
+			 *     before the first.
+			 */
+			signInAuthTime?: boolean | null;
+			/** Format: date-time */
+			signInAuthTimeAt?: string | null;
 			trustEmail: boolean;
 			/** Format: date-time */
 			updatedAt: string;
@@ -46129,6 +46266,31 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+		};
+	};
+	connection_oauth_client_metadata: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': Record<string, never>;
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};
@@ -69080,6 +69242,113 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_passkey_grants: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description User id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PasskeyGrants'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	issue_passkey_grant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description User id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PasskeyGrantView'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description They have a password, no single sign-on identity, or aren't an active person */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	revoke_passkey_grant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description User id */
+				id: string;
+				/** @description Grant id */
+				grant_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 			404: {
 				headers: {

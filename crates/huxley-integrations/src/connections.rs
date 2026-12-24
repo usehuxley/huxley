@@ -91,10 +91,15 @@ pub fn fields(kind: &AuthKind) -> Fields {
             secrets: names(&["token"]),
             optional: vec![],
         },
-        // Huxley registers itself where the provider allows it (ADR-141):
-        // a client ID and secret are then only needed to use another client.
+        // Huxley registers itself where the provider allows it, or uses
+        // its client ID metadata document (ADR-141): a client ID and
+        // secret are then only needed to use another client.
         AuthKind::OAuth2AuthorizationCode {
             registration_url: Some(_),
+            ..
+        }
+        | AuthKind::OAuth2AuthorizationCode {
+            client_id_metadata_document: true,
             ..
         } => Fields {
             settings: names(&["client_id", "scopes"]),
@@ -1134,18 +1139,20 @@ fn client_credentials_scopes(
 }
 
 /// A sign-in connection's client: its own, else the one Huxley
-/// registered for it at `registration_url` (ADR-141).
+/// registered for it at `registration_url`, or its client ID metadata
+/// document (ADR-141).
 async fn auth_code_client(
     conn: &mut PgConnection,
     crypto: &Crypto,
     id: Uuid,
     registration_url: Option<&str>,
+    metadata_document: bool,
     own: (String, String),
 ) -> ConnectionResult<(String, String)> {
     if own.0.is_empty()
-        && let Some(registration_url) = registration_url
+        && (registration_url.is_some() || metadata_document)
         && let Some(registered) = crate::client_registration::get(conn, crypto, id).await?
-        && registered.registration_url == registration_url
+        && registered.fits(registration_url, metadata_document)
     {
         return Ok((
             registered.client_id,
@@ -1218,6 +1225,7 @@ pub async fn resolve_for(
             AuthKind::OAuth2AuthorizationCode {
                 token_url,
                 registration_url,
+                client_id_metadata_document,
                 ..
             } => {
                 let (client_id, client_secret) = auth_code_client(
@@ -1225,6 +1233,7 @@ pub async fn resolve_for(
                     crypto,
                     id,
                     registration_url.as_deref(),
+                    *client_id_metadata_document,
                     (setting("client_id"), secret("client_secret")),
                 )
                 .await?;

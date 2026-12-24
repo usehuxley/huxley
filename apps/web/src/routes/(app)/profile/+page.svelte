@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { Badge, Button, Card, Field, Input, toast } from '@usehuxley/ui';

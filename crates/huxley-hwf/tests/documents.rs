@@ -276,6 +276,32 @@ fn poll_triggers_list_an_action_or_read_a_feed() {
         );
     }
     assert_eq!(found.len(), expected.len(), "{found:#?}");
+
+    // Headers: for a feed only, and credentials only from expressions.
+    let fine = parse_yaml(&doc(
+        "    - { type: poll, feed: \"https://x.example/f\", interval: 5m, headers: { Authorization: \"Bearer {{ secrets.feed_token }}\", Accept-Language: en } }\n",
+    ))
+    .unwrap();
+    let Trigger::Poll(feed) = &fine.spec.triggers[0] else {
+        panic!()
+    };
+    assert_eq!(feed.headers.len(), 2);
+    let found = diagnostics(&doc(
+        "    - { type: poll, action: psa/list, interval: 5m, headers: { Accept: text/xml } }\n    - { id: literal, type: poll, feed: \"https://x.example/f\", interval: 5m, headers: { Authorization: Bearer abc123, X-Api-Key: abc } }\n    - { id: name, type: poll, feed: \"https://x.example/f\", interval: 5m, headers: { \"Bad Name\": x } }\n",
+    ));
+    let expected = [
+        "spec.triggers[0].headers: only for a feed",
+        "spec.triggers[1].headers.Authorization: keep credentials in a secret variable",
+        "spec.triggers[1].headers.X-Api-Key: keep credentials in a secret variable",
+        "spec.triggers[2].headers.Bad Name: a header name",
+    ];
+    for want in expected {
+        assert!(
+            found.iter().any(|f| f.starts_with(want)),
+            "missing {want:?} in {found:#?}"
+        );
+    }
+    assert_eq!(found.len(), expected.len(), "{found:#?}");
 }
 
 #[test]

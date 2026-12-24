@@ -397,6 +397,12 @@ pub struct PollTrigger {
     pub inputs: Option<Value>,
     /// How often to check, e.g. `5m` (at least `1m`).
     pub interval: String,
+    /// Headers to send with a feed's request, e.g. `Authorization: "Bearer
+    /// {{ secrets.feed_token }}"`. Values are expressions over `vars`,
+    /// `secrets` and `org`: keep tokens in secret variables, not in the
+    /// document. Only for a feed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
     /// Where the list is in the response, as a dotted path (e.g. `value`);
     /// by default the response is the list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3164,7 +3170,8 @@ pub struct ContactFind {
 /// `match` (`email`, the default, or an external id's system, e.g.
 /// `entra`) among the contacts of `org_id` (default: the run's
 /// organization); a match is updated with the fields given, otherwise a
-/// contact is created there. Output: `{ contact, created }`.
+/// contact is created there. A field that's `null` keeps its value unless
+/// `clear_nulls` is true. Output: `{ contact, created }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ContactUpsert {
@@ -3177,18 +3184,41 @@ pub struct ContactUpsert {
     pub first_name: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_name: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub email: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub phone: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub mobile: Option<Value>,
     /// At the contact's primary company.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub job_title: Option<Value>,
     /// Identities elsewhere, merged into the contact's: `{ entra: "…" }`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_ids: Option<Value>,
+    /// `true`: a field given as `null` (or an expression that comes out
+    /// `null`) clears `email`, `phone`, `mobile` or `job_title`, so the
+    /// contact mirrors its source. By default `null` keeps the value, so a
+    /// sync that maps a missing field to `null` doesn't wipe it. Names are
+    /// never cleared.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clear_nulls: bool,
 }
 
 /// Which organization (`core.company.get`): `org_id`, default the run's.

@@ -521,11 +521,12 @@ test.describe('quotes', () => {
 		await expect(coming).toContainText(`Demo ${stamp}`);
 		await expect(coming).toContainText('Their office');
 
-		// Moved to the afternoon.
+		// Moved to the afternoon. Not 14:00: calendars.svelte.e2e.ts books me
+		// on a ticket then, and a meeting can't go over that (sc-297).
 		await coming.getByRole('button', { name: 'Change' }).click();
 		const change = page.getByRole('form', { name: `Change Demo ${stamp}` });
-		await change.getByLabel('Starts').fill(`${ymd}T14:00`);
-		await change.getByLabel('Ends').fill(`${ymd}T15:30`);
+		await change.getByLabel('Starts').fill(`${ymd}T16:00`);
+		await change.getByLabel('Ends').fill(`${ymd}T17:30`);
 		await change.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Meeting changed.')).toBeVisible();
 		await expect(change).toBeHidden();

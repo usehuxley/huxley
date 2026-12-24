@@ -3,7 +3,7 @@
 	import TagsButton from '#lib/tags/TagsButton.svelte';
 	import ColumnsEditor from '#lib/datasets/ColumnsEditor.svelte';
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, CodeEditor, EmptyState, Field, Input, Select } from '@usehuxley/ui';
 	import { Database } from '@lucide/svelte';

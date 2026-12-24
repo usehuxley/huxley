@@ -164,6 +164,15 @@ pub(crate) fn map_auth_error(error: AuthError) -> ApiError {
             "Sign in again",
         )
         .with_detail("Adding a passkey needs a sign-in from the last 5 minutes. Sign in again."),
+        AuthError::SignInBeforeGrant => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "sign-in-before-grant",
+            "Sign out and sign in again",
+        )
+        .with_detail(
+            "An administrator has let you add a passkey without signing in again, but only from a \
+             sign-in after they did. Sign out, sign in, and add the passkey then.",
+        ),
         AuthError::InvalidEmailToken => ApiError::new(
             StatusCode::BAD_REQUEST,
             "invalid-link",

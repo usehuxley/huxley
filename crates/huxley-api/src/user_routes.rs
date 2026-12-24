@@ -26,6 +26,14 @@ pub fn routes() -> Router<AppState> {
         .route("/orgs/{id}/role-assignments", get(list_org_assignments))
         .route("/users/{id}/mfa", delete(reset_mfa))
         .route("/users/{id}/password-reset", post(send_password_reset))
+        .route(
+            "/users/{id}/passkey-grants",
+            get(list_passkey_grants).post(issue_passkey_grant),
+        )
+        .route(
+            "/users/{id}/passkey-grants/{grant_id}",
+            delete(revoke_passkey_grant),
+        )
         .route("/role-assignments", post(create_assignment))
         .route("/role-assignments/{id}", delete(delete_assignment))
         .route("/roles", get(list_roles).post(create_role))
@@ -358,6 +366,141 @@ pub async fn send_password_reset(
         .await
         .map_err(map_auth)?;
     Ok(StatusCode::ACCEPTED)
+}
+
+/// A one-time passkey grant (sc-299): it lets a person who signs in only
+/// with single sign-on add one passkey without "Sign In Again".
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyGrantView {
+    pub id: Uuid,
+    /// Who issued it.
+    pub issued_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: time::OffsetDateTime,
+    /// When it added a passkey.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub used_at: Option<time::OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub revoked_at: Option<time::OffsetDateTime>,
+    /// Not used, revoked or expired.
+    pub active: bool,
+}
+
+impl From<huxley_auth::passkey_grants::PasskeyGrant> for PasskeyGrantView {
+    fn from(g: huxley_auth::passkey_grants::PasskeyGrant) -> Self {
+        Self {
+            active: g.is_active(time::OffsetDateTime::now_utc()),
+            id: g.id,
+            issued_by_name: g.issued_by_name,
+            created_at: g.created_at,
+            expires_at: g.expires_at,
+            used_at: g.used_at,
+            revoked_at: g.revoked_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyGrants {
+    /// Why this person can't be given one (they have a password, say), or
+    /// none if they can.
+    pub ineligible: Option<String>,
+    /// The latest, newest first.
+    pub grants: Vec<PasskeyGrantView>,
+}
+
+/// The person's passkey grants, and whether they can have one.
+#[utoipa::path(get, path = "/api/v1/users/{id}/passkey-grants", tag = "users",
+    params(("id" = Uuid, Path, description = "User id")),
+    responses((status = 200, body = PasskeyGrants), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_passkey_grants(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<PasskeyGrants>> {
+    authed.require_instance(permissions::USER_READ)?;
+    let mut conn = state.db.acquire().await.map_err(db_err)?;
+    let ineligible = huxley_auth::passkey_grants::ineligible(&mut conn, id)
+        .await
+        .map_err(map_auth)?;
+    let grants = huxley_auth::passkey_grants::list(&mut conn, id)
+        .await
+        .map_err(map_auth)?;
+    Ok(Json(PasskeyGrants {
+        ineligible: ineligible.map(str::to_owned),
+        grants: grants.into_iter().map(Into::into).collect(),
+    }))
+}
+
+/// Lets a person who signs in only with single sign-on add one passkey
+/// without "Sign In Again", for an identity provider that never sends
+/// `auth_time` (ADR-124). It lasts 30 minutes, works only from a sign-in
+/// after it's issued, and is used up by the passkey it adds. It signs
+/// nobody in. Issuing one revokes any other still waiting; the person is
+/// told. Only an owner can give one to an owner.
+#[utoipa::path(post, path = "/api/v1/users/{id}/passkey-grants", tag = "users",
+    params(("id" = Uuid, Path, description = "User id")),
+    responses(
+        (status = 201, body = PasskeyGrantView),
+        (status = 403, body = ApiError, content_type = "application/problem+json"),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+        (status = 409, description = "They have a password, no single sign-on identity, or aren't an active person", body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn issue_passkey_grant(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<(StatusCode, Json<PasskeyGrantView>)> {
+    authed.require_instance(permissions::USER_UPDATE)?;
+    if id == authed.principal.user_id {
+        return Err(ApiError::conflict(
+            "You can't give yourself a passkey grant: ask another administrator.",
+        ));
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    huxley_auth::find_user(&mut tx, id)
+        .await
+        .map_err(map_auth)?
+        .ok_or_else(ApiError::not_found)?;
+    let target = huxley_authz::load_principal(&mut tx, id)
+        .await
+        .map_err(map_authz)?;
+    if target.is_owner() && !authed.principal.is_owner() {
+        return Err(
+            ApiError::forbidden().with_detail("Only an owner can give an owner a passkey grant.")
+        );
+    }
+    let grant = huxley_auth::passkey_grants::issue(&mut tx, &authed.user.ctx, id)
+        .await
+        .map_err(map_auth)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(grant.into())))
+}
+
+/// Revokes a passkey grant that hasn't been used.
+#[utoipa::path(delete, path = "/api/v1/users/{id}/passkey-grants/{grant_id}", tag = "users",
+    params(("id" = Uuid, Path, description = "User id"), ("grant_id" = Uuid, Path, description = "Grant id")),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn revoke_passkey_grant(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path((id, grant_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    authed.require_instance(permissions::USER_UPDATE)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    huxley_auth::passkey_grants::revoke(&mut tx, &authed.user.ctx, id, grant_id)
+        .await
+        .map_err(map_auth)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A user's role assignments that the caller can see.

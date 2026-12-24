@@ -195,7 +195,13 @@
 	});
 	// OAuth settings found from the server's metadata (ADR-141).
 	let mcpUrl = $state('');
-	let mcpOauth = $state({ authorizationUrl: '', tokenUrl: '', scopes: '', registrationUrl: '' });
+	let mcpOauth = $state({
+		authorizationUrl: '',
+		tokenUrl: '',
+		scopes: '',
+		registrationUrl: '',
+		clientIdMetadataDocument: false
+	});
 	let discovering = $state(false);
 	let discovery = $state<{ error?: string; notes: string[]; found: boolean }>({
 		notes: [],
@@ -214,6 +220,7 @@
 				authorizationUrl?: string;
 				tokenUrl?: string;
 				registrationUrl?: string | null;
+				clientIdMetadataDocument?: boolean;
 				scopes?: string[];
 				notes?: string[];
 			};
@@ -225,7 +232,8 @@
 				authorizationUrl: found.authorizationUrl,
 				tokenUrl: found.tokenUrl ?? '',
 				scopes: (found.scopes ?? []).join(' '),
-				registrationUrl: found.registrationUrl ?? ''
+				registrationUrl: found.registrationUrl ?? '',
+				clientIdMetadataDocument: found.clientIdMetadataDocument ?? false
 			};
 			discovery = { notes: found.notes ?? [], found: true };
 		} catch {
@@ -928,8 +936,19 @@
 					bind:value={mcpOauth.registrationUrl}
 				/>
 			</Field>
+			<label class="flex items-center gap-2 text-sm text-fg">
+				<input
+					type="checkbox"
+					name="clientIdMetadataDocument"
+					bind:checked={mcpOauth.clientIdMetadataDocument}
+				/>
+				Accepts Huxley's client ID metadata document
+			</label>
 			<p class="text-[13px] text-fg-muted">
-				{#if mcpOauth.registrationUrl}
+				{#if mcpOauth.clientIdMetadataDocument}
+					Huxley signs in with its own client ID, the address of its client metadata: connections
+					need no client ID. That needs Huxley's address to be https.
+				{:else if mcpOauth.registrationUrl}
 					Huxley registers itself with the server when a connection first signs in: connections need
 					no client ID.
 				{:else}

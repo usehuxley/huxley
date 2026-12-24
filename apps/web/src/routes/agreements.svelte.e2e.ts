@@ -270,14 +270,27 @@ test.describe('agreements', () => {
 			}
 		});
 		expect(raised.status(), await raised.text()).toBe(200);
-		await api.dispose();
 		await page.goto(`/clients/${clientId}?tab=agreements`);
 		await page
 			.getByRole('list', { name: 'Agreements' })
 			.getByRole('button', { name: `Backups ${stamp}` })
 			.click();
-		await expect(page.getByRole('dialog').getByRole('group', { name: 'Line 1' })).toContainText(
-			'60% margin'
-		);
+		const saved1 = page.getByRole('dialog').getByRole('group', { name: 'Line 1' });
+		await expect(saved1).toContainText('60% margin');
+		// Those who see costs can set the line's cost (sc-297).
+		await expect(saved1.getByLabel('Unit cost')).toHaveValue('4');
+		await expect(saved1.getByLabel('Unit cost')).toHaveAttribute('placeholder', '8');
+		await saved1.getByLabel('Unit cost').fill('5');
+		await expect(saved1).toContainText('50% margin');
+		await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Agreement saved.')).toBeVisible();
+		await expect(async () => {
+			const again = (await (await api.get(`/api/v1/agreements?orgId=${clientId}`)).json()) as {
+				name: string;
+				lines: { unitCost?: string | null }[];
+			}[];
+			expect(again.find((a) => a.name === `Backups ${stamp}`)?.lines[0]?.unitCost).toBe('5');
+		}).toPass({ timeout: 10_000 });
+		await api.dispose();
 	});
 });

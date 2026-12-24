@@ -306,6 +306,51 @@ impl SsoService {
         }
     }
 
+    /// Notes whether the provider sent `auth_time` (sc-299), then, for
+    /// "Sign In Again", checks it shows a fresh sign-in. Noted first, so a
+    /// refusal is recorded too.
+    async fn check_auth_time(
+        &self,
+        provider: &Provider,
+        sign_in_again: bool,
+        raw: &Value,
+    ) -> SsoResult<()> {
+        self.record_auth_time(provider.id, sign_in_again, raw.get("auth_time").is_some())
+            .await?;
+        if sign_in_again {
+            check_signed_in_again(provider, raw, OffsetDateTime::now_utc())?;
+        }
+        Ok(())
+    }
+
+    /// Notes whether the provider sent `auth_time` with this sign-in (an
+    /// ordinary one, or "Sign In Again"), for the warning on its settings
+    /// page.
+    async fn record_auth_time(
+        &self,
+        provider_id: Uuid,
+        sign_in_again: bool,
+        sent: bool,
+    ) -> SsoResult<()> {
+        let mut tx = begin_scoped(self.auth.db(), &OrgScope::System).await?;
+        let query = if sign_in_again {
+            "INSERT INTO oidc_provider_auth_time (provider_id, sign_in_again_auth_time, sign_in_again_auth_time_at) \
+             VALUES ($1, $2, now()) ON CONFLICT (provider_id) DO UPDATE \
+             SET sign_in_again_auth_time = $2, sign_in_again_auth_time_at = now()"
+        } else {
+            "INSERT INTO oidc_provider_auth_time (provider_id, sign_in_auth_time, sign_in_auth_time_at) \
+             VALUES ($1, $2, now()) ON CONFLICT (provider_id) DO UPDATE \
+             SET sign_in_auth_time = $2, sign_in_auth_time_at = now()"
+        };
+        sqlx::query(query)
+            .bind(provider_id)
+            .bind(sent)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Uses up the sign-in started with `state`, if it hasn't expired.
     async fn take_state(&self, state: &str) -> SsoResult<Option<LoginState>> {
         let mut tx = begin_scoped(self.auth.db(), &OrgScope::System).await?;
@@ -361,10 +406,9 @@ impl SsoService {
             .verify(&provider, redirect, code, &nonce, verifier)
             .await
             .map_err(fail(p))?;
-        if reauthenticate {
-            check_signed_in_again(&provider, &claims.raw, OffsetDateTime::now_utc())
-                .map_err(fail(p))?;
-        }
+        self.check_auth_time(&provider, reauthenticate, &claims.raw)
+            .await
+            .map_err(fail(p))?;
         let email = claims
             .email
             .as_deref()

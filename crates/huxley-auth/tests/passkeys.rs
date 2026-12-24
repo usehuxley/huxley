@@ -532,3 +532,174 @@ async fn without_a_password_only_a_single_sign_on_under_five_minutes_old_adds_a_
         Err(AuthError::SignInTooOld)
     ));
 }
+
+/// Makes `user` single-sign-on only: no password, an identity at a provider.
+async fn sso_only(pools: &TestPools, user: &User) {
+    let provider = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO oidc_providers (id, key, name, preset, issuer_url, client_id) \
+         VALUES ($1, $2, 'No auth_time IdP', 'generic', 'https://idp.example.com', 'huxley')",
+    )
+    .bind(provider)
+    .bind(format!("g-{}", &provider.simple().to_string()[20..]))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO user_identities (id, user_id, provider_id, subject) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(user.id)
+    .bind(provider)
+    .bind(user.id.to_string())
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM user_passwords WHERE user_id = $1")
+        .bind(user.id)
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+}
+
+/// Ages `user`'s passkey grants (and sessions) by `minutes`.
+async fn age_grants(pools: &TestPools, user: &User, minutes: i32) {
+    sqlx::query(
+        "UPDATE passkey_grants SET created_at = created_at - make_interval(mins => $2), \
+                expires_at = expires_at - make_interval(mins => $2) WHERE user_id = $1",
+    )
+    .bind(user.id)
+    .bind(minutes)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+}
+
+/// sc-299: an administrator's one-time grant lets a single-sign-on-only
+/// person add one passkey without signing in again, from a sign-in after it
+/// was issued, before it expires.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one grant's whole life
+async fn a_passkey_grant_adds_one_passkey_from_a_later_sign_in() {
+    use huxley_auth::passkey_grants;
+    let Some(pools) = pools().await else { return };
+    let auth = service(&pools);
+    let me = user(&pools).await;
+    let grant = async |user: &User| {
+        let mut tx = pools.app.begin().await.unwrap();
+        let g = passkey_grants::issue(&mut tx, &ctx(), user.id).await;
+        tx.commit().await.unwrap();
+        g
+    };
+    // Someone with a password confirms with it instead.
+    assert!(matches!(grant(&me).await, Err(AuthError::NotSsoOnly(_))));
+    sso_only(&pools, &me).await;
+
+    // Before the grant: an old single sign-on can't.
+    let before = session_aged(&pools, &me, "sso:test", 10).await;
+    assert!(matches!(
+        auth.begin_passkey_registration_after_sign_in(&me, before)
+            .await,
+        Err(AuthError::SignInTooOld)
+    ));
+    let issued = grant(&me).await.unwrap();
+    assert!(issued.is_active(time::OffsetDateTime::now_utc()));
+    assert_eq!(
+        issued.expires_at - issued.created_at,
+        passkey_grants::GRANT_TTL
+    );
+    // A session from before it was issued must sign in again (plainly).
+    assert!(matches!(
+        auth.begin_passkey_registration_after_sign_in(&me, before)
+            .await,
+        Err(AuthError::SignInBeforeGrant)
+    ));
+    // A password session never uses it.
+    age_grants(&pools, &me, 2).await;
+    let password = session_aged(&pools, &me, "password", 1).await;
+    assert!(matches!(
+        auth.begin_passkey_registration_after_sign_in(&me, password)
+            .await,
+        Err(AuthError::SignInTooOld)
+    ));
+    // A single sign-on after it, older than 5 minutes: allowed, once.
+    age_grants(&pools, &me, 10).await;
+    let after = session_aged(&pools, &me, "sso:test", 8).await;
+    let mut device = Device::new();
+    let first = auth
+        .begin_passkey_registration_after_sign_in(&me, after)
+        .await
+        .unwrap();
+    let second = auth
+        .begin_passkey_registration_after_sign_in(&me, after)
+        .await
+        .unwrap();
+    let credential = device.register(&first.options).await;
+    auth.finish_passkey_registration(&ctx(), me.id, first.id, "Laptop", &credential)
+        .await
+        .unwrap();
+    // Used up: the other ceremony started under it fails, and so does a
+    // new one.
+    let credential = Device::new().register(&second.options).await;
+    assert!(matches!(
+        auth.finish_passkey_registration(&ctx(), me.id, second.id, "Phone", &credential)
+            .await,
+        Err(AuthError::SignInTooOld)
+    ));
+    assert!(matches!(
+        auth.begin_passkey_registration_after_sign_in(&me, after)
+            .await,
+        Err(AuthError::SignInTooOld)
+    ));
+    assert_eq!(auth.list_passkeys(me.id).await.unwrap().len(), 1);
+    let mut tx = pools.app.begin().await.unwrap();
+    let listed = passkey_grants::list(&mut tx, me.id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(listed[0].used_at.is_some() && !listed[0].is_active(time::OffsetDateTime::now_utc()));
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE target_id = $1 AND action LIKE 'auth.passkey_grant%' \
+          ORDER BY occurred_at, id",
+    )
+    .bind(me.id)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        actions,
+        ["auth.passkey_grant_issued", "auth.passkey_grant_used"]
+    );
+
+    // Expired, or revoked: no use. A new grant replaces a waiting one.
+    let other = user(&pools).await;
+    sso_only(&pools, &other).await;
+    let old = grant(&other).await.unwrap();
+    let new = grant(&other).await.unwrap();
+    let mut tx = pools.app.begin().await.unwrap();
+    let listed = passkey_grants::list(&mut tx, other.id).await.unwrap();
+    passkey_grants::revoke(&mut tx, &ctx(), other.id, new.id)
+        .await
+        .unwrap();
+    assert!(matches!(
+        passkey_grants::revoke(&mut tx, &ctx(), other.id, new.id).await,
+        Err(AuthError::PasskeyGrantNotFound)
+    ));
+    tx.commit().await.unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|g| (g.id, g.revoked_at.is_some()))
+            .collect::<Vec<_>>(),
+        [(new.id, false), (old.id, true)]
+    );
+    grant(&other).await.unwrap();
+    age_grants(&pools, &other, 31).await;
+    let stale = session_aged(&pools, &other, "sso:test", 10).await;
+    assert!(
+        matches!(
+            auth.begin_passkey_registration_after_sign_in(&other, stale)
+                .await,
+            Err(AuthError::SignInTooOld)
+        ),
+        "expired"
+    );
+}

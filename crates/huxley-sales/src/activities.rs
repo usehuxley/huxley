@@ -448,6 +448,62 @@ fn check(input: &ActivityInput) -> SalesResult<Checked> {
     })
 }
 
+/// Refuses a meeting booked over one of its owner's ticket appointments
+/// (sc-297; the reverse of the appointment check, sc-278). `existing` is the
+/// meeting being changed: it's checked only when its time or owner moves.
+/// Meetings logged as done (they've happened) aren't checked.
+///
+/// Run in system scope: the appointment may be on a ticket the caller can't
+/// read, so the error says only that there's one, not which.
+pub async fn check_free(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    input: &ActivityInput,
+    existing: Option<Uuid>,
+) -> SalesResult<()> {
+    if input.kind != Kind::Meeting || input.done {
+        return Ok(());
+    }
+    let Some(start) = input.starts_at else {
+        return Ok(());
+    };
+    let end = meeting_end(start, input.ends_at, input.duration_minutes);
+    let owner = match existing {
+        Some(id) => {
+            let before = get(&mut *conn, id).await?;
+            let owner = input.owner_id.or(before.owner_id);
+            let unmoved = before
+                .calendar_slot()
+                .is_some_and(|(o, s, e)| Some(o) == owner && s == start && e == end);
+            if before.done_at.is_some() || unmoved {
+                return Ok(());
+            }
+            owner
+        }
+        None => input.owner_id.or(ctx.actor.id()),
+    };
+    let Some(owner) = owner else {
+        return Ok(());
+    };
+    let person: Option<String> = sqlx::query_scalar(
+        "SELECT u.display_name FROM users u \
+          WHERE u.id = $1 AND EXISTS (SELECT 1 FROM sd_appointments a \
+                 WHERE a.user_id = u.id AND a.starts_at < $3 AND a.ends_at > $2)",
+    )
+    .bind(owner)
+    .bind(start)
+    .bind(end)
+    .fetch_optional(&mut *conn)
+    .await?;
+    match person {
+        Some(person) => Err(SalesError::invalid(
+            "startsAt",
+            format!("{person} has a ticket appointment then"),
+        )),
+        None => Ok(()),
+    }
+}
+
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,

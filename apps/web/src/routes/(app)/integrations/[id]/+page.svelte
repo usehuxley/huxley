@@ -2,6 +2,8 @@
 	import type { McpTool } from '#lib/workflows/editor/context.ts';
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { fromPack } from '#lib/packs/origin.ts';
+	// Its ?signedIn= note is for the sign-in just done: after any other action it goes.
+	// eslint-disable-next-line huxley/keep-query-on-actions
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';

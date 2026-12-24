@@ -31,6 +31,10 @@ struct Fake {
     public_only: bool,
     /// Lie about the resource in the metadata.
     wrong_resource: bool,
+    /// Accept client ID metadata documents.
+    metadata_documents: bool,
+    /// Clients deleted (RFC 7592): their id and the `Authorization` sent.
+    deleted: Vec<(String, String)>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -64,7 +68,9 @@ async fn resource(State(f): State<Shared>) -> AxumJson<Json> {
 
 async fn issuer(State(f): State<Shared>) -> AxumJson<Json> {
     let base = base(&f);
+    let documents = f.lock().unwrap().metadata_documents;
     AxumJson(json!({
+        "client_id_metadata_document_supported": documents,
         "issuer": format!("{base}/auth"),
         "authorization_endpoint": format!("{base}/auth/authorize"),
         "token_endpoint": format!("{base}/auth/token"),
@@ -89,8 +95,11 @@ async fn register(State(f): State<Shared>, AxumJson(body): AxumJson<Json>) -> im
             ),
         );
     }
+    let port = f.port;
     let mut answer = json!({
         "client_id": format!("dyn-{n}"),
+        "registration_access_token": format!("rat-{n}"),
+        "registration_client_uri": format!("http://localhost:{port}/auth/register/dyn-{n}"),
         "redirect_uris": body["redirect_uris"],
         "token_endpoint_auth_method": method,
         "client_secret_expires_at": 0,
@@ -99,6 +108,20 @@ async fn register(State(f): State<Shared>, AxumJson(body): AxumJson<Json>) -> im
         answer["client_secret"] = json!(format!("dyn-secret-{n}"));
     }
     (StatusCode::CREATED, AxumJson(answer))
+}
+
+async fn unregister(
+    State(f): State<Shared>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+) -> StatusCode {
+    let auth = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    f.lock().unwrap().deleted.push((id, auth));
+    StatusCode::NO_CONTENT
 }
 
 async fn token(
@@ -130,6 +153,7 @@ async fn harness() -> Option<Harness> {
         .route("/.well-known/oauth-protected-resource/mcp", get(resource))
         .route("/.well-known/oauth-authorization-server/auth", get(issuer))
         .route("/auth/register", post(register))
+        .route("/auth/register/{id}", axum::routing::delete(unregister))
         .route("/auth/token", post(token))
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -160,17 +184,24 @@ impl Harness {
     async fn server_and_connection(&self, key: &str) -> Uuid {
         let url = format!("{}/mcp", base(&self.fake));
         let found = self.engine.discover_mcp_auth(&url).await.unwrap();
-        let doc = document(
-            &url,
-            "Fake Tickets",
-            None,
+        self.connection_for(
+            key,
             &McpAuth::OAuth2 {
                 authorization_url: found.authorization_url,
                 token_url: found.token_url,
                 scopes: found.scopes,
                 registration_url: found.registration_url,
+                client_id_metadata_document: found.client_id_metadata_document,
             },
-        );
+        )
+        .await
+    }
+
+    /// Adds the server signing in as `auth` says, with a connection that
+    /// has no client of its own.
+    async fn connection_for(&self, key: &str, auth: &McpAuth) -> Uuid {
+        let url = format!("{}/mcp", base(&self.fake));
+        let doc = document(&url, "Fake Tickets", None, auth);
         let ctx = RequestContext::system(Via::System);
         let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
             .await
@@ -292,14 +323,14 @@ async fn each_connection_registers_its_own_client_and_signs_in_with_it() {
 
     assert!(
         h.engine
-            .register_connection_client(&ctx, id, REDIRECT)
+            .register_connection_client(&ctx, id, REDIRECT, None)
             .await
             .unwrap()
     );
     // Registered once: the next sign-in reuses it.
     assert!(
         !h.engine
-            .register_connection_client(&ctx, id, REDIRECT)
+            .register_connection_client(&ctx, id, REDIRECT, None)
             .await
             .unwrap()
     );
@@ -355,7 +386,8 @@ async fn each_connection_registers_its_own_client_and_signs_in_with_it() {
             .register_connection_client(
                 &ctx,
                 id,
-                "https://new.example.com/integrations/oauth/callback"
+                "https://new.example.com/integrations/oauth/callback",
+                None
             )
             .await
             .unwrap()
@@ -363,11 +395,117 @@ async fn each_connection_registers_its_own_client_and_signs_in_with_it() {
     // Another connection, even to the same server, gets a client of its own.
     let other = h.server_and_connection("tickets-two").await;
     h.engine
-        .register_connection_client(&ctx, other, REDIRECT)
+        .register_connection_client(&ctx, other, REDIRECT, None)
         .await
         .unwrap();
     assert_eq!(h.begin(other, user, REDIRECT).await["client_id"], "dyn-3");
     assert_eq!(h.fake.lock().unwrap().registrations.len(), 3);
+    // Registering again deleted the client it replaced (RFC 7592), with
+    // that client's registration access token.
+    assert_eq!(
+        h.fake.lock().unwrap().deleted,
+        [("dyn-1".to_owned(), "Bearer rat-1".to_owned())]
+    );
+    // So does deleting a connection's client.
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let registered = huxley_integrations::client_registration::get(&mut tx, &h.crypto, other)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(h.engine.delete_registered_client(other, &registered).await);
+    assert_eq!(
+        h.fake.lock().unwrap().deleted[1],
+        ("dyn-3".to_owned(), "Bearer rat-3".to_owned())
+    );
+}
+
+const DOCUMENT: &str = "https://huxley.example.com/api/v1/connections/oauth-client";
+
+#[tokio::test]
+async fn servers_that_take_metadata_documents_need_no_registration() {
+    let Some(h) = harness().await else { return };
+    h.fake.lock().unwrap().metadata_documents = true;
+    let ctx = RequestContext::system(Via::System);
+    let url = format!("{}/mcp", base(&h.fake));
+    let found = h.engine.discover_mcp_auth(&url).await.unwrap();
+    assert!(found.client_id_metadata_document);
+    let id = h.server_and_connection("documents").await;
+
+    // Without an https address of its own, Huxley registers as before.
+    assert!(
+        h.engine
+            .register_connection_client(&ctx, id, REDIRECT, None)
+            .await
+            .unwrap()
+    );
+    assert_eq!(h.fake.lock().unwrap().registrations.len(), 1);
+
+    // With one, its metadata document is the client ID; the registered
+    // client is deleted at the provider.
+    assert!(
+        h.engine
+            .register_connection_client(&ctx, id, REDIRECT, Some(DOCUMENT))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !h.engine
+            .register_connection_client(&ctx, id, REDIRECT, Some(DOCUMENT))
+            .await
+            .unwrap()
+    );
+    {
+        let f = h.fake.lock().unwrap();
+        assert_eq!(f.registrations.len(), 1);
+        assert_eq!(f.deleted, [("dyn-1".to_owned(), "Bearer rat-1".to_owned())]);
+    }
+    let user = h.user().await;
+    let query = h.begin(id, user, REDIRECT).await;
+    assert_eq!(query["client_id"], DOCUMENT);
+    h.engine
+        .complete_sign_in(&ctx, &OrgScope::System, user, &query["state"], "the-code")
+        .await
+        .unwrap();
+    let f = h.fake.lock().unwrap();
+    let exchange = f.tokens.last().unwrap();
+    assert_eq!(exchange["client_id"], DOCUMENT);
+    // A public client: no secret.
+    assert!(!exchange.contains_key("client_secret"));
+}
+
+#[tokio::test]
+async fn a_metadata_document_only_server_needs_an_https_address() {
+    let Some(h) = harness().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let base = base(&h.fake);
+    let id = h
+        .connection_for(
+            "documents-only",
+            &McpAuth::OAuth2 {
+                authorization_url: format!("{base}/auth/authorize"),
+                token_url: format!("{base}/auth/token"),
+                scopes: vec![],
+                registration_url: None,
+                client_id_metadata_document: true,
+            },
+        )
+        .await;
+    let err = h
+        .engine
+        .register_connection_client(&ctx, id, REDIRECT, None)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("https"), "{err}");
+    assert!(
+        h.engine
+            .register_connection_client(&ctx, id, REDIRECT, Some(DOCUMENT))
+            .await
+            .unwrap()
+    );
+    let user = h.user().await;
+    assert_eq!(h.begin(id, user, REDIRECT).await["client_id"], DOCUMENT);
+    assert_eq!(h.fake.lock().unwrap().registrations.len(), 0);
 }
 
 #[tokio::test]
@@ -378,7 +516,7 @@ async fn servers_that_only_take_public_clients_get_one() {
     let id = h.server_and_connection("public").await;
     assert!(
         h.engine
-            .register_connection_client(&ctx, id, REDIRECT)
+            .register_connection_client(&ctx, id, REDIRECT, None)
             .await
             .unwrap()
     );
@@ -409,7 +547,7 @@ async fn a_client_id_of_its_own_skips_registration() {
     tx.commit().await.unwrap();
     assert!(
         !h.engine
-            .register_connection_client(&ctx, id, REDIRECT)
+            .register_connection_client(&ctx, id, REDIRECT, None)
             .await
             .unwrap()
     );

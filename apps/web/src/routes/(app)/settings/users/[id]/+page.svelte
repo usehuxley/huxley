@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { type SubmitFunction } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft, Pencil } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
@@ -130,6 +131,71 @@
 			</p>
 		{/if}
 	</Card>
+
+	{#if data.passkeyGrants && data.person.kind === 'human' && (!data.passkeyGrants.ineligible || data.passkeyGrants.grants.length > 0)}
+		{@const waiting = data.passkeyGrants.grants.find((g) => g.active)}
+		<Card
+			title="Passkey Grant"
+			description="For someone who signs in only with single sign-on, at an identity provider that doesn't send auth_time: lets them add one passkey without Sign In Again. It lasts 30 minutes and works only from a sign-in after you give it. It doesn't sign them in."
+		>
+			<div class="flex flex-col gap-3 text-sm">
+				{#if waiting}
+					<div
+						class="flex flex-wrap items-center justify-between gap-3"
+						data-testid="grant-waiting"
+					>
+						<p class="text-fg">
+							Waiting until {new Date(waiting.expiresAt).toLocaleTimeString()}{waiting.issuedByName
+								? `, given by ${waiting.issuedByName}`
+								: ''}. They sign out, sign in again, and add a passkey from their profile.
+						</p>
+						{#if canEdit}
+							<form method="POST" action="?/revokePasskeyGrant" use:enhance={notify}>
+								<input type="hidden" name="grantId" value={waiting.id} />
+								<Button type="submit" size="sm" variant="ghost">Revoke</Button>
+							</form>
+						{/if}
+					</div>
+				{:else if data.passkeyGrants.ineligible}
+					<p class="text-fg-muted">{data.passkeyGrants.ineligible}</p>
+				{:else if canEdit && !isSelf}
+					<form
+						method="POST"
+						action="?/issuePasskeyGrant"
+						use:enhance={(event) => {
+							if (
+								!confirm(
+									`Let ${data.person.displayName} add one passkey without signing in again, for the next 30 minutes? Only do this if you're sure it's them asking.`
+								)
+							) {
+								event.cancel();
+								return;
+							}
+							return notify(event);
+						}}
+					>
+						<Button type="submit" size="sm">Give a Passkey Grant</Button>
+					</form>
+				{/if}
+				{#if data.passkeyGrants.grants.some((g) => !g.active)}
+					<ul class="flex flex-col gap-1 text-fg-muted" aria-label="Earlier passkey grants">
+						{#each data.passkeyGrants.grants.filter((g) => !g.active) as g (g.id)}
+							<li>
+								{new Date(g.createdAt).toLocaleString()}{g.issuedByName
+									? ` by ${g.issuedByName}`
+									: ''}:
+								{g.usedAt
+									? `used ${new Date(g.usedAt).toLocaleString()}`
+									: g.revokedAt
+										? 'revoked'
+										: 'expired unused'}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		</Card>
+	{/if}
 
 	<Card title="Teams" description="This user also gets the roles of every team they're in.">
 		{#if data.teams.length === 0}

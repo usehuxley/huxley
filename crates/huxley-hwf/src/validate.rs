@@ -2,7 +2,7 @@
 //! ranges, unreachable steps. Expressions are checked by the expression
 //! engine, which adds its own diagnostics.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -242,6 +242,9 @@ fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
             if !fixed {
                 c.error(format!("{path}.action"), "<integration key>/<action key>");
             }
+            if !p.headers.is_empty() {
+                c.error(format!("{path}.headers"), "only for a feed, not an action");
+            }
         }
         (None, Some(feed)) => {
             let feed = feed.trim();
@@ -265,6 +268,7 @@ fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
                     c.error(format!("{path}.{field}"), "only for an action, not a feed");
                 }
             }
+            feed_headers(c, path, &p.headers);
         }
     }
     if p.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
@@ -280,6 +284,37 @@ fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
         }
         Some(_) => {}
     }
+}
+
+/// A feed poll's headers: valid names, and credentials only from
+/// expressions (a secret variable), never written into the document.
+fn feed_headers(c: &mut Checker, path: &str, headers: &BTreeMap<String, String>) {
+    for (name, value) in headers {
+        let here = format!("{path}.headers.{name}");
+        let token = !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+        if !token {
+            c.error(&here, "a header name (letters, digits and - only)");
+            continue;
+        }
+        if is_credential_header(name) && !value.contains("{{") {
+            c.error(
+                &here,
+                "keep credentials in a secret variable: \"{{ secrets.<name> }}\"",
+            );
+        }
+    }
+}
+
+/// Whether a header usually carries a credential.
+fn is_credential_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "cookie"
+        || ["token", "key", "secret", "password", "auth"]
+            .iter()
+            .any(|w| name.contains(w))
 }
 
 fn block(c: &mut Checker, path: &str, steps: &[Step]) {
