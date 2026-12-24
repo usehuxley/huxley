@@ -362,7 +362,34 @@ pub enum RelayResponse {
         gateway: String,
         device_id: Option<Uuid>,
         enabled: bool,
+        /// The proxies to reach the gateway through, in order (sc-288):
+        /// the network process's own, minus relays (relays don't chain).
+        #[serde(default)]
+        proxies: Vec<RelayProxy>,
+        /// Whether to try the gateway directly after the proxies.
+        #[serde(default = "yes")]
+        direct: bool,
     },
+}
+
+/// A proxy the relay process connects to the gateway through (sc-288).
+/// Debug never shows the credentials.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelayProxy {
+    /// `host:port`.
+    pub address: String,
+    /// The `Proxy-Authorization` value (HTTP Basic), if any.
+    pub authorization: Option<String>,
+}
+
+impl std::fmt::Debug for RelayProxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelayProxy")
+            .field("address", &self.address)
+            .field("authorization", &self.authorization.as_ref().map(|_| "…"))
+            .finish()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
