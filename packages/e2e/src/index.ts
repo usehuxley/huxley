@@ -569,3 +569,75 @@ export async function portalLinkIn(
 		await page.goto("/");
 	}
 }
+
+/** What an AI provider set up by `useAi` is for (ADR-140). */
+export type AiUse = "chat" | "embeddings" | "workflows";
+
+/**
+ * Sets up an AI provider at `orgId` (ADR-140): an AI provider integration
+ * with its key (a shared connection), then chooses it for each use:
+ * Settings → AI's chat or embeddings, and the `ai_model` variable that
+ * workflow AI steps use. The integration's key is unique per call.
+ */
+export async function useAi(
+	api: APIRequestContext,
+	options: {
+		orgId: string;
+		provider:
+			| "anthropic"
+			| "openai"
+			| "azure_openai"
+			| "gemini"
+			| "voyage"
+			| "openai_compatible";
+		url: string;
+		apiKey?: string;
+		model?: string;
+		/** The integration's name (default: the provider's). */
+		name?: string;
+		uses: AiUse[];
+	},
+): Promise<{ integration: string; connection: string }> {
+	const key = `ai-${randomBytes(4).toString("hex")}`;
+	const made = await api.post("/api/v1/integrations/ai", {
+		data: {
+			orgId: options.orgId,
+			provider: options.provider,
+			title: options.name ?? null,
+			url: options.url,
+			key,
+			apiKey: options.apiKey ?? null,
+			// A server without a key still gets a connection.
+			connection: options.apiKey ? null : {},
+		},
+	});
+	if (made.status() !== 201) {
+		throw new Error(
+			`adding the AI provider: ${made.status()} ${await made.text()}`,
+		);
+	}
+	const body = (await made.json()) as {
+		integration: { key: string };
+		connection: { key: string };
+	};
+	const choice = {
+		integration: body.integration.key,
+		model: options.model ?? null,
+	};
+	for (const use of options.uses) {
+		const set =
+			use === "workflows"
+				? await api.put(`/api/v1/orgs/${options.orgId}/variables/ai_model`, {
+						data: { type: "ai_model", value: choice, locked: false },
+					})
+				: await api.put("/api/v1/ai/settings", {
+						data: { orgId: options.orgId, use, choice },
+					});
+		if (!set.ok()) {
+			throw new Error(
+				`choosing it for ${use}: ${set.status()} ${await set.text()}`,
+			);
+		}
+	}
+	return { integration: body.integration.key, connection: body.connection.key };
+}

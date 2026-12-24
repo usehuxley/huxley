@@ -430,12 +430,13 @@ pub async fn availability(
     }))
 }
 
-/// Whether an AI provider is set up at `org_id` or above.
+/// Whether an AI model is chosen for the platform at `org_id` (Settings →
+/// AI, or the `ai_model` variable).
 async fn has_provider(state: &AppState, org_id: Uuid) -> ApiResult<bool> {
     let mut tx = huxley_db::begin_scoped(&state.db, &huxley_db::OrgScope::System)
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    let provider = huxley_ai::store::effective(&mut tx, org_id, huxley_ai::store::Use::Chat)
+    let provider = huxley_ai::settings::effective(&mut tx, org_id, huxley_ai::Use::Chat)
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;

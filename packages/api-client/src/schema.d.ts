@@ -3431,6 +3431,30 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/ai/budgets': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The connections to AI providers that belong to an organization, with
+		 *     their budgets and this month's use.
+		 */
+		get: operations['list_ai_budgets'];
+		/**
+		 * Sets (or removes) a connection's monthly token budget. Needs `ai:manage`
+		 *     at the connection's organization.
+		 */
+		put: operations['set_ai_budget'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/ai/calls': {
 		parameters: {
 			query?: never;
@@ -3448,7 +3472,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/ai/provider': {
+	'/api/v1/ai/settings': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -3456,24 +3480,27 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * An organization's AI provider, or its embeddings provider (never its
-		 *     key), and the one it uses.
+		 * Settings → AI at an organization: its own and the effective choices for
+		 *     chat and embeddings, and the workflow default.
 		 */
-		get: operations['get_ai_provider'];
+		get: operations['get_ai_settings'];
 		/**
-		 * Sets an organization's AI provider; organizations below without their
-		 *     own use it too. The key is stored encrypted and never shown again.
+		 * Sets an organization's choice for chat or embeddings (for it and those
+		 *     below without their own), once it's checked.
 		 */
-		put: operations['set_ai_provider'];
+		put: operations['set_ai_setting'];
 		post?: never;
-		/** Removes an organization's own AI provider (or embeddings provider). */
-		delete: operations['remove_ai_provider'];
+		/**
+		 * Removes an organization's own choice for chat or embeddings: it uses
+		 *     the one above again.
+		 */
+		delete: operations['remove_ai_setting'];
 		options?: never;
 		head?: never;
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/ai/provider/test': {
+	'/api/v1/ai/test': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -3483,11 +3510,12 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Sends a tiny request through the provider the organization uses (it's
-		 *     logged and counts toward the budget). For embeddings, one word is
-		 *     embedded and its dimensions reported.
+		 * Sends a tiny request through an AI model choice, as `orgId` would use
+		 *     it (logged, and counted toward the connection's budget). For
+		 *     embeddings, one word is embedded and its dimensions reported. Needs
+		 *     `ai:manage` there.
 		 */
-		post: operations['test_ai_provider'];
+		post: operations['test_ai_choice'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -8941,6 +8969,71 @@ export interface paths {
 		 *     the workflow editor's action picker.
 		 */
 		get: operations['list_available_actions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/ai': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds an AI provider as an integration, and its first connection when a
+		 *     key (or a connection) is given. Needs `integration:manage`, and
+		 *     `connection:manage` for the connection.
+		 */
+		post: operations['create_ai_provider'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/ai/models': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The models offered through the connection an organization would use:
+		 *     the integration's own list and the provider's (as last fetched, or
+		 *     fetched now with `refresh`, or the first time for those who may).
+		 *     Fetching calls the provider with the connection's key, so it needs
+		 *     `workflow:write` or `ai:manage` there.
+		 */
+		get: operations['list_ai_models'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/ai/providers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The AI providers an organization can use (the nearest integration with
+		 *     each key, when it's an AI provider), with their connections. For
+		 *     pickers: needs `workflow:read` or `ai:manage` there.
+		 */
+		get: operations['list_ai_providers'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -18713,8 +18806,31 @@ export interface components {
 			from: string;
 			to: string;
 		};
+		/** @description A connection to an AI provider, its budget and this month's use. */
+		AiBudget: {
+			connection: string;
+			/** Format: uuid */
+			connectionId: string;
+			connectionName: string;
+			integration: string;
+			integrationName: string;
+			/**
+			 * Format: int64
+			 * @description Tokens (in and out) a calendar month may use; none: no limit.
+			 */
+			monthlyTokenBudget?: number | null;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			/**
+			 * Format: int64
+			 * @description Tokens used this month, by every organization calling through it.
+			 */
+			usedThisMonth: number;
+		};
 		/** @description A logged call. */
 		AiCall: {
+			connection?: string | null;
 			/** Format: date-time */
 			createdAt: string;
 			error?: string | null;
@@ -18723,6 +18839,11 @@ export interface components {
 			id: string;
 			/** Format: int64 */
 			inputTokens: number;
+			/**
+			 * @description The AI provider's integration key and the connection's, when they
+			 *     still exist.
+			 */
+			integration?: string | null;
 			model: string;
 			/** Format: uuid */
 			orgId: string;
@@ -18732,27 +18853,141 @@ export interface components {
 			/** Format: uuid */
 			runId?: string | null;
 		};
-		/** @description Settings for an organization's provider. */
-		AiProviderInput: {
-			/** @description The API key. Required when first set; omit to keep the current one. */
-			apiKey?: string | null;
-			baseUrl?: string | null;
-			deployment?: string | null;
-			kind: components['schemas']['ProviderKind'];
-			/** @description Default: the provider's default model, where it has one. */
-			model?: string | null;
-			/** Format: int64 */
-			monthlyTokenBudget?: number | null;
+		/**
+		 * @description Where a choice in effect comes from.
+		 * @enum {string}
+		 */
+		AiChoiceSource: 'settings' | 'variable';
+		AiConnectionOption: {
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			status: components['schemas']['ConnectionStatus'];
 		};
-		AiProviderState: {
-			effective?: components['schemas']['AiProviderView'] | null;
-			own?: components['schemas']['AiProviderView'] | null;
+		/** @description A model an AI provider offers. */
+		AiModel: {
+			/** @description What a step's `model` says. */
+			id: string;
+			label?: string | null;
+			use: components['schemas']['AiUse'];
+		};
+		/**
+		 * @description Which AI provider, connection and model to use (ADR-140): what an
+		 *     `ai_model` variable holds, what Settings → AI keeps, and what a step
+		 *     with `integration` means.
+		 */
+		AiModelChoice: {
 			/**
-			 * Format: int64
-			 * @description Tokens the effective provider has used this month, across every
-			 *     organization using it.
+			 * @description A connection key. Default: the nearest connection to the
+			 *     integration the organization may use (its own, then shared ones
+			 *     above it).
 			 */
-			usedThisMonth: number;
+			connection?: string | null;
+			/**
+			 * @description An AI provider integration's key (the nearest with it, at or above
+			 *     the organization using the choice).
+			 */
+			integration: string;
+			/** @description Default: the integration's default model. */
+			model?: string | null;
+		};
+		/** @description A model, as offered for a connection. */
+		AiModelList: {
+			connection: string;
+			/**
+			 * Format: uuid
+			 * @description The connection the list is for.
+			 */
+			connectionId: string;
+			/** @description Why fetching it failed just now, if it did. */
+			error?: string | null;
+			/**
+			 * Format: date-time
+			 * @description When the provider's list was last fetched (none: never, or the
+			 *     provider has no list).
+			 */
+			fetchedAt?: string | null;
+			integration: string;
+			/** @description The provider's list (as last fetched) and the document's, together. */
+			models: components['schemas']['AiModel'][];
+		};
+		/** @description What an AI provider integration is (`Definition::ai`). */
+		AiProfile: {
+			defaultEmbeddingModel?: string | null;
+			defaultModel?: string | null;
+			/** @description Models the document lists (the only list for Azure and Voyage). */
+			models?: components['schemas']['AiModel'][];
+			provider: components['schemas']['AiProviderKind'];
+		};
+		AiProviderCreated: {
+			connection?: components['schemas']['ConnectionView'] | null;
+			integration: components['schemas']['IntegrationDetail'];
+		};
+		/** @description What Add AI Provider asks for. */
+		AiProviderDocument: {
+			defaultEmbeddingModel?: string | null;
+			defaultModel?: string | null;
+			description?: string | null;
+			models?: components['schemas']['AiModel'][];
+			provider: components['schemas']['AiProviderKind'];
+			/** @description Default: the provider's name. */
+			title?: string | null;
+			/**
+			 * @description The API's base URL. Required for Azure OpenAI
+			 *     (`https://<resource>.openai.azure.com`) and compatible servers
+			 *     (e.g. `http://localhost:11434/v1`).
+			 */
+			url?: string | null;
+		};
+		AiProviderFirstConnection: {
+			key?: string | null;
+			name?: string | null;
+			/** @description Usable by the organizations below (default yes). */
+			shared?: boolean | null;
+		};
+		/**
+		 * @description Which API an AI provider speaks.
+		 * @enum {string}
+		 */
+		AiProviderKind:
+			'anthropic' | 'openai' | 'azure_openai' | 'gemini' | 'voyage' | 'openai_compatible';
+		/** @description An AI provider some organization can use: for pickers. */
+		AiProviderOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a choice without `connection` uses.
+			 *     (The profile's default models are filled in from the provider's.)
+			 */
+			connections: components['schemas']['AiConnectionOption'][];
+			/** Format: uuid */
+			id: string;
+			/** @description What a choice's `integration` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			profile: components['schemas']['AiProfile'];
+		};
+		/** @description A new AI provider: its document and, optionally, its first connection. */
+		AiProviderRequest: components['schemas']['AiProviderDocument'] & {
+			/**
+			 * @description The API key for a first connection, shared with the organizations
+			 *     below. Leave it out to add connections later. (OpenAI-compatible
+			 *     servers without a key: send `connection` without a key.)
+			 */
+			apiKey?: string | null;
+			connection?: components['schemas']['AiProviderFirstConnection'] | null;
+			/**
+			 * @description The integration's key. Default: the provider's (`anthropic`,
+			 *     `openai`, …), or one made from the title.
+			 */
+			key?: string | null;
+			/** Format: uuid */
+			orgId: string;
 		};
 		AiProviderTest: {
 			/** @description The model's reply, or what went wrong. */
@@ -18760,26 +18995,46 @@ export interface components {
 			model?: string | null;
 			ok: boolean;
 		};
+		/** @description A choice and where it's set. */
+		AiSetting: {
+			choice: components['schemas']['AiModelChoice'];
+			/**
+			 * Format: uuid
+			 * @description The organization it's set at.
+			 */
+			orgId: string;
+			orgName: string;
+			source: components['schemas']['AiChoiceSource'];
+			/** Format: date-time */
+			updatedAt?: string | null;
+		};
+		/** @description Settings → AI at an organization. */
+		AiSettings: {
+			/** @description What the assistant, Explain with AI and other platform features use. */
+			chat: components['schemas']['AiUseSettings'];
+			/** @description What search by meaning and similar tickets use. */
+			embeddings: components['schemas']['AiUseSettings'];
+			workflowDefault?: components['schemas']['AiSetting'] | null;
+		};
+		/** @description A test of an AI model choice. */
+		AiTestRequest: {
+			choice: components['schemas']['AiModelChoice'];
+			/**
+			 * Format: uuid
+			 * @description The organization the choice is used from.
+			 */
+			orgId: string;
+			use?: components['schemas']['AiUse'] | null;
+		};
 		/**
-		 * @description What a provider is for: answering (chat, structured output, tools) or
-		 *     embeddings. An organization may set one of each.
+		 * @description What a model (or a choice) is for.
 		 * @enum {string}
 		 */
-		AiProviderUse: 'chat' | 'embeddings';
-		/** @description A provider as shown (never with its key). */
-		AiProviderView: {
-			baseUrl?: string | null;
-			deployment?: string | null;
-			/** Format: uuid */
-			id: string;
-			kind: components['schemas']['ProviderKind'];
-			model: string;
-			/** Format: int64 */
-			monthlyTokenBudget?: number | null;
-			/** Format: uuid */
-			orgId: string;
-			/** Format: date-time */
-			updatedAt: string;
+		AiUse: 'chat' | 'embeddings';
+		/** @description One use's choice at an organization. */
+		AiUseSettings: {
+			effective?: components['schemas']['AiSetting'] | null;
+			own?: components['schemas']['AiSetting'] | null;
 		};
 		/** @description A client's alignment with one standard. */
 		Alignment: {
@@ -22337,6 +22592,7 @@ export interface components {
 		/** @description An API, as Huxley uses it. */
 		Definition: {
 			actions: components['schemas']['Action'][];
+			ai?: components['schemas']['AiProfile'] | null;
 			authSchemes: components['schemas']['AuthScheme'][];
 			description?: string | null;
 			/**
@@ -24916,7 +25172,10 @@ export interface components {
 			 *     `oAuth2ClientCredentials`, … (none: the API needs no credentials).
 			 */
 			authKinds: string[];
-			/** @description `api` (from an OpenAPI spec) or `mcp` (an MCP server, ADR-137). */
+			/**
+			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137) or
+			 *     `ai` (an AI provider, ADR-140).
+			 */
 			kind: string;
 		};
 		IntegrationSummary: {
@@ -29116,8 +29375,6 @@ export interface components {
 			tenantId?: string | null;
 			trustEmail?: boolean | null;
 		};
-		/** @enum {string} */
-		ProviderKind: 'anthropic' | 'openai' | 'azure_openai' | 'openai_compatible' | 'voyage';
 		/** @description What someone with the link sees. */
 		PublicForm: {
 			description?: string | null;
@@ -32089,11 +32346,20 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
-		SetAiProviderRequest: {
+		SetAiBudgetRequest: {
+			/** Format: uuid */
+			connectionId: string;
+			/**
+			 * Format: int64
+			 * @description Tokens (in and out) per calendar month; none removes the limit.
+			 */
+			monthlyTokenBudget?: number | null;
+		};
+		SetAiSettingRequest: {
+			choice: components['schemas']['AiModelChoice'];
 			/** Format: uuid */
 			orgId: string;
-			provider: components['schemas']['AiProviderInput'];
-			use?: components['schemas']['AiProviderUse'] | null;
+			use: components['schemas']['AiUse'];
 		};
 		SetCurrentRequest: {
 			/** Format: int32 */
@@ -34775,7 +35041,7 @@ export interface components {
 			value: unknown;
 		};
 		/** @enum {string} */
-		VariableType: 'string' | 'number' | 'bool' | 'json' | 'secret';
+		VariableType: 'string' | 'number' | 'bool' | 'json' | 'secret' | 'ai_model';
 		/** @description One variable and the workflows that read it. */
 		VariableUsage: {
 			key: string;
@@ -41274,6 +41540,64 @@ export interface operations {
 			};
 		};
 	};
+	list_ai_budgets: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AiBudget'][];
+				};
+			};
+		};
+	};
+	set_ai_budget: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetAiBudgetRequest'];
+			};
+		};
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_ai_calls: {
 		parameters: {
 			query: {
@@ -41295,12 +41619,10 @@ export interface operations {
 			};
 		};
 	};
-	get_ai_provider: {
+	get_ai_settings: {
 		parameters: {
 			query: {
 				orgId: string;
-				/** @description Which provider: `chat` (the default) or `embeddings`. */
-				use?: components['schemas']['AiProviderUse'] | null;
 			};
 			header?: never;
 			path?: never;
@@ -41313,12 +41635,12 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['AiProviderState'];
+					'application/json': components['schemas']['AiSettings'];
 				};
 			};
 		};
 	};
-	set_ai_provider: {
+	set_ai_setting: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -41327,7 +41649,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['SetAiProviderRequest'];
+				'application/json': components['schemas']['SetAiSettingRequest'];
 			};
 		};
 		responses: {
@@ -41336,7 +41658,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['AiProviderState'];
+					'application/json': components['schemas']['AiSettings'];
 				};
 			};
 			422: {
@@ -41349,12 +41671,12 @@ export interface operations {
 			};
 		};
 	};
-	remove_ai_provider: {
+	remove_ai_setting: {
 		parameters: {
 			query: {
 				orgId: string;
-				/** @description Which provider: `chat` (the default) or `embeddings`. */
-				use?: components['schemas']['AiProviderUse'] | null;
+				/** @description `chat` or `embeddings`. */
+				use: components['schemas']['AiUse'];
 			};
 			header?: never;
 			path?: never;
@@ -41378,18 +41700,18 @@ export interface operations {
 			};
 		};
 	};
-	test_ai_provider: {
+	test_ai_choice: {
 		parameters: {
-			query: {
-				orgId: string;
-				/** @description Which provider: `chat` (the default) or `embeddings`. */
-				use?: components['schemas']['AiProviderUse'] | null;
-			};
+			query?: never;
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
-		requestBody?: never;
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AiTestRequest'];
+			};
+		};
 		responses: {
 			200: {
 				headers: {
@@ -52412,6 +52734,107 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ActionOption'][];
+				};
+			};
+		};
+	};
+	create_ai_provider: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AiProviderRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AiProviderCreated'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_ai_models: {
+		parameters: {
+			query: {
+				/** @description The organization that would use them. */
+				orgId: string;
+				/** @description The AI provider's integration key. */
+				integration: string;
+				/** @description A connection key; default the nearest the organization can use. */
+				connection?: string;
+				/** @description Ask the provider now (needs `workflow:write` or `ai:manage`). */
+				refresh?: boolean;
+				/** @description Never ask the provider: only what was last listed. */
+				cachedOnly?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AiModelList'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_ai_providers: {
+		parameters: {
+			query: {
+				/** @description The organization that would use them. */
+				orgId: string;
+				/** @description Only those that can do this: `chat` or `embeddings`. */
+				use?: components['schemas']['AiUse'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AiProviderOption'][];
 				};
 			};
 		};

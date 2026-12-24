@@ -1461,18 +1461,21 @@ async fn ai_steps_call_the_organizations_provider() {
         .await
         .unwrap();
     let ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
-    let input: huxley_ai::store::ProviderInput = serde_json::from_value(json!({
-        "kind": "anthropic", "baseUrl": format!("http://localhost:{port}"), "apiKey": "sk-ant-test"
-    }))
-    .unwrap();
     let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
-    huxley_ai::store::set(
+    huxley_ai::settings::provision(
         &mut tx,
-        &ctx,
         &crypto,
+        &ctx,
         h.org,
-        huxley_ai::store::Use::Chat,
-        &input,
+        &huxley_ai::settings::Provision {
+            provider: huxley_ai::ProviderKind::Anthropic,
+            key: "anthropic",
+            url: Some(&format!("http://localhost:{port}")),
+            api_key: Some("sk-ant-test"),
+            model: None,
+            monthly_token_budget: None,
+            uses: &[huxley_ai::Use::Chat],
+        },
     )
     .await
     .unwrap();
@@ -1545,6 +1548,137 @@ async fn ai_steps_call_the_organizations_provider() {
     assert_eq!(calls.load(Ordering::SeqCst), before);
 }
 
+/// ADR-140: steps use the `ai_model` variable, name an integration and
+/// model, or take a whole AI model variable.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn ai_steps_choose_integrations_models_and_variables() {
+    let Some(h) = harness(1 << 20).await else {
+        return;
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let port = mock_anthropic(calls.clone()).await;
+    let crypto =
+        huxley_crypto::Crypto::new(h.pools.app.clone(), huxley_crypto::testing::key_ring());
+    crypto
+        .encrypt(
+            h.org,
+            huxley_crypto::Binding {
+                purpose: "test",
+                record: h.org,
+            },
+            b"x",
+        )
+        .await
+        .unwrap();
+    let ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let document =
+        json!({ "ai": { "provider": "anthropic", "url": format!("http://localhost:{port}") } });
+    let integration = huxley_integrations::store::create(
+        &mut tx,
+        &ctx,
+        h.org,
+        Some("claude"),
+        &document.to_string(),
+    )
+    .await
+    .unwrap()
+    .summary
+    .id;
+    let connection = huxley_integrations::connections::create(
+        &mut tx,
+        &crypto,
+        &ctx,
+        h.org,
+        integration,
+        &serde_json::from_value(json!({ "name": "Key", "key": "main", "authScheme": "key",
+                                        "secrets": { "key": "sk-ant-test" }, "shared": true }))
+        .unwrap(),
+    )
+    .await
+    .unwrap()
+    .id;
+    for (key, value) in [
+        (
+            "ai_model",
+            json!({ "integration": "claude", "model": "claude-opus-5-5" }),
+        ),
+        (
+            "ai_fast",
+            json!({ "integration": "claude", "connection": "main", "model": "claude-haiku-5-5" }),
+        ),
+    ] {
+        let input = huxley_variables::VariableInput {
+            kind: huxley_variables::VariableType::AiModel,
+            value,
+            description: None,
+            locked: false,
+        };
+        huxley_variables::set(&mut tx, &ctx, &crypto, h.org, key, &input)
+            .await
+            .unwrap();
+    }
+    // A malformed AI model is refused.
+    let bad = huxley_variables::VariableInput {
+        kind: huxley_variables::VariableType::AiModel,
+        value: json!({ "model": "x" }),
+        description: None,
+        locked: false,
+    };
+    assert!(
+        huxley_variables::set(&mut tx, &ctx, &crypto, h.org, "ai_bad", &bad)
+            .await
+            .is_err()
+    );
+    tx.commit().await.unwrap();
+
+    let (id, status, outputs, error) = h
+        .run(
+            r#"  steps:
+    - { id: plain, type: ai.prompt, with: { prompt: "a" } }
+    - { id: other, type: ai.prompt, with: { prompt: "b", model: claude-sonnet-5-5 } }
+    - { id: named, type: ai.prompt, with: { prompt: "c", integration: claude, connection: main } }
+    - { id: fast, type: ai.classify, with: { text: "d", labels: [x, y], model: "{{ vars.ai_fast }}" } }
+  outputs:
+    plain: "{{ steps.plain.output.model }}"
+    via: "{{ steps.plain.output.integration }}"
+    other: "{{ steps.other.output.model }}"
+    named: "{{ steps.named.output.model }}"
+    fast: "{{ steps.fast.output.model }}"
+"#,
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(
+        outputs.unwrap(),
+        json!({ "plain": "claude-opus-5-5", "via": "claude", "other": "claude-sonnet-5-5",
+                "named": "claude-opus-5-5", "fast": "claude-haiku-5-5" })
+    );
+    let through: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ai_calls WHERE run_id = $1 AND connection_id = $2 AND outcome = 'ok'",
+    )
+    .bind(id)
+    .bind(connection)
+    .fetch_one(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(through, 4);
+
+    // A step naming an integration that isn't there fails with kind ai.
+    let (_, status, _, error) = h
+        .run(
+            r#"  steps:
+    - { id: ask, type: ai.prompt, with: { prompt: "hello", integration: nowhere } }
+"#,
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    let error = error.unwrap();
+    assert_eq!(error["kind"], "ai", "{error}");
+    assert!(error.to_string().contains("no AI provider"), "{error}");
+}
+
 #[tokio::test]
 async fn ai_steps_fail_clearly_without_a_provider() {
     let Some(h) = harness(1 << 20).await else {
@@ -1559,5 +1693,5 @@ async fn ai_steps_fail_clearly_without_a_provider() {
         .await;
     assert_eq!(status, RunStatus::Failed);
     let error = error.unwrap().to_string();
-    assert!(error.contains("no AI provider"), "{error}");
+    assert!(error.contains("no AI model is chosen"), "{error}");
 }

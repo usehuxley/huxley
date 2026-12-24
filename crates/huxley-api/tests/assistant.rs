@@ -424,19 +424,35 @@ async fn the_assistant_uses_tools_and_asks_before_changing_things() {
     );
 }
 
-/// A provider (the mock model) for the setup's organization.
-async fn with_model(s: &Setup) {
-    let url = mock_model(s.org).await;
-    let provider = json!({ "kind": "anthropic", "baseUrl": url, "apiKey": "sk-ant-test" });
+/// The mock model as an AI provider integration, chosen for the
+/// platform's chat at the setup's organization (ADR-140).
+async fn use_ai(s: &Setup, url: &str) {
+    let (status, made) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(json!({ "orgId": s.org, "provider": "anthropic", "url": url, "apiKey": "sk-ant-test" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
     let (status, set) = s
         .call(
             &s.owner,
             "PUT",
-            "/api/v1/ai/provider",
-            Some(json!({ "orgId": s.org, "provider": provider })),
+            "/api/v1/ai/settings",
+            Some(
+                json!({ "orgId": s.org, "use": "chat", "choice": { "integration": "anthropic" } }),
+            ),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{set}");
+}
+
+/// A provider (the mock model) for the setup's organization.
+async fn with_model(s: &Setup) {
+    let url = mock_model(s.org).await;
+    use_ai(s, &url).await;
 }
 
 #[tokio::test]
@@ -638,14 +654,7 @@ async fn opened_from_a_ticket_the_assistant_knows_it_and_has_desk_tools() {
     let id = ticket["id"].as_str().unwrap().to_owned();
     let seen: Seen = std::sync::Arc::default();
     let url = ticket_model(id.clone(), seen.clone()).await;
-    let provider = json!({ "kind": "anthropic", "baseUrl": url, "apiKey": "sk-ant-test" });
-    s.call(
-        &s.owner,
-        "PUT",
-        "/api/v1/ai/provider",
-        Some(json!({ "orgId": s.org, "provider": provider })),
-    )
-    .await;
+    use_ai(&s, &url).await;
 
     let (status, convo) = s
         .call(
@@ -793,16 +802,7 @@ async fn project_with_model(s: &Setup, seen: &Seen) -> String {
     assert_eq!(status, StatusCode::CREATED, "{project}");
     let id = project["id"].as_str().unwrap().to_owned();
     let url = project_model(s.org, id.clone(), seen.clone()).await;
-    let provider = json!({ "kind": "anthropic", "baseUrl": url, "apiKey": "sk-ant-test" });
-    let (status, _) = s
-        .call(
-            &s.owner,
-            "PUT",
-            "/api/v1/ai/provider",
-            Some(json!({ "orgId": s.org, "provider": provider })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
+    use_ai(s, &url).await;
     id
 }
 

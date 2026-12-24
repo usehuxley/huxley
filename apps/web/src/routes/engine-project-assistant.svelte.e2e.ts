@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
-import { apiAs, signInPage } from '@usehuxley/e2e';
+import { apiAs, signInPage, useAi } from '@usehuxley/e2e';
 
 // Full-stack (ADR-127 slice 5): an engine project's Assistant tab. A mock
 // OpenAI-compatible model, given the project's knowledge in its
@@ -121,18 +121,14 @@ test.describe('engine project assistant', () => {
 			});
 			expect(client.status(), await client.text()).toBe(201);
 			clientId = ((await client.json()) as { id: string }).id;
-			const set = await api.put('/api/v1/ai/provider', {
-				data: {
-					orgId: clientId,
-					provider: {
-						kind: 'openai_compatible',
-						model: 'mock',
-						baseUrl: `http://127.0.0.1:${port}/v1`,
-						apiKey: 'sk-e2e-mock'
-					}
-				}
+			await useAi(api, {
+				orgId: clientId,
+				provider: 'openai_compatible',
+				model: 'mock',
+				url: `http://127.0.0.1:${port}/v1`,
+				apiKey: 'sk-e2e-mock',
+				uses: ['chat']
 			});
-			expect(set.status(), await set.text()).toBe(200);
 			const made = await api.post('/api/v1/engine-projects', {
 				data: { orgId: clientId, key: `chat-${stamp}`, name: `Chat ${stamp}` }
 			});
@@ -259,18 +255,14 @@ test.describe('engine project assistant', () => {
 			});
 			expect(client.status(), await client.text()).toBe(201);
 			clientId = ((await client.json()) as { id: string }).id;
-			const set = await api.put('/api/v1/ai/provider', {
-				data: {
-					orgId: clientId,
-					provider: {
-						kind: 'openai_compatible',
-						model: 'mock',
-						baseUrl: `http://127.0.0.1:${port}/v1`,
-						apiKey: 'sk-e2e-mock'
-					}
-				}
+			await useAi(api, {
+				orgId: clientId,
+				provider: 'openai_compatible',
+				model: 'mock',
+				url: `http://127.0.0.1:${port}/v1`,
+				apiKey: 'sk-e2e-mock',
+				uses: ['chat']
 			});
-			expect(set.status(), await set.text()).toBe(200);
 			const made = await api.post('/api/v1/engine-projects', {
 				data: { orgId: clientId, key: `form-${stamp}`, name: `Form ${stamp}` }
 			});

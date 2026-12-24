@@ -29,11 +29,7 @@ pub struct Embeddings {
 
 /// The model used when none is set.
 pub const fn default_model(kind: ProviderKind) -> Option<&'static str> {
-    match kind {
-        ProviderKind::Openai => Some("text-embedding-3-small"),
-        ProviderKind::Voyage => Some("voyage-3.5"),
-        _ => None,
-    }
+    kind.default_model(huxley_integrations::ai::Use::Embeddings)
 }
 
 /// The HTTP request embedding `inputs`.
@@ -44,7 +40,7 @@ pub(crate) fn build(
     input_type: InputType,
 ) -> Result<Http, AiError> {
     let mut body = json!({ "model": endpoint.model, "input": inputs });
-    let bearer = || vec![("authorization", format!("Bearer {key}"))];
+    let bearer = || crate::provider::bearer(key);
     let (url, headers) = match endpoint.kind {
         ProviderKind::Anthropic => {
             return Err(AiError::Invalid("Anthropic has no embeddings API".into()));
@@ -68,6 +64,16 @@ pub(crate) fn build(
             )
         }
         ProviderKind::OpenaiCompatible => (format!("{}/embeddings", base(endpoint, "")?), bearer()),
+        ProviderKind::Gemini => (
+            format!(
+                "{}/embeddings",
+                base(
+                    endpoint,
+                    ProviderKind::Gemini.default_url().unwrap_or_default()
+                )?
+            ),
+            bearer(),
+        ),
         ProviderKind::Voyage => {
             body["input_type"] = json!(match input_type {
                 InputType::Document => "document",

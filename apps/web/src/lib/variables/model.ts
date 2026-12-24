@@ -11,7 +11,8 @@ export const KIND_LABEL: Record<Kind, string> = {
 	number: 'Number',
 	bool: 'Yes / No',
 	json: 'JSON',
-	secret: 'Secret'
+	secret: 'Secret',
+	ai_model: 'AI Model'
 };
 
 /** Where an organization's value of a variable comes from. */
@@ -108,6 +109,7 @@ export function short(v: Resolved | undefined): string {
 	if (v.type === 'secret') return '••••••••';
 	if (v.type === 'bool') return v.value === true ? 'Yes' : 'No';
 	if (v.type === 'json') return JSON.stringify(v.value);
+	if (v.type === 'ai_model') return aiModel(v.value);
 	return text(v.value);
 }
 
@@ -115,4 +117,14 @@ export function short(v: Resolved | undefined): string {
 export function text(value: unknown): string {
 	if (value === undefined || value === null) return '';
 	return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+/** An AI model choice as "integration · model" (or its connection). */
+export function aiModel(value: unknown): string {
+	if (!value || typeof value !== 'object') return text(value);
+	const v = value as { integration?: unknown; connection?: unknown; model?: unknown };
+	return [v.integration, v.model ?? 'its default', v.connection ? `via ${text(v.connection)}` : '']
+		.filter(Boolean)
+		.map(text)
+		.join(' · ');
 }

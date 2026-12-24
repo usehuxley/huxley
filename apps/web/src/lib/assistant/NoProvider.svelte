@@ -14,9 +14,10 @@
 	let { canSetUp }: Props = $props();
 </script>
 
-<Card title="The assistant needs an AI provider">
+<Card title="The Assistant Needs an AI Provider">
 	<p class="text-sm text-fg">
-		It uses your organization's own AI provider and key, and none is set up yet.
+		It uses the AI provider and model chosen in Settings → AI (or the workflow default), and none is
+		chosen yet.
 		{#if !canSetUp}Ask an administrator to set one up.{/if}
 	</p>
 	{#if canSetUp}

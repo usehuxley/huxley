@@ -2,8 +2,9 @@ import { fail, type RequestEvent } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { parseChoice } from '#lib/ai/choice.ts';
 
-type Kind = 'string' | 'number' | 'bool' | 'json' | 'secret';
+type Kind = 'string' | 'number' | 'bool' | 'json' | 'secret' | 'ai_model';
 
 /** The organization's variables as it sees them (inherited ones included), or null without access. */
 export async function loadVariables(event: RequestEvent, orgId: string) {
@@ -40,6 +41,10 @@ export function variableActions(orgOf: (event: RequestEvent, form: FormData) => 
 				} catch {
 					return fail(400, { message: 'The value must be valid JSON.' });
 				}
+			}
+			if (kind === 'ai_model') {
+				value = parseChoice(raw);
+				if (!value) return fail(400, { message: 'Choose an AI provider.' });
 			}
 			const description = formString(form, 'description').trim();
 			const { error: problem, response } = await api(event).PUT(

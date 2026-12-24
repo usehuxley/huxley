@@ -93,9 +93,9 @@ impl Engine {
             run_id: Some(run_id),
         };
         let read = self
-            .ai()
-            .complete(org_id, purpose, input["model"].as_str(), &request)
-            .await;
+            .ai_complete(org_id, purpose, input, &request)
+            .await
+            .map(|(done, _)| done);
         let mut tx = begin_scoped(self.db(), &scope).await.map_err(internal)?;
         let outcome = match &read {
             Ok(done) => {
@@ -110,10 +110,11 @@ impl Engine {
                 Ok(json!(reading))
             }
             Err(e) => {
-                entries::record_reading(&mut tx, expense, Err(&e.to_string()))
+                let message = e["message"].as_str().unwrap_or("the AI call failed");
+                entries::record_reading(&mut tx, expense, Err(message))
                     .await
                     .map_err(internal)?;
-                Err(error("ai", e.to_string()))
+                Err(e.clone())
             }
         };
         tx.commit().await.map_err(internal)?;

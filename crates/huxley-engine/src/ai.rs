@@ -1,9 +1,10 @@
 //! The `ai.prompt`, `ai.classify` and `ai.extract` steps (design doc
-//! §10.1): they call the run's organization's AI provider (its own or the
-//! nearest above), and every call is logged against the run. Input that
+//! §10.1, ADR-140): they call the AI provider integration the step names,
+//! or the `ai_model` variable's, and every call is logged against the run. Input that
 //! carries secrets is never sent to a provider.
 
-use huxley_ai::{AiError, Purpose, Request};
+use huxley_ai::{AiError, Choice, Completion, Purpose, Request};
+use huxley_db::{OrgScope, begin_scoped};
 use serde_json::{Map, Value as Json, json};
 use uuid::Uuid;
 
@@ -120,7 +121,98 @@ fn max_tokens(input: &Json) -> Result<u32, Json> {
     }
 }
 
+/// The text of a step field, if it has any.
+fn field<'a>(input: &'a Json, name: &str) -> Option<&'a str> {
+    input[name]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
 impl Engine {
+    /// The AI model choice an AI step's input means (ADR-140): its `model`
+    /// when that's a whole choice (an AI model variable), its
+    /// `integration`, or else the `ai_model` variable at the run's
+    /// organization, with the step's `connection` and `model` in place of
+    /// the variable's. `None`: none of these.
+    pub(crate) async fn ai_choice(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Option<Choice>, Json> {
+        let model = &input["model"];
+        if model.is_object() {
+            return Choice::from_json(model)
+                .map(Some)
+                .map_err(|e| error("input", format!("model: {e}")));
+        }
+        let model = field(input, "model").map(str::to_owned);
+        let connection = field(input, "connection").map(str::to_owned);
+        if let Some(integration) = field(input, "integration") {
+            return Ok(Some(Choice {
+                integration: integration.to_owned(),
+                connection,
+                model,
+            }));
+        }
+        let internal = |e: &dyn std::fmt::Display| error("internal", e.to_string());
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(|e| internal(&e))?;
+        let variables = huxley_variables::resolve(&mut tx, org_id)
+            .await
+            .map_err(|e| internal(&e))?;
+        tx.commit().await.map_err(|e| internal(&e))?;
+        let Some(value) = variables
+            .into_iter()
+            .find(|v| v.key == huxley_variables::DEFAULT_AI_MODEL)
+            .and_then(|v| v.value)
+        else {
+            return Ok(None);
+        };
+        let mut choice = Choice::from_json(&value).map_err(|e| {
+            error(
+                "ai",
+                format!("the {} variable: {e}", huxley_variables::DEFAULT_AI_MODEL),
+            )
+        })?;
+        if connection.is_some() {
+            choice.connection = connection;
+        }
+        if model.is_some() {
+            choice.model = model;
+        }
+        Ok(Some(choice))
+    }
+
+    /// Asks the AI provider an AI step's input chooses (see
+    /// [`Self::ai_choice`]). The integration's key comes back with the
+    /// answer.
+    pub(crate) async fn ai_complete(
+        &self,
+        org_id: Uuid,
+        purpose: Purpose<'_>,
+        input: &Json,
+        request: &Request,
+    ) -> Result<(Completion, Option<String>), Json> {
+        if let Some(choice) = self.ai_choice(org_id, input).await? {
+            return self
+                .ai()
+                .complete_with(org_id, purpose, &choice, request)
+                .await
+                .map(|done| (done, Some(choice.integration)))
+                .map_err(|e| failure(&e));
+        }
+        Err(error(
+            "ai",
+            format!(
+                "no AI model is chosen for this organization: set the {} variable \
+                 (Settings → AI → Workflow Default) or pick an integration on the step",
+                huxley_variables::DEFAULT_AI_MODEL
+            ),
+        ))
+    }
+
     /// Runs an AI step (`kind` is its type) for run `run_id` of `org_id`.
     pub(crate) async fn ai_step(
         &self,
@@ -137,7 +229,6 @@ impl Engine {
                 "AI steps can't be sent secrets or values derived from them",
             ));
         }
-        let model = input["model"].as_str();
         let request = match kind {
             "ai.prompt" => prompt_request(input)?,
             "ai.classify" => {
@@ -201,16 +292,16 @@ impl Engine {
             feature: "workflow",
             run_id: Some(run_id),
         };
-        let done = self
-            .ai()
-            .complete(org_id, purpose, model, &request)
-            .await
-            .map_err(|e| failure(&e))?;
+        let (done, integration) = self.ai_complete(org_id, purpose, input, &request).await?;
         Ok(match kind {
-            "ai.prompt" => json!({ "text": done.text, "model": done.model }),
-            "ai.classify" => {
-                json!({ "label": done.data.unwrap_or_default()["label"], "model": done.model })
+            "ai.prompt" => {
+                json!({ "text": done.text, "model": done.model, "integration": integration })
             }
+            "ai.classify" => json!({
+                "label": done.data.unwrap_or_default()["label"],
+                "model": done.model,
+                "integration": integration,
+            }),
             _ => done.data.unwrap_or_default(),
         })
     }

@@ -453,6 +453,7 @@
 					actions={data.actions}
 					agentScripts={data.agentScripts}
 					vaultItems={data.vaultItems}
+					orgId={workflow.orgId}
 					mcpServers={data.mcpServers}
 					mcpTools={canWrite ? listMcpTools : undefined}
 					modules={data.user.activeModules}

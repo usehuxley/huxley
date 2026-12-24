@@ -285,6 +285,26 @@ fn no_return(c: &mut Checker, path: &str, steps: &[Step]) {
     }
 }
 
+/// An AI step's `integration` and `connection` are fixed keys (ADR-140),
+/// so publishing can check them.
+fn ai_target(c: &mut Checker, path: &str, step: &Step) {
+    let Some((integration, connection)) = step.ai_target() else {
+        return;
+    };
+    if integration.is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.with.integration"),
+            "an AI provider integration's key, e.g. openai (not an expression)",
+        );
+    }
+    if connection.is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.with.connection"),
+            "a connection key (not an expression)",
+        );
+    }
+}
+
 /// `action` and `connection` are fixed keys, so publishing can check them.
 fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionStep) {
     let fixed = s
@@ -477,27 +497,30 @@ fn wait_for_callback(c: &mut Checker, path: &str, s: &crate::WaitForCallbackStep
     }
 }
 
-fn one(c: &mut Checker, path: &str, step: &Step) {
-    c.steps += 1;
-    let common = step.common();
-    if !is_valid_step_id(common.id) {
+/// A step's id: well formed, and unique in the workflow.
+fn step_id(c: &mut Checker, path: &str, id: &str) {
+    if !is_valid_step_id(id) {
         c.error(
             format!("{path}.id"),
             "use lowercase letters, digits and underscores, starting with a letter (at most 64)",
         );
-    } else if !c.step_ids.insert(common.id.to_owned()) {
+    } else if !c.step_ids.insert(id.to_owned()) {
         c.error(
             format!("{path}.id"),
-            format!(
-                "another step is already {:?}: step ids are unique in a workflow",
-                common.id
-            ),
+            format!("another step is already {id:?}: step ids are unique in a workflow"),
         );
     }
+}
+
+fn one(c: &mut Checker, path: &str, step: &Step) {
+    c.steps += 1;
+    let common = step.common();
+    step_id(c, path, common.id);
     c.duration(&format!("{path}.timeout"), common.timeout);
     if let Some(retry) = common.retry {
         retry_policy(c, &format!("{path}.retry"), retry);
     }
+    ai_target(c, path, step);
 
     match step {
         Step::Foreach(s) => {

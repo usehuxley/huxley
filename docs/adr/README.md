@@ -142,3 +142,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [136](0136-document-signing.md) | Document signing: envelopes, signers, sealed PDFs | Accepted |
 | [137](0137-mcp-call-step.md) | Calling external MCP servers from workflows (`mcp.call`) | Accepted |
 | [138](0138-agent-relays.md) | Agent relays: a CONNECT forwarder on an enrolled agent, TLS end to end | Accepted |
+| [140](0140-ai-provider-integrations.md) | AI providers are integrations; models chosen per step, by variable, or in Settings | Accepted |
