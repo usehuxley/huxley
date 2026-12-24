@@ -75,7 +75,7 @@
 	</Card>
 </div>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New work type'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New Work Type'}>
 	<form
 		method="POST"
 		action="?/save"

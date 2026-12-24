@@ -259,7 +259,7 @@
 
 <Dialog
 	bind:open={closeOpen}
-	title={closing === 'won' ? 'Mark it won' : 'Mark it lost'}
+	title={closing === 'won' ? 'Mark It Won' : 'Mark It Lost'}
 	description="Say why, so win and loss reports can tell."
 >
 	<form

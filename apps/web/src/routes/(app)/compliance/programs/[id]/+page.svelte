@@ -792,7 +792,7 @@
 
 <Dialog
 	bind:open={decideOpen}
-	title={deciding ? `Does ${deciding.ref} apply?` : 'Applicability'}
+	title={deciding ? `Does ${deciding.ref} Apply?` : 'Applicability'}
 	description="Requirements that don't apply leave the score, and show on the Statement of Applicability with the reason."
 >
 	<form
@@ -833,7 +833,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={editOpen} title={editing ? `${editing.ref} in this program` : 'Control'}>
+<Dialog bind:open={editOpen} title={editing ? `${editing.ref} in This Program` : 'Control'}>
 	{#if editing}
 		<form
 			id="control-form"
@@ -944,7 +944,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={findingOpen} title={finding ? 'Change the finding' : 'Add a finding'}>
+<Dialog bind:open={findingOpen} title={finding ? 'Change the Finding' : 'Add a Finding'}>
 	<form
 		id="finding-form"
 		method="POST"

@@ -4506,3 +4506,105 @@ async fn relating_tickets_to_projects_needs_project_access() {
     let after = s.ok(&s.owner, "GET", &at, None).await;
     assert_eq!(after["projectId"], Value::Null);
 }
+
+#[tokio::test]
+async fn ticket_projects_show_in_lists_views_and_analytics_to_project_readers() {
+    let Some(s) = setup().await else { return };
+    onboarding_template(&s).await; // turns projects on
+    let rollout = new_project(&s, s.acme, "Acme rollout").await;
+    let related = s
+        .ticket(
+            &s.owner,
+            json!({ "orgId": s.acme, "title": unique("About the rollout"), "projectId": rollout }),
+        )
+        .await;
+    let listing = format!("/api/v1/tickets?state=all&projectId={rollout}");
+
+    // A project reader gets its name in the list...
+    let listed = s.ok(&s.owner, "GET", &listing, None).await;
+    let item = &listed["items"][0];
+    assert_eq!(item["id"], related["id"], "{listed}");
+    assert!(
+        item["projectName"]
+            .as_str()
+            .is_some_and(|n| n.starts_with("Acme rollout")),
+        "{item}"
+    );
+    let name = item["projectName"].clone();
+    // ...and a desk-only reader only its id.
+    let desk_only = sign_in_with(&s, &["org:read", "ticket:read"], s.acme).await;
+    let listed = s.ok(&desk_only, "GET", &listing, None).await;
+    assert_eq!(listed["items"][0]["projectId"], json!(rollout), "{listed}");
+    assert_eq!(listed["items"][0]["projectName"], Value::Null, "{listed}");
+
+    // A saved view keeps a project filter (and refuses a bad one).
+    let view = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/ticket-views",
+            Some(json!({ "name": unique("Rollout"), "filters": { "view": "open", "projectId": rollout } })),
+        )
+        .await;
+    assert_eq!(view["filters"]["projectId"], json!(rollout), "{view}");
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/ticket-views",
+            Some(json!({ "name": unique("Bad"), "filters": { "projectId": "nope" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Analytics: the tickets source has a Project field for project readers.
+    let fields_of = |catalog: &Value| -> Vec<String> {
+        catalog["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|src| src["key"] == "tickets")
+            .unwrap_or_else(|| panic!("{catalog}"))["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let catalog = s
+        .ok(&s.owner, "GET", "/api/v1/analytics/sources", None)
+        .await;
+    assert!(fields_of(&catalog).contains(&"project".to_owned()));
+    let by_project = json!({
+        "source": "tickets", "measures": [{ "fn": "count" }], "dimensions": [{ "field": "project" }],
+        "filters": [{ "field": "project", "op": "eq", "value": name }],
+    });
+    let answer = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/analytics/query",
+            Some(by_project.clone()),
+        )
+        .await;
+    let rows = answer["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{answer}");
+    assert_eq!(rows[0][1], 1, "{answer}");
+
+    // Without project:read there's no such field.
+    let catalog = s
+        .ok(&desk_only, "GET", "/api/v1/analytics/sources", None)
+        .await;
+    let fields = fields_of(&catalog);
+    assert!(fields.contains(&"client".to_owned()), "{fields:?}");
+    assert!(!fields.contains(&"project".to_owned()), "{fields:?}");
+    let (status, problem) = s
+        .call(
+            &desk_only,
+            "POST",
+            "/api/v1/analytics/query",
+            Some(by_project),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+}

@@ -747,3 +747,64 @@ async fn new_team_role(s: &Setup, tech: &str) -> Value {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "names are unique");
     extra
 }
+
+/// sc-280: companies carry their open-ticket count, only for those who may
+/// read tickets there.
+#[tokio::test]
+async fn open_ticket_counts_need_ticket_read() {
+    let Some(s) = setup().await else { return };
+    let (name,): (String,) = sqlx::query_as("SELECT name FROM organizations WHERE id = $1")
+        .bind(s.acme)
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap();
+    let url = format!("/api/v1/companies?search={}", name.replace(' ', "%20"));
+    let (_, listed) = s.call(&s.owner, "GET", &url, None).await;
+    assert_eq!(listed[0]["openTickets"], 0, "{listed}");
+    for title in ["Printer", "VPN"] {
+        let (status, t) = s
+            .call(
+                &s.owner,
+                "POST",
+                "/api/v1/tickets",
+                Some(json!({ "orgId": s.acme, "title": title })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{t}");
+    }
+    let (_, listed) = s.call(&s.owner, "GET", &url, None).await;
+    assert_eq!(listed[0]["openTickets"], 2, "{listed}");
+    // A technician at Acme reads its tickets.
+    let (_, tech) = user(&s.pools, Some(("technician", s.acme))).await;
+    let tech = login(&s.app, &tech).await;
+    let (_, mine) = s.call(&tech, "GET", "/api/v1/companies", None).await;
+    assert_eq!(mine[0]["openTickets"], 2, "{mine}");
+
+    // Someone who reads clients but not tickets gets no count at all.
+    let (_, role) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/roles",
+            Some(
+                json!({ "name": unique("Client reader"), "permissions": ["crm:read", "org:read"] }),
+            ),
+        )
+        .await;
+    // (No built-in role: only the one below.)
+    let (reader_id, reader) = user(&s.pools, Some(("none", s.provider))).await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/role-assignments",
+            Some(json!({ "userId": reader_id, "roleId": role["id"], "orgId": s.provider })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let reader = login(&s.app, &reader).await;
+    let (status, seen) = s.call(&reader, "GET", &url, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert_eq!(seen.as_array().unwrap().len(), 1, "{seen}");
+    assert!(seen[0].get("openTickets").is_none(), "{seen}");
+}

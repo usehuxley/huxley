@@ -235,7 +235,7 @@
 	</form>
 </Dialog>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'Add a password'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'Add a Password'}>
 	<form
 		method="POST"
 		action="?tab=vault&/vaultSave"

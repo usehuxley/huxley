@@ -87,7 +87,7 @@ test.describe('sales pipeline', () => {
 
 		// Won, with a reason.
 		await page.getByRole('button', { name: 'Won', exact: true }).click();
-		const won = page.getByRole('dialog', { name: 'Mark it won' });
+		const won = page.getByRole('dialog', { name: 'Mark It Won' });
 		await won.getByLabel('Reason').selectOption({ label: 'Relationship' });
 		await won.getByLabel('Note').fill('They liked our response times');
 		await won.getByRole('button', { name: 'Save' }).click();
@@ -190,7 +190,7 @@ test.describe('quotes', () => {
 		await page.getByRole('button', { name: 'Mark Sent' }).click();
 		await expect(page.getByRole('list', { name: 'Revisions' })).toContainText('Revision 1');
 		await page.getByRole('button', { name: 'Accepted', exact: true }).click();
-		const dialog = page.getByRole('dialog', { name: 'Record the acceptance' });
+		const dialog = page.getByRole('dialog', { name: 'Record the Acceptance' });
 		await dialog.getByLabel('Accepted by').fill('Rosa Park');
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Accepted by Rosa Park')).toBeVisible();

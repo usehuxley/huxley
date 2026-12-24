@@ -86,7 +86,7 @@ test.describe('interface changes', () => {
 		await expect(callers).toContainText("Step hello doesn't pass required input title");
 
 		// Publishing asks first.
-		const publish = page.getByRole('button', { name: 'Publish version 2' });
+		const publish = page.getByRole('button', { name: 'Publish Version 2' });
 		await expect(publish).toBeDisabled();
 		await page.getByLabel("Publish anyway: I'll update the workflows that call it").check();
 		await publish.click();

@@ -24,7 +24,7 @@ pub struct TicketView {
     /// Shared with everyone (else it's yours).
     pub shared: bool,
     /// `view` (a built-in view: `mine`, `unassigned`, `open`, `resolved`
-    /// or `closed`), `queueId`, `orgId`, `search` and `priority` (e.g.
+    /// or `closed`), `queueId`, `orgId`, `projectId`, `search` and `priority` (e.g.
     /// `p1,p2`); each optional.
     #[schema(value_type = std::collections::HashMap<String, String>)]
     pub filters: Json,
@@ -64,7 +64,7 @@ pub fn check_filters(filters: &Json) -> DeskResult<Json> {
         }
         let ok = match key.as_str() {
             "view" => BASES.contains(&value),
-            "queueId" | "orgId" => value.parse::<Uuid>().is_ok(),
+            "queueId" | "orgId" | "projectId" => value.parse::<Uuid>().is_ok(),
             "search" => value.chars().count() <= 200,
             "priority" => value
                 .split(',')

@@ -37,6 +37,7 @@ pub fn source_of(
         label: Cow::Borrowed("Organization"),
         kind: Kind::Text,
         sql: Cow::Borrowed("o.name"),
+        requires: None,
     }];
     let mut time_field: Option<String> = None;
     for column in columns.as_array().into_iter().flatten() {
@@ -63,6 +64,7 @@ pub fn source_of(
             label: Cow::Owned(col.replace('_', " ")),
             kind,
             sql: Cow::Owned(sql),
+            requires: None,
         });
     }
     fields.push(Field {
@@ -70,6 +72,7 @@ pub fn source_of(
         label: Cow::Borrowed("Synced"),
         kind: Kind::Time,
         sql: Cow::Borrowed("d._synced_at"),
+        requires: None,
     });
     Source {
         key: Cow::Owned(format!("{DATASET_PREFIX}{key}")),

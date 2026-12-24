@@ -521,7 +521,7 @@
 
 <RenameDialog bind:open={renameOpen} name={dashboard.name} description={dashboard.description} />
 
-<Dialog bind:open={deleteOpen} title="Delete this dashboard?">
+<Dialog bind:open={deleteOpen} title="Delete This Dashboard?">
 	<form method="POST" action="?/delete" use:enhance class="flex flex-col gap-4">
 		<p class="text-sm text-fg-muted">
 			{dashboard.name} and its versions are deleted. Its library widgets stay in the library.

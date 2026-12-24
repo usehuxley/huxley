@@ -379,9 +379,49 @@ pub async fn list_tickets(
     let scope = authed
         .module_scope(&state, permissions::TICKET_READ, MODULE)
         .await?;
-    Ok(Json(
-        scoped(&state, &scope, async |tx| tickets::list(tx, &filter).await).await?,
-    ))
+    let mut page = scoped(&state, &scope, async |tx| tickets::list(tx, &filter).await).await?;
+    name_projects(&state, &authed, &mut page.items).await?;
+    Ok(Json(page))
+}
+
+/// Fills in the names of the tickets' projects that the caller can read
+/// (`project:read` where the projects module is on): the rest stay
+/// unnamed.
+async fn name_projects(state: &AppState, authed: &Authed, items: &mut [Ticket]) -> ApiResult<()> {
+    let ids: Vec<Uuid> = items.iter().filter_map(|t| t.project_id).collect();
+    if ids.is_empty()
+        || require_module(state, crate::project_routes::MODULE)
+            .await
+            .is_err()
+    {
+        return Ok(());
+    }
+    let scope = authed
+        .permission_scope(
+            state,
+            permissions::PROJECT_READ,
+            Some(crate::project_routes::MODULE),
+        )
+        .await?;
+    if matches!(&scope, OrgScope::Orgs(orgs) if orgs.is_empty()) {
+        return Ok(());
+    }
+    let names: Vec<(Uuid, String)> = scoped(state, &scope, async |tx| {
+        Ok(
+            sqlx::query_as("SELECT id, name FROM prj_projects WHERE id = ANY($1)")
+                .bind(&ids)
+                .fetch_all(&mut *tx)
+                .await?,
+        )
+    })
+    .await?;
+    for ticket in items {
+        ticket.project_name = ticket
+            .project_id
+            .and_then(|id| names.iter().find(|(p, _)| *p == id))
+            .map(|(_, name)| name.clone());
+    }
+    Ok(())
 }
 
 /// Creates a ticket for an organization.

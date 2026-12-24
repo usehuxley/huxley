@@ -130,7 +130,7 @@
 	</ul>
 </Card>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New SLA policy'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New SLA Policy'}>
 	<form
 		method="POST"
 		action="?/save"

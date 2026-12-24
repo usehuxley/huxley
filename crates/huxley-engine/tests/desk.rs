@@ -684,10 +684,22 @@ async fn ticket_steps_relate_tickets_to_a_project() {
     - id: clear
       type: core.ticket.update
       with: {{ ticket_id: "{{{{ steps.open.output.ticket.id }}}}", project_id: "" }}
+    - id: relate
+      type: core.ticket.update
+      with: {{ ticket_id: "{{{{ steps.open.output.ticket.id }}}}", project_id: "{project}", description: Notes }}
+    - id: nulled
+      type: core.ticket.update
+      with:
+        ticket_id: "{{{{ steps.open.output.ticket.id }}}}"
+        project_id: null
+        description: null
   outputs:
     opened: "{{{{ steps.open.output.ticket.projectId }}}}"
     found: "{{{{ steps.found.output.total }}}}"
     cleared: "{{{{ steps.clear.output.ticket.projectId is none }}}}"
+    related: "{{{{ steps.relate.output.ticket.projectId }}}}"
+    nulled: "{{{{ steps.nulled.output.ticket.projectId is none }}}}"
+    description: "{{{{ steps.nulled.output.ticket.description }}}}"
 "#
             )),
             json!({ "client": h.client }),
@@ -696,7 +708,15 @@ async fn ticket_steps_relate_tickets_to_a_project() {
     assert_eq!(status, RunStatus::Succeeded, "{error:?}");
     assert_eq!(
         outputs.unwrap(),
-        json!({ "opened": project.to_string(), "found": 1, "cleared": true })
+        json!({
+            "opened": project.to_string(),
+            "found": 1,
+            "cleared": true,
+            "related": project.to_string(),
+            // A literal `null` clears, as `""` does.
+            "nulled": true,
+            "description": "",
+        })
     );
 }
 

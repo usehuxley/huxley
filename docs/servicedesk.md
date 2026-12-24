@@ -60,8 +60,9 @@ Under the tabs you can narrow the list:
 - **Search:** type words from the title, or a reference such as `T-1042`, and click **Search**.
 - **Priority:** for example **P1 and P2**.
 - **Queue:** one queue, or **All queues**.
+- **Project:** type a project's name and pick it, to see the tickets related to that project. Click **show all** to drop it. You need to read projects (`project:read`) to have this filter.
 
-Each row shows the ticket's client, status, priority, assignee, a bar for its SLA, and when it last changed. An **SLA missed** badge marks tickets that are already late.
+Each row shows the ticket's client, status, priority, assignee, a bar for its SLA, and when it last changed. When a ticket on the page is related to a project you can read, a **Project** column shows it. An **SLA missed** badge marks tickets that are already late.
 
 <Screenshot alt="Desk → Tickets with the Assigned to Me view selected, the search box, the priority and queue filters, Save View on the right, and a list of tickets with their status, priority, assignee and SLA bar" />
 
@@ -214,6 +215,8 @@ When a support ticket comes in about a project that's under way (a printer that 
 The project's name links to the project, and the ticket shows under **Related Tickets** on the project's page. Pick another project to change it, or click the **×** to remove it. A ticket is related to one project at most.
 
 You need to be able to change tickets and to see projects at the client, with the Projects module on. Without project access the **Project** section doesn't show. Project tasks don't have it either: they're in their project already.
+
+To see every ticket related to a project, filter the Tickets list by **Project**, or click **Open in Tickets** under the project's **Related Tickets**. Reports and dashboards can group and filter tickets by `project` too (see [analytics](analytics.md)).
 
 Workflows can set it too: `project_id` on [`core.ticket.create` and `core.ticket.update`](workflows.md), and `core.ticket.find` finds a project's related tickets. Ticket events carry `projectId`.
 

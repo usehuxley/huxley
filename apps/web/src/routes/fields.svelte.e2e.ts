@@ -21,12 +21,24 @@ test.describe('custom fields and tags', () => {
 		);
 
 		// Define a choice field and a tag.
+		// From the New Field button's dialog (sc-274).
 		await page.goto('/settings/fields');
-		await page.getByLabel('Field label').fill(fieldLabel);
-		await page.getByLabel('Type').selectOption('select');
-		await page.getByLabel('Options').fill('Gold\nSilver');
-		await page.getByRole('button', { name: 'Add Field' }).click();
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await page.getByRole('button', { name: 'New Field' }).click();
+		const dialog = page.getByRole('dialog', { name: 'New Field' });
+		await dialog.getByLabel('Field label').fill(fieldLabel);
+		await dialog.getByLabel('Type').selectOption('select');
+		await dialog.getByLabel('Options').fill('Gold\nSilver');
+		await dialog.getByRole('button', { name: 'Add Field' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByText('Field added.')).toBeVisible();
 		await expect(page.getByText(fieldLabel)).toBeVisible();
+		// A problem stays in the dialog: a second field with the same label.
+		await page.getByRole('button', { name: 'New Field' }).click();
+		await dialog.getByLabel('Field label').fill(fieldLabel);
+		await dialog.getByRole('button', { name: 'Add Field' }).click();
+		await expect(dialog.getByRole('alert')).toBeVisible();
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
 		// Tags have their own page, next to Fields (sc-246).
 		const menu = page.getByRole('complementary', { name: 'Settings menu' });
 		await menu.getByRole('link', { name: 'Tags', exact: true }).click();
