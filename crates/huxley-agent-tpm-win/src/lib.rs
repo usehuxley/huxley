@@ -17,6 +17,9 @@
 //! And it makes the tokens for proxies that want Negotiate or NTLM
 //! (sc-288, [`sspi`]), through SSPI.
 //!
+//! And it reads who owns a named pipe (sc-300, [`pipe`]), so the agent's
+//! processes can tell the core's pipes from a squatter's.
+//!
 //! On other platforms it compiles to a stub that finds no key.
 
 use std::fmt;
@@ -62,6 +65,8 @@ pub struct ProxyConfig {
     pub bypass: Option<String>,
 }
 
+#[cfg(windows)]
+pub mod pipe;
 #[cfg(windows)]
 pub mod sspi;
 #[cfg(windows)]
