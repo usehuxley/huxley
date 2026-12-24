@@ -48,17 +48,17 @@ Huxley opens the new client's page. Fill in its details, sites and contacts from
 
 A client's page has a header with its name, status and relationship, and its website, phone and primary site. If you can use the assistant, **Ask the Assistant** opens it with this client as context. Below are tabs; you only see the ones for modules that are on and that you're allowed to use:
 
-| Tab               | What's on it                                                                                                                                             |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview**      | Client widgets, [health](health.md), suggested Actions, a map of the **Primary Office**, **Company Details**, the **Account Team** and sub-organizations |
-| **Contacts**      | The people at the client                                                                                                                                 |
-| **Sites**         | Its locations, opening hours and a map of each                                                                                                           |
-| **Assets**        | Its [assets](assets.md)                                                                                                                                  |
-| **Documentation** | Its [knowledge base articles](knowledge.md#client-documentation)                                                                                         |
-| **Passwords**     | Its [credential vault](vault.md)                                                                                                                         |
-| **Agreements**    | Its [agreements](agreements.md)                                                                                                                          |
-| **Compliance**    | Its [compliance programs](compliance.md)                                                                                                                 |
-| **Portal**        | Who can sign in to the [client portal](portal.md)                                                                                                        |
+| Tab | What's on it |
+|---|---|
+| **Overview** | Client widgets, [health](health.md), suggested Actions, a map of the **Primary Office**, **Company Details**, the **Account Team** and sub-organizations |
+| **Contacts** | The people at the client |
+| **Sites** | Its locations, opening hours and a map of each |
+| **Assets** | Its [assets](assets.md) |
+| **Documentation** | Its [knowledge base articles](knowledge.md#client-documentation) |
+| **Passwords** | Its [credential vault](vault.md) |
+| **Agreements** | Its [agreements](agreements.md) |
+| **Compliance** | Its [compliance programs](compliance.md) |
+| **Portal** | Who can sign in to the [client portal](portal.md) |
 
 The numbers next to tab names count what's on each tab.
 
@@ -175,11 +175,11 @@ Contacts, sites and companies take custom fields and tags, set up under **Settin
 
 ### Permissions
 
-| Permission      | Allows                                                                                       |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| `crm:read`      | Viewing company details, contacts and sites                                                  |
-| `crm:manage`    | Creating and changing contacts and sites, editing company details, and setting account teams |
-| `crm:configure` | Keeping the list of account team roles and setting up maps (instance-wide)                   |
+| Permission | Allows |
+|---|---|
+| `crm:read` | Viewing company details, contacts and sites |
+| `crm:manage` | Creating and changing contacts and sites, editing company details, and setting account teams |
+| `crm:configure` | Keeping the list of account team roles and setting up maps (instance-wide) |
 
 Technicians have `crm:read` and `crm:manage`, administrators all three, and the Read-only role has `crm:read`.
 
@@ -210,31 +210,31 @@ Four steps work with these records. They act on the run's organization and those
   with: { org_id: "{{ inputs.client }}", status: active }
 ```
 
-| Step                  | Does                                                                                                             |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `core.contact.find`   | Finds contacts by `email` and/or `external_id`                                                                   |
-| `core.contact.upsert` | Updates the matching contact (by email or an external id), or adds one. Fields left out keep their values.       |
-| `core.company.get`    | Company details, sites and account team (`steps.x.output.team[]`: `roleName`, `userId`, `userName`, `userEmail`) |
-| `core.company.update` | Changes the company details given                                                                                |
+| Step | Does |
+|---|---|
+| `core.contact.find` | Finds contacts by `email` and/or `external_id` |
+| `core.contact.upsert` | Updates the matching contact (by email or an external id), or adds one. Fields left out keep their values. |
+| `core.company.get` | Company details, sites and account team (`steps.x.output.team[]`: `roleName`, `userId`, `userName`, `userEmail`) |
+| `core.company.update` | Changes the company details given; `null` clears `website`, `phone` or `notes` |
 
 Their outputs are the same objects the API returns, so their fields are in camelCase (`steps.person.output.contact.lastName`), while their inputs are in snake_case.
 
 ### API
 
-|                                                                                         |                                                                                                  |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `GET /api/v1/companies`                                                                 | Companies you can see (`search`; `kind=client` or `kind=provider`; or `providers=true` for both) |
-| `GET`/`PUT /api/v1/orgs/{id}/company`                                                   | Company details. `PUT` takes the `version` you read (0 the first time).                          |
-| `GET`/`POST /api/v1/orgs/{id}/sites`                                                    | An organization's sites                                                                          |
-| `GET`/`PUT`/`DELETE /api/v1/sites/{id}`                                                 | A site (`DELETE` archives it)                                                                    |
-| `GET`/`POST /api/v1/orgs/{id}/contacts`                                                 | Contacts at an organization (`search`, `includeArchived`, `limit`, `offset`)                     |
-| `GET`/`PUT`/`DELETE /api/v1/contacts/{id}`                                              | A contact (`DELETE` archives it)                                                                 |
-| `PUT /api/v1/contacts/{id}/companies`                                                   | `{ version, companies: [{ orgId, jobTitle, isPrimary }] }`                                       |
-| `GET`/`POST /api/v1/orgs/{id}/account-team`                                             | A client's account team; `POST { userId, roleId }`                                               |
-| `DELETE /api/v1/account-team/{id}`                                                      | Takes someone off the team in one role                                                           |
-| `GET`/`POST /api/v1/account-team-roles`, `PUT`/`DELETE /api/v1/account-team-roles/{id}` | The roles (`DELETE` archives)                                                                    |
-| `GET /api/v1/maps`                                                                      | How maps are drawn: the tile server and attribution (with `crm:read`)                            |
-| `GET`/`PUT /api/v1/maps/settings`                                                       | Settings → Maps, with counts of site locations (`crm:configure`)                                 |
-| `POST /api/v1/maps/settings/relocate`                                                   | Looks up again the sites not found or failed                                                     |
+| | |
+|---|---|
+| `GET /api/v1/companies` | Companies you can see (`search`; `kind=client` or `kind=provider`; or `providers=true` for both) |
+| `GET`/`PUT /api/v1/orgs/{id}/company` | Company details. `PUT` takes the `version` you read (0 the first time). |
+| `GET`/`POST /api/v1/orgs/{id}/sites` | An organization's sites |
+| `GET`/`PUT`/`DELETE /api/v1/sites/{id}` | A site (`DELETE` archives it) |
+| `GET`/`POST /api/v1/orgs/{id}/contacts` | Contacts at an organization (`search`, `includeArchived`, `limit`, `offset`) |
+| `GET`/`PUT`/`DELETE /api/v1/contacts/{id}` | A contact (`DELETE` archives it) |
+| `PUT /api/v1/contacts/{id}/companies` | `{ version, companies: [{ orgId, jobTitle, isPrimary }] }` |
+| `GET`/`POST /api/v1/orgs/{id}/account-team` | A client's account team; `POST { userId, roleId }` |
+| `DELETE /api/v1/account-team/{id}` | Takes someone off the team in one role |
+| `GET`/`POST /api/v1/account-team-roles`, `PUT`/`DELETE /api/v1/account-team-roles/{id}` | The roles (`DELETE` archives) |
+| `GET /api/v1/maps` | How maps are drawn: the tile server and attribution (with `crm:read`) |
+| `GET`/`PUT /api/v1/maps/settings` | Settings → Maps, with counts of site locations (`crm:configure`) |
+| `POST /api/v1/maps/settings/relocate` | Looks up again the sites not found or failed |
 
 See the [API reference](https://docs.usehuxley.io/api/reference/) for the full details.
