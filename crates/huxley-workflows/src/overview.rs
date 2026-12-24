@@ -79,7 +79,7 @@ fn detail(kind: &str, config: &Json, trigger_id: &str) -> String {
             .unwrap_or_default(),
         "webhook" => "HTTP POST".to_owned(),
         "event" => text("event").unwrap_or_default(),
-        "poll" => match (text("action"), text("interval")) {
+        "poll" => match (text("action").or_else(|| text("feed")), text("interval")) {
             (Some(action), Some(every)) => format!("{action} every {every}"),
             (Some(action), None) => action,
             _ => String::new(),
@@ -175,6 +175,14 @@ mod tests {
                 "t"
             ),
             "msgraph.list_users every 5m"
+        );
+        assert_eq!(
+            detail(
+                "poll",
+                &json!({"feed": "https://x.example/feed.xml", "interval": "15m"}),
+                "t"
+            ),
+            "https://x.example/feed.xml every 15m"
         );
         assert_eq!(detail("webhook", &json!({}), "t"), "HTTP POST");
         assert_eq!(

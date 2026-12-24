@@ -259,7 +259,7 @@
 	{/snippet}
 </Dialog>
 
-<Dialog bind:open={cancelOpen} title="Cancel the order?">
+<Dialog bind:open={cancelOpen} title="Cancel the Order?">
 	<form
 		id="cancel-form"
 		method="POST"

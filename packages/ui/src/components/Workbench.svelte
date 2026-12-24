@@ -662,7 +662,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<Dialog bind:open={shortcutsOpen} title="Keyboard shortcuts">
+<Dialog bind:open={shortcutsOpen} title="Keyboard Shortcuts">
 	<dl class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-2 text-sm">
 		{#each shortcuts as s (s.does)}
 			<dt class="flex gap-1">

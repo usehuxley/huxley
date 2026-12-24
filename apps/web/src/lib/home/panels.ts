@@ -94,3 +94,54 @@ export function cellsFor<
 	const kept = cells.filter((c) => !c.panel || panelShows(c.panel, u));
 	return kept.length === cells.length ? cells : compact(kept);
 }
+
+/** What the list panels hold, for fitting them (sc-284). */
+export interface PanelCounts {
+	work?: { mine: unknown[] } | null;
+	approvals?: unknown[];
+	runs?: unknown[];
+	links?: unknown[];
+}
+
+/** Rows (of 80px, 16px apart) a list panel needs for `items` entries. */
+export function rowsFor(items: number): number {
+	// The header, then one 57px line per entry (or the 52px "none" line).
+	const px = 51 + (items === 0 ? 52 : items * 57);
+	return Math.max(2, Math.ceil((px + 16) / 96));
+}
+
+/** How many entries a list panel shows, or null for panels that don't fit. */
+function entries(panel: string, data: PanelCounts): number | null {
+	switch (panel) {
+		case 'needs-you':
+			return Math.min(data.work?.mine.length ?? 0, 8);
+		case 'approvals':
+			return data.approvals?.length ?? 0;
+		case 'my-runs':
+			return data.runs?.length ?? 0;
+		case 'links':
+			return data.links?.length ?? 0;
+		default:
+			return null;
+	}
+}
+
+/**
+ * Auto-height panels (sc-284): a list panel with few entries shrinks to
+ * what it holds (never past the height it was given, nor under two rows),
+ * and the cells below move up into the space.
+ */
+export function fitPanels<
+	T extends { x: number; y: number; w: number; h: number; panel?: string | null }
+>(cells: T[], data: PanelCounts): T[] {
+	let changed = false;
+	const fitted = cells.map((c) => {
+		const n = c.panel ? entries(c.panel, data) : null;
+		if (n === null) return c;
+		const h = Math.min(c.h, rowsFor(n));
+		if (h === c.h) return c;
+		changed = true;
+		return { ...c, h };
+	});
+	return changed ? compact(fitted) : cells;
+}

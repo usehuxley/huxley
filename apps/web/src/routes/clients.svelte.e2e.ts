@@ -141,6 +141,7 @@ test.describe('clients and contacts', () => {
 			'true'
 		);
 
+		await expect(page.getByRole('columnheader', { name: 'Open Tickets' })).toBeVisible();
 		const saved = page.waitForResponse(
 			(r) => r.url().includes('/profile/ui-preferences/clients.view') && r.status() === 204
 		);
@@ -151,6 +152,8 @@ test.describe('clients and contacts', () => {
 		await expect(card).toHaveCount(1);
 		await expect(card).toContainText('0 contacts');
 		await expect(card).toContainText('0 sites');
+		// The owner reads tickets: its open tickets show too (sc-280).
+		await expect(card).toContainText('0 open tickets');
 
 		// Kept on the server: the cards come back after a reload, and search
 		// still narrows them.

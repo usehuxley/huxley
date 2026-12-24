@@ -1,8 +1,10 @@
 <!--
 	The template a record kind's PDFs use at each provider organization
-	(sc-253 invoices, sc-254 quotes): which one it is and where it's chosen,
-	Customize (a published copy, chosen here, opened in the designer), Edit,
-	Choose Another and Reset. Templates are reports (ADR-133).
+	(sc-253 invoices, sc-254 quotes), or at one client (its page, sc-285):
+	which one it is and where it's chosen, Customize (a published copy,
+	chosen here, opened in the designer), Edit, Choose Another and Reset.
+	Templates are reports (ADR-133). The actions show where the person may
+	manage reports at that organization.
 -->
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
@@ -33,7 +35,9 @@
 {#each pdf.orgs as o (o.orgId)}
 	<Card
 		title={pdf.orgs.length > 1 ? `${pdf.label} PDF: ${o.name}` : `${pdf.label} PDF`}
-		description="How {noun} PDFs look: downloads, the portal and emailed {noun}s. Clients below use it unless they have their own."
+		description={pdf.client
+			? `How ${o.name}’s ${noun} PDFs look: downloads, the portal and emailed ${noun}s. Customize it to give ${o.name} a template of its own.`
+			: `How ${noun} PDFs look: downloads, the portal and emailed ${noun}s. Clients below use it unless they have their own.`}
 	>
 		<section class="flex flex-col gap-4" aria-label="{pdf.label} PDF template">
 			<div class="flex flex-wrap items-center gap-3">
@@ -53,7 +57,7 @@
 				{/if}
 			</div>
 
-			{#if pdf.canManage}
+			{#if o.canManage}
 				<div class="flex flex-wrap items-center gap-2">
 					{#if o.chosen && o.here}
 						<Button

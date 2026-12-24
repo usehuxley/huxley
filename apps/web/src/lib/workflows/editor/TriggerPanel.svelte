@@ -20,7 +20,7 @@
 	import ExpressionInput from './ExpressionInput.svelte';
 	import InputsEditor from './InputsEditor.svelte';
 	import SidePanel from './SidePanel.svelte';
-	import { TRIGGERS, newTrigger, triggerId, triggerSpec } from './triggers.ts';
+	import { TRIGGERS, newTrigger, specOf, triggerId, triggerKey } from './triggers.ts';
 
 	let { editor }: { editor: EditorContext } = $props();
 
@@ -50,6 +50,14 @@
 	function set(trigger: Step, field: string, value: unknown) {
 		setField(trigger, field, value);
 		editor.changed();
+	}
+
+	/** A text field; one that's `kept` stays (empty) when cleared. */
+	function setText(trigger: Step, field: FieldSpec, value: string) {
+		if (!value && field.kept) {
+			trigger[field.path] = '';
+			editor.changed();
+		} else set(trigger, field.path, value);
 	}
 
 	function setJson(i: number, trigger: Step, field: string, raw: string) {
@@ -108,7 +116,7 @@
 >
 	{#each triggers as trigger, i (i)}
 		{#if isStep(trigger)}
-			{@const tspec = triggerSpec(trigger.type)}
+			{@const tspec = specOf(trigger)}
 			{@const off = trigger.disabled === true}
 			{@const problems = editor.problemsWithin(`spec.triggers[${i}]`)}
 			<details
@@ -238,7 +246,7 @@
 									class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
 									value={text(value)}
 									readonly={editor.readonly}
-									onchange={(e) => set(trigger, field.path, e.currentTarget.value.trim())}
+									onchange={(e) => setText(trigger, field, e.currentTarget.value.trim())}
 								/>
 							{/if}
 							{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
@@ -269,8 +277,8 @@
 					bind:value={adding}
 				>
 					<option value="">Choose…</option>
-					{#each TRIGGERS as t (t.type)}
-						<option value={t.type}>{t.label}</option>
+					{#each TRIGGERS as t (triggerKey(t))}
+						<option value={triggerKey(t)}>{t.label}</option>
 					{/each}
 				</select>
 			</div>

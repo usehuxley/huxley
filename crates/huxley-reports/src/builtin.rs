@@ -225,6 +225,30 @@ mod tests {
     }
 
     #[test]
+    fn every_record_kind_has_a_sample_that_renders() {
+        // What the sample shows of each: something only it has (sc-285).
+        let wants = [
+            (RecordKind::PurchaseOrder, "Contoso Distribution"),
+            (RecordKind::Ticket, "Updated the printer driver"),
+            (RecordKind::Agreement, "Managed services 2027"),
+            (RecordKind::Policy, "Report a lost device the same day."),
+            (RecordKind::BusinessReview, "Quote the laptop refresh"),
+        ];
+        for (record, want) in wants {
+            let sample = of(record)
+                .sample
+                .unwrap_or_else(|| panic!("{record:?}: a sample"));
+            let (_, markup) = render(record, &sample);
+            assert!(markup.contains(want), "{record:?}: {want}: {markup}");
+        }
+        // Internal notes stay out of a ticket's comments.
+        let ticket = of(RecordKind::Ticket).sample.unwrap();
+        let comments = ticket["comments"].as_array().unwrap();
+        assert_eq!(comments.len(), 2);
+        assert!(comments.iter().all(|c| c["kind"] != "internal"));
+    }
+
+    #[test]
     fn purchase_order_review_and_ticket_render() {
         let (_, markup) = render(
             RecordKind::PurchaseOrder,

@@ -68,7 +68,7 @@ test.describe('inventory', () => {
 		// A warehouse to keep it in.
 		await page.goto('/settings/inventory');
 		await page.getByRole('button', { name: 'New Location' }).click();
-		const loc = page.getByRole('dialog', { name: 'New location' });
+		const loc = page.getByRole('dialog', { name: 'New Location' });
 		await loc.getByLabel('Name').fill(`Main ${stamp}`);
 		await loc.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByRole('list', { name: 'Locations' })).toContainText(`Main ${stamp}`);

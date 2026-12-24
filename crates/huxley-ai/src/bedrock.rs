@@ -1,0 +1,606 @@
+//! Amazon Bedrock (ADR-140): the Converse API, signed with an IAM access
+//! key (AWS Signature Version 4, by the `aws-sigv4` crate).
+//!
+//! A Bedrock connection holds the access key ID (`username`) and the
+//! secret access key (`password`); they reach here as one key,
+//! `<access key ID>:<secret access key>` (neither contains a colon).
+//! Structured output is a forced tool call: one tool, `answer`, whose input
+//! schema is the schema asked for. Models are listed from Bedrock's
+//! control plane (`bedrock.<region>…`): the foundation models that answer
+//! on demand, and the inference profiles.
+
+use std::time::SystemTime;
+
+use aws_credential_types::Credentials;
+use aws_sigv4::http_request::{SignableBody, SignableRequest, SigningSettings, sign as sigv4};
+use aws_sigv4::sign::v4;
+use aws_smithy_runtime_api::client::identity::Identity;
+use huxley_integrations::ai::{Model, Use};
+use serde_json::{Value as Json, json};
+
+use crate::chat::{Message, ToolCall, ToolDef, Turn};
+use crate::provider::{AiError, Attachment, Completion, Endpoint, Http, Request, base};
+
+/// The service name Bedrock's requests are signed for (runtime and
+/// control plane alike).
+const SERVICE: &str = "bedrock";
+/// The tool a structured answer comes back through.
+const ANSWER_TOOL: &str = "answer";
+
+/// An access key from a connection's key.
+struct AccessKey<'a> {
+    id: &'a str,
+    secret: &'a str,
+}
+
+fn access_key(key: &str) -> Result<AccessKey<'_>, AiError> {
+    match key.split_once(':') {
+        Some((id, secret)) if !id.trim().is_empty() && !secret.trim().is_empty() => Ok(AccessKey {
+            id: id.trim(),
+            secret: secret.trim(),
+        }),
+        _ => Err(AiError::Choice(
+            "the Amazon Bedrock connection needs an access key ID and a secret access key: set them in Integrations".into(),
+        )),
+    }
+}
+
+fn region(endpoint: &Endpoint) -> Result<&str, AiError> {
+    endpoint
+        .region
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .ok_or_else(|| AiError::Invalid("Amazon Bedrock needs an AWS region".into()))
+}
+
+/// Percent-encodes a path segment (model ids and ARNs have `:` and `/`).
+fn segment(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// Signs a request: the headers to add (`authorization`, `x-amz-date`,
+/// and `x-amz-security-token` for temporary keys).
+#[allow(clippy::too_many_arguments)]
+fn signature(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    key: &AccessKey<'_>,
+    region: &str,
+    service: &str,
+    time: SystemTime,
+) -> Result<Vec<(&'static str, String)>, AiError> {
+    let fail = |e: &dyn std::fmt::Display| AiError::Internal(format!("signing for AWS: {e}"));
+    let identity: Identity =
+        Credentials::new(key.id, key.secret, None, None, "huxley-connection").into();
+    let params = v4::SigningParams::builder()
+        .identity(&identity)
+        .region(region)
+        .name(service)
+        .time(time)
+        .settings(SigningSettings::default())
+        .build()
+        .map_err(|e| fail(&e))?
+        .into();
+    let request = SignableRequest::new(
+        method,
+        url,
+        headers.iter().copied(),
+        SignableBody::Bytes(body),
+    )
+    .map_err(|e| fail(&e))?;
+    let (instructions, _) = sigv4(request, &params).map_err(|e| fail(&e))?.into_parts();
+    let (signed, _) = instructions.into_parts();
+    Ok(signed
+        .into_iter()
+        .map(|h| (h.name(), h.value().to_owned()))
+        .collect())
+}
+
+/// A signed HTTP request to Bedrock: `body` as JSON (none for a GET).
+pub(crate) fn signed(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+    method: reqwest::Method,
+    url: &str,
+    body: Option<&Json>,
+) -> Result<reqwest::RequestBuilder, AiError> {
+    let key = access_key(key)?;
+    let bytes = body
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|e| AiError::Internal(e.to_string()))?
+        .unwrap_or_default();
+    let content_type = [("content-type", "application/json")];
+    let headers: &[(&str, &str)] = if body.is_some() { &content_type } else { &[] };
+    let added = signature(
+        method.as_str(),
+        url,
+        headers,
+        &bytes,
+        &key,
+        region(endpoint)?,
+        SERVICE,
+        SystemTime::now(),
+    )?;
+    let mut call = http.request(method, url);
+    for (name, value) in headers
+        .iter()
+        .map(|(n, v)| (*n, (*v).to_owned()))
+        .chain(added)
+    {
+        call = call.header(name, value);
+    }
+    if body.is_some() {
+        call = call.body(bytes);
+    }
+    Ok(call)
+}
+
+/// Converse content for an attachment, then the prompt.
+fn attachment(file: &Attachment, prompt: &str) -> Json {
+    let block = if file.media_type == "application/pdf" {
+        json!({ "document": { "format": "pdf", "name": "attachment",
+                              "source": { "bytes": file.base64 } } })
+    } else {
+        let format = file
+            .media_type
+            .strip_prefix("image/")
+            .map_or("png", |f| if f == "jpg" { "jpeg" } else { f });
+        json!({ "image": { "format": format, "source": { "bytes": file.base64 } } })
+    };
+    json!([block, { "text": prompt }])
+}
+
+fn converse_url(endpoint: &Endpoint) -> Result<String, AiError> {
+    if endpoint.model.trim().is_empty() {
+        return Err(AiError::Invalid("choose a Bedrock model".into()));
+    }
+    Ok(format!(
+        "{}/model/{}/converse",
+        base(endpoint, "")?,
+        segment(endpoint.model.trim())
+    ))
+}
+
+/// The Converse request for one prompt.
+pub(crate) fn build(
+    endpoint: &Endpoint,
+    request: &Request,
+    max_tokens: u32,
+) -> Result<Http, AiError> {
+    let content = request.attachment.as_ref().map_or_else(
+        || json!([{ "text": request.prompt }]),
+        |a| attachment(a, &request.prompt),
+    );
+    let mut body = json!({
+        "messages": [{ "role": "user", "content": content }],
+        "inferenceConfig": { "maxTokens": max_tokens },
+    });
+    if let Some(system) = &request.system {
+        body["system"] = json!([{ "text": system }]);
+    }
+    if let Some(schema) = &request.schema {
+        body["toolConfig"] = json!({
+            "tools": [{ "toolSpec": {
+                "name": ANSWER_TOOL,
+                "description": "Give the answer, shaped as asked.",
+                "inputSchema": { "json": schema },
+            } }],
+            "toolChoice": { "tool": { "name": ANSWER_TOOL } },
+        });
+    }
+    Ok(Http {
+        url: converse_url(endpoint)?,
+        headers: Vec::new(),
+        body,
+    })
+}
+
+/// Why a stop reason means no answer, if it does.
+fn stopped(body: &Json) -> Result<(), AiError> {
+    match body["stopReason"].as_str() {
+        Some("max_tokens") => Err(AiError::Truncated),
+        Some("guardrail_intervened") => Err(AiError::Refused("a Bedrock guardrail".into())),
+        Some("content_filtered") => Err(AiError::Refused("the provider's content filter".into())),
+        _ => Ok(()),
+    }
+}
+
+fn content(body: &Json) -> Vec<Json> {
+    body["output"]["message"]["content"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn text_of(blocks: &[Json]) -> String {
+    blocks.iter().filter_map(|b| b["text"].as_str()).collect()
+}
+
+fn usage(body: &Json) -> (i64, i64) {
+    (
+        body["usage"]["inputTokens"].as_i64().unwrap_or(0),
+        body["usage"]["outputTokens"].as_i64().unwrap_or(0),
+    )
+}
+
+/// A successful Converse response's completion.
+pub(crate) fn read(endpoint: &Endpoint, body: &Json, wanted: bool) -> Result<Completion, AiError> {
+    stopped(body)?;
+    let blocks = content(body);
+    let (input_tokens, output_tokens) = usage(body);
+    let (text, data) = if wanted {
+        let answer = blocks
+            .iter()
+            .find(|b| b["toolUse"]["name"] == ANSWER_TOOL)
+            .map(|b| b["toolUse"]["input"].clone())
+            .ok_or_else(|| AiError::Invalid("the answer wasn't the JSON asked for".into()))?;
+        (answer.to_string(), Some(answer))
+    } else {
+        (text_of(&blocks), None)
+    };
+    Ok(Completion {
+        text,
+        data,
+        model: endpoint.model.clone(),
+        input_tokens,
+        output_tokens,
+    })
+}
+
+/// A conversation as Converse messages.
+fn messages(messages: &[Message]) -> Vec<Json> {
+    messages
+        .iter()
+        .map(|m| match m {
+            Message::User { text } => json!({ "role": "user", "content": [{ "text": text }] }),
+            Message::Assistant { raw, .. } => raw.clone(),
+            Message::ToolResults { results } => json!({
+                "role": "user",
+                "content": results.iter().map(|r| json!({ "toolResult": {
+                    "toolUseId": r.id,
+                    "content": [{ "text": r.content }],
+                    "status": if r.is_error { "error" } else { "success" },
+                } })).collect::<Vec<_>>(),
+            }),
+        })
+        .collect()
+}
+
+/// The Converse request for a chat turn.
+pub(crate) fn chat(
+    endpoint: &Endpoint,
+    system: Option<&str>,
+    conversation: &[Message],
+    tools: &[ToolDef],
+    max_tokens: u32,
+) -> Result<Http, AiError> {
+    let mut body = json!({
+        "messages": messages(conversation),
+        "inferenceConfig": { "maxTokens": max_tokens },
+    });
+    if let Some(system) = system {
+        body["system"] = json!([{ "text": system }]);
+    }
+    if !tools.is_empty() {
+        body["toolConfig"] = json!({ "tools": tools.iter().map(|t| json!({ "toolSpec": {
+            "name": t.name, "description": t.description, "inputSchema": { "json": t.input_schema },
+        } })).collect::<Vec<_>>() });
+    }
+    Ok(Http {
+        url: converse_url(endpoint)?,
+        headers: Vec::new(),
+        body,
+    })
+}
+
+/// The assistant turn in a successful Converse response.
+pub(crate) fn read_turn(endpoint: &Endpoint, body: &Json) -> Result<Turn, AiError> {
+    match body["stopReason"].as_str() {
+        Some("guardrail_intervened") => {
+            return Err(AiError::Refused("a Bedrock guardrail".into()));
+        }
+        Some("content_filtered") => {
+            return Err(AiError::Refused("the provider's content filter".into()));
+        }
+        _ => {}
+    }
+    let blocks = content(body);
+    let tool_calls = blocks
+        .iter()
+        .filter_map(|b| b.get("toolUse"))
+        .map(|t| ToolCall {
+            id: t["toolUseId"].as_str().unwrap_or_default().to_owned(),
+            name: t["name"].as_str().unwrap_or_default().to_owned(),
+            input: t["input"].clone(),
+        })
+        .collect();
+    let (input_tokens, output_tokens) = usage(body);
+    Ok(Turn {
+        message: Message::Assistant {
+            text: text_of(&blocks),
+            tool_calls,
+            raw: json!({ "role": "assistant", "content": blocks }),
+        },
+        model: endpoint.model.clone(),
+        input_tokens,
+        output_tokens,
+    })
+}
+
+/// Bedrock's control plane, where models are listed: the runtime host's
+/// `bedrock-runtime` swapped for `bedrock` (another URL, such as a proxy
+/// or a test server, is used as it is).
+fn control_plane(endpoint: &Endpoint) -> Result<String, AiError> {
+    let runtime = base(endpoint, "")?;
+    Ok(match url::Url::parse(&runtime) {
+        Ok(mut url) => {
+            let host = url.host_str().unwrap_or_default().to_owned();
+            let swapped = host
+                .split('.')
+                .map(|l| match l {
+                    "bedrock-runtime" => "bedrock",
+                    "bedrock-runtime-fips" => "bedrock-fips",
+                    other => other,
+                })
+                .collect::<Vec<_>>()
+                .join(".");
+            if swapped != host {
+                let _ = url.set_host(Some(&swapped));
+            }
+            url.as_str().trim_end_matches('/').to_owned()
+        }
+        Err(_) => runtime,
+    })
+}
+
+/// The list requests: foundation models, then inference profiles.
+pub(crate) fn list_urls(endpoint: &Endpoint) -> Result<[String; 2], AiError> {
+    let at = control_plane(endpoint)?;
+    Ok([
+        format!("{at}/foundation-models?byOutputModality=TEXT"),
+        format!("{at}/inference-profiles?maxResults=1000"),
+    ])
+}
+
+/// The chat models in a list response: foundation models callable on
+/// demand, and inference profiles (newer models are called only through
+/// one, e.g. `us.anthropic.…`).
+pub(crate) fn read_models(body: &Json) -> Vec<Model> {
+    let mut out = Vec::new();
+    for m in body["modelSummaries"].as_array().into_iter().flatten() {
+        let on_demand = m["inferenceTypesSupported"]
+            .as_array()
+            .is_some_and(|t| t.iter().any(|t| t == "ON_DEMAND"));
+        let chats = m["outputModalities"]
+            .as_array()
+            .is_none_or(|o| o.iter().any(|o| o == "TEXT"));
+        if let Some(id) = m["modelId"].as_str().filter(|_| on_demand && chats) {
+            out.push(Model {
+                id: id.to_owned(),
+                purpose: Use::Chat,
+                label: m["modelName"].as_str().map(str::to_owned),
+            });
+        }
+    }
+    for p in body["inferenceProfileSummaries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if let Some(id) = p["inferenceProfileId"].as_str() {
+            out.push(Model {
+                id: id.to_owned(),
+                purpose: Use::Chat,
+                label: p["inferenceProfileName"].as_str().map(str::to_owned),
+            });
+        }
+    }
+    out.retain(|m| !m.id.is_empty() && m.id.len() <= 200);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::ToolResult;
+    use crate::provider::ProviderKind;
+
+    fn endpoint() -> Endpoint {
+        Endpoint {
+            kind: ProviderKind::Bedrock,
+            model: "us.anthropic.claude-opus-5-5-v1:0".into(),
+            base_url: Some("https://bedrock-runtime.eu-west-2.amazonaws.com".into()),
+            deployment: None,
+            region: Some("eu-west-2".into()),
+        }
+    }
+
+    /// AWS's Signature Version 4 test suite, `get-vanilla`.
+    #[test]
+    fn signatures_match_the_aws_test_suite() {
+        let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_mins(24_015_636); // 2015-08-30T12:36:00Z
+        let key = AccessKey {
+            id: "AKIDEXAMPLE",
+            secret: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+        };
+        let headers = signature(
+            "GET",
+            "https://example.amazonaws.com/",
+            &[],
+            b"",
+            &key,
+            "us-east-1",
+            "service",
+            time,
+        )
+        .unwrap();
+        let get = |name: &str| {
+            headers
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("x-amz-date"), Some("20150830T123600Z"));
+        assert_eq!(
+            get("authorization"),
+            Some(
+                "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, \
+                 SignedHeaders=host;x-amz-date, \
+                 Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"
+            )
+        );
+    }
+
+    #[test]
+    fn keys_are_an_id_and_a_secret() {
+        let key = access_key("AKIA1:abc/def+g").unwrap();
+        assert_eq!((key.id, key.secret), ("AKIA1", "abc/def+g"));
+        assert!(access_key("only-a-secret").is_err());
+        assert!(access_key(":secret").is_err());
+        assert!(access_key("").is_err());
+    }
+
+    #[test]
+    fn prompts_become_converse_requests() {
+        let request = Request {
+            system: Some("Be brief.".into()),
+            prompt: "Read it".into(),
+            schema: Some(json!({ "type": "object" })),
+            max_tokens: 100,
+            attachment: Some(Attachment {
+                media_type: "image/jpeg".into(),
+                base64: "/9j/".into(),
+            }),
+        };
+        let Http { url, body, .. } = build(&endpoint(), &request, 100).unwrap();
+        assert_eq!(
+            url,
+            "https://bedrock-runtime.eu-west-2.amazonaws.com/model/us.anthropic.claude-opus-5-5-v1%3A0/converse"
+        );
+        assert_eq!(body["system"][0]["text"], "Be brief.");
+        assert_eq!(body["inferenceConfig"]["maxTokens"], 100);
+        let content = &body["messages"][0]["content"];
+        assert_eq!(content[0]["image"]["format"], "jpeg");
+        assert_eq!(content[0]["image"]["source"]["bytes"], "/9j/");
+        assert_eq!(content[1]["text"], "Read it");
+        assert_eq!(body["toolConfig"]["toolChoice"]["tool"]["name"], "answer");
+        assert_eq!(
+            body["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"]["type"],
+            "object"
+        );
+    }
+
+    #[test]
+    fn answers_and_stops_are_read() {
+        let ok = json!({ "output": { "message": { "role": "assistant", "content": [{ "text": "Hello" }] } },
+                         "stopReason": "end_turn", "usage": { "inputTokens": 7, "outputTokens": 2 } });
+        let done = read(&endpoint(), &ok, false).unwrap();
+        assert_eq!(done.text, "Hello");
+        assert_eq!((done.input_tokens, done.output_tokens), (7, 2));
+        let structured = json!({ "output": { "message": { "role": "assistant", "content": [
+            { "toolUse": { "toolUseId": "t1", "name": "answer", "input": { "label": "spam" } } }] } },
+            "stopReason": "tool_use", "usage": {} });
+        assert_eq!(
+            read(&endpoint(), &structured, true).unwrap().data,
+            Some(json!({ "label": "spam" }))
+        );
+        assert!(matches!(
+            read(&endpoint(), &ok, true),
+            Err(AiError::Invalid(_))
+        ));
+        assert_eq!(
+            read(&endpoint(), &json!({ "stopReason": "max_tokens" }), false),
+            Err(AiError::Truncated)
+        );
+        assert!(matches!(
+            read(
+                &endpoint(),
+                &json!({ "stopReason": "guardrail_intervened" }),
+                false
+            ),
+            Err(AiError::Refused(_))
+        ));
+    }
+
+    #[test]
+    fn chats_with_tools_round_trip() {
+        let tools = [ToolDef {
+            name: "find_ticket".into(),
+            description: "Finds a ticket".into(),
+            input_schema: json!({ "type": "object" }),
+        }];
+        let response = json!({ "output": { "message": { "role": "assistant", "content": [
+            { "text": "Looking." },
+            { "toolUse": { "toolUseId": "tu1", "name": "find_ticket", "input": { "q": "vpn" } } }] } },
+            "stopReason": "tool_use", "usage": { "inputTokens": 3, "outputTokens": 4 } });
+        let turn = read_turn(&endpoint(), &response).unwrap();
+        assert_eq!(turn.tool_calls()[0].input, json!({ "q": "vpn" }));
+        let conversation = [
+            Message::User {
+                text: "Find the VPN ticket".into(),
+            },
+            turn.message,
+            Message::ToolResults {
+                results: vec![ToolResult {
+                    id: "tu1".into(),
+                    content: "T-1".into(),
+                    is_error: false,
+                }],
+            },
+        ];
+        let Http { body, .. } =
+            chat(&endpoint(), Some("Help."), &conversation, &tools, 500).unwrap();
+        let sent = &body["messages"];
+        assert_eq!(sent[0]["content"][0]["text"], "Find the VPN ticket");
+        // The assistant's message goes back as it came.
+        assert_eq!(sent[1], response["output"]["message"]);
+        assert_eq!(sent[2]["content"][0]["toolResult"]["toolUseId"], "tu1");
+        assert_eq!(sent[2]["content"][0]["toolResult"]["status"], "success");
+        assert_eq!(
+            body["toolConfig"]["tools"][0]["toolSpec"]["name"],
+            "find_ticket"
+        );
+        assert_eq!(body["system"][0]["text"], "Help.");
+    }
+
+    #[test]
+    fn models_are_listed_from_the_control_plane() {
+        let [models, profiles] = list_urls(&endpoint()).unwrap();
+        assert_eq!(
+            models,
+            "https://bedrock.eu-west-2.amazonaws.com/foundation-models?byOutputModality=TEXT"
+        );
+        assert!(profiles.starts_with("https://bedrock.eu-west-2.amazonaws.com/inference-profiles"));
+        let mut local = endpoint();
+        local.base_url = Some("http://127.0.0.1:9000/".into());
+        assert!(
+            list_urls(&local).unwrap()[0].starts_with("http://127.0.0.1:9000/foundation-models")
+        );
+
+        let listed = read_models(&json!({ "modelSummaries": [
+            { "modelId": "amazon.nova-pro-v1:0", "modelName": "Nova Pro",
+              "outputModalities": ["TEXT"], "inferenceTypesSupported": ["ON_DEMAND"] },
+            { "modelId": "anthropic.claude-opus-5-5-v1:0", "outputModalities": ["TEXT"],
+              "inferenceTypesSupported": ["INFERENCE_PROFILE"] }
+        ] }));
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].label.as_deref(), Some("Nova Pro"));
+        let listed = read_models(&json!({ "inferenceProfileSummaries": [
+            { "inferenceProfileId": "us.anthropic.claude-opus-5-5-v1:0", "inferenceProfileName": "US Claude Opus" }
+        ] }));
+        assert_eq!(listed[0].id, "us.anthropic.claude-opus-5-5-v1:0");
+    }
+}

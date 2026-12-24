@@ -32,7 +32,7 @@ Add a second passkey from your profile, for example on your phone or a security 
 
 If you sign in with single sign-on, your administrator may still require a passkey in Huxley. If so, the same wizard opens after you sign in. It doesn't ask for a password: your single sign-on in the last 5 minutes confirms it's you. If it's been longer, click **Sign In Again**: your provider asks you to sign in once more, and you come back to the wizard to finish.
 
-The same applies when you add another passkey later from your profile: within 5 minutes of signing in with single sign-on, no password is needed. After that, click **Sign In Again** (or type your password, if you have one).
+The same applies when you add another passkey later from your profile: within 5 minutes of signing in with single sign-on, no password is needed. After that, click **Sign In Again** (or type your password, if you have one). Signing in again ends the session you started from and gives you a new one, so you stay on your profile; your other devices stay signed in. If it says your provider didn't say when you signed in, ask an administrator: the provider needs a setting changed.
 
 ### If you can't sign in
 
@@ -77,6 +77,8 @@ You only see the spaces, pages and settings your roles allow and your organizati
 - If you don't work tickets: **Get Started**, with where to go first.
 
 A Home dashboard can hold any widgets, with your own numbers, and these panels of your own work.
+
+If your administrator allows it, **Choose My Home Dashboard** (top right of Home) lets you pick any dashboard you can see instead, or go back to the one assigned to you.
 
 **Home → My Work** lists the tickets assigned to you, those waiting in your teams, and those in your queues. See [Service desk](servicedesk.md).
 

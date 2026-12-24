@@ -313,7 +313,6 @@
 				orgs={data.home.orgs}
 				teams={data.home.teams}
 				roles={data.home.roles}
-				people={data.home.people}
 				problem={form && 'home' in form ? (form.home as string) : null}
 				onsubmit={homeDone}
 				oncancel={() => (homing = false)}

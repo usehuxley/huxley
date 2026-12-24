@@ -36,6 +36,18 @@ pub struct Site {
     pub hours: Json,
     pub phone: Option<String>,
     pub is_primary: bool,
+    /// Where the site is on a map, once known.
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    /// `address`: found from the address (when address lookup is on);
+    /// `manual`: typed in or picked on the map.
+    #[schema(value_type = LocationSource)]
+    pub location_source: String,
+    /// For `address` sites: `pending`, `found`, `not_found` or `failed`;
+    /// `null` when there's nothing to look up or lookup is off.
+    pub geocode_status: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub geocoded_at: Option<OffsetDateTime>,
     #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     pub custom_fields: Json,
     pub version: i32,
@@ -45,6 +57,16 @@ pub struct Site {
     pub updated_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     pub archived_at: Option<OffsetDateTime>,
+}
+
+/// How a site's location is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LocationSource {
+    /// Found from the address, when address lookup is on (Settings → Maps).
+    Address,
+    /// `latitude` and `longitude` as given.
+    Manual,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
@@ -73,13 +95,24 @@ pub struct SiteInput {
     pub phone: Option<String>,
     #[serde(default)]
     pub is_primary: bool,
+    /// How the location is set. Left out: as it was (from the address,
+    /// for a new site).
+    #[serde(default)]
+    pub location_source: Option<LocationSource>,
+    /// With `locationSource: manual`.
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    /// With `locationSource: manual`.
+    #[serde(default)]
+    pub longitude: Option<f64>,
     /// The version you read (updates only).
     #[serde(default)]
     pub version: Option<i32>,
 }
 
 const SELECT: &str = "SELECT id, org_id, name, address_line1, address_line2, city, region, postal_code, \
-    country, timezone, hours, phone, is_primary, custom_fields, version, created_at, updated_at, archived_at \
+    country, timezone, hours, phone, is_primary, latitude, longitude, location_source, \
+    geocode_status, geocoded_at, custom_fields, version, created_at, updated_at, archived_at \
     FROM crm_sites";
 
 /// `HH:MM`, 00:00 to 24:00.
@@ -181,6 +214,89 @@ fn check(input: &SiteInput) -> CrmResult<Checked> {
     })
 }
 
+/// A site's location after a save.
+#[derive(Debug, Clone, PartialEq)]
+struct Located {
+    /// Leave the location as it is (an address site whose address didn't
+    /// change).
+    keep: bool,
+    source: &'static str,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+    status: Option<&'static str>,
+}
+
+fn coordinate(field: &str, value: Option<f64>, limit: f64) -> CrmResult<f64> {
+    match value {
+        Some(v) if v.is_finite() && (-limit..=limit).contains(&v) => Ok(v),
+        Some(_) => Err(CrmError::invalid(
+            field,
+            format!("between -{limit} and {limit}"),
+        )),
+        None => Err(CrmError::invalid(
+            field,
+            "a location set by hand needs a latitude and a longitude",
+        )),
+    }
+}
+
+/// Works out the location: set by hand, or from the address. A changed
+/// address (or a switch back from a hand-set location) forgets the old
+/// location and, with address lookup on (`geocoding`), queues a lookup.
+fn locate(
+    input: &SiteInput,
+    c: &Checked,
+    before: Option<&Site>,
+    geocoding: bool,
+) -> CrmResult<Located> {
+    let was_manual = before.is_some_and(|b| b.location_source == "manual");
+    let source = input.location_source.unwrap_or(if was_manual {
+        LocationSource::Manual
+    } else {
+        LocationSource::Address
+    });
+    if source == LocationSource::Manual {
+        let (lat, lon) = match (input.latitude, input.longitude, before) {
+            // Kept as it was.
+            (None, None, Some(b)) if was_manual && input.location_source.is_none() => {
+                (b.latitude, b.longitude)
+            }
+            (lat, lon, _) => (
+                Some(coordinate("latitude", lat, 90.0)?),
+                Some(coordinate("longitude", lon, 180.0)?),
+            ),
+        };
+        return Ok(Located {
+            keep: false,
+            source: "manual",
+            latitude: lat,
+            longitude: lon,
+            status: None,
+        });
+    }
+    let changed = before.is_none_or(|b| {
+        was_manual
+            || b.address_line1 != c.line1
+            || b.city != c.city
+            || b.region != c.region
+            || b.postal_code != c.postal_code
+            || b.country != c.country
+    });
+    let has_address = c.line1.is_some() || c.city.is_some() || c.postal_code.is_some();
+    // An address never looked up (saved while lookup was off) is looked up
+    // on its next save.
+    let never_looked_up =
+        before.is_some_and(|b| b.geocode_status.is_none() && b.latitude.is_none());
+    let changed = changed || (never_looked_up && has_address && geocoding);
+    Ok(Located {
+        keep: !changed,
+        source: "address",
+        latitude: None,
+        longitude: None,
+        status: (has_address && geocoding).then_some("pending"),
+    })
+}
+
 /// The organization's sites, primary first, then by name.
 pub async fn list(
     conn: &mut PgConnection,
@@ -253,6 +369,8 @@ pub async fn create(
     input: &SiteInput,
 ) -> CrmResult<Site> {
     let c = check(input)?;
+    let geocoding = crate::maps::geocoding_on(conn).await?;
+    let at = locate(input, &c, None, geocoding)?;
     let id = huxley_core::new_id();
     // The first site of an organization is its primary one.
     let first: bool = sqlx::query_scalar(
@@ -267,8 +385,9 @@ pub async fn create(
     }
     sqlx::query(
         "INSERT INTO crm_sites (id, org_id, name, address_line1, address_line2, city, region, \
-                                postal_code, country, timezone, hours, phone, is_primary) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                                postal_code, country, timezone, hours, phone, is_primary, \
+                                location_source, latitude, longitude, geocode_status) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(id)
     .bind(org_id)
@@ -283,6 +402,10 @@ pub async fn create(
     .bind(&c.hours)
     .bind(&c.phone)
     .bind(primary)
+    .bind(at.source)
+    .bind(at.latitude)
+    .bind(at.longitude)
+    .bind(at.status)
     .execute(&mut *conn)
     .await?;
     let site = get(conn, id).await?;
@@ -298,6 +421,8 @@ pub async fn update(
 ) -> CrmResult<Site> {
     let c = check(input)?;
     let before = get(conn, id).await?;
+    let geocoding = crate::maps::geocoding_on(conn).await?;
+    let at = locate(input, &c, Some(&before), geocoding)?;
     let version = input.version.unwrap_or(-1);
     if before.version != version {
         return Err(CrmError::VersionConflict);
@@ -308,7 +433,14 @@ pub async fn update(
     let changed = sqlx::query(
         "UPDATE crm_sites SET name = $3, address_line1 = $4, address_line2 = $5, city = $6, region = $7, \
                 postal_code = $8, country = $9, timezone = $10, hours = $11, phone = $12, \
-                is_primary = $13, version = version + 1, updated_at = now() \
+                is_primary = $13, version = version + 1, updated_at = now(), \
+                location_source = CASE WHEN $14 THEN location_source ELSE $15 END, \
+                latitude = CASE WHEN $14 THEN latitude ELSE $16 END, \
+                longitude = CASE WHEN $14 THEN longitude ELSE $17 END, \
+                geocode_status = CASE WHEN $14 THEN geocode_status ELSE $18 END, \
+                geocode_attempts = CASE WHEN $14 THEN geocode_attempts ELSE 0 END, \
+                geocode_after = CASE WHEN $14 THEN geocode_after END, \
+                geocoded_at = CASE WHEN $14 THEN geocoded_at END \
           WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -324,6 +456,11 @@ pub async fn update(
     .bind(&c.hours)
     .bind(&c.phone)
     .bind(input.is_primary || before.is_primary)
+    .bind(at.keep)
+    .bind(at.source)
+    .bind(at.latitude)
+    .bind(at.longitude)
+    .bind(at.status)
     .execute(&mut *conn)
     .await?
     .rows_affected();
@@ -377,6 +514,121 @@ mod tests {
         ] {
             assert!(check_hours(&bad).is_err(), "{bad}");
         }
+    }
+
+    fn site(input: &SiteInput, source: &str, status: Option<&str>, at: Option<(f64, f64)>) -> Site {
+        let c = check(input).unwrap();
+        Site {
+            id: Uuid::nil(),
+            org_id: Uuid::nil(),
+            name: c.name,
+            address_line1: c.line1,
+            address_line2: c.line2,
+            city: c.city,
+            region: c.region,
+            postal_code: c.postal_code,
+            country: c.country,
+            timezone: c.timezone,
+            hours: c.hours,
+            phone: c.phone,
+            is_primary: false,
+            latitude: at.map(|a| a.0),
+            longitude: at.map(|a| a.1),
+            location_source: source.into(),
+            geocode_status: status.map(str::to_owned),
+            geocoded_at: None,
+            custom_fields: json!({}),
+            version: 1,
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            updated_at: OffsetDateTime::UNIX_EPOCH,
+            archived_at: None,
+        }
+    }
+
+    #[test]
+    fn locations_come_from_the_address_or_by_hand() {
+        let hq = SiteInput {
+            name: "HQ".into(),
+            address_line1: Some("1 High Street".into()),
+            city: Some("Leeds".into()),
+            country: Some("GB".into()),
+            ..SiteInput::default()
+        };
+        let locate_new =
+            |input: &SiteInput, geocoding| locate(input, &check(input).unwrap(), None, geocoding);
+        // A new site with an address is looked up, when lookup is on.
+        assert_eq!(locate_new(&hq, true).unwrap().status, Some("pending"));
+        assert_eq!(locate_new(&hq, false).unwrap().status, None);
+        let no_address = SiteInput {
+            name: "Van".into(),
+            ..SiteInput::default()
+        };
+        assert_eq!(locate_new(&no_address, true).unwrap().status, None);
+
+        // Found, and saved again unchanged: kept.
+        let found = site(&hq, "address", Some("found"), Some((53.8, -1.5)));
+        let again = locate(&hq, &check(&hq).unwrap(), Some(&found), true).unwrap();
+        assert!(again.keep);
+        // A changed address forgets the location and looks it up again.
+        let moved = SiteInput {
+            city: Some("York".into()),
+            ..hq.clone()
+        };
+        let at = locate(&moved, &check(&moved).unwrap(), Some(&found), true).unwrap();
+        assert!(!at.keep);
+        assert_eq!((at.latitude, at.status), (None, Some("pending")));
+
+        // Set by hand: needs both coordinates, in range.
+        let manual = SiteInput {
+            location_source: Some(LocationSource::Manual),
+            latitude: Some(51.5),
+            longitude: Some(-0.12),
+            ..hq.clone()
+        };
+        let at = locate(&manual, &check(&manual).unwrap(), Some(&found), true).unwrap();
+        assert_eq!(
+            (at.source, at.latitude, at.status),
+            ("manual", Some(51.5), None)
+        );
+        for bad in [
+            SiteInput {
+                latitude: None,
+                ..manual.clone()
+            },
+            SiteInput {
+                latitude: Some(91.0),
+                ..manual.clone()
+            },
+            SiteInput {
+                longitude: Some(f64::NAN),
+                ..manual.clone()
+            },
+        ] {
+            assert!(locate(&bad, &check(&bad).unwrap(), None, true).is_err());
+        }
+        // A hand-set location stays when the source is left out, even when
+        // the address changes.
+        let pinned = site(&hq, "manual", None, Some((51.5, -0.12)));
+        let at = locate(&moved, &check(&moved).unwrap(), Some(&pinned), true).unwrap();
+        assert_eq!((at.source, at.latitude), ("manual", Some(51.5)));
+        // Back to the address: looked up again.
+        let back = SiteInput {
+            location_source: Some(LocationSource::Address),
+            ..hq.clone()
+        };
+        let at = locate(&back, &check(&back).unwrap(), Some(&pinned), true).unwrap();
+        assert_eq!(
+            (at.source, at.latitude, at.status),
+            ("address", None, Some("pending"))
+        );
+        // Saved while lookup was off, then saved with it on: looked up.
+        let unlooked = site(&hq, "address", None, None);
+        assert_eq!(
+            locate(&hq, &check(&hq).unwrap(), Some(&unlooked), true)
+                .unwrap()
+                .status,
+            Some("pending")
+        );
     }
 
     #[test]

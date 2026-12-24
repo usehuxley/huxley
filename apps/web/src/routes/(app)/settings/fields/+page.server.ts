@@ -46,7 +46,7 @@ export const actions: Actions = {
 				message: problemMessage(problem, 'Could not create the field.')
 			});
 		}
-		return { message: 'Field created.' };
+		return { created: true };
 	},
 
 	archiveField: async (event) => {

@@ -459,7 +459,7 @@
     },
     "CompanyUpdate": {
       "additionalProperties": false,
-      "description": "Company details to change (`core.company.update`); fields left out stay\nas they are. Output: `{ company }`.",
+      "description": "Company details to change (`core.company.update`); fields left out stay\nas they are, and `null` clears `website`, `phone` or `notes`. Output:\n`{ company }`.",
       "properties": {
         "notes": true,
         "org_id": {
@@ -8292,7 +8292,7 @@
     },
     "TicketUpdate": {
       "additionalProperties": false,
-      "description": "Changes to a ticket (`core.ticket.update`): any of `title`,\n`description`, `impact`, `urgency`, `priority` (or `auto`), and\n`queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,\n`project_id` (`null` clears); then `status` (a status's key), with `resolution` where\nthe status needs one. Applied to the ticket as it is now. Output:\n`{ ticket }`.",
+      "description": "Changes to a ticket (`core.ticket.update`): any of `title`,\n`description`, `impact`, `urgency`, `priority` (or `auto`), and\n`queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,\n`project_id` (`null` clears these and `description`); then `status` (a\nstatus's key), with `resolution` where the status needs one. Applied to\nthe ticket as it is now. Output: `{ ticket }`.",
       "properties": {
         "assignee_team_id": true,
         "assignee_user_id": true,
@@ -8526,8 +8526,11 @@
           "description": "New (or changed) items from an integration's list action, checked at\nan interval.",
           "properties": {
             "action": {
-              "description": "The list action: `<integration key>/<action key>`.",
-              "type": "string"
+              "description": "The list action: `<integration key>/<action key>`. Set this or\n`feed`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "connection": {
               "description": "A connection key; default: the nearest one, as for action steps.",
@@ -8539,6 +8542,13 @@
             "disabled": {
               "description": "Keep the trigger but start no runs from it.",
               "type": "boolean"
+            },
+            "feed": {
+              "description": "A feed to read instead of an action: its address, e.g.\n`https://example.com/feed.xml` (RSS, Atom or JSON Feed, read as\n`feed.read` reads it). Each new item starts a run with the item in\n`trigger.item` (and the feed's details in `trigger.feed`); the feed's\n`etag` and `last_modified` are kept between checks, so an unchanged\nfeed isn't downloaded again.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "id": {
               "type": [
@@ -8579,7 +8589,6 @@
           },
           "required": [
             "type",
-            "action",
             "interval"
           ],
           "type": "object"

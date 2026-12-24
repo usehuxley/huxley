@@ -182,7 +182,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New template'}>
+<Dialog bind:open title={editing ? `Edit ${editing.name}` : 'New Template'}>
 	<form
 		method="POST"
 		action={action('save')}

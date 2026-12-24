@@ -35,6 +35,18 @@ pub struct Field {
     pub kind: Kind,
     #[serde(skip)]
     pub sql: Text,
+    /// A second permission (and module) it needs, beyond its source's:
+    /// a field from another module's records, such as a ticket's project.
+    /// Callers who don't hold it where they read the source don't get it.
+    #[serde(skip)]
+    pub requires: Option<Requires>,
+}
+
+/// What a field needs beyond its source's permission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Requires {
+    pub permission: &'static str,
+    pub module: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -77,8 +89,32 @@ const fn f(key: &'static str, label: &'static str, kind: Kind, sql: &'static str
         label: Cow::Borrowed(label),
         kind,
         sql: Cow::Borrowed(sql),
+        requires: None,
     }
 }
+
+/// A field that also needs `requires`.
+const fn gated(
+    key: &'static str,
+    label: &'static str,
+    kind: Kind,
+    sql: &'static str,
+    requires: Requires,
+) -> Field {
+    Field {
+        key: Cow::Borrowed(key),
+        label: Cow::Borrowed(label),
+        kind,
+        sql: Cow::Borrowed(sql),
+        requires: Some(requires),
+    }
+}
+
+/// Reading projects, for fields that name a project.
+const PROJECTS: Requires = Requires {
+    permission: "project:read",
+    module: Some("projects"),
+};
 
 const CLIENT: Field = f("client", "Client", Kind::Text, "o.name");
 
@@ -95,7 +131,8 @@ pub const TICKETS: Source = Source {
         "sd_tickets t JOIN organizations o ON o.id = t.org_id \
         LEFT JOIN sd_statuses s ON s.id = t.status_id LEFT JOIN sd_queues q ON q.id = t.queue_id \
         LEFT JOIN sd_ticket_types ty ON ty.id = t.type_id LEFT JOIN users au ON au.id = t.assignee_user_id \
-        LEFT JOIN teams tm ON tm.id = t.assignee_team_id LEFT JOIN sd_ticket_sla sla ON sla.ticket_id = t.id",
+        LEFT JOIN teams tm ON tm.id = t.assignee_team_id LEFT JOIN sd_ticket_sla sla ON sla.ticket_id = t.id \
+        LEFT JOIN prj_projects pj ON pj.id = t.project_id",
     ),
     fields: Cow::Borrowed(&[
         CLIENT,
@@ -118,6 +155,7 @@ pub const TICKETS: Source = Source {
         f("assignee", "Assignee", Kind::Text, "au.display_name"),
         f("team", "Team", Kind::Text, "tm.name"),
         f("source", "Source", Kind::Text, "t.source"),
+        gated("project", "Project", Kind::Text, "pj.name", PROJECTS),
         f("created_at", "Created", Kind::Time, "t.created_at"),
         f(
             "first_response_at",

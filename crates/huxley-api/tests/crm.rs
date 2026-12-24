@@ -747,3 +747,187 @@ async fn new_team_role(s: &Setup, tech: &str) -> Value {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "names are unique");
     extra
 }
+
+#[tokio::test]
+async fn sites_have_locations_set_by_hand_or_from_the_address() {
+    let Some(s) = setup().await else { return };
+    let (_, tech) = user(&s.pools, Some(("technician", s.acme))).await;
+    let tech = login(&s.app, &tech).await;
+
+    // A location set by hand, kept when the address changes.
+    let sites = format!("/api/v1/orgs/{}/sites", s.acme);
+    let (status, site) = s
+        .call(
+            &tech,
+            "POST",
+            &sites,
+            Some(json!({
+                "name": unique("Mapped"), "city": "Leeds", "country": "GB",
+                "locationSource": "manual", "latitude": 53.8, "longitude": -1.55
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{site}");
+    assert_eq!(site["locationSource"], "manual");
+    assert_eq!(site["latitude"], 53.8);
+    assert_eq!(site["geocodeStatus"], Value::Null);
+    let path = format!("/api/v1/sites/{}", site["id"].as_str().unwrap());
+    let (status, moved) = s
+        .call(
+            &tech,
+            "PUT",
+            &path,
+            Some(json!({ "name": site["name"], "city": "York", "version": site["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["longitude"], -1.55);
+    // Back to the address: the hand-set location goes.
+    let (status, back) = s
+        .call(
+            &tech,
+            "PUT",
+            &path,
+            Some(
+                json!({ "name": site["name"], "city": "York", "locationSource": "address",
+                         "version": moved["version"] }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!(back["latitude"], Value::Null);
+    assert_eq!(back["locationSource"], "address");
+    let (status, bad) = s
+        .call(
+            &tech,
+            "PUT",
+            &path,
+            Some(
+                json!({ "name": site["name"], "locationSource": "manual", "latitude": 95,
+                         "longitude": 0, "version": back["version"] }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+}
+
+#[tokio::test]
+async fn maps_are_drawn_by_readers_and_set_up_with_crm_configure() {
+    let Some(s) = setup().await else { return };
+    let (_, tech) = user(&s.pools, Some(("technician", s.acme))).await;
+    let tech = login(&s.app, &tech).await;
+
+    // Anyone who sees companies can draw maps; only crm:configure sets them up.
+    let (status, view) = s.call(&tech, "GET", "/api/v1/maps", None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert!(view["tileUrl"].as_str().unwrap().contains("{z}"));
+    assert!(view.get("geocoderUrl").is_none(), "{view}");
+    let (status, _) = s.call(&tech, "GET", "/api/v1/maps/settings", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, settings) = s.call(&s.owner, "GET", "/api/v1/maps/settings", None).await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    assert!(settings["sites"]["manual"].as_i64().unwrap() >= 0);
+
+    // Saved as they are (other tests share the database); a bad tile URL
+    // isn't.
+    let same = json!({
+        "enabled": settings["enabled"], "tileUrl": settings["tileUrl"],
+        "tileSubdomains": settings["tileSubdomains"], "attribution": settings["attribution"],
+        "attributionUrl": settings["attributionUrl"],
+        "geocodingEnabled": settings["geocodingEnabled"], "geocoderUrl": settings["geocoderUrl"],
+    });
+    let (status, saved) = s
+        .call(&s.owner, "PUT", "/api/v1/maps/settings", Some(same.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let mut bad = same.clone();
+    bad["tileUrl"] = json!("https://tiles.example.com;script-src */{z}/{x}/{y}.png");
+    let (status, problem) = s
+        .call(&s.owner, "PUT", "/api/v1/maps/settings", Some(bad))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "/tileUrl");
+    let (status, _) = s
+        .call(&tech, "PUT", "/api/v1/maps/settings", Some(same))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The tile origin is public, for the staff app's Content Security Policy.
+    let res = s
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/auth/map-tiles")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let origin: Value = serde_json::from_slice(&bytes).unwrap();
+    if settings["enabled"] == true {
+        assert_eq!(origin["origin"], json!(settings["tileOrigin"]), "{origin}");
+    }
+}
+
+/// sc-280: companies carry their open-ticket count, only for those who may
+/// read tickets there.
+#[tokio::test]
+async fn open_ticket_counts_need_ticket_read() {
+    let Some(s) = setup().await else { return };
+    let (name,): (String,) = sqlx::query_as("SELECT name FROM organizations WHERE id = $1")
+        .bind(s.acme)
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap();
+    let url = format!("/api/v1/companies?search={}", name.replace(' ', "%20"));
+    let (_, listed) = s.call(&s.owner, "GET", &url, None).await;
+    assert_eq!(listed[0]["openTickets"], 0, "{listed}");
+    for title in ["Printer", "VPN"] {
+        let (status, t) = s
+            .call(
+                &s.owner,
+                "POST",
+                "/api/v1/tickets",
+                Some(json!({ "orgId": s.acme, "title": title })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{t}");
+    }
+    let (_, listed) = s.call(&s.owner, "GET", &url, None).await;
+    assert_eq!(listed[0]["openTickets"], 2, "{listed}");
+    // A technician at Acme reads its tickets.
+    let (_, tech) = user(&s.pools, Some(("technician", s.acme))).await;
+    let tech = login(&s.app, &tech).await;
+    let (_, mine) = s.call(&tech, "GET", "/api/v1/companies", None).await;
+    assert_eq!(mine[0]["openTickets"], 2, "{mine}");
+
+    // Someone who reads clients but not tickets gets no count at all.
+    let (_, role) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/roles",
+            Some(
+                json!({ "name": unique("Client reader"), "permissions": ["crm:read", "org:read"] }),
+            ),
+        )
+        .await;
+    // (No built-in role: only the one below.)
+    let (reader_id, reader) = user(&s.pools, Some(("none", s.provider))).await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/role-assignments",
+            Some(json!({ "userId": reader_id, "roleId": role["id"], "orgId": s.provider })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let reader = login(&s.app, &reader).await;
+    let (status, seen) = s.call(&reader, "GET", &url, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert_eq!(seen.as_array().unwrap().len(), 1, "{seen}");
+    assert!(seen[0].get("openTickets").is_none(), "{seen}");
+}

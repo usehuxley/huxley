@@ -3177,9 +3177,10 @@ export type Trigger =
 	  }
 	| {
 			/**
-			 * The list action: `<integration key>/<action key>`.
+			 * The list action: `<integration key>/<action key>`. Set this or
+			 * `feed`.
 			 */
-			action: string;
+			action?: string | null;
 			/**
 			 * A connection key; default: the nearest one, as for action steps.
 			 */
@@ -3188,6 +3189,15 @@ export type Trigger =
 			 * Keep the trigger but start no runs from it.
 			 */
 			disabled?: boolean;
+			/**
+			 * A feed to read instead of an action: its address, e.g.
+			 * `https://example.com/feed.xml` (RSS, Atom or JSON Feed, read as
+			 * `feed.read` reads it). Each new item starts a run with the item in
+			 * `trigger.item` (and the feed's details in `trigger.feed`); the feed's
+			 * `etag` and `last_modified` are kept between checks, so an unchanged
+			 * feed isn't downloaded again.
+			 */
+			feed?: string | null;
 			id?: string | null;
 			/**
 			 * How often to check, e.g. `5m` (at least `1m`).
@@ -3888,7 +3898,8 @@ export interface CompanyRef {
 }
 /**
  * Company details to change (`core.company.update`); fields left out stay
- * as they are. Output: `{ company }`.
+ * as they are, and `null` clears `website`, `phone` or `notes`. Output:
+ * `{ company }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "CompanyUpdate".
@@ -3997,9 +4008,9 @@ export interface TicketFind {
  * Changes to a ticket (`core.ticket.update`): any of `title`,
  * `description`, `impact`, `urgency`, `priority` (or `auto`), and
  * `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,
- * `project_id` (`null` clears); then `status` (a status's key), with `resolution` where
- * the status needs one. Applied to the ticket as it is now. Output:
- * `{ ticket }`.
+ * `project_id` (`null` clears these and `description`); then `status` (a
+ * status's key), with `resolution` where the status needs one. Applied to
+ * the ticket as it is now. Output: `{ ticket }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "TicketUpdate".

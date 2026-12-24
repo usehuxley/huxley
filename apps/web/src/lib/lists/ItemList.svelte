@@ -1355,7 +1355,7 @@
 	{/snippet}
 </Drawer>
 
-<Dialog bind:open={editing} title={current ? `Rename or move ${current.name}` : 'Folder'}>
+<Dialog bind:open={editing} title={current ? `Rename or Move ${current.name}` : 'Folder'}>
 	<form
 		class="flex flex-col gap-4"
 		onsubmit={(e) => {

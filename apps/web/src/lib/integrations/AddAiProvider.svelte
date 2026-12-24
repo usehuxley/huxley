@@ -29,11 +29,17 @@
 			url: 'https://generativelanguage.googleapis.com/v1beta/openai'
 		},
 		{ value: 'voyage', label: 'Voyage AI (embeddings only)', url: 'https://api.voyageai.com' },
+		{
+			value: 'bedrock',
+			label: 'Amazon Bedrock',
+			url: 'https://bedrock-runtime.<region>.amazonaws.com'
+		},
 		{ value: 'openai_compatible', label: 'OpenAI-compatible', url: '' }
 	];
 	let provider = $state('anthropic');
 	let chosen = $derived(PROVIDERS.find((p) => p.value === provider) ?? PROVIDERS[0]);
 	let needsUrl = $derived(!chosen.url);
+	let bedrock = $derived(provider === 'bedrock');
 	let adding = $state(false);
 </script>
 
@@ -87,8 +93,22 @@
 			>
 				<Input id="ai-url" name="url" type="url" required={needsUrl} />
 			</Field>
+			{#if bedrock}
+				<Field label="Region" for="ai-region" hint="The AWS region, such as us-east-1">
+					<Input
+						id="ai-region"
+						name="region"
+						required
+						pattern="[a-z]+(-[a-z0-9]+)+-[0-9]+"
+						placeholder="us-east-1"
+					/>
+				</Field>
+				<Field label="Access Key ID" for="ai-access-key-id" hint="An IAM user's access key">
+					<Input id="ai-access-key-id" name="accessKeyId" autocomplete="off" required />
+				</Field>
+			{/if}
 			<Field
-				label="API Key"
+				label={bedrock ? 'Secret Access Key' : 'API Key'}
 				for="ai-api-key"
 				hint={provider === 'openai_compatible'
 					? 'Optional for servers without one'

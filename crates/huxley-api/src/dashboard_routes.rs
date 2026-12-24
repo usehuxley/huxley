@@ -314,7 +314,7 @@ pub async fn list_dashboards(
 /// dashboards are for every dashboard reader, and so are organizations'
 /// versions of them where they show (at or above an organization the
 /// caller can see).
-async fn visible(
+pub(crate) async fn visible(
     state: &AppState,
     authed: &Authed,
     id: &str,

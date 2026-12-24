@@ -6,8 +6,15 @@ import type { components } from '@usehuxley/api-client';
 
 type AuthScheme = components['schemas']['AuthScheme'];
 
+/** What an AI provider integration says it is (`definition.ai`), if it is one. */
+type AiProfile = { provider?: string } | null | undefined;
+
+/** Amazon Bedrock connections hold an AWS access key in basic auth's fields. */
+const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock';
+
 /** How an auth scheme reads to a person. */
-export function describeAuth(scheme: AuthScheme): string {
+export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
+	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
 	switch (scheme.type) {
 		case 'apiKey':
 			return `API key in ${scheme.location} ${scheme.name}`;
@@ -69,8 +76,14 @@ export function fieldLabel(name: string): string {
 }
 
 /** The fields for an auth scheme: its kind's, then its extra headers' settings. */
-export function fieldsFor(scheme: SchemeShape | undefined): ConnectionField[] {
+export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): ConnectionField[] {
 	if (!scheme) return [];
+	if (scheme.type === 'basic' && awsKeys(ai)) {
+		return [
+			{ name: 'username', label: 'Access Key ID', secret: false },
+			{ name: 'password', label: 'Secret Access Key', secret: true }
+		];
+	}
 	const fields = kindFields(scheme);
 	for (const name of new Set(Object.values(scheme.extraHeaders ?? {}))) {
 		if (!fields.some((f) => f.name === name)) {

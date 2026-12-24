@@ -278,7 +278,11 @@ async fn update(tx: &mut PgConnection, ticket: Uuid, input: &Json) -> Result<Jso
     let changes = TicketChanges {
         version: current.version,
         title: text(input, "title")?,
-        description: text(input, "description")?,
+        // `null` clears it (to empty: a ticket always has a description).
+        description: match input.get("description") {
+            Some(Json::Null) => Some(String::new()),
+            _ => text(input, "description")?,
+        },
         impact: level(input, "impact")?,
         urgency: level(input, "urgency")?,
         priority: text(input, "priority")?,

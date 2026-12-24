@@ -752,7 +752,7 @@
 
 <Dialog
 	bind:open={publishOpen}
-	title="Publish version {nextVersion}"
+	title="Publish Version {nextVersion}"
 	description={workflow.currentVersion
 		? `Replaces version ${workflow.currentVersion} for every trigger.`
 		: 'Its triggers start once it is published.'}

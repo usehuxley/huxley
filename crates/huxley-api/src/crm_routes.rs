@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_crm::companies::{self, Company, CompanyInput, CompanySummary, Listing};
 use huxley_crm::contacts::{self, Contact, ContactCompany, ContactInput, ContactPage};
+use huxley_crm::maps::{self, GeocodeCounts, MapSettings, MapSettingsInput, MapView};
 use huxley_crm::sites::{self, Site, SiteInput};
 use huxley_crm::team::{self, AccountTeamInput, AccountTeamMember, TeamRole, TeamRoleInput};
 use huxley_crm::{CrmError, MODULE};
@@ -127,7 +128,8 @@ pub struct CompanyListParams {
 
 /// Companies you can see with `crm:read`, by name (at most 500), with
 /// their details and how many contacts and sites they have. Organizations
-/// where the module is turned off are left out.
+/// where the module is turned off are left out. `openTickets` is there only
+/// for organizations where you may read tickets (with the service desk).
 #[utoipa::path(get, path = "/api/v1/companies", tag = "crm", params(CompanyListParams),
     responses((status = 200, body = Vec<CompanySummary>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
 pub async fn list_companies(
@@ -150,11 +152,45 @@ pub async fn list_companies(
         .module_scope(&state, permissions::CRM_READ, MODULE)
         .await?;
     let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let companies = companies::list(&mut tx, params.search.as_deref(), listing)
+    let mut companies = companies::list(&mut tx, params.search.as_deref(), listing)
         .await
         .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
+    open_tickets(&state, &authed, &mut companies).await?;
     Ok(Json(companies))
+}
+
+/// Fills in open-ticket counts (sc-280), counted in the caller's ticket
+/// read scope, and only for organizations in it: no count, not a zero,
+/// where they can't read tickets.
+async fn open_tickets(
+    state: &AppState,
+    authed: &Authed,
+    companies: &mut [CompanySummary],
+) -> ApiResult<()> {
+    let scope = authed
+        .module_scope(state, permissions::TICKET_READ, huxley_servicedesk::MODULE)
+        .await?;
+    let orgs: Vec<Uuid> = companies
+        .iter()
+        .map(|c| c.org_id)
+        .filter(|o| match &scope {
+            OrgScope::System => true,
+            OrgScope::Orgs(readable) => readable.contains(o),
+        })
+        .collect();
+    if orgs.is_empty() {
+        return Ok(());
+    }
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let counts = huxley_servicedesk::tickets::open_counts(&mut tx, &orgs)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(db_err)?;
+    for c in companies.iter_mut().filter(|c| orgs.contains(&c.org_id)) {
+        c.open_tickets = Some(counts.get(&c.org_id).copied().unwrap_or(0));
+    }
+    Ok(())
 }
 
 /// An organization's company details.
@@ -597,4 +633,139 @@ async fn system<T>(
     let value = f(&mut tx).await.map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     Ok(value)
+}
+
+// --- Maps (sc-259) ---
+
+/// `/api/v1/maps`: how maps are drawn, and Settings → Maps.
+pub fn map_routes() -> Router<AppState> {
+    Router::new()
+        .route("/maps", get(get_map_view))
+        .route(
+            "/maps/settings",
+            get(get_map_settings).put(update_map_settings),
+        )
+        .route(
+            "/maps/settings/relocate",
+            axum::routing::post(relocate_sites),
+        )
+}
+
+/// The map settings, with how site lookups stand.
+#[derive(Debug, serde::Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MapSettingsView {
+    #[serde(flatten)]
+    pub settings: MapSettings,
+    /// Where tiles load from, as the Content Security Policy allows it
+    /// (`null` when maps are off).
+    pub tile_origin: Option<String>,
+    pub sites: GeocodeCounts,
+}
+
+/// What a page needs to draw a map: the tile server and its attribution.
+/// Needs `crm:read` somewhere.
+#[utoipa::path(get, path = "/api/v1/maps", tag = "crm",
+    responses((status = 200, body = MapView)))]
+pub async fn get_map_view(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<MapView>> {
+    crate::module_routes::require_module(&state, MODULE).await?;
+    let granted = authed.principal.granted_anywhere();
+    if !granted.contains(&permissions::CRM_READ) && !granted.contains(&permissions::CRM_CONFIGURE) {
+        return Err(ApiError::forbidden());
+    }
+    Ok(Json(
+        system(&state, async |tx| maps::settings(tx).await)
+            .await?
+            .into(),
+    ))
+}
+
+async fn map_settings_view(state: &AppState) -> ApiResult<MapSettingsView> {
+    system(state, async |tx| {
+        let settings = maps::settings(tx).await?;
+        Ok(MapSettingsView {
+            tile_origin: maps::tile_origin(&settings),
+            sites: maps::counts(tx).await?,
+            settings,
+        })
+    })
+    .await
+}
+
+/// Settings → Maps: the tile server, and whether and where site addresses
+/// are looked up. Needs `crm:configure`.
+#[utoipa::path(get, path = "/api/v1/maps/settings", tag = "crm",
+    responses((status = 200, body = MapSettingsView)))]
+pub async fn get_map_settings(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<MapSettingsView>> {
+    configure(&state, &authed).await?;
+    Ok(Json(map_settings_view(&state).await?))
+}
+
+/// Changes the map settings. Turning address lookup on (or pointing it at
+/// another geocoder) looks up the sites not located yet. Needs
+/// `crm:configure`.
+#[utoipa::path(put, path = "/api/v1/maps/settings", tag = "crm",
+    request_body = MapSettingsInput, responses((status = 200, body = MapSettingsView)))]
+pub async fn update_map_settings(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<MapSettingsInput>,
+) -> ApiResult<Json<MapSettingsView>> {
+    configure(&state, &authed).await?;
+    let ctx = authed.user.ctx.clone();
+    system(&state, async |tx| {
+        maps::update_settings(tx, &ctx, &body).await
+    })
+    .await?;
+    Ok(Json(map_settings_view(&state).await?))
+}
+
+/// Looks up again the sites whose address wasn't found or whose lookup
+/// failed. Needs `crm:configure`.
+#[utoipa::path(post, path = "/api/v1/maps/settings/relocate", tag = "crm",
+    responses((status = 200, body = MapSettingsView)))]
+pub async fn relocate_sites(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<MapSettingsView>> {
+    configure(&state, &authed).await?;
+    let ctx = authed.user.ctx.clone();
+    system(&state, async |tx| maps::retry_unlocated(tx, &ctx).await).await?;
+    Ok(Json(map_settings_view(&state).await?))
+}
+
+/// Where map tiles load from (for the staff app's Content Security Policy).
+#[derive(Debug, serde::Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MapTileOrigin {
+    /// `null` when maps are off.
+    pub origin: Option<String>,
+}
+
+/// The origin map tiles load from, which the staff app adds to its
+/// Content Security Policy's `img-src`. Nothing else about the settings.
+#[utoipa::path(get, path = "/api/v1/auth/map-tiles", tag = "auth",
+    responses((status = 200, body = MapTileOrigin)))]
+pub async fn map_tile_origin(State(state): State<AppState>) -> ApiResult<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let origin = system(&state, async |tx| {
+        let active = huxley_modules::is_active(tx, MODULE).await?;
+        Ok(if active {
+            maps::tile_origin(&maps::settings(tx).await?)
+        } else {
+            None
+        })
+    })
+    .await?;
+    Ok((
+        [(http::header::CACHE_CONTROL, "public, max-age=30")],
+        Json(MapTileOrigin { origin }),
+    )
+        .into_response())
 }

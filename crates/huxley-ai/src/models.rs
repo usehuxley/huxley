@@ -1,6 +1,7 @@
 //! Listing the models a provider offers (ADR-140), for pickers. Anthropic's
 //! `GET /v1/models`; `GET /v1/models` (OpenAI) or `GET /models` (Gemini and
-//! OpenAI-compatible servers). Azure OpenAI routes by deployment and Voyage
+//! OpenAI-compatible servers); Bedrock's foundation models and inference
+//! profiles (`crate::bedrock`). Azure OpenAI routes by deployment and Voyage
 //! has no list: their documents list the models.
 
 use huxley_integrations::ai::{Model, Use};
@@ -87,7 +88,7 @@ pub(crate) fn request(endpoint: &Endpoint, key: &str) -> Result<(String, Headers
             ),
             bearer(key),
         ),
-        ProviderKind::AzureOpenai | ProviderKind::Voyage => {
+        ProviderKind::AzureOpenai | ProviderKind::Voyage | ProviderKind::Bedrock => {
             return Err(AiError::Invalid(
                 "this provider has no model list: list its models in the integration".into(),
             ));
@@ -101,6 +102,9 @@ pub async fn list(
     endpoint: &Endpoint,
     key: &str,
 ) -> Result<Vec<Model>, AiError> {
+    if endpoint.kind == ProviderKind::Bedrock {
+        return bedrock(http, endpoint, key).await;
+    }
     let (url, headers) = request(endpoint, key)?;
     let mut out: Vec<Model> = Vec::new();
     let mut after: Option<String> = None;
@@ -138,6 +142,32 @@ pub async fn list(
     Ok(out)
 }
 
+/// Bedrock's foundation models and inference profiles, signed.
+async fn bedrock(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+) -> Result<Vec<Model>, AiError> {
+    let mut out: Vec<Model> = Vec::new();
+    for url in crate::bedrock::list_urls(endpoint)? {
+        let call = crate::bedrock::signed(http, endpoint, key, reqwest::Method::GET, &url, None)?
+            .timeout(TIMEOUT);
+        let response = call
+            .send()
+            .await
+            .map_err(|e| AiError::Network(e.to_string()))?;
+        let status = response.status().as_u16();
+        let body: Json = response.json().await.unwrap_or(Json::Null);
+        if !(200..300).contains(&status) {
+            return Err(failure(endpoint.kind, status, &body));
+        }
+        out.extend(crate::bedrock::read_models(&body));
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out.dedup_by(|a, b| a.id == b.id && a.purpose == b.purpose);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,6 +179,7 @@ mod tests {
             model: String::new(),
             base_url: Some("https://example.test".into()),
             deployment: None,
+            region: None,
         }
     }
 

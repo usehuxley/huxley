@@ -709,6 +709,151 @@ pub async fn remove_relay_list(
     Ok(())
 }
 
+/// A site's relay list (sc-288): for the devices at that site (through
+/// their CRM asset), in place of their organization's list.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteRelayListView {
+    pub site_id: Uuid,
+    pub org_id: Uuid,
+    pub site_name: String,
+    /// `host:port`, tried in order.
+    pub relays: Vec<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub changed_at: OffsetDateTime,
+}
+
+const SITE_RELAY_LIST: &str = "SELECT l.site_id, l.org_id, s.name AS site_name, l.relays, l.changed_at \
+       FROM agent_site_relay_lists l JOIN crm_sites s ON s.id = l.site_id";
+
+/// Site relay lists in the caller's scope.
+pub async fn list_site_relay_lists(
+    conn: &mut PgConnection,
+) -> RegistryResult<Vec<SiteRelayListView>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SITE_RELAY_LIST} ORDER BY l.org_id, lower(s.name), l.site_id"
+    )))
+    .fetch_all(conn)
+    .await?)
+}
+
+/// A site with Huxley Agent devices (through their CRM assets), which a
+/// relay list can be set for.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSiteView {
+    pub site_id: Uuid,
+    pub org_id: Uuid,
+    pub name: String,
+    /// Devices at the site, revoked ones left out.
+    pub devices: i64,
+}
+
+/// Sites in the caller's scope that have devices (not archived).
+pub async fn list_agent_sites(conn: &mut PgConnection) -> RegistryResult<Vec<AgentSiteView>> {
+    Ok(sqlx::query_as(
+        "SELECT s.id AS site_id, s.org_id, s.name, count(*) AS devices \
+           FROM agent_devices d JOIN assets a ON a.id = d.asset_id \
+           JOIN crm_sites s ON s.id = a.site_id \
+          WHERE s.archived_at IS NULL AND d.status <> 'revoked' \
+          GROUP BY s.id, s.org_id, s.name ORDER BY s.org_id, lower(s.name), s.id",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Sets (or replaces) a site's relay list; the site's devices pick it up
+/// at their next heartbeat. The site must be in the caller's scope.
+/// Audited as `agent.site_relay_list_set`.
+pub async fn set_site_relay_list(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    site_id: Uuid,
+    relays: &[String],
+) -> RegistryResult<SiteRelayListView> {
+    let relays = check_relay_list(relays)?;
+    let org_id: Uuid = sqlx::query_scalar("SELECT org_id FROM crm_sites WHERE id = $1")
+        .bind(site_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(RegistryError::NotFound)?;
+    sqlx::query(
+        "INSERT INTO agent_site_relay_lists (site_id, org_id, relays, changed_by) \
+         VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (site_id) DO UPDATE SET relays = EXCLUDED.relays, \
+                changed_by = EXCLUDED.changed_by, changed_at = now()",
+    )
+    .bind(site_id)
+    .bind(org_id)
+    .bind(&relays)
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.site_relay_list_set")
+            .org(org_id)
+            .target("site", site_id)
+            .details(json!({ "relays": relays })),
+    )
+    .await
+    .map_err(db)?;
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SITE_RELAY_LIST} WHERE l.site_id = $1"
+    )))
+    .bind(site_id)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Removes a site's relay list: its devices go back to their
+/// organization's at their next heartbeat. Audited as
+/// `agent.site_relay_list_removed`.
+pub async fn remove_site_relay_list(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    site_id: Uuid,
+) -> RegistryResult<()> {
+    let (org_id, relays): (Uuid, Vec<String>) = sqlx::query_as(
+        "DELETE FROM agent_site_relay_lists WHERE site_id = $1 RETURNING org_id, relays",
+    )
+    .bind(site_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(RegistryError::NotFound)?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.site_relay_list_removed")
+            .org(org_id)
+            .target("site", site_id)
+            .details(json!({ "relays": relays })),
+    )
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// The relay list for a device: its site's (through its CRM asset), else
+/// its organization's, else none.
+pub async fn device_relay_list(
+    conn: &mut PgConnection,
+    device_id: Uuid,
+    org_id: Uuid,
+) -> RegistryResult<Option<Vec<String>>> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE( \
+           (SELECT l.relays FROM agent_devices d JOIN assets a ON a.id = d.asset_id \
+              JOIN agent_site_relay_lists l ON l.site_id = a.site_id WHERE d.id = $1), \
+           (SELECT relays FROM agent_relay_lists WHERE org_id = $2))",
+    )
+    .bind(device_id)
+    .bind(org_id)
+    .fetch_one(conn)
+    .await?)
+}
+
 pub async fn list_devices(conn: &mut PgConnection) -> RegistryResult<Vec<DeviceView>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {DEVICE_VIEW} FROM agent_devices ORDER BY hostname, created_at"
@@ -1466,7 +1611,7 @@ pub async fn heartbeat(
         ),
         None => (
             false,
-            relay_list(&mut *conn, device.org_id)
+            device_relay_list(&mut *conn, device.id, device.org_id)
                 .await?
                 .unwrap_or_default(),
         ),

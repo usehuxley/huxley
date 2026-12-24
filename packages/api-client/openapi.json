@@ -7706,6 +7706,153 @@
 				}
 			}
 		},
+		"/api/v1/agents/site-relay-lists": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Site relay lists (sc-288) in organizations where the caller holds\n`agent:read`. A device at a site with a list (through its CRM asset)\ngets that list instead of its organization's.",
+				"operationId": "list_agent_site_relay_lists",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/SiteRelayListView"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/site-relay-lists/{site_id}": {
+			"put": {
+				"tags": ["agents"],
+				"summary": "Sets a site's relay list. The site's devices pick it up at their next\nheartbeat, in place of their organization's list. Needs `agent:manage`\nin the site's organization.",
+				"operationId": "set_agent_site_relay_list",
+				"parameters": [
+					{
+						"name": "site_id",
+						"in": "path",
+						"description": "The CRM site",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetRelayList"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SiteRelayListView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["agents"],
+				"summary": "Removes a site's relay list: its devices go back to their\norganization's list at their next heartbeat.",
+				"operationId": "remove_agent_site_relay_list",
+				"parameters": [
+					{
+						"name": "site_id",
+						"in": "path",
+						"description": "The CRM site",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/sites": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Sites with Huxley Agent devices (through the CRM assets they're linked\nto), in organizations where the caller holds `agent:read`: the sites a\nrelay list can be set for (sc-288).",
+				"operationId": "list_agent_sites",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AgentSiteView"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/standing-approvals": {
 			"get": {
 				"tags": ["agents"],
@@ -10983,6 +11130,25 @@
 				"security": []
 			}
 		},
+		"/api/v1/auth/map-tiles": {
+			"get": {
+				"tags": ["auth"],
+				"summary": "The origin map tiles load from, which the staff app adds to its\nContent Security Policy's `img-src`. Nothing else about the settings.",
+				"operationId": "map_tile_origin",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapTileOrigin"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
 		"/api/v1/auth/me": {
 			"get": {
 				"tags": ["auth"],
@@ -12910,7 +13076,7 @@
 		"/api/v1/companies": {
 			"get": {
 				"tags": ["crm"],
-				"summary": "Companies you can see with `crm:read`, by name (at most 500), with\ntheir details and how many contacts and sites they have. Organizations\nwhere the module is turned off are left out.",
+				"summary": "Companies you can see with `crm:read`, by name (at most 500), with\ntheir details and how many contacts and sites they have. Organizations\nwhere the module is turned off are left out. `openTickets` is there only\nfor organizations where you may read tickets (with the service desk).",
 				"operationId": "list_companies",
 				"parameters": [
 					{
@@ -16926,7 +17092,7 @@
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
-				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nand anyone booked), with their appointments, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
+				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nanyone booked, and anyone with a sales meeting), with their\nappointments, sales meetings, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
 				"operationId": "dispatch_board",
 				"parameters": [
 					{
@@ -23459,6 +23625,109 @@
 				}
 			}
 		},
+		"/api/v1/home-dashboards/preview": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Who sees what: which Home dashboard a person's home page shows, which\nassignment won and what applied before and after it. For those who\nmanage dashboards at the person's organization; it names the dashboard,\nit doesn't render it as them.",
+				"operationId": "preview_home",
+				"parameters": [
+					{
+						"name": "userId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomePreview"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/home-dashboards/settings": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Whether people at an organization may choose their own Home dashboard\n(sc-284): the nearest setting at or above it.",
+				"operationId": "home_choice_setting",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization (`dashboard:manage` there).",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeChoiceSetting"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["analytics"],
+				"summary": "Lets people at an organization (and those below, unless one nearer says\notherwise) choose their own Home dashboard, or stops them.",
+				"operationId": "set_home_choice_setting",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/HomeChoiceSettingInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeChoiceSetting"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/home-dashboards/{id}": {
 			"delete": {
 				"tags": ["analytics"],
@@ -23477,6 +23746,52 @@
 				],
 				"responses": {
 					"204": {}
+				}
+			}
+		},
+		"/api/v1/home/choice": {
+			"put": {
+				"tags": ["analytics"],
+				"summary": "Chooses your own Home dashboard (sc-284), from the dashboards you can\nsee, where an admin lets people at your organization choose. Clearing\nyour choice is always allowed.",
+				"operationId": "choose_home",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/HomeChoiceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeChoice"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
 				}
 			}
 		},
@@ -27439,6 +27754,86 @@
 							"application/problem+json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/maps": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "What a page needs to draw a map: the tile server and its attribution.\nNeeds `crm:read` somewhere.",
+				"operationId": "get_map_view",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/maps/settings": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "Settings → Maps: the tile server, and whether and where site addresses\nare looked up. Needs `crm:configure`.",
+				"operationId": "get_map_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapSettingsView"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["crm"],
+				"summary": "Changes the map settings. Turning address lookup on (or pointing it at\nanother geocoder) looks up the sites not located yet. Needs\n`crm:configure`.",
+				"operationId": "update_map_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MapSettingsInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapSettingsView"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/maps/settings/relocate": {
+			"post": {
+				"tags": ["crm"],
+				"summary": "Looks up again the sites whose address wasn't found or whose lookup\nfailed. Needs `crm:configure`.",
+				"operationId": "relocate_sites",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MapSettingsView"
 								}
 							}
 						}
@@ -44036,6 +44431,15 @@
 						"schema": {
 							"type": ["string", "null"]
 						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Only those whose name or email contains this.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
 					}
 				],
 				"responses": {
@@ -49831,6 +50235,29 @@
 					}
 				}
 			},
+			"AgentSiteView": {
+				"type": "object",
+				"description": "A site with Huxley Agent devices (through their CRM assets), which a\nrelay list can be set for.",
+				"required": ["siteId", "orgId", "name", "devices"],
+				"properties": {
+					"devices": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Devices at the site, revoked ones left out."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"siteId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"AgentTask": {
 				"type": "object",
 				"description": "A task, as people see it.",
@@ -50605,6 +51032,10 @@
 					},
 					"provider": {
 						"$ref": "#/components/schemas/AiProviderKind"
+					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "Amazon Bedrock: the AWS region requests are signed for."
 					}
 				}
 			},
@@ -50650,6 +51081,10 @@
 					"provider": {
 						"$ref": "#/components/schemas/AiProviderKind"
 					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "Amazon Bedrock: the AWS region (e.g. `us-east-1`). Required unless\n`url` names it."
+					},
 					"title": {
 						"type": ["string", "null"],
 						"description": "Default: the provider's name."
@@ -50680,7 +51115,15 @@
 			"AiProviderKind": {
 				"type": "string",
 				"description": "Which API an AI provider speaks.",
-				"enum": ["anthropic", "openai", "azure_openai", "gemini", "voyage", "openai_compatible"]
+				"enum": [
+					"anthropic",
+					"openai",
+					"azure_openai",
+					"gemini",
+					"voyage",
+					"bedrock",
+					"openai_compatible"
+				]
 			},
 			"AiProviderOption": {
 				"type": "object",
@@ -50723,6 +51166,10 @@
 						"type": "object",
 						"required": ["orgId"],
 						"properties": {
+							"accessKeyId": {
+								"type": ["string", "null"],
+								"description": "Amazon Bedrock: the IAM access key ID that goes with `apiKey`, the\nsecret access key."
+							},
 							"apiKey": {
 								"type": ["string", "null"],
 								"description": "The API key for a first connection, shared with the organizations\nbelow. Leave it out to add connections later. (OpenAI-compatible\nservers without a key: send `connection` without a key.)"
@@ -56191,6 +56638,11 @@
 					},
 					"name": {
 						"type": "string"
+					},
+					"openTickets": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Its open tickets (sc-280): only where you may read tickets, with the\nservice desk on. Left out elsewhere, so no count is shown."
 					},
 					"orgId": {
 						"type": "string",
@@ -63830,6 +64282,33 @@
 				},
 				"additionalProperties": false
 			},
+			"GeocodeCounts": {
+				"type": "object",
+				"description": "How many sites are where in geocoding.",
+				"required": ["pending", "found", "notFound", "failed", "manual"],
+				"properties": {
+					"failed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"found": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"manual": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"notFound": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"pending": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
 			"GitConnection": {
 				"type": "object",
 				"description": "An organization's connection, as it's shown: never its token.",
@@ -64478,6 +64957,90 @@
 				},
 				"additionalProperties": false
 			},
+			"HomeCandidate": {
+				"type": "object",
+				"description": "An assignment that applies to a person, and what came of it.",
+				"required": ["assignment", "outcome"],
+				"properties": {
+					"assignment": {
+						"$ref": "#/components/schemas/HomeDashboard"
+					},
+					"outcome": {
+						"type": "string",
+						"description": "`won` (the one shown), `passed-over` (one before it won), or\n`unavailable` (its dashboard is gone, or its module is off)."
+					}
+				}
+			},
+			"HomeChoice": {
+				"type": "object",
+				"description": "A person's own choice of Home dashboard (sc-284).",
+				"required": ["allowed"],
+				"properties": {
+					"allowed": {
+						"type": "boolean",
+						"description": "An admin lets people at their organization choose their own."
+					},
+					"dashboardId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "What they chose (kept, but not used, while choosing isn't allowed)."
+					},
+					"dashboardName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"HomeChoiceInput": {
+				"type": "object",
+				"description": "Your own Home dashboard: one you can see, or none to go back to the one\nassigned to you.",
+				"properties": {
+					"dashboardId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"HomeChoiceSetting": {
+				"type": "object",
+				"description": "Whether people at an organization may choose their own Home dashboard\n(sc-284), and where that's set.",
+				"required": ["orgId", "selfChoice"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization asked about."
+					},
+					"selfChoice": {
+						"type": "boolean",
+						"description": "People there may choose their own (from the dashboards they can see)."
+					},
+					"setAt": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Where it's set: here, or the nearest organization above (none: never\nset, so they may not)."
+					},
+					"setAtName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"HomeChoiceSettingInput": {
+				"type": "object",
+				"description": "Whether people at an organization (and below) may choose their own.",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"selfChoice": {
+						"type": ["boolean", "null"],
+						"description": "True or false; none to use the setting above (by default, no)."
+					}
+				},
+				"additionalProperties": false
+			},
 			"HomeDashboard": {
 				"type": "object",
 				"description": "A Home dashboard assignment.",
@@ -64566,10 +65129,15 @@
 			"HomeFrom": {
 				"type": "object",
 				"description": "Why this dashboard is your Home dashboard.",
+				"required": ["chosen"],
 				"properties": {
 					"assignmentId": {
 						"type": ["string", "null"],
 						"format": "uuid"
+					},
+					"chosen": {
+						"type": "boolean",
+						"description": "You chose it yourself (sc-284): no assignment is used."
 					},
 					"orgId": {
 						"type": ["string", "null"],
@@ -64583,7 +65151,7 @@
 						"oneOf": [
 							{
 								"$ref": "#/components/schemas/HomeTarget",
-								"description": "Who the assignment is for (none: the built-in Home dashboard, as no\nassignment applies)."
+								"description": "Who the assignment is for (none: your own choice, or the built-in\nHome dashboard, as no assignment applies)."
 							},
 							{
 								"type": "null"
@@ -64679,6 +65247,66 @@
 				},
 				"additionalProperties": false
 			},
+			"HomePreview": {
+				"type": "object",
+				"description": "Which Home dashboard one person gets, and why (sc-284).",
+				"required": ["userId", "userName", "dashboard", "from", "candidates", "choice"],
+				"properties": {
+					"candidates": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/HomeCandidate"
+						},
+						"description": "The assignments that apply to them, best first."
+					},
+					"choice": {
+						"$ref": "#/components/schemas/HomeChoice"
+					},
+					"dashboard": {
+						"$ref": "#/components/schemas/HomePreviewDashboard"
+					},
+					"from": {
+						"$ref": "#/components/schemas/HomeFrom"
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Their organization: the deepest one at or above every one where they\nhold a role."
+					},
+					"orgName": {
+						"type": ["string", "null"]
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"userName": {
+						"type": "string"
+					}
+				}
+			},
+			"HomePreviewDashboard": {
+				"type": "object",
+				"description": "The dashboard a Home dashboard preview found.",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "A built-in dashboard's key."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The organization it's stored at (a built-in one's version)."
+					}
+				}
+			},
 			"HomeTarget": {
 				"type": "string",
 				"description": "Who an assignment is for.",
@@ -64687,7 +65315,7 @@
 			"HomeView": {
 				"type": "object",
 				"description": "Your home page's dashboard, rendered for you.",
-				"required": ["dashboard", "range", "cells", "from", "canEdit"],
+				"required": ["dashboard", "range", "cells", "from", "canEdit", "choice"],
 				"properties": {
 					"canEdit": {
 						"type": "boolean",
@@ -64699,6 +65327,10 @@
 							"$ref": "#/components/schemas/RenderedCell"
 						},
 						"description": "In reading order. Panels carry no result: the page draws them with\nyour own work."
+					},
+					"choice": {
+						"$ref": "#/components/schemas/HomeChoice",
+						"description": "Whether you may choose your own, and what you chose."
 					},
 					"dashboard": {
 						"$ref": "#/components/schemas/Dashboard"
@@ -68039,6 +68671,11 @@
 					}
 				}
 			},
+			"LocationSource": {
+				"type": "string",
+				"description": "How a site's location is set.",
+				"enum": ["address", "manual"]
+			},
 			"LogInput": {
 				"type": "object",
 				"required": ["categoryId"],
@@ -68401,6 +69038,139 @@
 						"type": "string"
 					},
 					"typeName": {
+						"type": "string"
+					}
+				}
+			},
+			"MapSettings": {
+				"type": "object",
+				"description": "The instance's map settings, as people who set them up see them.",
+				"required": [
+					"enabled",
+					"tileUrl",
+					"tileSubdomains",
+					"attribution",
+					"geocodingEnabled",
+					"geocoderUrl",
+					"updatedAt"
+				],
+				"properties": {
+					"attribution": {
+						"type": "string",
+						"description": "Shown in the map's corner, as the tile provider requires."
+					},
+					"attributionUrl": {
+						"type": ["string", "null"],
+						"description": "Where the attribution links to."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Off: no maps anywhere, and nothing is looked up."
+					},
+					"geocoderUrl": {
+						"type": "string",
+						"description": "A Nominatim-compatible search endpoint. It may carry a query\nstring, such as a commercial geocoder's key."
+					},
+					"geocodingEnabled": {
+						"type": "boolean",
+						"description": "Off: locations are only set by hand."
+					},
+					"tileSubdomains": {
+						"type": "string",
+						"description": "The letters `{s}` takes, e.g. `abc`."
+					},
+					"tileUrl": {
+						"type": "string",
+						"description": "An XYZ raster tile URL with `{z}`, `{x}` and `{y}`, and optionally\n`{s}` (a subdomain) and `{r}` (`@2x` on high-density screens)."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					}
+				}
+			},
+			"MapSettingsInput": {
+				"type": "object",
+				"description": "New map settings.",
+				"required": ["enabled", "tileUrl", "attribution", "geocodingEnabled", "geocoderUrl"],
+				"properties": {
+					"attribution": {
+						"type": "string"
+					},
+					"attributionUrl": {
+						"type": ["string", "null"]
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"geocoderUrl": {
+						"type": "string"
+					},
+					"geocodingEnabled": {
+						"type": "boolean"
+					},
+					"tileSubdomains": {
+						"type": ["string", "null"]
+					},
+					"tileUrl": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"MapSettingsView": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/MapSettings"
+					},
+					{
+						"type": "object",
+						"required": ["sites"],
+						"properties": {
+							"sites": {
+								"$ref": "#/components/schemas/GeocodeCounts"
+							},
+							"tileOrigin": {
+								"type": ["string", "null"],
+								"description": "Where tiles load from, as the Content Security Policy allows it\n(`null` when maps are off)."
+							}
+						}
+					}
+				],
+				"description": "The map settings, with how site lookups stand."
+			},
+			"MapTileOrigin": {
+				"type": "object",
+				"description": "Where map tiles load from (for the staff app's Content Security Policy).",
+				"properties": {
+					"origin": {
+						"type": ["string", "null"],
+						"description": "`null` when maps are off."
+					}
+				}
+			},
+			"MapView": {
+				"type": "object",
+				"description": "What a page needs to draw a map (no geocoder details).",
+				"required": ["enabled", "tileUrl", "tileSubdomains", "attribution", "geocoding"],
+				"properties": {
+					"attribution": {
+						"type": "string"
+					},
+					"attributionUrl": {
+						"type": ["string", "null"]
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"geocoding": {
+						"type": "boolean",
+						"description": "Whether saved addresses are looked up."
+					},
+					"tileSubdomains": {
+						"type": "string"
+					},
+					"tileUrl": {
 						"type": "string"
 					}
 				}
@@ -68819,6 +69589,10 @@
 							"ssoProvider": {
 								"type": ["string", "null"],
 								"description": "The key of the identity provider this session signed in with, if it\nwas single sign-on: where \"Sign In Again\" goes."
+							},
+							"ssoProviderName": {
+								"type": ["string", "null"],
+								"description": "That identity provider's name, while it's enabled."
 							}
 						}
 					}
@@ -72203,7 +72977,15 @@
 			},
 			"PortalAgents": {
 				"type": "object",
-				"required": ["devices", "caFingerprints", "controls", "canManage", "relays", "relayList"],
+				"required": [
+					"devices",
+					"caFingerprints",
+					"controls",
+					"canManage",
+					"relays",
+					"relayList",
+					"siteRelayLists"
+				],
 				"properties": {
 					"caFingerprints": {
 						"type": "array",
@@ -72250,6 +73032,13 @@
 								"type": "null"
 							}
 						]
+					},
+					"siteRelayLists": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalSiteRelayList"
+						},
+						"description": "Relay lists for some of your sites (sc-288): devices at that site\n(through their asset) get the site's list instead of `relay_list`."
 					}
 				}
 			},
@@ -73532,7 +74321,8 @@
 					"progress",
 					"milestones",
 					"tasks",
-					"scopeChanges"
+					"scopeChanges",
+					"relatedTickets"
 				],
 				"properties": {
 					"description": {
@@ -73567,6 +74357,13 @@
 					},
 					"progress": {
 						"$ref": "#/components/schemas/Progress"
+					},
+					"relatedTickets": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalTicket"
+						},
+						"description": "Support tickets related to it (sc-272) that the account sees: the\ncompany's, or only its own (filled in by the API)."
 					},
 					"scopeChanges": {
 						"type": "array",
@@ -73988,6 +74785,26 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"PortalSiteRelayList": {
+				"type": "object",
+				"description": "A site's relay list, read-only.",
+				"required": ["siteId", "siteName", "relays"],
+				"properties": {
+					"relays": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"siteId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"siteName": {
+						"type": "string"
+					}
+				}
 			},
 			"PortalSsoCallback": {
 				"type": "object",
@@ -77070,8 +77887,12 @@
 			"RecordReport": {
 				"type": "object",
 				"description": "The report a record kind renders with at an organization.",
-				"required": ["record", "label", "here"],
+				"required": ["record", "label", "here", "canManage"],
 				"properties": {
+					"canManage": {
+						"type": "boolean",
+						"description": "You may change it here (`report:manage` at the organization)."
+					},
 					"chosen": {
 						"oneOf": [
 							{
@@ -84111,6 +84932,7 @@
 					"timezone",
 					"hours",
 					"isPrimary",
+					"locationSource",
 					"customFields",
 					"version",
 					"createdAt",
@@ -84145,6 +84967,14 @@
 							"type": "string"
 						}
 					},
+					"geocodeStatus": {
+						"type": ["string", "null"],
+						"description": "For `address` sites: `pending`, `found`, `not_found` or `failed`;\n`null` when there's nothing to look up or lookup is off."
+					},
+					"geocodedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
 					"hours": {
 						"type": "object",
 						"description": "Opening hours per weekday: `{\"mon\": [[\"09:00\", \"17:00\"]], …}`. A\nmissing day is closed.",
@@ -84167,6 +84997,19 @@
 					},
 					"isPrimary": {
 						"type": "boolean"
+					},
+					"latitude": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "Where the site is on a map, once known."
+					},
+					"locationSource": {
+						"$ref": "#/components/schemas/LocationSource",
+						"description": "`address`: found from the address (when address lookup is on);\n`manual`: typed in or picked on the map."
+					},
+					"longitude": {
+						"type": ["number", "null"],
+						"format": "double"
 					},
 					"name": {
 						"type": "string"
@@ -84232,6 +85075,27 @@
 					"isPrimary": {
 						"type": "boolean"
 					},
+					"latitude": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "With `locationSource: manual`."
+					},
+					"locationSource": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/LocationSource",
+								"description": "How the location is set. Left out: as it was (from the address,\nfor a new site)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"longitude": {
+						"type": ["number", "null"],
+						"format": "double",
+						"description": "With `locationSource: manual`."
+					},
 					"name": {
 						"type": "string"
 					},
@@ -84255,6 +85119,35 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"SiteRelayListView": {
+				"type": "object",
+				"description": "A site's relay list (sc-288): for the devices at that site (through\ntheir CRM asset), in place of their organization's list.",
+				"required": ["siteId", "orgId", "siteName", "relays", "changedAt"],
+				"properties": {
+					"changedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"relays": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "`host:port`, tried in order."
+					},
+					"siteId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"siteName": {
+						"type": "string"
+					}
+				}
 			},
 			"Skill": {
 				"type": "object",
@@ -85161,7 +86054,7 @@
 					},
 					"reauthenticate": {
 						"type": "boolean",
-						"description": "Ask the provider to sign the user in again, even if it has a session\nof its own, and refuse the callback unless it did: for \"Sign In\nAgain\" before adding a passkey (ADR-124)."
+						"description": "Ask the provider to sign the user in again, even if it has a session\nof its own, and refuse the callback unless it did: for \"Sign In\nAgain\" before adding a passkey (ADR-124). The signed-in session that\nasks is revoked once the new one starts, if it's the same user's."
 					}
 				}
 			},
@@ -86630,6 +87523,10 @@
 						"format": "uuid",
 						"description": "The project it's about (sc-245): one of its client's projects. Not\nset on a project's own tasks."
 					},
+					"projectName": {
+						"type": ["string", "null"],
+						"description": "The project's name: in ticket lists, for those who can read the\nproject (else none)."
+					},
 					"queueId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -87045,7 +87942,7 @@
 				"properties": {
 					"filters": {
 						"type": "object",
-						"description": "`view` (a built-in view: `mine`, `unassigned`, `open`, `resolved`\nor `closed`), `queueId`, `orgId`, `search` and `priority` (e.g.\n`p1,p2`); each optional.",
+						"description": "`view` (a built-in view: `mine`, `unassigned`, `open`, `resolved`\nor `closed`), `queueId`, `orgId`, `projectId`, `search` and `priority` (e.g.\n`p1,p2`); each optional.",
 						"additionalProperties": {
 							"type": "string"
 						},

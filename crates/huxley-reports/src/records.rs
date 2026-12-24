@@ -437,9 +437,10 @@ fn at(date: Option<time::Date>) -> time::OffsetDateTime {
     )
 }
 
-/// A made-up record of `kind` (an invoice or a quote) for the designer's
-/// preview and its list of fields: built from the real types, so it has
-/// every field a real one has. None for the other kinds.
+/// A made-up record of `kind` for the designer's preview and its list of
+/// fields: built from the real types (and the same functions that turn a
+/// real one into what a template sees), so it has every field a real one
+/// has.
 #[allow(clippy::too_many_lines)] // one record each, field by field
 pub fn sample(kind: RecordKind) -> Option<RecordData> {
     use rust_decimal::Decimal;
@@ -658,8 +659,322 @@ pub fn sample(kind: RecordKind) -> Option<RecordData> {
                 }),
             }))
         }
-        _ => None,
+        RecordKind::PurchaseOrder => Some(sample_purchase_order()),
+        RecordKind::Ticket => Some(sample_ticket()),
+        RecordKind::Agreement => Some(sample_agreement()),
+        RecordKind::Policy => Some(sample_policy()),
+        RecordKind::BusinessReview => Some(sample_business_review()),
     }
+}
+
+fn sample_purchase_order() -> RecordData {
+    use huxley_inventory::orders::{Line, Order, Status};
+    use rust_decimal::Decimal;
+    use time::Month::December;
+    let line = |sku: &str, name: &str, quantity: i64, cost: i64| {
+        let quantity = Decimal::new(quantity, 0);
+        let unit_cost = Decimal::new(cost, 2);
+        Line {
+            id: Uuid::nil(),
+            item_id: None,
+            tracking: None,
+            sku: Some(sku.to_owned()),
+            name: name.to_owned(),
+            quantity,
+            unit_cost,
+            total: (quantity * unit_cost).round_dp(2),
+            received: Decimal::ZERO,
+            for_ref_type: None,
+            for_ref_id: None,
+            for_ref_name: Some("T-1042: New starter laptop".into()),
+        }
+    };
+    let lines = vec![
+        line("NB-14-G5", "14\" business laptop", 2, 109_900),
+        line("DK-USBC", "USB-C dock", 2, 18_950),
+        line("CBL-C2", "USB-C cable, 2 m", 4, 1_299),
+    ];
+    let made = day(2026, December, 1);
+    purchase_order(&Order {
+        id: Uuid::nil(),
+        org_id: Uuid::nil(),
+        number: 1001,
+        vendor_id: Uuid::nil(),
+        vendor_name: "Contoso Distribution".into(),
+        vendor_email: Some("orders@contoso.example".into()),
+        status: Status::Ordered,
+        currency: "USD".into(),
+        expected_on: day(2026, December, 8),
+        ship_to: None,
+        ship_to_name: Some("Head office".into()),
+        vendor_reference: Some("SO-88213".into()),
+        notes: Some("Deliver to reception, 9 to 5.".into()),
+        rejection: None,
+        created_by_name: Some("Sam Lee".into()),
+        submitted_at: Some(at(made)),
+        approved_by_name: Some("Alex Kim".into()),
+        approved_at: Some(at(made)),
+        ordered_at: Some(at(made)),
+        closed_at: None,
+        total: lines.iter().map(|l| l.total).sum(),
+        version: 1,
+        created_at: at(made),
+        updated_at: at(made),
+        lines,
+    })
+}
+
+fn sample_ticket() -> RecordData {
+    use huxley_servicedesk::tickets::{Note, Ticket};
+    use time::Month::December;
+    let opened = at(day(2026, December, 1));
+    let hours = |h: i64| opened + time::Duration::hours(h);
+    let note = |kind: &str, author: &str, body: &str, after: i64| Note {
+        id: Uuid::nil(),
+        kind: kind.to_owned(),
+        body: body.to_owned(),
+        author_user_id: None,
+        author_name: Some(author.to_owned()),
+        author_contact_id: None,
+        author_contact_name: None,
+        author_email: None,
+        email_id: None,
+        emailed_to: None,
+        emailed_at: None,
+        email_error: None,
+        created_at: hours(after),
+    };
+    let notes = [
+        note(
+            "public",
+            "Sam Lee",
+            "Thanks Dana, I've reset the printer's queue. Can you try printing again?",
+            1,
+        ),
+        note("internal", "Sam Lee", "Driver was out of date.", 2),
+        note(
+            "resolution",
+            "Sam Lee",
+            "Updated the printer driver on the office PCs. Printing works again.",
+            3,
+        ),
+    ];
+    ticket(
+        &Ticket {
+            id: Uuid::nil(),
+            reference: "T-1042".into(),
+            number: 1042,
+            org_id: Uuid::nil(),
+            org_name: "Northwind Traders".into(),
+            type_key: "incident".into(),
+            type_name: "Incident".into(),
+            status_key: "resolved".into(),
+            status_name: "Resolved".into(),
+            status_category: "resolved".into(),
+            title: "Office printer won't print".into(),
+            description: "Since this morning nothing prints on the second floor printer.".into(),
+            impact: 2,
+            urgency: 2,
+            priority: "p3".into(),
+            priority_overridden: false,
+            queue_id: None,
+            queue_name: Some("Service Desk".into()),
+            requester_id: None,
+            requester_name: Some("Dana Reyes".into()),
+            requester_email: Some("dana@northwind.example".into()),
+            assignee_user_id: None,
+            assignee_user_name: Some("Sam Lee".into()),
+            assignee_team_id: None,
+            assignee_team_name: Some("Tier 1".into()),
+            source: "email".into(),
+            custom_fields: json!({}),
+            version: 1,
+            created_at: opened,
+            updated_at: hours(3),
+            first_response_at: Some(hours(1)),
+            resolved_at: Some(hours(3)),
+            closed_at: None,
+            sla_policy: Some("Standard".into()),
+            response_due_at: Some(hours(2)),
+            response_met: Some(true),
+            response_breached_at: None,
+            resolution_due_at: Some(hours(8)),
+            resolution_met: Some(true),
+            resolution_breached_at: None,
+            sla_paused: false,
+            merged_into_id: None,
+            merged_into_reference: None,
+            tier_id: None,
+            tier_name: Some("Tier 1".into()),
+            project_id: None,
+            project_name: None,
+        },
+        &notes,
+    )
+}
+
+fn sample_agreement() -> RecordData {
+    use huxley_contracts::agreements::{
+        Agreement, AgreementKind, AgreementStatus, Line, LineBilling, Rate,
+    };
+    use rust_decimal::Decimal;
+    use time::Month::{December, January};
+    let made = at(day(2026, December, 1));
+    agreement(&Agreement {
+        id: Uuid::nil(),
+        org_id: Uuid::nil(),
+        org_name: "Northwind Traders".into(),
+        name: "Managed services 2027".into(),
+        kind: AgreementKind::Managed,
+        status: AgreementStatus::Active,
+        starts_on: day(2027, January, 1).unwrap_or(time::Date::MIN),
+        ends_on: day(2027, December, 31),
+        auto_renew: true,
+        renewal_notice_days: 60,
+        currency: "USD".into(),
+        priority: 0,
+        covers_all_work_types: true,
+        work_type_ids: Vec::new(),
+        asset_type_ids: Vec::new(),
+        monthly_minutes: Some(600),
+        block_minutes: None,
+        billing_increment: 15,
+        sla_policy_id: None,
+        sla_policy_name: Some("Standard".into()),
+        notes: "Covers the office and remote staff.".into(),
+        version: 1,
+        created_at: made,
+        updated_at: made,
+        rates: vec![Rate {
+            agreement_id: Uuid::nil(),
+            work_type_id: None,
+            work_type_name: Some("After hours".into()),
+            hourly_rate: Decimal::new(225, 0),
+        }],
+        lines: vec![Line {
+            id: Uuid::nil(),
+            agreement_id: Uuid::nil(),
+            product_id: None,
+            product_sku: Some("MS-SEAT".into()),
+            description: "Managed services, per seat".into(),
+            quantity: Decimal::new(25, 0),
+            unit_price: Some(Decimal::new(45, 0)),
+            effective_price: Some(Decimal::new(45, 0)),
+            billing: LineBilling::Monthly,
+        }],
+    })
+}
+
+fn sample_policy() -> RecordData {
+    use huxley_grc::policies::{ControlRef, Policy, PolicyVersion, Status, VersionStatus};
+    use time::Month::{December, June};
+    let published = at(day(2026, December, 1));
+    let body = "# Acceptable use\n\nThis policy says how staff may use company devices and accounts.\n\n## Rules\n\n1. Lock your screen when you leave it.\n2. Don't share passwords; use the password manager.\n3. Report a lost device the same day.\n";
+    let version = PolicyVersion {
+        version: 2,
+        body: body.into(),
+        html: String::new(),
+        changes: Some("Added the lost device rule.".into()),
+        status: VersionStatus::Published,
+        approved_by_name: Some("Alex Kim".into()),
+        approved_at: Some(published),
+        published_at: Some(published),
+        created_by_name: Some("Sam Lee".into()),
+        created_at: published,
+    };
+    policy(
+        &Policy {
+            id: Uuid::nil(),
+            org_id: Uuid::nil(),
+            org_name: "Northwind Traders".into(),
+            program_id: None,
+            program_name: Some("Security program".into()),
+            title: "Acceptable Use Policy".into(),
+            category: Some("People".into()),
+            owner_id: None,
+            owner_name: Some("Alex Kim".into()),
+            status: Status::Published,
+            published_version: Some(2),
+            latest_version: 2,
+            latest_status: VersionStatus::Published,
+            review_interval_days: 365,
+            next_review_on: day(2027, June, 1),
+            review_due: false,
+            attestations_requested: 25,
+            attestations_done: 21,
+            controls: vec![ControlRef {
+                id: Uuid::nil(),
+                reference: "A.5.10".into(),
+                name: "Acceptable use of information".into(),
+            }],
+        },
+        Some(&version),
+    )
+}
+
+fn sample_business_review() -> RecordData {
+    use huxley_advisory::reviews::{
+        ActionItem, ActionSide, ActionStatus, Audience, BusinessReview, Status,
+    };
+    use time::Month::{December, January, October};
+    let review = BusinessReview {
+        id: Uuid::nil(),
+        org_id: Uuid::nil(),
+        org_name: "Northwind Traders".into(),
+        template_id: Uuid::nil(),
+        template_name: "Quarterly business review".into(),
+        audience: Audience::Qbr,
+        title: "Q4 2026 review".into(),
+        period_start: day(2026, October, 1).unwrap_or(time::Date::MIN),
+        period_end: day(2026, December, 31).unwrap_or(time::Date::MIN),
+        status: Status::Ready,
+        owner_id: None,
+        owner_name: Some("Sam Lee".into()),
+        due_on: day(2027, January, 15),
+        meeting_at: Some(at(day(2027, January, 12))),
+        location: Some("Northwind office".into()),
+        summary: Some("A steady quarter: fewer tickets, all SLA targets met.".into()),
+        talking_points: Some("The laptop refresh, and moving the file server to the cloud.".into()),
+        notes: None,
+        assembled_at: Some(at(day(2027, January, 5))),
+        delivered_at: None,
+        shared: false,
+    };
+    let snapshot = json!({ "sections": [
+        { "kind": "summary", "title": "Summary", "data": {} },
+        { "kind": "service", "title": "Service", "data": { "opened": 42, "resolved": 40, "slaMet": 96, "satisfied": 92 } },
+        { "kind": "health", "title": "Health", "data": { "score": 82, "before": 78 } },
+        { "kind": "actions", "title": "Action Items", "data": {} },
+    ] });
+    let item = |title: &str, side, owner: &str, due| ActionItem {
+        id: Uuid::nil(),
+        org_id: Uuid::nil(),
+        review_id: Some(Uuid::nil()),
+        review_title: Some("Q4 2026 review".into()),
+        title: title.to_owned(),
+        side,
+        owner_user_id: None,
+        owner_contact_id: None,
+        owner_name: Some(owner.to_owned()),
+        due_on: due,
+        overdue: false,
+        status: ActionStatus::Open,
+    };
+    let items = [
+        item(
+            "Quote the laptop refresh",
+            ActionSide::Msp,
+            "Sam Lee",
+            day(2027, January, 31),
+        ),
+        item(
+            "Pick a date for the file server move",
+            ActionSide::Client,
+            "Dana Reyes",
+            None,
+        ),
+    ];
+    business_review(&review, &snapshot, &items)
 }
 
 /// Loads record `id` of `kind` in the connection's scope (none: not found

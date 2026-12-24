@@ -5,9 +5,10 @@
 //!
 //! ```yaml
 //! ai:
-//!   provider: anthropic           # anthropic, openai, azure_openai, gemini, voyage, openai_compatible
+//!   provider: anthropic           # anthropic, openai, azure_openai, gemini, voyage, bedrock, openai_compatible
 //!   title: Anthropic
 //!   url: https://api.anthropic.com   # optional where the provider has a default
+//!   region: us-east-1             # Amazon Bedrock only: its AWS region (or say it in url)
 //!   models:                       # optional: offered besides those the API lists
 //!     - { id: claude-haiku-5-5, use: chat, label: Haiku }
 //!   default_model: claude-opus-5-5
@@ -50,18 +51,22 @@ pub enum Provider {
     Gemini,
     /// Voyage AI: embeddings only.
     Voyage,
+    /// Amazon Bedrock's Converse API, signed with an IAM access key
+    /// (`SigV4`). Chat only for now.
+    Bedrock,
     /// Any server that speaks OpenAI's Chat Completions: Ollama, vLLM,
     /// `LiteLLM`, `OpenRouter`, …
     OpenaiCompatible,
 }
 
 impl Provider {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Anthropic,
         Self::Openai,
         Self::AzureOpenai,
         Self::Gemini,
         Self::Voyage,
+        Self::Bedrock,
         Self::OpenaiCompatible,
     ];
 
@@ -73,6 +78,7 @@ impl Provider {
             Self::AzureOpenai => "Azure OpenAI",
             Self::Gemini => "Google Gemini",
             Self::Voyage => "Voyage AI",
+            Self::Bedrock => "Amazon Bedrock",
             Self::OpenaiCompatible => "OpenAI-compatible",
         }
     }
@@ -85,19 +91,20 @@ impl Provider {
             Self::AzureOpenai => "azure-openai",
             Self::Gemini => "gemini",
             Self::Voyage => "voyage",
+            Self::Bedrock => "bedrock",
             Self::OpenaiCompatible => "openai-compatible",
         }
     }
 
     /// Its own API's base URL, if it has one (Azure and compatible servers
-    /// don't: the document must give it).
+    /// don't: the document must give it; Bedrock's comes from its region).
     pub const fn default_url(self) -> Option<&'static str> {
         match self {
             Self::Anthropic => Some("https://api.anthropic.com"),
             Self::Openai => Some("https://api.openai.com"),
             Self::Gemini => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
             Self::Voyage => Some("https://api.voyageai.com"),
-            Self::AzureOpenai | Self::OpenaiCompatible => None,
+            Self::AzureOpenai | Self::Bedrock | Self::OpenaiCompatible => None,
         }
     }
 
@@ -106,7 +113,7 @@ impl Provider {
     }
 
     pub const fn embeds(self) -> bool {
-        !matches!(self, Self::Anthropic)
+        !matches!(self, Self::Anthropic | Self::Bedrock)
     }
 
     /// Whether it can do `purpose`.
@@ -134,12 +141,20 @@ impl Provider {
     }
 
     /// The connection secret that holds the key: `key` for an API key
-    /// header, `token` for a bearer token.
+    /// header, `token` for a bearer token, `password` for Bedrock's secret
+    /// access key (its access key ID is the `username` setting).
     pub const fn secret_field(self) -> &'static str {
         match self {
             Self::Anthropic | Self::AzureOpenai => "key",
+            Self::Bedrock => "password",
             _ => "token",
         }
+    }
+
+    /// Whether its connections hold an AWS access key: an access key ID
+    /// (`username`) beside the secret access key.
+    pub const fn uses_aws_keys(self) -> bool {
+        matches!(self, Self::Bedrock)
     }
 
     /// The security scheme its connections use, as `OpenAPI` writes it.
@@ -151,9 +166,35 @@ impl Provider {
             Self::AzureOpenai => {
                 json!({ "type": "apiKey", "in": "header", "name": "api-key", "description": "API key" })
             }
+            // Requests are signed (SigV4), not sent the key: an IAM access
+            // key ID and secret access key.
+            Self::Bedrock => {
+                json!({ "type": "http", "scheme": "basic", "description": "AWS access key ID and secret access key" })
+            }
             _ => json!({ "type": "http", "scheme": "bearer", "description": "API key" }),
         }
     }
+}
+
+/// A connection's settings and secrets holding `key`: the provider's
+/// secret field, and for AWS keys the access key ID (`username`) too.
+pub fn key_fields(
+    provider: Provider,
+    access_key_id: Option<&str>,
+    key: &str,
+) -> (
+    serde_json::Map<String, Json>,
+    std::collections::BTreeMap<String, String>,
+) {
+    let mut settings = serde_json::Map::new();
+    let mut secrets = std::collections::BTreeMap::new();
+    if let Some(id) = access_key_id.map(str::trim).filter(|id| !id.is_empty())
+        && provider.uses_aws_keys()
+    {
+        settings.insert("username".into(), json!(id));
+    }
+    secrets.insert(provider.secret_field().to_owned(), key.to_owned());
+    (settings, secrets)
 }
 
 /// What a model (or a choice) is for.
@@ -192,6 +233,45 @@ pub struct Profile {
     pub default_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_embedding_model: Option<String>,
+    /// Amazon Bedrock: the AWS region requests are signed for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+}
+
+/// The AWS region in a Bedrock URL's host: `bedrock-runtime.<region>.…`
+/// (also `bedrock-runtime-fips.<region>.…` and VPC endpoints'
+/// `….bedrock-runtime.<region>.vpce.…`).
+pub fn bedrock_region(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    let labels: Vec<&str> = host.split('.').collect();
+    let at = labels
+        .iter()
+        .position(|l| *l == "bedrock-runtime" || *l == "bedrock-runtime-fips" || *l == "bedrock")?;
+    labels
+        .get(at + 1)
+        .filter(|r| valid_region(r))
+        .map(|r| (*r).to_owned())
+}
+
+/// Whether `region` looks like an AWS region (`us-east-1`, `eu-central-2`,
+/// `us-gov-west-1`).
+pub fn valid_region(region: &str) -> bool {
+    let parts: Vec<&str> = region.split('-').collect();
+    parts.len() >= 3
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+        && parts
+            .last()
+            .is_some_and(|p| p.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Bedrock's runtime URL for a region.
+pub fn bedrock_url(region: &str) -> String {
+    format!("https://bedrock-runtime.{region}.amazonaws.com")
 }
 
 impl Profile {
@@ -366,8 +446,26 @@ pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
                 .join(", ")
         ))
     })?;
+    // Bedrock: the region, said or read from the URL; the URL from it.
+    let region = if provider == Provider::Bedrock {
+        let region =
+            text(&ai["region"]).or_else(|| text(&ai["url"]).and_then(|u| bedrock_region(&u)));
+        let region = region.ok_or_else(|| {
+            bad("Amazon Bedrock needs ai.region (e.g. us-east-1), or an ai.url that names it")
+        })?;
+        if !valid_region(&region) {
+            return Err(bad(format!("{region:?} isn't an AWS region")));
+        }
+        Some(region)
+    } else {
+        if !ai["region"].is_null() {
+            return Err(bad(format!("{} has no ai.region", provider.label())));
+        }
+        None
+    };
     let url = text(&ai["url"])
         .or_else(|| provider.default_url().map(str::to_owned))
+        .or_else(|| region.as_deref().map(bedrock_url))
         .ok_or_else(|| bad(format!("{} needs ai.url, its base URL", provider.label())))?;
     let parsed = url::Url::parse(&url).map_err(|_| bad(format!("{url:?} isn't a URL")))?;
     if !matches!(parsed.scheme(), "https" | "http") {
@@ -409,6 +507,7 @@ pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
         models,
         default_model,
         default_embedding_model,
+        region,
     });
     Ok(imported)
 }
@@ -429,6 +528,10 @@ pub struct DocumentInput {
     /// (e.g. `http://localhost:11434/v1`).
     #[serde(default)]
     pub url: Option<String>,
+    /// Amazon Bedrock: the AWS region (e.g. `us-east-1`). Required unless
+    /// `url` names it.
+    #[serde(default)]
+    pub region: Option<String>,
     #[serde(default)]
     pub models: Vec<Model>,
     #[serde(default)]
@@ -448,6 +551,7 @@ pub fn document(input: &DocumentInput) -> Json {
     put("title", input.title.as_ref());
     put("description", input.description.as_ref());
     put("url", input.url.as_ref());
+    put("region", input.region.as_ref());
     put("default_model", input.default_model.as_ref());
     put(
         "default_embedding_model",
@@ -722,6 +826,53 @@ mod tests {
     }
 
     #[test]
+    fn bedrock_needs_a_region_and_signs_with_access_keys() {
+        let d = imported(&json!({ "ai": { "provider": "bedrock", "region": "eu-west-2" } }))
+            .unwrap()
+            .definition;
+        assert_eq!(
+            d.servers[0].url,
+            "https://bedrock-runtime.eu-west-2.amazonaws.com"
+        );
+        assert_eq!(d.title, "Amazon Bedrock");
+        assert!(matches!(d.auth_schemes[0].kind, crate::AuthKind::Basic));
+        let profile = d.ai.unwrap();
+        assert_eq!(profile.region.as_deref(), Some("eu-west-2"));
+        assert!(profile.provider.chats() && !profile.provider.embeds());
+        // The region can come from the URL (a FIPS or VPC endpoint too).
+        let d = imported(&json!({ "ai": { "provider": "bedrock",
+            "url": "https://vpce-0a1b.bedrock-runtime.ap-southeast-2.vpce.amazonaws.com" } }))
+        .unwrap()
+        .definition;
+        assert_eq!(d.ai.unwrap().region.as_deref(), Some("ap-southeast-2"));
+        assert_eq!(
+            bedrock_region("https://bedrock-runtime-fips.us-gov-west-1.amazonaws.com"),
+            Some("us-gov-west-1".into())
+        );
+        let e =
+            imported(&json!({ "ai": { "provider": "bedrock", "url": "http://127.0.0.1:9000" } }))
+                .unwrap_err();
+        assert!(e.to_string().contains("ai.region"), "{e}");
+        assert!(imported(&json!({ "ai": { "provider": "bedrock", "region": "Mars" } })).is_err());
+        assert!(
+            imported(&json!({ "ai": { "provider": "openai", "region": "us-east-1" } })).is_err()
+        );
+        assert!(
+            imported(
+                &json!({ "ai": { "provider": "bedrock", "region": "us-east-1",
+                "default_embedding_model": "amazon.titan-embed-text-v2:0" } })
+            )
+            .is_err()
+        );
+        let (settings, secrets) = key_fields(Provider::Bedrock, Some(" AKIA1 "), "s3cret");
+        assert_eq!(settings["username"], "AKIA1");
+        assert_eq!(secrets["password"], "s3cret");
+        let (settings, secrets) = key_fields(Provider::Openai, Some("ignored"), "sk");
+        assert!(settings.is_empty());
+        assert_eq!(secrets["token"], "sk");
+    }
+
+    #[test]
     fn capabilities_are_checked() {
         // Voyage's bare model ids are embeddings models.
         let d = imported(&json!({ "ai": { "provider": "voyage", "models": ["voyage-3.5"] } }))
@@ -763,6 +914,7 @@ mod tests {
             title: Some(" Contoso Azure ".into()),
             description: None,
             url: Some("https://contoso.openai.azure.com".into()),
+            region: None,
             models: vec![Model {
                 id: "gpt-4o-prod".into(),
                 purpose: Use::Chat,

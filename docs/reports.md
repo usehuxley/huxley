@@ -54,8 +54,8 @@ With no block selected, the side panel shows the report's settings:
 
 - **Page**: **Size** (**A4**, **Letter** or **Legal**), **Orientation**, and the **Record**: the kind of record it's a PDF of, or **None: a data report**.
 - **Data**: the **Parameters** people can set when it runs (such as the period) and the **Queries** it reads, both written in YAML. Queries use the same data as [dashboards](analytics.md#sources).
-- **Preview With**: values for the parameters, or the record to preview a record's PDF with: for invoices and quotes, a sample or one of the latest; for other records, a **Record ID**.
-- **Fields** (invoices and quotes): what the template can use, with sample values. Click one to copy it.
+- **Preview With**: values for the parameters, or the record to preview a record's PDF with: a sample, or one of the latest 25 of its kind.
+- **Fields** (record reports): what the template can use, with sample values. Click one to copy it.
 
 When it looks right, click **Save Draft**, then **Publish v1** (the button shows the next version number) and **Publish Version 1** to confirm, with optional **Release notes**. Until you publish again, people keep getting the previous version. **Versions** shows earlier versions.
 
@@ -65,10 +65,10 @@ When it looks right, click **Save Draft**, then **Publish v1** (the button shows
 
 ## Change how invoices, quotes or other records look
 
-For invoices and quotes, the quickest way is **Settings → Billing → Invoice PDF** or **Settings → Sales Pipeline → Quote PDF**: **Customize** copies the template in use, uses the copy for that provider and opens it here (see [Change how invoices look](billing.md#invoice-pdf)). For any kind of record, or for one client:
+For invoices and quotes, the quickest way is **Settings → Billing → Invoice PDF** or **Settings → Sales Pipeline → Quote PDF**: **Customize** copies the template in use, uses the copy for that provider and opens it here (see [Change how invoices look](billing.md#invoice-pdf)). For one client's own invoices or quotes, open the client and use the same cards on its **PDF Templates** tab (it shows to people who can manage reports at that client). For any other kind of record:
 
 1. Go to **Engine → Reports**, click **New Report**, and under **Start From** pick the built-in report you want to change, for example **The built-in Invoice**. Pick the organization it's for (a client, for a client's own invoices). Create it.
-2. Change it in the designer: add your letterhead, move the totals, change the wording. Invoices and quotes preview with a sample; pick a real one under **Preview With** (other records take a **Record ID**). The side panel's **Fields** list shows what an invoice's or quote's template can use; click one to copy it.
+2. Change it in the designer: add your letterhead, move the totals, change the wording. Every kind of record previews with a sample (a made-up invoice, quote, purchase order, ticket, agreement, policy or business review); pick one of the latest 25 under **Preview With** to see a real one. The side panel's **Fields** list shows what the record's template can use, with sample values; click one to copy it.
 3. Click **Save Draft**, then publish it.
 4. With no block selected, find **Invoice PDFs** in the side panel and click **Use for Invoice PDFs**.
 
@@ -197,7 +197,7 @@ Text is **minijinja**: `{{ … }}` for values and `{% … %}` for logic, with th
 
 ### Record PDFs
 
-A record's PDF is rendered with the report chosen for that kind at the record's organization, looking up the organization tree, or else the built-in report. `GET /api/v1/reports/builtins` returns each built-in report's document. `PUT /api/v1/reports/defaults/invoice` with `{ "orgId": …, "reportId": … }` chooses a report for invoices; `DELETE` on the same path (with `?orgId=`) goes back to the one above, or the built-in one. `POST /api/v1/reports/defaults/invoice/customize` with `{ "orgId": … }` copies the report invoices use there now (the built-in one at first) as a new report, publishes it and chooses it there; it returns the report. Built-in invoice and quote reports come with a `sample` record, which previews use when no `recordId` is given (with a made-up client as `org`).
+A record's PDF is rendered with the report chosen for that kind at the record's organization, looking up the organization tree, or else the built-in report. `GET /api/v1/reports/builtins` returns each built-in report's document. `PUT /api/v1/reports/defaults/invoice` with `{ "orgId": …, "reportId": … }` chooses a report for invoices; `DELETE` on the same path (with `?orgId=`) goes back to the one above, or the built-in one. `POST /api/v1/reports/defaults/invoice/customize` with `{ "orgId": … }` copies the report invoices use there now (the built-in one at first) as a new report, publishes it and chooses it there; it returns the report. Each built-in record report comes with a `sample` record, which previews use when no `recordId` is given (with a made-up client as `org`). `GET /api/v1/reports/defaults?orgId=…` says for each kind whether you may change it there (`canManage`).
 
 ### Delivery
 

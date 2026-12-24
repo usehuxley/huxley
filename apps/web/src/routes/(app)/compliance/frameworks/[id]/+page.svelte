@@ -186,7 +186,7 @@
 
 <Dialog
 	bind:open={mapOpen}
-	title={mapping ? `Map ${mapping.ref} to a control` : 'Map to a control'}
+	title={mapping ? `Map ${mapping.ref} to a Control` : 'Map to a Control'}
 	description="The control then counts towards this requirement, in every program that uses this framework."
 >
 	<form

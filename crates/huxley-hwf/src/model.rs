@@ -276,6 +276,14 @@ fn default_signature_header() -> String {
     "X-Signature".into()
 }
 
+/// A field that's present, even as `null`: `Some(Value::Null)`, so a
+/// field given as `null` (to clear it) stays apart from one left out
+/// (`None`, from `#[serde(default)]`). Plain `Option<Value>` turns `null`
+/// into `None` and the step never sees it.
+fn nullable<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum HmacAlgorithm {
@@ -369,8 +377,18 @@ pub struct PollTrigger {
     /// Keep the trigger but start no runs from it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
-    /// The list action: `<integration key>/<action key>`.
-    pub action: String,
+    /// The list action: `<integration key>/<action key>`. Set this or
+    /// `feed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// A feed to read instead of an action: its address, e.g.
+    /// `https://example.com/feed.xml` (RSS, Atom or JSON Feed, read as
+    /// `feed.read` reads it). Each new item starts a run with the item in
+    /// `trigger.item` (and the feed's details in `trigger.feed`); the feed's
+    /// `etag` and `last_modified` are kept between checks, so an unchanged
+    /// feed isn't downloaded again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed: Option<String>,
     /// A connection key; default: the nearest one, as for action steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
@@ -1997,36 +2015,84 @@ pub struct TicketFind {
 /// Changes to a ticket (`core.ticket.update`): any of `title`,
 /// `description`, `impact`, `urgency`, `priority` (or `auto`), and
 /// `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,
-/// `project_id` (`null` clears); then `status` (a status's key), with `resolution` where
-/// the status needs one. Applied to the ticket as it is now. Output:
-/// `{ ticket }`.
+/// `project_id` (`null` clears these and `description`); then `status` (a
+/// status's key), with `resolution` where the status needs one. Applied to
+/// the ticket as it is now. Output: `{ ticket }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TicketUpdate {
     pub ticket_id: Value,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub title: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub description: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub impact: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub urgency: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub priority: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub queue_id: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub requester_id: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub assignee_user_id: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub assignee_team_id: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub project_id: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub status: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub resolution: Option<Value>,
 }
 
@@ -3021,23 +3087,44 @@ pub struct CompanyRef {
 }
 
 /// Company details to change (`core.company.update`); fields left out stay
-/// as they are. Output: `{ company }`.
+/// as they are, and `null` clears `website`, `phone` or `notes`. Output:
+/// `{ company }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompanyUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_id: Option<String>,
     /// `client`, `vendor`, `partner` or `prospect`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub relationship: Option<Value>,
     /// `active`, `inactive`, `onboarding` or `offboarding`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub status: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub website: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub phone: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub notes: Option<Value>,
 }
 

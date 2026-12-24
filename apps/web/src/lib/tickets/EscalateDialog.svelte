@@ -55,7 +55,7 @@
 		bind:open
 		title={mode === 'escalate'
 			? `Escalate ${reference} to ${next.name}`
-			: `Ask to escalate ${reference} to ${next.name}`}
+			: `Ask to Escalate ${reference} to ${next.name}`}
 	>
 		<form
 			method="POST"

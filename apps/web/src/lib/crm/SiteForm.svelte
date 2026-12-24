@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { Field, Input } from '@usehuxley/ui';
 	import HoursFields from './HoursFields.svelte';
+	import SiteMap from '#lib/maps/SiteMap.svelte';
+	import type { MapView } from '#lib/maps/map.ts';
 
 	/** A site to edit, or none for a new one. */
 	type Site = {
@@ -17,13 +19,41 @@
 		isPrimary: boolean;
 		hours: Record<string, string[][]>;
 		version: number;
+		latitude?: number | null;
+		longitude?: number | null;
+		locationSource?: 'address' | 'manual';
 	};
 
 	let {
 		site = null,
 		errors = {},
-		prefix
-	}: { site?: Site | null; errors?: Record<string, string>; prefix: string } = $props();
+		prefix,
+		map = null
+	}: {
+		site?: Site | null;
+		errors?: Record<string, string>;
+		prefix: string;
+		/** How maps are drawn; `null` when maps are off (no location fields). */
+		map?: MapView | null;
+	} = $props();
+
+	// The location, set by hand or found from the address.
+	const initial = () => site;
+	let source = $state<'address' | 'manual'>(initial()?.locationSource ?? 'address');
+	let latitude = $state<number | null>(
+		initial()?.locationSource === 'manual' ? (initial()?.latitude ?? null) : null
+	);
+	let longitude = $state<number | null>(
+		initial()?.locationSource === 'manual' ? (initial()?.longitude ?? null) : null
+	);
+	// Switching to by hand starts from where the address was found.
+	function setSource(next: 'address' | 'manual') {
+		if (next === 'manual' && latitude === null && typeof site?.latitude === 'number') {
+			latitude = site.latitude;
+			longitude = site.longitude ?? null;
+		}
+		source = next;
+	}
 
 	const zones = (() => {
 		try {
@@ -87,6 +117,71 @@
 		The company's primary site
 	</label>
 </div>
+{#if map}
+	<fieldset class="mt-4 flex flex-col gap-3">
+		<legend class="mb-2 text-sm font-medium text-fg">Location on the Map</legend>
+		<input type="hidden" name="locationSource" value={source} />
+		<div class="flex flex-wrap gap-x-5 gap-y-1 text-sm text-fg">
+			<label class="flex items-center gap-2">
+				<input
+					type="radio"
+					name={id('location')}
+					checked={source === 'address'}
+					onchange={() => setSource('address')}
+				/>
+				{map.geocoding ? 'Find it from the address' : 'Not set'}
+			</label>
+			<label class="flex items-center gap-2">
+				<input
+					type="radio"
+					name={id('location')}
+					checked={source === 'manual'}
+					onchange={() => setSource('manual')}
+				/>
+				Set by hand
+			</label>
+		</div>
+		{#if source === 'manual'}
+			<p class="text-sm text-fg-muted">Click the map or drag the pin, or type the coordinates.</p>
+			<SiteMap
+				{map}
+				bind:latitude
+				bind:longitude
+				label={site?.name ?? 'the site'}
+				pick
+				class="h-56"
+			/>
+			<div class="grid gap-3 sm:grid-cols-2">
+				<Field label="Latitude" for={id('lat')} error={errors.latitude}>
+					<Input
+						id={id('lat')}
+						name="latitude"
+						type="number"
+						step="any"
+						min="-90"
+						max="90"
+						bind:value={latitude}
+					/>
+				</Field>
+				<Field label="Longitude" for={id('lng')} error={errors.longitude}>
+					<Input
+						id={id('lng')}
+						name="longitude"
+						type="number"
+						step="any"
+						min="-180"
+						max="180"
+						bind:value={longitude}
+					/>
+				</Field>
+			</div>
+		{:else if map.geocoding}
+			<p class="text-sm text-fg-muted">
+				Huxley looks the address up after you save. A changed address is looked up again.
+			</p>
+		{/if}
+	</fieldset>
+{/if}
 <div class="mt-4">
 	<HoursFields hours={site?.hours ?? null} error={errors.hours} />
 </div>

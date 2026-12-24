@@ -27,9 +27,15 @@ const b64url = (data: Buffer | string) => Buffer.from(data).toString('base64url'
 
 /**
  * A minimal OIDC provider that approves everyone as `user`, reporting a
- * multi-factor sign-in unless `mfa` is false.
+ * multi-factor sign-in unless `mfa` is false. With `authTime` false it
+ * never says when the user signed in (no `auth_time`), like a provider that
+ * ignores `max_age`.
  */
-function startMockIdp(user: { sub: string; email: string; groups: string[] }, mfa = true) {
+function startMockIdp(
+	user: { sub: string; email: string; groups: string[] },
+	mfa = true,
+	{ authTime = true }: { authTime?: boolean } = {}
+) {
 	const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 	const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'e2e', alg: 'RS256', use: 'sig' };
 	const codes = new Map<string, { nonce: string; challenge: string; fresh: boolean }>();
@@ -101,7 +107,7 @@ function startMockIdp(user: { sub: string; email: string; groups: string[] }, mf
 						groups: user.groups,
 						amr: mfa ? ['pwd', 'mfa'] : ['pwd'],
 						nonce: pending.nonce,
-						auth_time: pending.fresh ? now : now - 3600,
+						auth_time: authTime ? (pending.fresh ? now : now - 3600) : undefined,
 						iat: now,
 						exp: now + 300
 					})
@@ -309,6 +315,155 @@ test.describe('single sign-on', () => {
 					await api.put(`/api/v1/security/mfa-policy/roles/${role.id}`, {
 						data: { required: false }
 					});
+					await api.dispose();
+					idp.close();
+				}
+			}
+		);
+	}
+
+	for (const authTime of [true, false]) {
+		test(
+			authTime
+				? 'signing in again from the profile replaces the session and adds the passkey'
+				: 'a provider that sends no auth_time is named when signing in again fails',
+			async ({ page }) => {
+				test.skip(!dbUrl, 'set HUXLEY_DATABASE__URL (the session is aged in the database)');
+				const suffix = `${Date.now().toString(36)}${authTime ? 'p' : 'n'}`;
+				const email = `kai-${suffix}@${DOMAIN}`;
+				const idp = await startMockIdp(
+					{ sub: `kai-${suffix}`, email, groups: ['huxley-readers'] },
+					true,
+					{ authTime }
+				);
+				const api = await request.newContext({
+					baseURL: apiUrl,
+					extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+				});
+				expect((await signInApi(api, ownerEmail, ownerPassword)).ok()).toBe(true);
+				const roles = (await (await api.get('/api/v1/roles')).json()) as {
+					id: string;
+					key: string;
+				}[];
+				const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+					id: string;
+					parentId: string | null;
+				}[];
+				const created = await api.post('/api/v1/security/sso/providers', {
+					data: {
+						key: `again-${suffix}`,
+						name: `Again ${suffix}`,
+						preset: 'generic',
+						issuerUrl: idp.issuer,
+						clientId: CLIENT_ID,
+						clientSecret: CLIENT_SECRET,
+						allowedDomains: [DOMAIN],
+						jitProvisioning: true,
+						roleClaim: 'groups'
+					}
+				});
+				expect(created.status()).toBe(201);
+				const provider = (await created.json()) as { id: string };
+				const mapped = await api.put(
+					`/api/v1/security/sso/providers/${provider.id}/role-mappings`,
+					{
+						data: [
+							{
+								claimValue: 'huxley-readers',
+								roleId: roles.find((r) => r.key === 'read_only')!.id,
+								orgId: orgs.find((o) => o.parentId === null)!.id,
+								inherit: true
+							}
+						]
+					}
+				);
+				expect(mapped.status()).toBe(204);
+				const userId = `(SELECT id FROM users WHERE email = '${email}')`;
+				const activeSessions = () =>
+					sql(
+						`SELECT id FROM sessions WHERE user_id = ${userId} AND revoked_at IS NULL ORDER BY created_at`
+					)
+						.trim()
+						.split('\n')
+						.filter(Boolean);
+
+				try {
+					const cdp = await page.context().newCDPSession(page);
+					await cdp.send('WebAuthn.enable');
+					await cdp.send('WebAuthn.addVirtualAuthenticator', {
+						options: {
+							protocol: 'ctap2',
+							transport: 'internal',
+							hasResidentKey: true,
+							hasUserVerification: true,
+							isUserVerified: true,
+							automaticPresenceSimulation: true
+						}
+					});
+					await page.goto('/login?next=%2Fprofile');
+					await page.getByRole('link', { name: `Sign in with Again ${suffix}` }).click();
+					await expect(page).toHaveURL(/\/profile$/);
+					// Another device, signed in as the same person.
+					const other = await page
+						.context()
+						.browser()!
+						.newContext({ baseURL: new URL(page.url()).origin });
+					const otherPage = await other.newPage();
+					await otherPage.goto('/login?next=%2Fprofile');
+					await otherPage.getByRole('link', { name: `Sign in with Again ${suffix}` }).click();
+					await expect(otherPage).toHaveURL(/\/profile$/);
+					const [first, second] = activeSessions();
+					expect(second).toBeTruthy();
+
+					// Six minutes later, adding a passkey needs a fresh sign-in.
+					sql(
+						`UPDATE sessions SET created_at = created_at - interval '6 minutes' WHERE user_id = ${userId}`
+					);
+					await page.locator('#passkeyName').fill('Laptop');
+					await page.getByRole('button', { name: 'Add a Passkey' }).click();
+					await expect(page.getByRole('alert')).toContainText(
+						'needs a sign-in from the last 5 minutes'
+					);
+					const before = idp.requests.length;
+					await page.getByRole('link', { name: 'Sign In Again' }).click();
+					expect(idp.requests.length).toBe(before + 1);
+					expect(idp.requests.at(-1)!.get('prompt')).toBe('login');
+					expect(idp.requests.at(-1)!.get('max_age')).toBe('0');
+
+					if (!authTime) {
+						// It can never work: say which provider, and what it needs.
+						await expect(page).toHaveURL(/\/profile\?sign_in_again=no-auth-time$/);
+						await expect(page.getByRole('alert')).toContainText(
+							`Again ${suffix} didn't say when you signed in`
+						);
+						await expect(page.getByRole('alert')).toContainText('auth_time');
+						// Still signed in, on the same sessions.
+						expect(activeSessions()).toEqual([first, second]);
+						await other.close();
+						return;
+					}
+
+					// Back on the profile, with a new session in place of the old one;
+					// the other device's stays.
+					await expect(page).toHaveURL(/\/profile\?sign_in_again=1$/);
+					await expect(page.getByText("You're signed in again")).toBeVisible();
+					const after = activeSessions();
+					expect(after).toHaveLength(2);
+					expect(after).toContain(second);
+					expect(after).not.toContain(first);
+					expect(
+						sql(`SELECT revoked_at IS NOT NULL FROM sessions WHERE id = '${first}'`).trim()
+					).toBe('t');
+					await otherPage.reload();
+					await expect(otherPage).toHaveURL(/\/profile$/);
+					await other.close();
+
+					await page.locator('#passkeyName').fill('Laptop');
+					await expect(page.locator('#passkeyPassword')).toHaveValue('');
+					await page.getByRole('button', { name: 'Add a Passkey' }).click();
+					await expect(page.getByText('Laptop', { exact: true })).toBeVisible();
+				} finally {
+					await api.delete(`/api/v1/security/sso/providers/${provider.id}`);
 					await api.dispose();
 					idp.close();
 				}

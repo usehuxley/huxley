@@ -86,7 +86,7 @@
 	{/if}
 </div>
 
-<Dialog bind:open title="Publish version {next}" description={what}>
+<Dialog bind:open title="Publish Version {next}" description={what}>
 	<form
 		method="POST"
 		action="?/publish"

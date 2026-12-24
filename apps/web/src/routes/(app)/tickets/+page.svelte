@@ -9,6 +9,7 @@
 	import { VIEWS, ago, categoryTone, priorityOf } from '#lib/tickets/labels.ts';
 	import { missed } from '#lib/tickets/sla.ts';
 	import SlaBar from '#lib/tickets/SlaBar.svelte';
+	import SearchField from '#lib/search/SearchField.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -84,6 +85,7 @@
 			view: f.view === 'mine' ? undefined : f.view,
 			queue: f.queueId,
 			org: f.orgId,
+			project: f.projectId,
 			q: f.search,
 			priority: f.priority,
 			saved: view.id
@@ -115,6 +117,15 @@
 		void goto(withParams({ priority: (event.currentTarget as HTMLSelectElement).value }), {
 			reset: false
 		});
+	}
+
+	// The Project column shows when a ticket on the page is related to one.
+	let projectColumn = $derived(data.canProjects && data.tickets.some((t) => t.projectId));
+	let projectText = $state('');
+	function filterProject(found: { id: string }) {
+		projectText = '';
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same page, new query
+		void goto(withParams({ project: found.id }), { reset: false });
 	}
 
 	function filterQueue(event: Event) {
@@ -186,6 +197,7 @@
 			<input type="hidden" name="view" value={data.view === 'mine' ? undefined : data.view} />
 			{#if data.queueId}<input type="hidden" name="queue" value={data.queueId} />{/if}
 			{#if data.orgId}<input type="hidden" name="org" value={data.orgId} />{/if}
+			{#if data.projectId}<input type="hidden" name="project" value={data.projectId} />{/if}
 			<label for="q" class="sr-only">Search tickets</label>
 			<Input id="q" name="q" value={data.search} placeholder="Title or number" class="w-64" />
 			<Button type="submit"><Search size={16} /> Search</Button>
@@ -215,10 +227,30 @@
 				<Select id="queue" value={data.queueId} options={queueOptions} onchange={filterQueue} />
 			</div>
 		{/if}
+		{#if data.canProjects && !data.projectId}
+			<div class="w-56">
+				<SearchField
+					id="project-filter"
+					source="/projects/find"
+					params={data.orgId ? { org: data.orgId } : {}}
+					bind:text={projectText}
+					label="Project"
+					placeholder="Filter by project"
+					onpick={filterProject}
+				/>
+			</div>
+		{/if}
 		{#if data.orgId}
 			<!-- eslint-disable svelte/no-navigation-without-resolve -- this page with a new query -->
 			<a href={withParams({ org: undefined })} class="text-sm text-accent hover:underline">
 				Showing one client · show all
+			</a>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
+		{/if}
+		{#if data.projectId}
+			<!-- eslint-disable svelte/no-navigation-without-resolve -- this page with a new query -->
+			<a href={withParams({ project: undefined })} class="text-sm text-accent hover:underline">
+				Showing {data.projectName ? `project ${data.projectName}` : 'one project'} · show all
 			</a>
 			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		{/if}
@@ -317,6 +349,9 @@
 						{/if}
 						<th scope="col" class="px-4 py-2.5 font-medium">Ticket</th>
 						<th scope="col" class="px-4 py-2.5 font-medium">Client</th>
+						{#if projectColumn}
+							<th scope="col" class="px-4 py-2.5 font-medium">Project</th>
+						{/if}
 						<th scope="col" class="px-4 py-2.5 font-medium">Status</th>
 						<th scope="col" class="px-4 py-2.5 font-medium">Priority</th>
 						<th scope="col" class="px-4 py-2.5 font-medium">Assignee</th>
@@ -358,6 +393,18 @@
 								</span>
 							</td>
 							<td class="px-4 py-2.5 text-fg-muted">{ticket.orgName}</td>
+							{#if projectColumn}
+								<td class="max-w-48 px-4 py-2.5 text-fg-muted">
+									{#if ticket.projectId && ticket.projectName}
+										<a
+											class="block truncate hover:text-accent"
+											href={resolve('/(app)/projects/[id]', { id: ticket.projectId })}
+										>
+											{ticket.projectName}
+										</a>
+									{/if}
+								</td>
+							{/if}
 							<td class="px-4 py-2.5">
 								<span class="flex flex-wrap gap-1">
 									<Badge tone={categoryTone(ticket.statusCategory)}>{ticket.statusName}</Badge>
@@ -428,6 +475,7 @@
 		<input type="hidden" name="view" value={data.view} />
 		<input type="hidden" name="queueId" value={data.queueId} />
 		<input type="hidden" name="orgId" value={data.orgId} />
+		<input type="hidden" name="projectId" value={data.projectId} />
 		<input type="hidden" name="search" value={data.search} />
 		<input type="hidden" name="priority" value={data.priority} />
 		<p class="text-sm text-fg-muted">
@@ -436,7 +484,9 @@
 				? `, ${data.priority.toUpperCase().replace(',', ' and ')}`
 				: ''}{data.queueId
 				? `, ${data.queues.find((q) => q.id === data.queueId)?.name ?? 'a queue'}`
-				: ''}{data.orgId ? ', one client' : ''}{data.search ? `, “${data.search}”` : ''}.
+				: ''}{data.orgId ? ', one client' : ''}{data.projectId
+				? `, ${data.projectName || 'one project'}`
+				: ''}{data.search ? `, “${data.search}”` : ''}.
 		</p>
 		<Field
 			label="Name"
