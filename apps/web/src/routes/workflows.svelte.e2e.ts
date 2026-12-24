@@ -1023,4 +1023,31 @@ paths:
 		await expect(yaml).toContainText('url: https://api.example.com/graphql');
 		await expect(yaml).toContainText('viewer { login }');
 	});
+
+	test('a feed step is added in the visual editor', async ({ browser }) => {
+		const page = await signIn(browser);
+		const key = `feed-${Date.now().toString(36)}`;
+		await page.goto('/workflows');
+		await openNewWorkflow(page);
+		await page.getByLabel('Name').fill(`Feed ${key}`);
+		await page.getByLabel('Key', { exact: true }).fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Feed ${key}`);
+		await page.getByRole('button', { name: 'Add a step after greet' }).click();
+		await page.getByRole('menuitem', { name: /^Read a feed/ }).click();
+		const settings = page.getByLabel('Step settings');
+		await expect(settings).toContainText('Get the items of an RSS, Atom or JSON feed.');
+		const url = settings.getByRole('textbox', { name: 'Feed URL' });
+		await url.click();
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.press('Delete');
+		await page.keyboard.type('https://vendor.example.com/advisories.xml');
+		await url.blur();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
+		await page.getByRole('radio', { name: 'Code' }).click();
+		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
+		await expect(yaml).toContainText('type: feed.read');
+		await expect(yaml).toContainText('url: https://vendor.example.com/advisories.xml');
+	});
 });

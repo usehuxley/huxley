@@ -100,20 +100,30 @@ struct Hello {
     device_id: Option<uuid::Uuid>,
     /// How to reach the gateway, in order (ADR-138).
     routes: Vec<Route>,
+    /// The relays Huxley pushed, as the core holds them (sc-249).
+    pushed_relays: Vec<String>,
     relay: Option<RelaySettings>,
     relay_socket: Option<PathBuf>,
     relay_uid: Option<u32>,
 }
 
-/// Relays first, then the configured proxy, then the system's proxies,
+/// The config's relays first, then the pushed ones it doesn't list
+/// already (sc-249), then the configured proxy, then the system's proxies,
 /// then direct (unless switched off). A system proxy that's also the
 /// configured one is tried once, with the configured credentials.
 fn routes(
     relays: Vec<String>,
+    pushed: &[String],
     proxy: Option<Proxy>,
     system: Vec<Proxy>,
     direct: bool,
 ) -> Vec<Route> {
+    let mut relays = relays;
+    for r in pushed {
+        if !relays.iter().any(|have| have.eq_ignore_ascii_case(r)) {
+            relays.push(r.clone());
+        }
+    }
     let mut routes: Vec<Route> = relays.into_iter().map(Route::Relay).collect();
     let configured = proxy.as_ref().map(|p| p.address.to_ascii_lowercase());
     routes.extend(proxy.map(Route::Proxy));
@@ -183,6 +193,7 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             policy_version,
             device_id,
             relays,
+            pushed_relays,
             proxy,
             proxy_authorization,
             system_proxy,
@@ -216,7 +227,8 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
                 cert_expires_at,
                 policy_version,
                 device_id,
-                routes: routes(relays, proxy, system, direct),
+                routes: routes(relays, &pushed_relays, proxy, system, direct),
+                pushed_relays,
                 relay,
                 relay_socket,
                 relay_uid,
@@ -483,6 +495,31 @@ async fn reports(
 
 /// Checks in until something changes: the certificate is renewed (return
 /// to pick it up), or the gateway refuses the device.
+/// Hands a new relay list from a heartbeat answer to the core, which keeps
+/// it for the next connections (sc-249).
+async fn keep_pushed_relays(
+    core: &mut CoreClient,
+    pushed: &mut Vec<String>,
+    relays: Vec<String>,
+) -> anyhow::Result<()> {
+    if relays == *pushed {
+        return Ok(());
+    }
+    match core
+        .call(&Request::PushedRelays {
+            relays: relays.clone(),
+        })
+        .await?
+    {
+        Response::Ok => {
+            tracing::info!(relays = ?relays, "Huxley sent a new relay list");
+            *pushed = relays;
+        }
+        other => tracing::warn!(answer = ?other, "the core refused the relay list"),
+    }
+    Ok(())
+}
+
 async fn check_in(
     core: &mut CoreClient,
     h: &Hello,
@@ -497,6 +534,7 @@ async fn check_in(
     let mut policy_version = h.policy_version;
     let mut policy_checked: Option<std::time::Instant> = None;
     let mut update_checked: Option<std::time::Instant> = None;
+    let mut pushed = h.pushed_relays.clone();
     loop {
         if policy_checked.is_none_or(|t| t.elapsed() >= timing.policy_check) {
             policy_checked = Some(std::time::Instant::now());
@@ -546,9 +584,11 @@ async fn check_in(
             .await
         {
             Ok(reply) => {
+                let reply = reply.into_inner();
                 if let Some(relay) = relay {
-                    relay.set_enabled(reply.into_inner().relay_enabled);
+                    relay.set_enabled(reply.relay_enabled);
                 }
+                keep_pushed_relays(core, &mut pushed, reply.relays).await?;
             }
             Err(status) if status.code() == Code::PermissionDenied => {
                 if let Some(relay) = relay {
@@ -750,6 +790,7 @@ mod tests {
         let names = |r: &[Route]| r.iter().map(ToString::to_string).collect::<Vec<_>>();
         let all = routes(
             vec!["r1:8445".into(), "r2:8445".into()],
+            &[],
             Some(mine.clone()),
             vec![sys("PROXY:3128"), sys("env:8080")],
             true,
@@ -767,10 +808,34 @@ mod tests {
         // The configured proxy keeps its credentials.
         assert_eq!(all[2], Route::Proxy(mine));
         assert_eq!(
-            names(&routes(vec![], None, vec![sys("env:8080")], false)),
+            names(&routes(vec![], &[], None, vec![sys("env:8080")], false)),
             ["system proxy env:8080"]
         );
         // Nothing else to try: direct, whatever the config says.
-        assert_eq!(names(&routes(vec![], None, vec![], false)), ["direct"]);
+        assert_eq!(names(&routes(vec![], &[], None, vec![], false)), ["direct"]);
+    }
+
+    #[test]
+    fn pushed_relays_come_after_the_configs_own() {
+        let names = |r: &[Route]| r.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            names(&routes(
+                vec!["a:1".into()],
+                &["B:2".into(), "A:1".into()],
+                Some(Proxy {
+                    address: "p:3".into(),
+                    authorization: None,
+                    system: false,
+                }),
+                vec![],
+                true
+            )),
+            ["relay a:1", "relay B:2", "proxy p:3", "direct"]
+        );
+        assert_eq!(
+            names(&routes(vec![], &["b:2".into()], None, vec![], false)),
+            ["relay b:2"]
+        );
+        assert_eq!(names(&routes(vec![], &[], None, vec![], false)), ["direct"]);
     }
 }

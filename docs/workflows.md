@@ -363,6 +363,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | In the editor | Type | What it does | Needs module |
 |---|---|---|---|
 | **HTTP request** | `http.request` | Call an API. |  |
+| **Read a feed** | `feed.read` | Get the items of an RSS, Atom or JSON feed. |  |
 | **GraphQL request** | `graphql.request` | Query or change data through a GraphQL API. |  |
 | **Call an MCP tool** | `mcp.call` | Call a tool on an MCP server added under Integrations. |  |
 | **Run script** | `script` | Run a library script in a sandboxed runner. |  |
@@ -479,6 +480,7 @@ What each step takes (under `with`, unless noted) and what it returns as `steps.
 | Type | Settings and output |
 |---|---|
 | `http.request` | Calls an API: `method`, `url`, `headers`, `query`, `body`, `body_type` (`json`, `form` or `text`). Output: `{status, headers, body}`. 4xx/5xx fail the step (with `status`, so retries can match) unless `allow_error_status`. Only public addresses are reachable unless the operator allows private ones; cloud metadata addresses never are. With `paginate` it follows the pages (see [Paging](#paging)). |
+| `feed.read` | Reads an RSS 2.0, RSS 1.0 (RDF), Atom or JSON feed at `url` (a GET, with optional `headers`; same address rules and size limit as `http.request`). Output: `{feed, items, total, truncated, latest, not_modified, status, etag, last_modified}`. Each item has `id` (its guid, or a stable hash of its link and title), `title`, `link`, `published` and `updated` (RFC 3339, UTC), `summary`, `content`, `authors` (`{name, email, uri}`), `categories` and `enclosures` (`{url, type, length}`); `feed` has `type`, `title`, `link`, `description`, `language`, `updated` and `image`. `since` (an RFC 3339 time) keeps only items published (or updated) after it; undated items are kept. `limit` (default 100, at most 1000) caps the items, in the feed's order; `truncated` says it did. `latest` is the newest item's time, for the next run's `since`. Pass the last read's `etag` or `last_modified` and an unchanged feed returns `not_modified: true` with no items. A page that isn't a feed fails the step (`kind: feed`). See [Feeds](#feeds). |
 | `graphql.request` | Sends a GraphQL query or mutation: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). Same address rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`) unless `allow_errors`. With `paginate` it follows the pages, such as relay `pageInfo`. |
 | `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>` (on the step), inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. `all_pages: true` or `each_page` follows its pages (see [Paging](#paging)). See [Integrations](integrations.md). |
 | `mcp.call` | Calls a tool on an [MCP server](integrations.md#add-an-mcp-server): `server: <key>` and `tool: <name>` (on the step, not expressions), the tool's arguments under `with`, and optionally `connection: <key>`. Output: `{content, structured, text}`: the result's content blocks, its structured content (or `null`), and its text blocks joined with newlines. A result marked as an error fails the step with `kind: tool` (its `content` and `text` kept); the server refusing the call (an unknown tool, bad arguments) fails with `kind: mcp` and the JSON-RPC `code`. Same address rules and size limit as `http.request`. In a test run, mock it like any step. |
@@ -682,6 +684,46 @@ APIs return long lists a page at a time. Three steps can follow the pages for yo
 ```
 
 Each page's fetch is a step attempt of its own (`computers#page[0]`, `[1]`, … on the run page), retried by the step's `retry` and paced by the integration's rate limit. If a worker restarts, the run carries on from the last page it recorded; resuming a failed run fetches the page that failed again, not the ones before it.
+
+### Feeds
+
+`feed.read` gets a feed's items, whatever its format: RSS 2.0, RSS 1.0 (RDF), Atom or JSON Feed. To act only on new items, run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
+
+```yaml
+triggers:
+  - type: schedule
+    interval: 30m
+steps:
+  - id: news
+    type: feed.read
+    with:
+      url: https://vendor.example.com/advisories.xml
+      since: "{{ (lookup('feed-state', feed='vendor') or {}).latest }}"
+      etag: "{{ (lookup('feed-state', feed='vendor') or {}).etag }}"
+  - id: each
+    type: foreach
+    items: "{{ steps.news.output.items }}"
+    steps:
+      - id: tell
+        type: core.notify
+        with:
+          to: role:admin
+          title: "{{ item.title }}"
+          message: "{{ item.summary }} {{ item.link }}"
+  - id: remember
+    type: dataset.upsert
+    if: "{{ not steps.news.output.not_modified }}"
+    with:
+      dataset: feed-state
+      rows:
+        - feed: vendor
+          latest: "{{ steps.news.output.latest }}"
+          etag: "{{ steps.news.output.etag }}"
+```
+
+The first run, with nothing stored, takes every item (up to `limit`). For a feed whose items have no dates, keep the ids you've seen instead: write each item to a dataset keyed by `id`, and skip those `lookup()` already finds.
+
+Feed text you already have, such as an `http.request` body, reads the same way with the `parse_feed` filter: `{{ steps.get.output.body | parse_feed }}` gives `{feed, items}` (see [Expressions](expressions.md)).
 
 ### Variables and secrets
 

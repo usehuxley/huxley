@@ -721,6 +721,38 @@
       ],
       "type": "object"
     },
+    "FeedRead": {
+      "additionalProperties": false,
+      "description": "A feed to read (`feed.read`): RSS 2.0, RSS 1.0 (RDF), Atom or JSON\nFeed, fetched with a GET like `http.request` (same egress policy and\nsize limit). Output: `{ feed, items, total, truncated, latest,\nnot_modified, status, etag, last_modified }`; each item has `id`,\n`title`, `link`, `published`, `updated` (RFC 3339), `summary`,\n`content`, `authors`, `categories` and `enclosures`.",
+      "properties": {
+        "etag": {
+          "description": "The `etag` of the last read: an unchanged feed answers\n`not_modified: true` with no items."
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "last_modified": {
+          "description": "The `last_modified` of the last read, like `etag`."
+        },
+        "limit": {
+          "description": "At most this many items, in the feed's order (default 100, at most\n1000)."
+        },
+        "since": {
+          "description": "Only items published (or updated) after this time (RFC 3339), e.g.\nthe `latest` of the last run. Items without a date are kept."
+        },
+        "url": {
+          "description": "The feed's address, e.g. `https://example.com/feed.xml`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
     "GraphqlRequest": {
       "additionalProperties": false,
       "description": "A GraphQL request (`graphql.request`): sent to `url` as a JSON POST.\nOutput: `{ data, errors, extensions, status, headers }`; `errors` in\nthe response fail the step unless `allow_errors`.",
@@ -1882,6 +1914,73 @@
             },
             "with": {
               "$ref": "#/$defs/GraphqlRequest"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read an RSS, Atom or JSON feed into a list of items.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "feed.read",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/FeedRead"
             }
           },
           "required": [

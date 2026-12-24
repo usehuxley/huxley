@@ -456,6 +456,7 @@ impl<'a> Walker<'a> {
             Step::Wait(s) => self.wait(step, s, frame),
             Step::HttpRequest(_)
             | Step::GraphqlRequest(_)
+            | Step::FeedRead(_)
             | Step::Email(_)
             | Step::Notify(_)
             | Step::Announce(_)
@@ -1059,6 +1060,7 @@ fn with_block(step: &Step) -> Json {
     let value = match step {
         Step::HttpRequest(s) => serde_json::to_value(&s.request),
         Step::GraphqlRequest(s) => serde_json::to_value(&s.request),
+        Step::FeedRead(s) => serde_json::to_value(&s.feed),
         Step::Email(s) => serde_json::to_value(&s.email),
         Step::Notify(s) => serde_json::to_value(&s.notification),
         Step::Announce(s) => serde_json::to_value(&s.announcement),

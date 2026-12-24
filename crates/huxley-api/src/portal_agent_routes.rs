@@ -91,6 +91,32 @@ pub struct PortalAgents {
     pub controls: huxley_agent_gateway::controls::ClientControls,
     /// Whether you may change `controls`.
     pub can_manage: bool,
+    /// Your company's own relays (ADR-138, sc-250): devices of yours that
+    /// pass other devices' connections on to Huxley.
+    pub relays: Vec<PortalAgentRelay>,
+    /// The relays your provider has your devices try, after the ones in
+    /// each device's own config (sc-249). Empty: none.
+    pub relay_list: Vec<String>,
+}
+
+/// One of the company's relays, read-only.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalAgentRelay {
+    /// The relay's own device.
+    pub device_id: Uuid,
+    pub hostname: String,
+    /// The relay device's status: it forwards only while it's active.
+    pub device_status: DeviceStatus,
+    /// Switched off by your provider when false.
+    pub enabled: bool,
+    /// False when the relay device can't open its port (sc-251).
+    pub listening: bool,
+    pub listen: String,
+    /// Devices whose last check-in, in the last 10 minutes, came through it.
+    pub agents: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_seen_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -142,6 +168,31 @@ pub async fn agents(
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(db_err)?;
+    // Relays in this company only (not its sub-organizations), as for devices.
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
+        .await
+        .map_err(db_err)?;
+    let relays = registry::list_relays(&mut tx)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .into_iter()
+        .filter(|r| r.org_id == org)
+        .map(|r| PortalAgentRelay {
+            device_id: r.device_id,
+            hostname: r.hostname,
+            device_status: r.device_status,
+            enabled: r.enabled,
+            listening: r.listening,
+            listen: r.listen,
+            agents: r.agents,
+            last_seen_at: r.last_seen_at,
+        })
+        .collect();
+    let relay_list = registry::relay_list(&mut tx, org)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .unwrap_or_default();
+    tx.commit().await.map_err(db_err)?;
     let ca_fingerprints = huxley_agent_proto::tls::certs(&bundle)
         .unwrap_or_default()
         .iter()
@@ -177,6 +228,8 @@ pub async fn agents(
         root,
         controls,
         can_manage: authed.principal.can(Perm::AgentsManage),
+        relays,
+        relay_list,
     }))
 }
 

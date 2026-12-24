@@ -57,6 +57,11 @@ async function setUp(stamp: string): Promise<string> {
 		data: { role: 'client_admin' }
 	});
 	expect(invited.status(), await invited.text()).toBe(201);
+	// The relays its devices are sent (sc-249), which the portal shows.
+	const list = await api.put(`/api/v1/agents/relay-lists/${clientId}`, {
+		data: { relays: ['10.20.0.5:8445'] }
+	});
+	expect(list.status(), await list.text()).toBe(200);
 	await api.dispose();
 	return email;
 }
@@ -78,5 +83,8 @@ test.describe('Huxley Agent in the portal', () => {
 		await expect(
 			page.getByRole('list', { name: 'CA fingerprints' }).getByText(/^sha384:[0-9a-f]{96}$/)
 		).toBeVisible();
+		// Read-only: no relays of its own yet, and the ones its provider pushes.
+		await expect(page.getByText('None of your devices is a relay.')).toBeVisible();
+		await expect(page.getByText('10.20.0.5:8445')).toBeVisible();
 	});
 });

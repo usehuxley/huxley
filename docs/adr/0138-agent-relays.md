@@ -56,6 +56,8 @@ direct = true                                  # try the gateway directly last (
 
 Each new connection tries the relays in order, then the proxy, then the gateway directly unless `direct = false`, with a 10-second connect timeout each. Enrolment, polling, check-in and updates all use this list, since they're all the one gateway connection. The gateway doesn't push relay lists: a device that can't reach the gateway can't receive one, and agent config stays something only the local deployment changes. A pushed list (for failover between sites) can come later if asked for.
 
+**Amended (sc-249): pushed relay lists.** Huxley can now hold a relay list per organization (`agent_relay_lists`), sent in each heartbeat answer (`HeartbeatResponse.relays`) to that organization's devices, except relays themselves. The core checks it (at most 16 `host:port` entries) and keeps it in its state, so it survives restarts. The rule is that local config wins: the config's `relays` come first, then the pushed ones it doesn't already list, then the proxy, then direct. `pushed_relays = false` in `agent.toml` opts a device out. The heartbeat, not the signed policy, carries the list because it's a routing hint, not authority: the TLS handshake inside any tunnel still checks the pinned CA, so a bad list (from a compromised server) can only make a device try an address that fails, or an attacker's relay that sees the same metadata any relay sees. A device still needs one working route to get a list, so the first relay for an offline site stays in the install config. Per-site lists are left for later, because devices reach a site only through the CRM asset they're linked to.
+
 ### Relays in Huxley
 
 - A relay reports itself in its heartbeat: its listen address, the limits it runs with, and connection counters (active, accepted and refused since it started). The gateway records it in `agent_relays` (one row per relay device, in the device's organization) and answers with `relay_enabled`.
@@ -71,7 +73,7 @@ The relay logs each connection's source address, outcome, bytes each way and dur
 
 ### Not in scope
 
-Relay chaining, TLS between agent and relay, relay discovery (DNS, broadcast), pushed relay lists, a relay inside the gateway's own network, and showing relays in the client portal. OpenRC (planned alongside relays) stays a separate follow-up.
+Relay chaining, TLS between agent and relay, relay discovery (DNS, broadcast), and a relay inside the gateway's own network. (Pushed relay lists and relays in the client portal came later, in sc-249 and sc-250.) OpenRC (planned alongside relays) stays a separate follow-up.
 
 ## Consequences
 
@@ -79,4 +81,4 @@ Relay chaining, TLS between agent and relay, relay discovery (DNS, broadcast), p
 - A relay device has a listening port, so its `net` process parses LAN input (one bounded request head). The threat model gains a trust boundary for it.
 - A compromised relay can drop, delay or observe the timing and size of traffic, and see which devices use it. It can't read or change the traffic, impersonate the gateway or the devices, or reach anywhere but the gateway.
 - **Amended (sc-251, 2026-12-23):** the listener now runs as its own process after all (`huxley-agent relay`, under its own account on each platform), the alternative rejected above. The network process opens a relay socket (Unix socket checked by uid, or a named pipe whose access list names the relay service) and answers the relay process's polls every 2 seconds with where to listen, the gateway's address and whether it may forward; the relay process sends back its counters, and whether it's listening (`RelayStatus.listening`, `agent_relays.listening`, migration 20270301000372; shown as **Not Listening**). The relay process can't reach the core, so a bug in the LAN-facing parser can't get TLS handshakes signed. The wire protocol is unchanged.
-- Migrations 20270301000344 onwards: `agent_relays`, and `via_relay_id`/`via_relay_at` on `agent_devices`.
+- Migrations 20270301000344 onwards: `agent_relays`, and `via_relay_id`/`via_relay_at` on `agent_devices`. 20270301000373: `agent_relay_lists` (sc-249).

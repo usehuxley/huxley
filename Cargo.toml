@@ -153,6 +153,9 @@ jsonschema = { version = "0.63", default-features = false }
 # Expressions (ADR-005): sandboxed, no loaders; fuel bounds evaluation.
 minijinja = { version = "3.1", default-features = false, features = ["builtins", "debug", "fuel", "json", "serde", "urlencode", "preserve_order", "std_collections", "adjacent_loop_items", "loop_controls"] }
 regex = "1"
+# RSS, Atom and JSON Feed parsing (feed.read, parse_feed). XML goes through
+# quick-xml, which expands only the predefined entities (no DTDs, no XXE).
+feed-rs = { version = "3.1", default-features = false }
 minijinja-contrib = { version = "3.1", features = ["pycompat", "datetime", "timezone"] }
 
 # Crypto

@@ -387,14 +387,16 @@ fn host(url: &str) -> Option<String> {
     (!host.is_empty() && !host.contains("{{")).then(|| host.to_ascii_lowercase())
 }
 
-/// Collects the hosts of literal `http.request` and `graphql.request` URLs
-/// in a document.
+/// Collects the hosts of literal `http.request`, `graphql.request` and
+/// `feed.read` URLs in a document.
 fn walk(value: &Json, hosts: &mut BTreeSet<String>) {
     match value {
         Json::Object(map) => {
             let calls = map.get("type").and_then(Json::as_str);
-            if matches!(calls, Some("http.request" | "graphql.request"))
-                && let Some(url) = map.get("with").and_then(|w| w["url"].as_str())
+            if matches!(
+                calls,
+                Some("http.request" | "graphql.request" | "feed.read")
+            ) && let Some(url) = map.get("with").and_then(|w| w["url"].as_str())
             {
                 hosts.extend(host(url));
             }
@@ -405,8 +407,8 @@ fn walk(value: &Json, hosts: &mut BTreeSet<String>) {
     }
 }
 
-/// Hosts the pack's integrations and literal `http.request` and
-/// `graphql.request` URLs reach.
+/// Hosts the pack's integrations and literal `http.request`,
+/// `graphql.request` and `feed.read` URLs reach.
 fn egress(pack: &Pack) -> Vec<String> {
     let mut hosts = BTreeSet::new();
     for key in keys(pack, "integrations") {

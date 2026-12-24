@@ -656,6 +656,7 @@ async fn the_gateway_process_serves_and_events_reach_the_audit_log() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one device through offline, online and a relay list
 async fn quiet_devices_are_announced_offline_once_and_online_again() {
     let Some(pools) = pools().await else { return };
     let org = ensure_root(&pools).await;
@@ -745,4 +746,50 @@ async fn quiet_devices_are_announced_offline_once_and_online_again() {
             .await
             .unwrap();
     assert!(offline.is_none());
+
+    // A relay list for its client comes back in the heartbeat answer
+    // (sc-249), and goes away when removed.
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let list = registry::set_relay_list(
+        &mut tx,
+        &ctx,
+        org,
+        &["10.0.0.5:8445".into(), "10.0.0.6:8445".into()],
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(list.relays, ["10.0.0.5:8445", "10.0.0.6:8445"]);
+    let identity = registry::DeviceIdentity {
+        id: device,
+        org_id: org,
+        provider_org_id: None,
+        identity_key_hash: Vec::new(),
+        cert_expires_at: None,
+    };
+    let beat = registry::Heartbeat {
+        agent_version: "0.0.0".into(),
+        ceiling: "inventory".into(),
+        hostname: "quiet-pc".into(),
+        ..registry::Heartbeat::default()
+    };
+    let mut tx = begin_scoped(&db, &OrgScope::Orgs(vec![org])).await.unwrap();
+    let outcome = registry::heartbeat(&mut tx, &identity, &beat, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(outcome.relays, ["10.0.0.5:8445", "10.0.0.6:8445"]);
+    assert!(!outcome.relay_enabled);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::remove_relay_list(&mut tx, &ctx, org)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = begin_scoped(&db, &OrgScope::Orgs(vec![org])).await.unwrap();
+    let outcome = registry::heartbeat(&mut tx, &identity, &beat, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(outcome.relays, Vec::<String>::new());
 }

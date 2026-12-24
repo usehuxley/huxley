@@ -6,12 +6,13 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [devices, tokens, orgs, scripts, relays] = await Promise.all([
+	const [devices, tokens, orgs, scripts, relays, relayLists] = await Promise.all([
 		client.GET('/api/v1/agents/devices'),
 		client.GET('/api/v1/agents/tokens'),
 		client.GET('/api/v1/orgs'),
 		client.GET('/api/v1/scripts'),
-		client.GET('/api/v1/agents/relays')
+		client.GET('/api/v1/agents/relays'),
+		client.GET('/api/v1/agents/relay-lists')
 	]);
 	// 404 means agents are off (agents.enabled).
 	if (devices.response.status === 404) {
@@ -20,6 +21,7 @@ export const load: PageServerLoad = async (event) => {
 			devices: [],
 			tokens: [],
 			relays: [],
+			relayLists: [],
 			orgs: [],
 			approvers: [],
 			scripts: []
@@ -57,6 +59,7 @@ export const load: PageServerLoad = async (event) => {
 		devices: devices.data,
 		tokens: tokens.data,
 		relays: relays.data ?? [],
+		relayLists: relayLists.data ?? [],
 		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
 		approvers,
 		// Published scripts, for which ones need approvals from the CLI.
@@ -243,6 +246,41 @@ export const actions: Actions = {
 				? `Switched the relay on ${data.hostname} back on.`
 				: `Switched off the relay on ${data.hostname}. It stops forwarding within a minute.`
 		};
+	},
+	setRelayList: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const relays = formString(form, 'relays')
+			.split(/[\s,]+/)
+			.map((r) => r.trim())
+			.filter((r) => r !== '');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/agents/relay-lists/{org_id}', {
+			params: { path: { org_id: orgId } },
+			body: { relays }
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not save the relay list.')
+			});
+		}
+		return {
+			message: `Saved the relay list. Devices pick it up at their next check-in, within a minute.`
+		};
+	},
+	removeRelayList: async (event) => {
+		const orgId = formString(await event.request.formData(), 'orgId');
+		const { error: problem, response } = await api(event).DELETE(
+			'/api/v1/agents/relay-lists/{org_id}',
+			{ params: { path: { org_id: orgId } } }
+		);
+		if (!response.ok) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not remove it.') });
+		}
+		return { message: 'Removed the relay list. Devices drop it at their next check-in.' };
 	},
 	revokeApprover: async (event) => {
 		const id = formString(await event.request.formData(), 'id');
