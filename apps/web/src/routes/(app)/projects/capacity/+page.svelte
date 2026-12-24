@@ -33,7 +33,8 @@
 			<h1 class="mt-1 text-2xl font-semibold text-fg">Capacity</h1>
 			<p class="text-fg-muted">
 				Hours each person works a week (their schedule, less time off) against appointments, sales
-				meetings and their project tasks’ remaining estimates, spread over the tasks’ dates.
+				meetings and their project tasks’ remaining estimates, spread over the tasks’ dates. Time
+				booked at organizations you can’t see counts as “elsewhere”, without details.
 			</p>
 		</div>
 		<form method="GET" action={base} class="flex items-end gap-2">
@@ -104,7 +105,11 @@
 										</span>
 										<span class="mt-0.5 block text-xs text-fg-muted">
 											{w.projectHours} project · {w.appointmentHours} appts{#if w.meetingHours > 0}
-												· {w.meetingHours} meetings{/if}
+												· {w.meetingHours} meetings{/if}{#if w.otherHours > 0}
+												·
+												<span title="Booked at organizations you can't see">
+													{w.otherHours} elsewhere
+												</span>{/if}
 										</span>
 									</td>
 								{/each}
