@@ -23616,6 +23616,109 @@
 				}
 			}
 		},
+		"/api/v1/home-dashboards/preview": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Who sees what: which Home dashboard a person's home page shows, which\nassignment won and what applied before and after it. For those who\nmanage dashboards at the person's organization; it names the dashboard,\nit doesn't render it as them.",
+				"operationId": "preview_home",
+				"parameters": [
+					{
+						"name": "userId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomePreview"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/home-dashboards/settings": {
+			"get": {
+				"tags": ["analytics"],
+				"summary": "Whether people at an organization may choose their own Home dashboard\n(sc-284): the nearest setting at or above it.",
+				"operationId": "home_choice_setting",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization (`dashboard:manage` there).",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeChoiceSetting"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["analytics"],
+				"summary": "Lets people at an organization (and those below, unless one nearer says\notherwise) choose their own Home dashboard, or stops them.",
+				"operationId": "set_home_choice_setting",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/HomeChoiceSettingInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeChoiceSetting"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/home-dashboards/{id}": {
 			"delete": {
 				"tags": ["analytics"],
@@ -23634,6 +23737,52 @@
 				],
 				"responses": {
 					"204": {}
+				}
+			}
+		},
+		"/api/v1/home/choice": {
+			"put": {
+				"tags": ["analytics"],
+				"summary": "Chooses your own Home dashboard (sc-284), from the dashboards you can\nsee, where an admin lets people at your organization choose. Clearing\nyour choice is always allowed.",
+				"operationId": "choose_home",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/HomeChoiceInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HomeChoice"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
 				}
 			}
 		},
@@ -44236,6 +44385,15 @@
 						"schema": {
 							"type": ["string", "null"]
 						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Only those whose name or email contains this.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
 					}
 				],
 				"responses": {
@@ -64749,6 +64907,90 @@
 				},
 				"additionalProperties": false
 			},
+			"HomeCandidate": {
+				"type": "object",
+				"description": "An assignment that applies to a person, and what came of it.",
+				"required": ["assignment", "outcome"],
+				"properties": {
+					"assignment": {
+						"$ref": "#/components/schemas/HomeDashboard"
+					},
+					"outcome": {
+						"type": "string",
+						"description": "`won` (the one shown), `passed-over` (one before it won), or\n`unavailable` (its dashboard is gone, or its module is off)."
+					}
+				}
+			},
+			"HomeChoice": {
+				"type": "object",
+				"description": "A person's own choice of Home dashboard (sc-284).",
+				"required": ["allowed"],
+				"properties": {
+					"allowed": {
+						"type": "boolean",
+						"description": "An admin lets people at their organization choose their own."
+					},
+					"dashboardId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "What they chose (kept, but not used, while choosing isn't allowed)."
+					},
+					"dashboardName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"HomeChoiceInput": {
+				"type": "object",
+				"description": "Your own Home dashboard: one you can see, or none to go back to the one\nassigned to you.",
+				"properties": {
+					"dashboardId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"HomeChoiceSetting": {
+				"type": "object",
+				"description": "Whether people at an organization may choose their own Home dashboard\n(sc-284), and where that's set.",
+				"required": ["orgId", "selfChoice"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization asked about."
+					},
+					"selfChoice": {
+						"type": "boolean",
+						"description": "People there may choose their own (from the dashboards they can see)."
+					},
+					"setAt": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Where it's set: here, or the nearest organization above (none: never\nset, so they may not)."
+					},
+					"setAtName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"HomeChoiceSettingInput": {
+				"type": "object",
+				"description": "Whether people at an organization (and below) may choose their own.",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"selfChoice": {
+						"type": ["boolean", "null"],
+						"description": "True or false; none to use the setting above (by default, no)."
+					}
+				},
+				"additionalProperties": false
+			},
 			"HomeDashboard": {
 				"type": "object",
 				"description": "A Home dashboard assignment.",
@@ -64837,10 +65079,15 @@
 			"HomeFrom": {
 				"type": "object",
 				"description": "Why this dashboard is your Home dashboard.",
+				"required": ["chosen"],
 				"properties": {
 					"assignmentId": {
 						"type": ["string", "null"],
 						"format": "uuid"
+					},
+					"chosen": {
+						"type": "boolean",
+						"description": "You chose it yourself (sc-284): no assignment is used."
 					},
 					"orgId": {
 						"type": ["string", "null"],
@@ -64854,7 +65101,7 @@
 						"oneOf": [
 							{
 								"$ref": "#/components/schemas/HomeTarget",
-								"description": "Who the assignment is for (none: the built-in Home dashboard, as no\nassignment applies)."
+								"description": "Who the assignment is for (none: your own choice, or the built-in\nHome dashboard, as no assignment applies)."
 							},
 							{
 								"type": "null"
@@ -64950,6 +65197,66 @@
 				},
 				"additionalProperties": false
 			},
+			"HomePreview": {
+				"type": "object",
+				"description": "Which Home dashboard one person gets, and why (sc-284).",
+				"required": ["userId", "userName", "dashboard", "from", "candidates", "choice"],
+				"properties": {
+					"candidates": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/HomeCandidate"
+						},
+						"description": "The assignments that apply to them, best first."
+					},
+					"choice": {
+						"$ref": "#/components/schemas/HomeChoice"
+					},
+					"dashboard": {
+						"$ref": "#/components/schemas/HomePreviewDashboard"
+					},
+					"from": {
+						"$ref": "#/components/schemas/HomeFrom"
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Their organization: the deepest one at or above every one where they\nhold a role."
+					},
+					"orgName": {
+						"type": ["string", "null"]
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"userName": {
+						"type": "string"
+					}
+				}
+			},
+			"HomePreviewDashboard": {
+				"type": "object",
+				"description": "The dashboard a Home dashboard preview found.",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "A built-in dashboard's key."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The organization it's stored at (a built-in one's version)."
+					}
+				}
+			},
 			"HomeTarget": {
 				"type": "string",
 				"description": "Who an assignment is for.",
@@ -64958,7 +65265,7 @@
 			"HomeView": {
 				"type": "object",
 				"description": "Your home page's dashboard, rendered for you.",
-				"required": ["dashboard", "range", "cells", "from", "canEdit"],
+				"required": ["dashboard", "range", "cells", "from", "canEdit", "choice"],
 				"properties": {
 					"canEdit": {
 						"type": "boolean",
@@ -64970,6 +65277,10 @@
 							"$ref": "#/components/schemas/RenderedCell"
 						},
 						"description": "In reading order. Panels carry no result: the page draws them with\nyour own work."
+					},
+					"choice": {
+						"$ref": "#/components/schemas/HomeChoice",
+						"description": "Whether you may choose your own, and what you chose."
 					},
 					"dashboard": {
 						"$ref": "#/components/schemas/Dashboard"

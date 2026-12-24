@@ -166,7 +166,7 @@ Besides widgets and text, a dashboard can hold **panels**: live parts of a page 
 | **Get Started** | Where to go first | People who don't work tickets |
 | **Links** | The [links](links.md) meant for your teams | People who can see links |
 
-A panel someone can't use isn't shown to them, and the cells below it move up into the space. Panels show on staff pages only: not in the client portal, on client pages, or in downloads and emailed dashboards.
+A panel someone can't use isn't shown to them, and the cells below it move up into the space. The list panels (**Needs You Now**, **Waiting on Your Approval**, **Runs You Started** and **Links**) also shrink to fit what they hold, never taller than you made them, and the cells below move up. A dashboard can hold up to 40 widget and text cells plus up to 12 panels. Panels show on staff pages only: not in the client portal, on client pages, or in downloads and emailed dashboards.
 
 ### Home dashboards
 
@@ -179,15 +179,22 @@ To set one, either:
 
 What a person sees is the first that applies, in this order:
 
-1. Their own (**A person**).
-2. One of their teams'.
-3. One of their roles' (held directly or through a team).
-4. Their organization's default.
-5. The built-in **Home** dashboard.
+1. The one they chose themselves, if choosing is allowed for them (see below).
+2. Their own (**A person**).
+3. One of their teams'.
+4. One of their roles' (held directly or through a team).
+5. Their organization's default.
+6. The built-in **Home** dashboard.
 
 Each kind is looked up from the person's organization upward: the deepest organization above every one where they hold a role. For someone in several teams (or with several roles) that each have one, the one set nearest their organization wins; at the same organization, the lowest **Priority** (0 to 1000) wins, then the one set first. Setting another dashboard for the same person, team, role or organization replaces the one there.
 
 Only shared dashboards of the organization or above it can be a Home dashboard (share a personal one first). A built-in dashboard shows each person their organization's version of it, if it has one. To change the built-in Home dashboard itself, open it (**Reports & Dashboards → Home**) and edit it at the top organization, or click **Customize for an Organization**. Deleting a dashboard removes it as anyone's Home dashboard.
+
+**Letting people choose their own.** In **Settings → Home Dashboards**, under **Choosing Their Own**, set **People May Choose Their Own** to **Allow** for the organization (it applies below it too, unless an organization nearer the person says otherwise; **As above** uses the setting above, and with none set, people can't choose). People it applies to get **Choose My Home Dashboard** on their Home page: they pick any dashboard they can see, including their own personal ones, or **The one assigned to me** to go back. If choosing is turned off later, their choice is kept but not used.
+
+**Who sees what.** Under **Who Sees What** in **Settings → Home Dashboards**, search for a person by name or email. It shows the dashboard their Home page shows and why: their own choice, the assignment that won (for whom, and where it's set), or the built-in. The table lists every assignment that applies to them, marked **Shown**, **Passed Over** (one before it won) or **Unavailable** (its dashboard's module is off). You need to manage dashboards at the person's organization. It names the dashboard; it doesn't show their numbers.
+
+In the **Set a Home Dashboard** dialog, **A person** is also found by typing their name or email.
 
 Home dashboards are this installation's settings: packs and Git sync don't carry them (the dashboards themselves travel as usual).
 
@@ -319,7 +326,8 @@ The answer has `columns` (key, label, kind) and `rows` (arrays in column order).
 - `GET /api/v1/dashboards/{id}/export?format=pdf|xlsx|csv&range=…&orgId=…&paper=a4|letter`: a download.
 - `POST /api/v1/dashboards/{id}/copy` `{ orgId, name? }`.
 - A spec is `{ range, cells: [{ id, x, y, w, h, widget | inline | text | panel, title? }] }` (ADR-134). Widgets store query specs, never SQL. A `panel` is one of `work-summary`, `needs-you`, `approvals`, `my-runs`, `get-started`, `links`; it carries no result (the page draws it).
-- `GET /api/v1/home?range=…`: your Home dashboard rendered for you, with `from` (who it's assigned to: `user`, `team`, `role`, `org`, or none for the built-in) and `canEdit`.
+- `GET /api/v1/home?range=…`: your Home dashboard rendered for you, with `from` (`chosen` when it's your own choice; else who it's assigned to: `user`, `team`, `role`, `org`, or none for the built-in), `canEdit`, and `choice` (`allowed`, and the `dashboardId` you chose). `PUT /api/v1/home/choice` `{ dashboardId }` chooses your own (a dashboard you can see; 403 where choosing isn't allowed), `{ dashboardId: null }` goes back to the assigned one.
+- `GET /api/v1/home-dashboards/settings?orgId=…` and `PUT` `{ orgId, selfChoice: true|false|null }` (null: use the setting above): whether people there may choose their own. `GET /api/v1/home-dashboards/preview?userId=…`: which Home dashboard that person gets, `from`, and `candidates` (each assignment that applies, with `outcome` `won`, `passed-over` or `unavailable`). Both need `dashboard:manage` at the organization (for the preview, the person's).
 - `GET /api/v1/home-dashboards?orgId=…` (what applies there: its own and those above, nearest first) or `?dashboardId=…`; `POST /api/v1/home-dashboards` `{ orgId, target: org|role|team|user, targetId?, dashboardId, priority? }` (replaces the one for the same target there); `DELETE /api/v1/home-dashboards/{id}`. `dashboard:manage` at the organization.
 - Workflows send dashboards with the `core.report.send` step (`dashboard_id`, `range`, `format`, `paper`): see [Reports](reports.md#delivery).
 
