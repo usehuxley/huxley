@@ -189,4 +189,61 @@ test.describe('invoice and quote PDF templates', () => {
 		expect(text).toMatch(/^Proposal \d+/m);
 		expect(text).toContain('Switch');
 	});
+
+	test('a client gets its own invoice template from its page', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const { api, client } = await setUp(stamp, ['contracts', 'billing']);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/clients/${client}?tab=templates`);
+		const pdf = card(page, 'Invoice PDF');
+		await expect(pdf).toContainText('Uses the built-in Invoice');
+		await expect(pdf).toContainText(`How Templated ${stamp}’s invoice PDFs look`);
+		await pdf.getByRole('button', { name: 'Customize' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toContainText('Invoice');
+		await expect(page.getByLabel('Invoice', { exact: true })).toContainText('A sample invoice');
+
+		// The client's page shows its own, and Reset goes back to the one above.
+		await page.goto(`/clients/${client}?tab=templates`);
+		await expect(pdf.getByText('Customized')).toBeVisible();
+		await expect(pdf.getByRole('link', { name: 'Edit Template' })).toBeVisible();
+		await pdf.getByRole('button', { name: 'Reset to Default' }).click();
+		await expect(pdf).toContainText('Uses the built-in Invoice');
+	});
+
+	test('a ticket template previews a sample ticket, lists its fields and picks a real one', async ({
+		page
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const { api, provider, client } = await setUp(stamp, []);
+		await ok(api.post('/api/v1/tickets', { data: { orgId: client, title: `Projector ${stamp}` } }));
+		const report = await ok<{ id: string }>(
+			api.post('/api/v1/reports/defaults/ticket/customize', { data: { orgId: provider } })
+		);
+
+		await signIn(page);
+		await page.goto(`/reports/${report.id}`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const pick = page.getByLabel('Ticket', { exact: true });
+		await expect(pick).toContainText('A sample ticket');
+		await page.getByLabel('Filter fields').fill('comments');
+		await expect(
+			page
+				.getByRole('region', { name: 'Fields' })
+				.getByRole('button', { name: /record\.comments\[\]\.body/ })
+		).toBeVisible();
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect(page.getByRole('img', { name: 'Page 1' })).toBeVisible();
+		const real = await pick
+			.locator('option', { hasText: `Projector ${stamp}` })
+			.getAttribute('value');
+		await pick.selectOption(real ?? '');
+		await expect(page.getByRole('img', { name: 'Page 1' })).toBeVisible();
+
+		expect((await api.delete(`/api/v1/reports/defaults/ticket?orgId=${provider}`)).status()).toBe(
+			204
+		);
+		await api.dispose();
+	});
 });

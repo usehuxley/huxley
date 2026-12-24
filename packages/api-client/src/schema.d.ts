@@ -30115,6 +30115,8 @@ export interface components {
 			| 'policy';
 		/** @description The report a record kind renders with at an organization. */
 		RecordReport: {
+			/** @description You may change it here (`report:manage` at the organization). */
+			canManage: boolean;
 			chosen?: components['schemas']['ReportDefault'] | null;
 			/** @description Chosen at this organization (not inherited from above). */
 			here: boolean;

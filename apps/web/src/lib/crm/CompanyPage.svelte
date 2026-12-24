@@ -1,6 +1,7 @@
 <!-- A client's or a provider's page (the clients and providers routes share
      it): company details, contacts, sites and the modules' records. -->
 <script lang="ts">
+	import RecordPdfCard from '#lib/reports/RecordPdfCard.svelte';
 	import PageTitle from '#lib/PageTitle.svelte';
 	import ActionsCard from '#lib/forms/ActionsCard.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
@@ -168,7 +169,8 @@
 			...(data.programs
 				? [{ value: 'compliance', label: `Compliance (${data.programs.length})` }]
 				: []),
-			...(data.portal ? [{ value: 'portal', label: 'Portal' }] : [])
+			...(data.portal ? [{ value: 'portal', label: 'Portal' }] : []),
+			...(data.pdfs.length > 0 ? [{ value: 'templates', label: 'PDF Templates' }] : [])
 		]}
 	>
 		{#snippet panel(value)}
@@ -562,6 +564,13 @@
 						</ul>
 					{/if}
 				</Card>
+			{/if}
+			{#if value === 'templates'}
+				<div class="flex flex-col gap-6">
+					{#each data.pdfs as pdf (pdf.record)}
+						<RecordPdfCard {pdf} />
+					{/each}
+				</div>
 			{/if}
 			{#if value === 'vault' && data.vault}
 				<VaultPanel items={data.vault} canManage={data.canManageVault} />
