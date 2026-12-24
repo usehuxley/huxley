@@ -238,14 +238,16 @@ impl AuthService {
         self.webauthn()?;
         let mut tx = self.db.begin().await?;
         self.reauthenticate(&mut tx, ctx, user.id, password).await?;
-        self.start_registration(tx, user).await
+        self.start_registration(tx, user, None).await
     }
 
     /// Starts adding a passkey with no password, for a single sign-on
     /// session that began less than [`RECENT_SIGN_IN`] ago: the sign-in at
     /// the identity provider stands in for re-checking a password the user
-    /// may not have. A password session, or an older one, gets
-    /// [`AuthError::SignInTooOld`].
+    /// may not have. An older single sign-on session may use an
+    /// administrator's [passkey grant](crate::passkey_grants) instead, if it
+    /// began after the grant. A password session, or an older one without a
+    /// grant, gets [`AuthError::SignInTooOld`].
     pub async fn begin_passkey_registration_after_sign_in(
         &self,
         user: &User,
@@ -263,10 +265,16 @@ impl AuthService {
         .bind(RECENT_SIGN_IN.as_seconds_f64())
         .fetch_optional(&mut *tx)
         .await?;
-        if recent != Some(true) {
-            return Err(AuthError::SignInTooOld);
-        }
-        self.start_registration(tx, user).await
+        let grant = match recent {
+            Some(true) => None,
+            Some(false) => Some(
+                crate::passkey_grants::usable(&mut tx, user.id, session_id)
+                    .await?
+                    .ok_or(AuthError::SignInTooOld)?,
+            ),
+            None => return Err(AuthError::SignInTooOld),
+        };
+        self.start_registration(tx, user, grant).await
     }
 
     /// The key of the identity provider a session signed in with, when it
@@ -282,10 +290,12 @@ impl AuthService {
             .and_then(|m| m.strip_prefix("sso:").map(str::to_owned)))
     }
 
+    /// `grant`: the passkey grant it's under, used up when it finishes.
     async fn start_registration(
         &self,
         mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
         user: &User,
+        grant: Option<Uuid>,
     ) -> AuthResult<Ceremony> {
         let webauthn = self.webauthn()?;
         let existing = load_passkeys(&mut tx, user.id).await?;
@@ -309,6 +319,13 @@ impl AuthService {
             to_json(&state)?,
         )
         .await?;
+        if let Some(grant) = grant {
+            sqlx::query("UPDATE webauthn_ceremonies SET passkey_grant_id = $2 WHERE id = $1")
+                .bind(id)
+                .bind(grant)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(Ceremony { id, options })
     }
@@ -325,6 +342,15 @@ impl AuthService {
         let webauthn = self.webauthn()?;
         let name = normalize_name(name)?;
         let mut tx = self.db.begin().await?;
+        let grant: Option<Uuid> = sqlx::query_scalar(
+            "SELECT passkey_grant_id FROM webauthn_ceremonies \
+              WHERE id = $1 AND kind = 'registration' AND user_id = $2",
+        )
+        .bind(ceremony)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
         let state: PasskeyRegistration = take_ceremony(
             &mut tx,
             ceremony,
@@ -353,6 +379,9 @@ impl AuthService {
             Some("user_passkeys_credential_id_key") => AuthError::PasskeyAlreadyRegistered,
             _ => AuthError::from(e),
         })?;
+        if let Some(grant) = grant {
+            crate::passkey_grants::use_up(&mut tx, ctx, user_id, grant, id).await?;
+        }
         let recovery_codes = if first_factor {
             Some(mfa::replace_recovery_codes(&mut tx, user_id).await?)
         } else {
