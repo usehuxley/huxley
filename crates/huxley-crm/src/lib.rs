@@ -5,6 +5,7 @@
 
 pub mod companies;
 pub mod contacts;
+pub mod maps;
 pub mod sites;
 pub mod team;
 

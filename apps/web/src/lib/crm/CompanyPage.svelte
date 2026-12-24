@@ -5,7 +5,16 @@
 	import ActionsCard from '#lib/forms/ActionsCard.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Globe, MapPin, Phone, Plus, Search, Sparkles, UserPlus } from '@lucide/svelte';
+	import {
+		Globe,
+		Map as MapIcon,
+		MapPin,
+		Phone,
+		Plus,
+		Search,
+		Sparkles,
+		UserPlus
+	} from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -25,6 +34,8 @@
 	import AccountTeamCard from '#lib/crm/AccountTeamCard.svelte';
 	import HealthCard from '#lib/crm/HealthCard.svelte';
 	import SiteForm from '#lib/crm/SiteForm.svelte';
+	import SiteMap from '#lib/maps/SiteMap.svelte';
+	import { located, locationNote } from '#lib/maps/map.ts';
 	import { RELATIONSHIPS, STATUSES, hoursSummary, label, statusTone } from '#lib/crm/labels.ts';
 	import type { PageProps } from '../../routes/(app)/clients/[id]/$types';
 
@@ -70,6 +81,24 @@
 		siteOpen = true;
 	};
 	let editingSite = $derived(data.sites.find((s) => s.id === editing) ?? null);
+
+	/** The site whose map is open, in a dialog. */
+	let mapSiteId = $state<string | null>(null);
+	let mapOpen = $state(false);
+	const showMap = (id: string) => {
+		mapSiteId = id;
+		mapOpen = true;
+	};
+	let mapSite = $derived(data.sites.find((s) => s.id === mapSiteId) ?? null);
+	const addressLines = (site: (typeof data.sites)[number]) =>
+		[
+			site.addressLine1,
+			site.addressLine2,
+			[site.postalCode, site.city].filter(Boolean).join(' '),
+			[site.region, site.country].filter(Boolean).join(', ')
+		]
+			.filter(Boolean)
+			.join('\n');
 
 	const companyErrors = $derived(
 		form && 'company' in form && form.company && 'errors' in form.company
@@ -190,6 +219,25 @@
 				{/if}
 				{#if data.health}<HealthCard health={data.health} />{/if}
 				<ActionsCard actions={data.actions} orgId={data.org.id} />
+				{#if data.map && primarySite}
+					<Card title="Primary Office" description={primarySite.name}>
+						<div class="flex flex-col gap-3">
+							{#if located(primarySite)}
+								<SiteMap
+									map={data.map}
+									latitude={primarySite.latitude}
+									longitude={primarySite.longitude}
+									label={primarySite.name}
+								/>
+							{:else}
+								<p class="text-sm text-fg-muted">{locationNote(primarySite, data.map)}</p>
+							{/if}
+							<p class="text-sm whitespace-pre-line text-fg-muted">
+								{addressLines(primarySite) || 'No address'}
+							</p>
+						</div>
+					</Card>
+				{/if}
 				<Card title="Company Details">
 					<form
 						method="POST"
@@ -345,42 +393,46 @@
 										{#if site.isPrimary}<Badge tone="accent">Primary</Badge>{/if}
 									</div>
 									<p class="text-sm whitespace-pre-line text-fg-muted">
-										{[
-											site.addressLine1,
-											site.addressLine2,
-											[site.postalCode, site.city].filter(Boolean).join(' '),
-											[site.region, site.country].filter(Boolean).join(', ')
-										]
-											.filter(Boolean)
-											.join('\n') || 'No address'}
+										{addressLines(site) || 'No address'}
 									</p>
 									<p class="text-sm text-fg-muted">
 										{site.timezone} · {hoursSummary(site.hours)}
 									</p>
-									{#if canManage}
+									{#if data.map || canManage}
 										<div class="mt-1 flex gap-2">
-											<Button
-												size="sm"
-												onclick={() => editSite(site.id)}
-												aria-label="Edit {site.name}"
-											>
-												Edit
-											</Button>
-											<form
-												method="POST"
-												action="?/archiveSite"
-												use:enhance={saved('Site archived.')}
-											>
-												<input type="hidden" name="id" value={site.id} />
+											{#if data.map}
 												<Button
 													size="sm"
-													variant="ghost"
-													type="submit"
-													aria-label="Archive {site.name}"
+													onclick={() => showMap(site.id)}
+													aria-label="Map of {site.name}"
 												>
-													Archive
+													<MapIcon size={14} /> Map
 												</Button>
-											</form>
+											{/if}
+											{#if canManage}
+												<Button
+													size="sm"
+													onclick={() => editSite(site.id)}
+													aria-label="Edit {site.name}"
+												>
+													Edit
+												</Button>
+												<form
+													method="POST"
+													action="?/archiveSite"
+													use:enhance={saved('Site archived.')}
+												>
+													<input type="hidden" name="id" value={site.id} />
+													<Button
+														size="sm"
+														variant="ghost"
+														type="submit"
+														aria-label="Archive {site.name}"
+													>
+														Archive
+													</Button>
+												</form>
+											{/if}
 										</div>
 									{/if}
 								</li>
@@ -618,7 +670,12 @@
 			action="?/site"
 			use:enhance={saved(editingSite ? 'Site saved.' : 'Site added.', () => (siteOpen = false))}
 		>
-			<SiteForm site={editingSite as never} errors={siteErrors} prefix={editingSite?.id ?? 'new'} />
+			<SiteForm
+				site={editingSite as never}
+				errors={siteErrors}
+				prefix={editingSite?.id ?? 'new'}
+				map={data.map}
+			/>
 		</form>
 	{/if}
 	{#snippet footer()}
@@ -626,3 +683,29 @@
 		<Button type="submit" form="site-form" variant="primary">Save Site</Button>
 	{/snippet}
 </Dialog>
+
+{#if data.map}
+	<Dialog
+		bind:open={mapOpen}
+		title={mapSite ? mapSite.name : 'Site Map'}
+		description={mapSite ? addressLines(mapSite).replaceAll('\n', ', ') || undefined : undefined}
+		size="wide"
+	>
+		{#if mapOpen && mapSite}
+			{#if located(mapSite)}
+				<SiteMap
+					map={data.map}
+					latitude={mapSite.latitude}
+					longitude={mapSite.longitude}
+					label={mapSite.name}
+					class="h-[60vh]"
+				/>
+			{:else}
+				<p class="text-sm text-fg-muted">{locationNote(mapSite, data.map)}</p>
+			{/if}
+		{/if}
+		{#snippet footer()}
+			<Button onclick={() => (mapOpen = false)}>Close</Button>
+		{/snippet}
+	</Dialog>
+{/if}

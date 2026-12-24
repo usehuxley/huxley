@@ -4461,6 +4461,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/auth/map-tiles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The origin map tiles load from, which the staff app adds to its
+		 *     Content Security Policy's `img-src`. Nothing else about the settings.
+		 */
+		get: operations['map_tile_origin'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/auth/me': {
 		parameters: {
 			query?: never;
@@ -10279,6 +10299,71 @@ export interface paths {
 		 *     emitted for workflows such as *Email to ticket*. Needs `mailbox:ingest`.
 		 */
 		post: operations['post_message'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/maps': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * What a page needs to draw a map: the tile server and its attribution.
+		 *     Needs `crm:read` somewhere.
+		 */
+		get: operations['get_map_view'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/maps/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Settings → Maps: the tile server, and whether and where site addresses
+		 *     are looked up. Needs `crm:configure`.
+		 */
+		get: operations['get_map_settings'];
+		/**
+		 * Changes the map settings. Turning address lookup on (or pointing it at
+		 *     another geocoder) looks up the sites not located yet. Needs
+		 *     `crm:configure`.
+		 */
+		put: operations['update_map_settings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/maps/settings/relocate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Looks up again the sites whose address wasn't found or whose lookup
+		 *     failed. Needs `crm:configure`.
+		 */
+		post: operations['relocate_sites'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -24515,6 +24600,19 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		/** @description How many sites are where in geocoding. */
+		GeocodeCounts: {
+			/** Format: int64 */
+			failed: number;
+			/** Format: int64 */
+			found: number;
+			/** Format: int64 */
+			manual: number;
+			/** Format: int64 */
+			notFound: number;
+			/** Format: int64 */
+			pending: number;
+		};
 		/** @description An organization's connection, as it's shown: never its token. */
 		GitConnection: {
 			apiUrl: string;
@@ -26288,6 +26386,11 @@ export interface components {
 			locked: boolean;
 			value: string;
 		};
+		/**
+		 * @description How a site's location is set.
+		 * @enum {string}
+		 */
+		LocationSource: 'address' | 'manual';
 		LogInput: {
 			/** Format: uuid */
 			categoryId: string;
@@ -26425,6 +26528,65 @@ export interface components {
 			status: string;
 			typeKey: string;
 			typeName: string;
+		};
+		/** @description The instance's map settings, as people who set them up see them. */
+		MapSettings: {
+			/** @description Shown in the map's corner, as the tile provider requires. */
+			attribution: string;
+			/** @description Where the attribution links to. */
+			attributionUrl?: string | null;
+			/** @description Off: no maps anywhere, and nothing is looked up. */
+			enabled: boolean;
+			/**
+			 * @description A Nominatim-compatible search endpoint. It may carry a query
+			 *     string, such as a commercial geocoder's key.
+			 */
+			geocoderUrl: string;
+			/** @description Off: locations are only set by hand. */
+			geocodingEnabled: boolean;
+			/** @description The letters `{s}` takes, e.g. `abc`. */
+			tileSubdomains: string;
+			/**
+			 * @description An XYZ raster tile URL with `{z}`, `{x}` and `{y}`, and optionally
+			 *     `{s}` (a subdomain) and `{r}` (`@2x` on high-density screens).
+			 */
+			tileUrl: string;
+			/** Format: date-time */
+			updatedAt: string;
+		};
+		/** @description New map settings. */
+		MapSettingsInput: {
+			attribution: string;
+			attributionUrl?: string | null;
+			enabled: boolean;
+			geocoderUrl: string;
+			geocodingEnabled: boolean;
+			tileSubdomains?: string | null;
+			tileUrl: string;
+		};
+		/** @description The map settings, with how site lookups stand. */
+		MapSettingsView: components['schemas']['MapSettings'] & {
+			sites: components['schemas']['GeocodeCounts'];
+			/**
+			 * @description Where tiles load from, as the Content Security Policy allows it
+			 *     (`null` when maps are off).
+			 */
+			tileOrigin?: string | null;
+		};
+		/** @description Where map tiles load from (for the staff app's Content Security Policy). */
+		MapTileOrigin: {
+			/** @description `null` when maps are off. */
+			origin?: string | null;
+		};
+		/** @description What a page needs to draw a map (no geocoder details). */
+		MapView: {
+			attribution: string;
+			attributionUrl?: string | null;
+			enabled: boolean;
+			/** @description Whether saved addresses are looked up. */
+			geocoding: boolean;
+			tileSubdomains: string;
+			tileUrl: string;
 		};
 		/** @description A control, as shown beside a requirement. */
 		MappedControl: {
@@ -33047,6 +33209,13 @@ export interface components {
 				[key: string]: unknown;
 			};
 			/**
+			 * @description For `address` sites: `pending`, `found`, `not_found` or `failed`;
+			 *     `null` when there's nothing to look up or lookup is off.
+			 */
+			geocodeStatus?: string | null;
+			/** Format: date-time */
+			geocodedAt?: string | null;
+			/**
 			 * @description Opening hours per weekday: `{"mon": [["09:00", "17:00"]], …}`. A
 			 *     missing day is closed.
 			 */
@@ -33056,6 +33225,18 @@ export interface components {
 			/** Format: uuid */
 			id: string;
 			isPrimary: boolean;
+			/**
+			 * Format: double
+			 * @description Where the site is on a map, once known.
+			 */
+			latitude?: number | null;
+			/**
+			 * @description `address`: found from the address (when address lookup is on);
+			 *     `manual`: typed in or picked on the map.
+			 */
+			locationSource: components['schemas']['LocationSource'];
+			/** Format: double */
+			longitude?: number | null;
 			name: string;
 			/** Format: uuid */
 			orgId: string;
@@ -33078,6 +33259,17 @@ export interface components {
 				[key: string]: string[][];
 			} | null;
 			isPrimary?: boolean;
+			/**
+			 * Format: double
+			 * @description With `locationSource: manual`.
+			 */
+			latitude?: number | null;
+			locationSource?: components['schemas']['LocationSource'] | null;
+			/**
+			 * Format: double
+			 * @description With `locationSource: manual`.
+			 */
+			longitude?: number | null;
 			name: string;
 			phone?: string | null;
 			postalCode?: string | null;
@@ -43620,6 +43812,25 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	map_tile_origin: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapTileOrigin'];
+				};
 			};
 		};
 	};
@@ -55504,6 +55715,86 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_map_view: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapView'];
+				};
+			};
+		};
+	};
+	get_map_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapSettingsView'];
+				};
+			};
+		};
+	};
+	update_map_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MapSettingsInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapSettingsView'];
+				};
+			};
+		};
+	};
+	relocate_sites: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MapSettingsView'];
 				};
 			};
 		};

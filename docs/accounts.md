@@ -428,7 +428,7 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 |---|---|---|
 | `crm:read` | View company details, contacts and sites | Per organization |
 | `crm:manage` | Create and change contacts and sites, and edit company details | Per organization |
-| `crm:configure` | Keep the list of roles people hold on clients' account teams | Whole instance |
+| `crm:configure` | Keep the list of roles people hold on clients' account teams, and set up maps: the tile server and site address lookup | Whole instance |
 | `ticket:read` | View tickets, their notes and activity | Per organization |
 | `ticket:write` | Create and work tickets: change them, add notes, change status, assign | Per organization |
 | `ticket:escalate` | Escalate tickets to the next support tier, and approve or decline others' escalation requests (without it, people who work tickets ask for escalation) | Per organization |
