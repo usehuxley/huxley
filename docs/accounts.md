@@ -121,6 +121,7 @@ On the user's page:
 - **Disable and Sign Out** stops them signing in and ends all their sessions at once. **Enable** lets them back in. Their history stays either way.
 - **Send Password Reset** emails them a link to choose a new password (see [Reset a password](#reset-a-password)).
 - **Reset Two-Factor Authentication** removes their passkeys, for someone who has lost them all along with their recovery codes. They're signed out, and add a new passkey at their next sign-in.
+- **Give a Passkey Grant** (under **Passkey Grant**, for someone who signs in only with single sign-on) lets them add one passkey without **Sign In Again**, for an identity provider that doesn't send `auth_time`. It lasts 30 minutes and works only from a sign-in after you give it, so they sign out, sign in again, and add the passkey from their profile. It doesn't sign them in or change anything else. They're told when you give one, and you can **Revoke** it until it's used. Giving, using and revoking one are in the audit log. Only give one when you're sure it's them asking.
 
 You can't do these to yourself: change your own details from your profile. Only an owner can do them to another owner.
 
@@ -230,6 +231,8 @@ Then in Huxley:
 5. Click **Add Provider**.
 
 **Sign In Again needs `auth_time`.** Huxley asks the provider for a fresh sign-in (`prompt=login` and `max_age=0`) and checks the sign-in token's `auth_time` claim says it happened in the last 5 minutes. A provider that sends no `auth_time` can't show that, so Sign In Again always fails with it, and the person sees a message naming the provider. There's no setting to skip the check: without it, someone at a signed-in computer could add their own passkey to the account. Set the provider to send `auth_time` instead: most do already, and others have an option to include the authentication time in ID tokens. Failed attempts appear in the audit log as `auth.login_failed` with reason `no_auth_time`.
+
+Huxley notes whether the provider sent `auth_time` at each sign-in, and the provider's page under **Settings → Single Sign-On** shows a warning when it didn't: a firm one after a refused **Sign In Again**, and a softer one when only an ordinary sign-in lacked it (some providers send it only when asked for a fresh sign-in). Until the provider is fixed, an administrator can give someone a [one-time passkey grant](#change-or-disable-a-user) from their page under **Settings → Users**.
 
 To give roles based on the provider's groups or app roles, open the provider and, under **Role Mappings**, enter a **Claim value** (a group id or app role), choose the **Role** and where it applies (**At**, with **And below**), and click **Add Mapping**. Mappings apply each time someone signs in.
 

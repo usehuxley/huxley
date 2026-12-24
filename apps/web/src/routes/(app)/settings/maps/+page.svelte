@@ -16,6 +16,7 @@
 		attributionUrl: 'https://www.openstreetmap.org/copyright',
 		geocoderUrl: 'https://nominatim.openstreetmap.org/search'
 	};
+	const GOOGLE_DIRECTIONS = 'https://www.google.com/maps/dir/?api=1&destination={lat},{lon}';
 
 	const said: SubmitFunction =
 		() =>
@@ -138,6 +139,31 @@
 					>
 						usage policy
 					</a>. Turn lookup off to keep addresses inside Huxley.
+				</p>
+			</div>
+		</Card>
+
+		<Card
+			title="Directions"
+			description="Each site with a location gets a Directions link, in the staff app and the client portal."
+		>
+			<div class="flex max-w-2xl flex-col gap-4">
+				<Field
+					label="Directions link"
+					for="directions-url"
+					hint={'A URL with {lat} and {lon}, which become the site’s latitude and longitude. Leave it empty for no link.'}
+					error={errors.directionsUrl}
+				>
+					<Input
+						id="directions-url"
+						name="directionsUrl"
+						value={s.directionsUrl ?? ''}
+						maxlength={500}
+					/>
+				</Field>
+				<p class="text-sm text-fg-muted">
+					The default opens OpenStreetMap's directions. For Google Maps, use
+					<code>{GOOGLE_DIRECTIONS}</code>.
 				</p>
 			</div>
 		</Card>

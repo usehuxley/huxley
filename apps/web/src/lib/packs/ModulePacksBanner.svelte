@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '#lib/lists/enhance.ts';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button } from '@usehuxley/ui';
 
 	/** The built-in packs a module relies on, and whether they're set up. */

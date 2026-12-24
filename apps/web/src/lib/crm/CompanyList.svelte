@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance } from '#lib/lists/enhance.ts';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import {
 		CircleDot,
@@ -9,6 +9,7 @@
 		Handshake,
 		LayoutGrid,
 		List,
+		Map as MapIcon,
 		MapPin,
 		Phone,
 		Plus,
@@ -46,6 +47,7 @@
 		search,
 		parents = [],
 		view: savedView = 'list',
+		mapsOn = false,
 		createError
 	}: {
 		kind: 'client' | 'provider';
@@ -53,6 +55,8 @@
 		search: string;
 		parents?: { value: string; label: string }[];
 		view?: CompanyView;
+		/** Maps are on: offer the all-clients map (sc-295). */
+		mapsOn?: boolean;
 		createError?: string;
 	} = $props();
 
@@ -143,11 +147,18 @@
 					: 'The provider organizations you can see (yours among them), with their contacts and sites.'}
 			</p>
 		</div>
-		{#if canCreate}
-			<Button class="ml-auto" variant="primary" onclick={() => (adding = true)}>
-				<Plus size={16} /> Add {one}
-			</Button>
-		{/if}
+		<div class="ml-auto flex flex-wrap items-center gap-2">
+			{#if isClient && mapsOn}
+				<Button href={resolve('/(app)/clients/map')}>
+					<MapIcon size={16} /> Map
+				</Button>
+			{/if}
+			{#if canCreate}
+				<Button variant="primary" onclick={() => (adding = true)}>
+					<Plus size={16} /> Add {one}
+				</Button>
+			{/if}
+		</div>
 	</div>
 
 	<div class="mb-2.5 flex flex-wrap items-center gap-2" role="search">

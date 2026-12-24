@@ -275,6 +275,139 @@ impl OpenAiStream {
     }
 }
 
+/// Folds Bedrock `ConverseStream` events into a Converse response body.
+#[derive(Debug, Default)]
+pub(crate) struct BedrockStream {
+    /// By content block index: the block as Converse returns it.
+    blocks: Vec<Json>,
+    /// Tool inputs arrive as JSON text in pieces.
+    partial_json: Vec<String>,
+    stop_reason: Json,
+    usage: Json,
+}
+
+/// The HTTP status a Bedrock stream exception stands for.
+fn exception_status(kind: &str) -> u16 {
+    match kind {
+        "throttlingException" => 429,
+        "serviceUnavailableException" => 503,
+        "validationException" => 400,
+        "accessDeniedException" => 403,
+        "resourceNotFoundException" => 404,
+        _ => 500,
+    }
+}
+
+impl BedrockStream {
+    fn block(&mut self, index: usize) -> &mut Json {
+        while self.blocks.len() <= index {
+            self.blocks.push(Json::Null);
+            self.partial_json.push(String::new());
+        }
+        &mut self.blocks[index]
+    }
+
+    /// One event stream message. A stream error comes back as
+    /// `Err((status, body))`.
+    pub(crate) fn message(
+        &mut self,
+        message: &crate::eventstream::Message,
+    ) -> Result<Step, (u16, Json)> {
+        let payload: Json = serde_json::from_slice(&message.payload).unwrap_or(Json::Null);
+        match message.header(":message-type").unwrap_or("event") {
+            "exception" => {
+                let kind = message.header(":exception-type").unwrap_or_default();
+                let text = payload["message"].as_str().unwrap_or(kind).to_owned();
+                return Err((exception_status(kind), json!({ "message": text })));
+            }
+            "error" => {
+                let text = message
+                    .header(":error-message")
+                    .or_else(|| message.header(":error-code"))
+                    .unwrap_or("the stream failed");
+                return Err((500, json!({ "message": text })));
+            }
+            _ => {}
+        }
+        let index = payload["contentBlockIndex"]
+            .as_u64()
+            .and_then(|i| usize::try_from(i).ok())
+            .unwrap_or(0);
+        match message.header(":event-type").unwrap_or_default() {
+            "contentBlockStart" => {
+                if let Some(tool) = payload["start"].get("toolUse") {
+                    *self.block(index) = json!({ "toolUse": {
+                        "toolUseId": tool["toolUseId"], "name": tool["name"], "input": {} } });
+                }
+            }
+            "contentBlockDelta" => return Ok(self.delta(index, &payload["delta"])),
+            "contentBlockStop" => {
+                let text = self
+                    .partial_json
+                    .get(index)
+                    .map(|t| t.trim().to_owned())
+                    .unwrap_or_default();
+                if let Some(block) = self.blocks.get_mut(index)
+                    && block.get("toolUse").is_some()
+                    && !text.is_empty()
+                {
+                    block["toolUse"]["input"] = serde_json::from_str(&text).unwrap_or(json!({}));
+                }
+            }
+            "messageStop" => self.stop_reason = payload["stopReason"].clone(),
+            "metadata" => self.usage = payload["usage"].clone(),
+            _ => {}
+        }
+        Ok(Step::Nothing)
+    }
+
+    fn delta(&mut self, index: usize, delta: &Json) -> Step {
+        if let Some(piece) = delta["text"].as_str() {
+            let block = self.block(index);
+            if block.is_null() {
+                *block = json!({ "text": "" });
+            }
+            append(block, "text", piece);
+            return Step::Text(piece.to_owned());
+        }
+        if let Some(input) = delta["toolUse"]["input"].as_str() {
+            self.block(index);
+            self.partial_json[index].push_str(input);
+        } else if let Some(reasoning) = delta.get("reasoningContent") {
+            let block = self.block(index);
+            if block.is_null() {
+                *block = json!({ "reasoningContent": {} });
+            }
+            let content = &mut block["reasoningContent"];
+            if let Some(redacted) = reasoning["redactedContent"].as_str() {
+                append(content, "redactedContent", redacted);
+            } else {
+                if content["reasoningText"].is_null() {
+                    content["reasoningText"] = json!({ "text": "" });
+                }
+                let text = &mut content["reasoningText"];
+                if let Some(piece) = reasoning["text"].as_str() {
+                    append(text, "text", piece);
+                }
+                if let Some(signature) = reasoning["signature"].as_str() {
+                    append(text, "signature", signature);
+                }
+            }
+        }
+        Step::Nothing
+    }
+
+    /// The response body, as `Converse` returns it.
+    pub(crate) fn finish(self) -> Json {
+        let content: Vec<Json> = self.blocks.into_iter().filter(|b| !b.is_null()).collect();
+        json!({
+            "output": { "message": { "role": "assistant", "content": content } },
+            "stopReason": self.stop_reason,
+            "usage": self.usage,
+        })
+    }
+}
+
 /// Whether to ask OpenAI-style servers for usage in the stream. Other
 /// OpenAI-compatible servers may not know the option.
 pub(crate) fn wants_stream_usage(kind: ProviderKind) -> bool {

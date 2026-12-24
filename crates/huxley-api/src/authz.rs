@@ -282,13 +282,16 @@ pub fn map_auth(error: AuthError) -> ApiError {
         AuthError::WeakPassword(e) => {
             ApiError::validation().with_field_error("/password", e.to_string())
         }
-        AuthError::UserNotFound | AuthError::SessionNotFound => ApiError::not_found(),
+        AuthError::UserNotFound | AuthError::SessionNotFound | AuthError::PasskeyGrantNotFound => {
+            ApiError::not_found()
+        }
         AuthError::EmailNotConfigured => ApiError::unavailable(
             "Email isn't set up: set it up under Settings → Email (and auth.public_url must be set).",
         ),
         AuthError::NoPassword => ApiError::conflict(
             "This person has no password: they sign in with single sign-on, or haven't accepted their invitation yet.",
         ),
+        AuthError::NotSsoOnly(reason) => ApiError::conflict(reason),
         AuthError::ResetThrottled => ApiError::new(
             http::StatusCode::TOO_MANY_REQUESTS,
             "too-many-requests",

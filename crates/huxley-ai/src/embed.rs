@@ -1,5 +1,6 @@
 //! Embeddings: text to vectors, for search by meaning. From OpenAI, Azure
-//! OpenAI, an OpenAI-compatible server or Voyage AI (Anthropic has no
+//! OpenAI, Google Gemini, an OpenAI-compatible server, Voyage AI or Amazon
+//! Bedrock (`InvokeModel`, see `crate::bedrock`) (Anthropic has no
 //! embeddings API, so an organization sets an embeddings provider apart
 //! from its AI provider).
 
@@ -45,9 +46,10 @@ pub(crate) fn build(
         ProviderKind::Anthropic => {
             return Err(AiError::Invalid("Anthropic has no embeddings API".into()));
         }
+        // Signed InvokeModel calls, one body per model family.
         ProviderKind::Bedrock => {
-            return Err(AiError::Invalid(
-                "Amazon Bedrock embeddings aren't supported yet".into(),
+            return Err(AiError::Internal(
+                "Bedrock embeddings go through bedrock::embed".into(),
             ));
         }
         ProviderKind::Openai => (
@@ -160,6 +162,9 @@ pub async fn embed(
     }
     if inputs.iter().any(|t| t.trim().is_empty()) {
         return Err(AiError::Invalid("a text to embed is empty".into()));
+    }
+    if endpoint.kind == ProviderKind::Bedrock {
+        return crate::bedrock::embed(http, endpoint, key, inputs, input_type).await;
     }
     let Http { url, headers, body } = build(endpoint, key, inputs, input_type)?;
     let mut call = http

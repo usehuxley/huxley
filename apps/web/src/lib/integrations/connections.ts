@@ -10,14 +10,43 @@ type AuthScheme = components['schemas']['AuthScheme'];
  * (`definition.ai ?? definition.storage`), if it is one. */
 type AiProfile = { provider?: string } | null | undefined;
 
-/** Amazon Bedrock and S3 connections hold an AWS access key in basic auth's fields. */
-const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock' || ai?.provider === 's3';
+/**
+ * Amazon Bedrock connections hold an AWS access key in basic auth's fields,
+ * or a Bedrock API key as a bearer token, or nothing (the server's own AWS
+ * role); with any of the first and last, a role to assume.
+ */
+const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock';
+/** S3 storage connections hold an AWS access key in basic auth's fields (ADR-142). */
+const s3Keys = (ai: AiProfile) => ai?.provider === 's3';
 /** Azure Blob Storage: an account key, a SAS token or an Entra ID app (ADR-142). */
 const azureBlob = (ai: AiProfile) => ai?.provider === 'azure_blob';
+
+/** The settings a Bedrock connection may add: a role to assume. */
+const ROLE_FIELDS: ConnectionField[] = [
+	{
+		name: 'role_arn',
+		label: 'Role ARN',
+		secret: false,
+		hint: 'Optional; an IAM role to assume (STS AssumeRole)'
+	},
+	{
+		name: 'external_id',
+		label: 'External ID',
+		secret: false,
+		hint: "Optional; if the role's trust policy asks for one"
+	}
+];
+
+/** What "no authentication" means for an integration. */
+export function describeNoAuth(ai?: AiProfile): string {
+	return awsKeys(ai) ? "This server's AWS role" : 'No authentication';
+}
 
 /** How an auth scheme reads to a person. */
 export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
 	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
+	if (scheme.type === 'bearer' && awsKeys(ai)) return 'Amazon Bedrock API key';
+	if (scheme.type === 'basic' && s3Keys(ai)) return 'AWS access key (Signature Version 4)';
 	if (azureBlob(ai)) {
 		if (scheme.type === 'apiKey') return 'Account key (Shared Key)';
 		if (scheme.type === 'bearer') return 'SAS token';
@@ -88,8 +117,19 @@ export function fieldLabel(name: string): string {
 
 /** The fields for an auth scheme: its kind's, then its extra headers' settings. */
 export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): ConnectionField[] {
+	if (awsKeys(ai)) {
+		if (!scheme) return [...ROLE_FIELDS];
+		if (scheme.type === 'basic') {
+			return [
+				{ name: 'username', label: 'Access Key ID', secret: false },
+				{ name: 'password', label: 'Secret Access Key', secret: true },
+				...ROLE_FIELDS
+			];
+		}
+		if (scheme.type === 'bearer') return [{ name: 'token', label: 'API Key', secret: true }];
+	}
 	if (!scheme) return [];
-	if (scheme.type === 'basic' && awsKeys(ai)) {
+	if (scheme.type === 'basic' && s3Keys(ai)) {
 		return [
 			{ name: 'username', label: 'Access Key ID', secret: false },
 			{ name: 'password', label: 'Secret Access Key', secret: true }
@@ -156,7 +196,8 @@ export interface ConnectionBody {
  */
 export function connectionFromForm(
 	form: FormData,
-	scheme: SchemeShape | undefined
+	scheme: SchemeShape | undefined,
+	ai?: AiProfile
 ): ConnectionBody {
 	const text = (name: string) => {
 		const value = form.get(name);
@@ -170,7 +211,7 @@ export function connectionFromForm(
 	}
 	const settings: Record<string, string | string[]> = {};
 	const secrets: Record<string, string> = {};
-	for (const field of fieldsFor(scheme)) {
+	for (const field of fieldsFor(scheme, ai)) {
 		const value = text(`field.${field.name}`);
 		if (!value) continue;
 		if (field.secret) secrets[field.name] = value;

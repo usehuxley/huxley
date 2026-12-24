@@ -1,12 +1,12 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Badge, Button, Card, Tabs } from '@usehuxley/ui';
 	import ConnectionEditor from '#lib/integrations/ConnectionEditor.svelte';
-	import { describeAuth } from '#lib/integrations/connections.ts';
+	import { describeAuth, describeNoAuth } from '#lib/integrations/connections.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -153,7 +153,7 @@
 									scheme,
 									data.integration.definition.ai ?? data.integration.definition.storage
 								)
-							: 'None'}
+							: describeNoAuth(data.integration.definition.ai)}
 					</dd>
 					<dt class="text-fg-muted">Secrets set</dt>
 					<dd class="text-fg">{connection.secretFields.join(', ') || 'None'}</dd>
