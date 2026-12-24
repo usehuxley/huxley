@@ -74,7 +74,8 @@ pub async fn get_activity(
 }
 
 /// Adds a task, call, meeting or note to a lead, opportunity, quote or
-/// contact. A task given to someone else tells them.
+/// contact. A task given to someone else tells them. A meeting can't be
+/// booked over its owner's ticket appointment.
 #[utoipa::path(post, path = "/api/v1/activities", operation_id = "create_activity", tag = "sales",
     request_body = ActivityInput,
     responses((status = 201, body = Activity), (status = 422, body = crate::ApiError, content_type = "application/problem+json")))]
@@ -89,6 +90,11 @@ pub async fn create_activity(
     .await?;
     let scope = access_at(&state, &authed, org, permissions::SALES_WRITE).await?;
     let ctx = authed.user.ctx.clone();
+    // A clash may be on a ticket you can't read: checked in system scope.
+    scoped(&state, &OrgScope::System, async |tx| {
+        activities::check_free(tx, &ctx, &body, None).await
+    })
+    .await?;
     let a = scoped(&state, &scope, async |tx| {
         activities::create(tx, &ctx, org, &body).await
     })
@@ -107,6 +113,10 @@ pub async fn update_activity(
     let org = org_of(&state, async |tx| activities::org_of(tx, id).await).await?;
     let scope = access_at(&state, &authed, org, permissions::SALES_WRITE).await?;
     let ctx = authed.user.ctx.clone();
+    scoped(&state, &OrgScope::System, async |tx| {
+        activities::check_free(tx, &ctx, &body, Some(id)).await
+    })
+    .await?;
     Ok(Json(
         scoped(&state, &scope, async |tx| {
             activities::update(tx, &ctx, id, &body).await

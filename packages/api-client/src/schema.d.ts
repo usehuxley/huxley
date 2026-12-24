@@ -1746,7 +1746,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds a task, call, meeting or note to a lead, opportunity, quote or
-		 *     contact. A task given to someone else tells them.
+		 *     contact. A task given to someone else tells them. A meeting can't be
+		 *     booked over its owner's ticket appointment.
 		 */
 		post: operations['create_activity'];
 		delete?: never;
@@ -12010,9 +12011,10 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Each person's hours a week against what's booked: appointments and the
-		 *     remaining estimates of their project tasks, spread over the tasks'
-		 *     dates. Over-booked weeks are flagged.
+		 * Each person's hours a week against what's booked: appointments, sales
+		 *     meetings and the remaining estimates of their project tasks, spread over
+		 *     the tasks' dates. Bookings at organizations outside your scope count as
+		 *     other hours, without details. Over-booked weeks are flagged.
 		 */
 		get: operations['project_capacity'];
 		put?: never;
@@ -28230,6 +28232,12 @@ export interface components {
 			 * @description Their sales meetings that week (with the sales module).
 			 */
 			meetingHours: number;
+			/**
+			 * Format: double
+			 * @description Appointments and meetings that week you can't see (at organizations
+			 *     outside your scope): only their hours.
+			 */
+			otherHours: number;
 			/** @description Booked beyond capacity. */
 			over: boolean;
 			/**

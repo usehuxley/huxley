@@ -3962,7 +3962,7 @@
 			},
 			"post": {
 				"tags": ["sales"],
-				"summary": "Adds a task, call, meeting or note to a lead, opportunity, quote or\ncontact. A task given to someone else tells them.",
+				"summary": "Adds a task, call, meeting or note to a lead, opportunity, quote or\ncontact. A task given to someone else tells them. A meeting can't be\nbooked over its owner's ticket appointment.",
 				"operationId": "create_activity",
 				"requestBody": {
 					"content": {
@@ -31850,7 +31850,7 @@
 		"/api/v1/projects/capacity": {
 			"get": {
 				"tags": ["projects"],
-				"summary": "Each person's hours a week against what's booked: appointments and the\nremaining estimates of their project tasks, spread over the tasks'\ndates. Over-booked weeks are flagged.",
+				"summary": "Each person's hours a week against what's booked: appointments, sales\nmeetings and the remaining estimates of their project tasks, spread over\nthe tasks' dates. Bookings at organizations outside your scope count as\nother hours, without details. Over-booked weeks are flagged.",
 				"operationId": "project_capacity",
 				"parameters": [
 					{
@@ -71971,6 +71971,7 @@
 					"appointmentHours",
 					"meetingHours",
 					"projectHours",
+					"otherHours",
 					"bookedHours",
 					"over"
 				],
@@ -71992,6 +71993,11 @@
 						"type": "number",
 						"format": "double",
 						"description": "Their sales meetings that week (with the sales module)."
+					},
+					"otherHours": {
+						"type": "number",
+						"format": "double",
+						"description": "Appointments and meetings that week you can't see (at organizations\noutside your scope): only their hours."
 					},
 					"over": {
 						"type": "boolean",
