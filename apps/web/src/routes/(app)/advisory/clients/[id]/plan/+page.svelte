@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';

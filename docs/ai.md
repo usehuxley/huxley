@@ -22,7 +22,7 @@ Anything AI writes for people to read, such as a ticket summary, a receipt readi
 **Before you start:**
 
 - To add a provider you need permission to manage integrations (`integration:manage`) and connections (`connection:manage`). To choose models in **Settings → AI** you need `ai:manage`. Owners and Administrators have all three.
-- An account and API key with one of the supported vendors: **Anthropic**, **OpenAI**, **Azure OpenAI**, **Google Gemini**, **Voyage AI** (embeddings only), **Amazon Bedrock** (chat only; an IAM access key allowed to call `bedrock:InvokeModel` and to list models), or any **OpenAI-compatible** server (for example Ollama, vLLM or LiteLLM that you host yourself).
+- An account and API key with one of the supported vendors: **Anthropic**, **OpenAI**, **Azure OpenAI**, **Google Gemini**, **Voyage AI** (embeddings only), **Amazon Bedrock** (an IAM access key, a Bedrock API key or the server's own AWS role, allowed to call `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream`, and to list models), or any **OpenAI-compatible** server (for example Ollama, vLLM or LiteLLM that you host yourself).
 
 ### How it fits together
 
@@ -44,12 +44,18 @@ Change the workflow default when a new model comes out, and every workflow that 
    - **Name** (optional): how it shows in pickers, for example "Anthropic (Contoso's key)".
    - **Base URL**: required for Azure OpenAI (`https://your-resource.openai.azure.com`) and OpenAI-compatible servers; for the others, leave it empty for the vendor's own.
    - **API key**: your key from the vendor. It's stored encrypted in the provider's first connection, shared with the organizations below, and never shown again. An OpenAI-compatible server without a key can leave it empty.
-   - For **Amazon Bedrock**, instead: the **Region** (for example `us-east-1`), and an IAM user's **Access Key ID** and **Secret Access Key**. Huxley signs each request with the key (AWS Signature Version 4) and never sends the secret. Leave **Base URL** empty unless you use a VPC or FIPS endpoint.
+   - For **Amazon Bedrock**, instead: the **Region** (for example `us-east-1`), and the **Credentials**:
+     - **Access Key**: an IAM user's **Access Key ID** and **Secret Access Key**. Huxley signs each request with the key (AWS Signature Version 4) and never sends the secret.
+     - **Bedrock API Key**: an API key made in the Bedrock console. It's sent as a bearer token. It can't assume a role.
+     - **This Server's AWS Role**: no key. Huxley uses the role of the machine or container it runs on (an EC2 instance profile, an ECS task role, or EKS IRSA or Pod Identity). This works only if whoever runs Huxley has turned it on (`HUXLEY_ENGINE__AI__AWS__SERVER_ROLE`, see [Configuration](configuration.md)), and only for connections owned by an MSP organization. Client organizations can still use such a connection when it's shared with them.
+     - With an access key or the server's role, you can also give a **Role ARN** to assume, and the **External ID** if the role's trust policy asks for one. Huxley calls STS `AssumeRole` for temporary credentials, keeps them in memory, and gets new ones shortly before they expire. Use it to keep the stored key's own permissions small, or to use a role in a client's AWS account.
+
+     Leave **Base URL** empty unless you use a VPC or FIPS endpoint.
 4. Click **Add AI Provider**. The provider's page opens, with its connection.
 
 <Screenshot alt="The Add an AI Provider dialog: Provider set to Anthropic, Name, Base URL empty with the hint 'Default: https://api.anthropic.com', API key, and the Add AI Provider button" />
 
-On the provider's page, **Models** lists the models you can choose. Click **Refresh Models** to ask the vendor for its current list (Azure OpenAI and Voyage AI don't list theirs: type the model or deployment name when you choose it). Amazon Bedrock lists its on-demand models and its inference profiles; newer models, such as Claude's, are used through a profile like `us.anthropic.…`. The assistant's answers from Bedrock arrive whole rather than word by word. To add another key, add a connection as for any [integration](integrations.md#connect-an-integration).
+On the provider's page, **Models** lists the models you can choose. Click **Refresh Models** to ask the vendor for its current list (Azure OpenAI and Voyage AI don't list theirs: type the model or deployment name when you choose it). Amazon Bedrock lists its on-demand models (chat, and the embeddings models Huxley can call) and its inference profiles; newer models, such as Claude's, are used through a profile like `us.anthropic.…`. To add another key, add a connection as for any [integration](integrations.md#connect-an-integration).
 
 ### Choose the models
 
@@ -73,7 +79,7 @@ The top of each card shows the choice in effect and where it's set (for example 
 
 ### Embeddings
 
-Search by meaning finds tickets and knowledge articles about the same thing even when they use different words. It works by turning text into *embeddings*: lists of numbers that are close together for texts with similar meaning. Anthropic doesn't offer embeddings, so this is often a different provider from the one that answers prompts: **OpenAI** (default model `text-embedding-3-small`), **Voyage AI** (default `voyage-3.5`), **Google Gemini** (default `gemini-embedding-001`), **Azure OpenAI** or an **OpenAI-compatible** server.
+Search by meaning finds tickets and knowledge articles about the same thing even when they use different words. It works by turning text into *embeddings*: lists of numbers that are close together for texts with similar meaning. Anthropic doesn't offer embeddings, so this is often a different provider from the one that answers prompts: **OpenAI** (default model `text-embedding-3-small`), **Voyage AI** (default `voyage-3.5`), **Google Gemini** (default `gemini-embedding-001`), **Amazon Bedrock** (default `amazon.titan-embed-text-v2:0`; Amazon Titan Text Embeddings and Cohere Embed models work, including through an inference profile such as `us.cohere.embed-v4:0`), **Azure OpenAI** or an **OpenAI-compatible** server.
 
 Choose it on the **Embeddings** card in **Settings → AI**. **Test** embeds one word and shows how many dimensions the model returns. It's shared down the organization tree like the other choices.
 

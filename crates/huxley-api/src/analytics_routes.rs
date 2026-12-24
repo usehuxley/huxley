@@ -63,19 +63,22 @@ pub(crate) async fn source_and_scope(
         let source = huxley_analytics::catalog::source(key).ok_or_else(no_source)?;
         let scope = scope_for(state, authed, source).await?;
         let mut source = source.clone();
-        restrict(state, authed, &mut source, &scope).await?;
+        restrict(state, authed, &mut source, &scope, Uncovered::Empty).await?;
         Ok((source, scope))
     }
 }
 
-/// Drops the fields of `source` that need another permission (such as a
-/// ticket's project, which needs `project:read`) that the caller doesn't
-/// hold everywhere in `scope`.
+/// Narrows the fields of `source` that need another permission (such as a
+/// ticket's project, which needs `project:read`) to where the caller holds
+/// it. Held everywhere in `scope`: the field is as it is. Held in some of
+/// those organizations: the field reads as empty (`NULL`) on rows of the
+/// others. Held nowhere there (or its module is off): see [`Uncovered`].
 pub(crate) async fn restrict(
     state: &AppState,
     authed: &Authed,
     source: &mut Source,
     scope: &Scope,
+    uncovered: Uncovered,
 ) -> ApiResult<()> {
     let mut needs: Vec<Requires> = Vec::new();
     for need in source.fields.iter().filter_map(|f| f.requires) {
@@ -90,20 +93,105 @@ pub(crate) async fn restrict(
                 .await
                 .is_ok(),
         };
-        let held = authed
-            .permission_scope(state, need.permission, need.module)
-            .await?;
-        let covered = on
-            && match (held, scope) {
-                (OrgScope::System, _) => true,
-                (OrgScope::Orgs(_), Scope::All) => false,
-                (OrgScope::Orgs(held), Scope::Orgs(want)) => want.iter().all(|o| held.contains(o)),
-            };
-        if !covered {
-            source.fields.to_mut().retain(|f| f.requires != Some(need));
+        let held = if on {
+            authed
+                .permission_scope(state, need.permission, need.module)
+                .await?
+        } else {
+            OrgScope::Orgs(Vec::new())
+        };
+        match coverage(&held, scope) {
+            Coverage::All => {}
+            Coverage::None if uncovered == Uncovered::Hide => {
+                source.fields.to_mut().retain(|f| f.requires != Some(need));
+            }
+            Coverage::None => {
+                for field in source.fields.to_mut() {
+                    if field.requires == Some(need) {
+                        field.sql = format!("NULL::{}", sql_type(field.kind)).into();
+                    }
+                }
+            }
+            Coverage::Some(orgs) => {
+                let list = orgs
+                    .iter()
+                    .map(uuid::Uuid::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                for field in source.fields.to_mut() {
+                    if field.requires == Some(need) {
+                        // Ids are uuids we format ourselves: safe to inline.
+                        field.sql = format!(
+                            "(CASE WHEN o.id = ANY('{{{list}}}'::uuid[]) THEN {} END)",
+                            field.sql
+                        )
+                        .into();
+                    }
+                }
+            }
         }
     }
     Ok(())
+}
+
+/// What becomes of a field whose second permission the caller holds
+/// nowhere they read its source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Uncovered {
+    /// Left out (the catalog of sources, so builders don't offer it).
+    Hide,
+    /// Always empty (queries, so saved widgets and dashboards that use it
+    /// still load, with nothing in it).
+    Empty,
+}
+
+fn sql_type(kind: huxley_analytics::catalog::Kind) -> &'static str {
+    use huxley_analytics::catalog::Kind;
+    match kind {
+        Kind::Text => "text",
+        Kind::Number => "numeric",
+        Kind::Bool => "boolean",
+        Kind::Date => "date",
+        Kind::Time => "timestamptz",
+    }
+}
+
+/// Where a second permission is held, of the organizations a source is read in.
+#[derive(Debug, PartialEq)]
+enum Coverage {
+    All,
+    None,
+    /// Only these (sorted, so equal callers share cached results).
+    Some(Vec<uuid::Uuid>),
+}
+
+fn coverage(held: &OrgScope, scope: &Scope) -> Coverage {
+    match (held, scope) {
+        (OrgScope::System, _) => Coverage::All,
+        (OrgScope::Orgs(held), Scope::All) => {
+            if held.is_empty() {
+                Coverage::None
+            } else {
+                let mut orgs = held.clone();
+                orgs.sort();
+                orgs.dedup();
+                Coverage::Some(orgs)
+            }
+        }
+        (OrgScope::Orgs(held), Scope::Orgs(want)) => {
+            let mut orgs: Vec<uuid::Uuid> =
+                want.iter().filter(|o| held.contains(o)).copied().collect();
+            orgs.sort();
+            orgs.dedup();
+            if orgs.is_empty() {
+                Coverage::None
+            } else if want.iter().all(|o| held.contains(o)) {
+                Coverage::All
+            } else {
+                Coverage::Some(orgs)
+            }
+        }
+    }
 }
 
 /// The organizations where the caller can read datasets.
@@ -145,7 +233,7 @@ pub async fn list_sources(
     for source in huxley_analytics::SOURCES {
         if let Ok(scope) = scope_for(&state, &authed, source).await {
             let mut source = source.clone();
-            restrict(&state, &authed, &mut source, &scope).await?;
+            restrict(&state, &authed, &mut source, &scope, Uncovered::Hide).await?;
             sources.push(source);
         }
     }
@@ -202,4 +290,36 @@ pub async fn query(
         .await
         .map_err(map)?;
     Ok(Json(answer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    #[test]
+    fn coverage_narrows_to_the_orgs_held() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        assert_eq!(coverage(&OrgScope::System, &Scope::All), Coverage::All);
+        assert_eq!(
+            coverage(&OrgScope::Orgs(vec![a, b]), &Scope::Orgs(vec![a])),
+            Coverage::All
+        );
+        assert_eq!(
+            coverage(&OrgScope::Orgs(vec![a]), &Scope::Orgs(vec![a, b])),
+            Coverage::Some(vec![a])
+        );
+        assert_eq!(
+            coverage(&OrgScope::Orgs(vec![b]), &Scope::All),
+            Coverage::Some(vec![b])
+        );
+        assert_eq!(
+            coverage(&OrgScope::Orgs(vec![]), &Scope::Orgs(vec![a])),
+            Coverage::None
+        );
+        assert_eq!(
+            coverage(&OrgScope::Orgs(vec![b]), &Scope::Orgs(vec![a])),
+            Coverage::None
+        );
+    }
 }

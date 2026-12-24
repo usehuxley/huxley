@@ -185,7 +185,7 @@ A meeting is time taken, the same as a ticket's appointment:
 
 - It shows on the [dispatch board](servicedesk.md#use-the-dispatch-board) on its owner's row. Its owner gets a row that week even without a queue (unless the board is showing one queue's members). Click it to open the deal or lead. People who can't see the deal see only the time, marked **Meeting**.
 - With [calendar write-back](workforce.md) set up, the Calendar sync pack's **Put sales meetings in calendars** workflow writes the meeting to its owner's Microsoft 365 calendar. The event has the meeting's subject and place, what it's about, its details and a link back. It moves when you change the meeting, moves to the new owner's calendar when it's handed on, and is removed when the meeting is deleted or changed into another kind. Marking a meeting **It's happened** leaves it in the calendar.
-- Nobody can be booked on a ticket's appointment during one of their meetings.
+- Nobody can be booked on a ticket's appointment during one of their meetings. Nor can a meeting be booked over its owner's ticket appointment: the error says they have one then, but not which ticket. Meetings logged as already happened aren't checked.
 - It counts as booked time in [Desk → Projects → Capacity](workforce.md#plan-capacity).
 - Huxley's own events aren't counted as extra busy time.
 

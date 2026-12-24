@@ -42,6 +42,7 @@ export const FILTERS: Suggestion[] = [
 const FUNCTIONS: Suggestion[] = [
 	{ label: 'now()', detail: 'The current time' },
 	{ label: 'uuid()', detail: 'A new UUIDv7' },
+	{ label: 'distance_km(', detail: 'Kilometres between two points: lat1, lon1, lat2, lon2' },
 	{ label: 'lookup(', detail: "A dataset row: lookup('users', upn=…)" },
 	{ label: 'snippet(', detail: "A snippet's text: snippet('key', render=true)" },
 	{ label: 'range(', detail: 'Numbers 0 to n-1' },

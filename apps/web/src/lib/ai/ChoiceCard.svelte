@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { Badge, Button, Card } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 	import ModelPicker from './ModelPicker.svelte';

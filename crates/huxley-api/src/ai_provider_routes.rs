@@ -66,6 +66,17 @@ pub struct CreateRequest {
     /// secret access key.
     #[serde(default)]
     pub access_key_id: Option<String>,
+    /// Amazon Bedrock: how the first connection signs in (default an
+    /// access key). `apiKey` is then the Bedrock API key, or nothing for
+    /// the server's own role.
+    #[serde(default)]
+    pub aws_credentials: Option<ai_integration::BedrockCredentials>,
+    /// Amazon Bedrock: an IAM role to assume with the credentials (STS
+    /// `AssumeRole`), and the external ID its trust policy asks for.
+    #[serde(default)]
+    pub role_arn: Option<String>,
+    #[serde(default)]
+    pub external_id: Option<String>,
     /// The first connection's settings (default: named after the
     /// provider, shared).
     #[serde(default)]
@@ -115,14 +126,31 @@ pub async fn create(
         .as_deref()
         .map(str::trim)
         .filter(|k| !k.is_empty());
-    let wants_connection = api_key.is_some() || body.connection.is_some();
+    let provider = body.document.provider;
+    let aws = provider
+        .uses_aws_keys()
+        .then(|| body.aws_credentials.unwrap_or_default());
+    if aws.is_none()
+        && (body.aws_credentials.is_some() || body.role_arn.is_some() || body.external_id.is_some())
+    {
+        return Err(ApiError::validation().with_field_error(
+            "awsCredentials",
+            "only Amazon Bedrock takes AWS credentials",
+        ));
+    }
+    let server_role = aws == Some(ai_integration::BedrockCredentials::ServerRole);
+    let wants_connection = api_key.is_some() || body.connection.is_some() || server_role;
     if wants_connection {
         authed
             .require_at(&state, permissions::CONNECTION_MANAGE, body.org_id)
             .await?;
     }
-    let provider = body.document.provider;
-    if wants_connection && api_key.is_none() && !provider.key_optional() {
+    if server_role && api_key.is_some() {
+        return Err(
+            ApiError::validation().with_field_error("apiKey", "the server's own role takes no key")
+        );
+    }
+    if wants_connection && api_key.is_none() && !provider.key_optional() && !server_role {
         return Err(ApiError::validation().with_field_error("apiKey", "the provider's API key"));
     }
     let access_key_id = body
@@ -130,11 +158,31 @@ pub async fn create(
         .as_deref()
         .map(str::trim)
         .filter(|k| !k.is_empty());
-    if provider.uses_aws_keys() && api_key.is_some() && access_key_id.is_none() {
+    if aws == Some(ai_integration::BedrockCredentials::AccessKey)
+        && api_key.is_some()
+        && access_key_id.is_none()
+    {
         return Err(ApiError::validation().with_field_error(
             "accessKeyId",
             "the access key ID that goes with the secret access key",
         ));
+    }
+    let role_arn = body
+        .role_arn
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    if let Some(arn) = role_arn {
+        if aws == Some(ai_integration::BedrockCredentials::ApiKey) {
+            return Err(ApiError::validation()
+                .with_field_error("roleArn", "a Bedrock API key can't assume a role"));
+        }
+        if !ai_integration::valid_role_arn(arn) {
+            return Err(ApiError::validation().with_field_error(
+                "roleArn",
+                "an IAM role's ARN, arn:aws:iam::<account>:role/<name>",
+            ));
+        }
     }
     let document = ai_integration::document(&body.document);
     // Check the document before writing anything.
@@ -189,16 +237,31 @@ pub async fn create(
             .map(|n| n.trim().to_owned())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| integration.summary.name.clone());
-        let (settings, secrets) = api_key.map_or_else(
-            || (serde_json::Map::new(), BTreeMap::new()),
-            |k| ai_integration::key_fields(provider, access_key_id, k),
-        );
+        let (auth_scheme, settings, secrets) = if let Some(credentials) = aws {
+            ai_integration::bedrock_fields(
+                credentials,
+                access_key_id,
+                api_key,
+                role_arn,
+                body.external_id.as_deref(),
+            )
+        } else {
+            let (settings, secrets) = api_key.map_or_else(
+                || (serde_json::Map::new(), BTreeMap::new()),
+                |k| ai_integration::key_fields(provider, access_key_id, k),
+            );
+            (
+                api_key.map(|_| ai_integration::SCHEME_KEY.to_owned()),
+                settings,
+                secrets,
+            )
+        };
         let input = ConnectionInput {
             name,
             key: first
                 .and_then(|c| c.key.clone())
                 .filter(|k| !k.trim().is_empty()),
-            auth_scheme: api_key.map(|_| ai_integration::SCHEME_KEY.to_owned()),
+            auth_scheme,
             secrets,
             settings,
             shared: first.and_then(|c| c.shared).unwrap_or(true),

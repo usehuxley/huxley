@@ -33,6 +33,8 @@ pub struct EngineConfig {
     /// e.g. one pool for `step` (calls to the outside world) and one for
     /// `advance,deadline` (quick bookkeeping), scaled on their own.
     pub kinds: Vec<String>,
+    /// AI calls: AWS credentials for Amazon Bedrock (ADR-140).
+    pub ai: huxley_ai::AiConfig,
 }
 
 impl Default for EngineConfig {
@@ -43,6 +45,7 @@ impl Default for EngineConfig {
             lease_secs: 60,
             payload: crate::PayloadConfig::default(),
             kinds: Vec::new(),
+            ai: huxley_ai::AiConfig::default(),
         }
     }
 }

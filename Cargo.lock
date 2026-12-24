@@ -2517,6 +2517,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
  "clap",
+ "hmac 0.13.0",
  "huxley-agent-crypto",
  "huxley-agent-gateway",
  "huxley-agent-gss",
@@ -2532,6 +2533,8 @@ dependencies = [
  "interprocess",
  "landlock",
  "libc",
+ "md-5",
+ "md4",
  "rcgen",
  "rustix",
  "rustls",
@@ -2679,6 +2682,7 @@ dependencies = [
  "aws-sigv4",
  "aws-smithy-runtime-api",
  "axum",
+ "crc32fast",
  "huxley-core",
  "huxley-crypto",
  "huxley-db",
@@ -3082,6 +3086,10 @@ dependencies = [
 name = "huxley-engine"
 version = "0.1.0"
 dependencies = [
+ "aws-credential-types",
+ "aws-lc-rs",
+ "aws-sigv4",
+ "aws-smithy-runtime-api",
  "axum",
  "base64 0.23.1",
  "bytes",
@@ -3131,6 +3139,7 @@ dependencies = [
  "jiff 0.2.46",
  "jsonschema",
  "opentelemetry",
+ "quick-xml 0.41.0",
  "reqwest 0.13.5",
  "secrecy",
  "serde",
@@ -4885,6 +4894,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
 dependencies = [
  "cfg-if",
+ "digest 0.11.3",
+]
+
+[[package]]
+name = "md4"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd76fb0fd6b2e4be62a73f8e0858ca97f81babcb1af322dcaca196f735f17f80"
+dependencies = [
  "digest 0.11.3",
 ]
 

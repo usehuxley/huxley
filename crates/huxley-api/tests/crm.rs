@@ -835,6 +835,7 @@ async fn maps_are_drawn_by_readers_and_set_up_with_crm_configure() {
         "tileSubdomains": settings["tileSubdomains"], "attribution": settings["attribution"],
         "attributionUrl": settings["attributionUrl"],
         "geocodingEnabled": settings["geocodingEnabled"], "geocoderUrl": settings["geocoderUrl"],
+        "directionsUrl": settings["directionsUrl"],
     });
     let (status, saved) = s
         .call(&s.owner, "PUT", "/api/v1/maps/settings", Some(same.clone()))
@@ -847,6 +848,15 @@ async fn maps_are_drawn_by_readers_and_set_up_with_crm_configure() {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     assert_eq!(problem["errors"][0]["pointer"], "/tileUrl");
+    // A directions link needs {lat} and {lon} (sc-295).
+    let mut bad = same.clone();
+    bad["directionsUrl"] = json!("https://maps.example.com/?q={lat}");
+    let (status, problem) = s
+        .call(&s.owner, "PUT", "/api/v1/maps/settings", Some(bad))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "/directionsUrl");
+    assert!(view.get("directionsUrl").is_some(), "{view}");
     let (status, _) = s
         .call(&tech, "PUT", "/api/v1/maps/settings", Some(same))
         .await;
@@ -869,6 +879,70 @@ async fn maps_are_drawn_by_readers_and_set_up_with_crm_configure() {
     if settings["enabled"] == true {
         assert_eq!(origin["origin"], json!(settings["tileOrigin"]), "{origin}");
     }
+}
+
+/// sc-295: every client's located sites on one map, only where the caller
+/// reads clients.
+#[tokio::test]
+async fn the_client_map_shows_located_sites_the_caller_can_read() {
+    let Some(s) = setup().await else { return };
+    let mut ids = Vec::new();
+    for (org, name, at) in [
+        (s.acme, "Acme HQ", Some((53.8, -1.55))),
+        (s.acme, "Acme Depot", None),
+        (s.globex, "Globex HQ", Some((51.5, -0.12))),
+    ] {
+        let mut body = json!({ "name": unique(name), "city": "Leeds" });
+        if let Some((lat, lon)) = at {
+            body["locationSource"] = json!("manual");
+            body["latitude"] = json!(lat);
+            body["longitude"] = json!(lon);
+        }
+        let (status, site) = s
+            .call(
+                &s.owner,
+                "POST",
+                &format!("/api/v1/orgs/{org}/sites"),
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{site}");
+        ids.push(site["id"].clone());
+    }
+    let on_map = |found: &Value| -> Vec<Value> {
+        found["sites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].clone())
+            .collect()
+    };
+    let (status, all) = s
+        .call(&s.owner, "GET", "/api/v1/companies/sites", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    let seen = on_map(&all);
+    assert!(seen.contains(&ids[0]) && seen.contains(&ids[2]), "{all}");
+    // Without a location it isn't on the map, but it's counted.
+    assert!(!seen.contains(&ids[1]), "{all}");
+    assert!(all["unlocated"].as_i64().unwrap() >= 1, "{all}");
+    let acme = all["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == ids[0])
+        .unwrap();
+    assert_eq!(acme["latitude"], 53.8);
+    assert_eq!(acme["orgId"], json!(s.acme));
+
+    // A technician at Acme sees only Acme's.
+    let (_, tech) = user(&s.pools, Some(("technician", s.acme))).await;
+    let tech = login(&s.app, &tech).await;
+    let (status, mine) = s.call(&tech, "GET", "/api/v1/companies/sites", None).await;
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    let seen = on_map(&mine);
+    assert!(seen.contains(&ids[0]), "{mine}");
+    assert!(!seen.contains(&ids[2]), "{mine}");
 }
 
 /// sc-280: companies carry their open-ticket count, only for those who may

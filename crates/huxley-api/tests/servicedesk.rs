@@ -4598,13 +4598,136 @@ async fn ticket_projects_show_in_lists_views_and_analytics_to_project_readers() 
     let fields = fields_of(&catalog);
     assert!(fields.contains(&"client".to_owned()), "{fields:?}");
     assert!(!fields.contains(&"project".to_owned()), "{fields:?}");
-    let (status, problem) = s
-        .call(
+    // A saved query that uses it still runs, with the field empty.
+    let answer = s
+        .ok(
             &desk_only,
             "POST",
             "/api/v1/analytics/query",
             Some(by_project),
         )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(answer["rows"], json!([]), "{answer}");
+}
+
+/// Signs in someone holding `grants`: each a role (its permissions) at an
+/// organization.
+async fn sign_in_with_roles(s: &Setup, grants: &[(&[&str], Uuid)]) -> String {
+    let email = format!("{}@example.com", unique("desk").replace(' ', "."));
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Desk User", PASSWORD)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (permissions, org) in grants {
+        let role = Uuid::now_v7();
+        let key = format!("sd_{}", &Uuid::now_v7().simple().to_string()[20..]);
+        sqlx::query("INSERT INTO roles (id, key, name, permissions) VALUES ($1, $2, $2, $3)")
+            .bind(role)
+            .bind(&key)
+            .bind(
+                permissions
+                    .iter()
+                    .map(|p| (*p).to_owned())
+                    .collect::<Vec<_>>(),
+            )
+            .execute(&s.pools.owner)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO role_assignments (id, user_id, role_id, org_id) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(u.id)
+        .bind(role)
+        .bind(org)
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    }
+    login(&s.app, &email).await
+}
+
+#[tokio::test]
+async fn ticket_projects_in_analytics_show_only_where_projects_are_readable() {
+    let Some(s) = setup().await else { return };
+    onboarding_template(&s).await; // turns projects on
+    let acme_project = new_project(&s, s.acme, "Acme rollout").await;
+    let globex_project = new_project(&s, s.globex, "Globex rollout").await;
+    let mut names = Vec::new();
+    for (org, project) in [(s.acme, &acme_project), (s.globex, &globex_project)] {
+        s.ticket(
+            &s.owner,
+            json!({ "orgId": org, "title": unique("Rollout work"), "projectId": project }),
+        )
+        .await;
+        let at = format!("/api/v1/projects/{project}");
+        names.push(s.ok(&s.owner, "GET", &at, None).await["name"].clone());
+    }
+    // Tickets at both clients, projects at Acme only.
+    let reader = sign_in_with_roles(
+        &s,
+        &[
+            (&["org:read", "ticket:read"], s.acme),
+            (&["org:read", "ticket:read"], s.globex),
+            (&["project:read"], s.acme),
+        ],
+    )
+    .await;
+    let catalog = s
+        .ok(&reader, "GET", "/api/v1/analytics/sources", None)
+        .await;
+    let tickets = catalog["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|src| src["key"] == "tickets")
+        .unwrap_or_else(|| panic!("{catalog}"));
+    assert!(
+        tickets["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["key"] == "project"),
+        "{tickets}"
+    );
+    let answer = s
+        .ok(
+            &reader,
+            "POST",
+            "/api/v1/analytics/query",
+            Some(json!({
+                "source": "tickets", "measures": [{ "fn": "count" }],
+                "dimensions": [{ "field": "project" }],
+            })),
+        )
+        .await;
+    let projects: Vec<&Value> = answer["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r[0])
+        .collect();
+    assert!(projects.contains(&&names[0]), "{answer}");
+    assert!(!projects.contains(&&names[1]), "{answer}");
+    // The owner (everywhere) sees both.
+    let answer = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/analytics/query",
+            Some(json!({
+                "source": "tickets", "measures": [{ "fn": "count" }],
+                "dimensions": [{ "field": "project" }],
+            })),
+        )
+        .await;
+    let projects: Vec<&Value> = answer["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r[0])
+        .collect();
+    assert!(projects.contains(&&names[1]), "{answer}");
 }

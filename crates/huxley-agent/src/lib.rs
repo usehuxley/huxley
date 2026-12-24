@@ -22,6 +22,7 @@ pub mod identity;
 pub mod inventory;
 pub mod ipc;
 pub mod net;
+pub mod ntlm;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 pub mod pac;
 pub mod proxy;

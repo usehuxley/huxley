@@ -103,6 +103,8 @@ struct Hello {
     routes: Vec<Route>,
     /// Negotiate and NTLM for the configured proxy (sc-288).
     proxy_auth: Option<Arc<dyn ProxyAuth>>,
+    /// The same for the relay process's route through it (sc-300).
+    relay_negotiate: Option<crate::relay::ProxyNegotiate>,
     /// The relays Huxley pushed, as the core holds them (sc-249).
     pushed_relays: Vec<String>,
     relay: Option<RelaySettings>,
@@ -218,6 +220,10 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
                 },
             )
             .await;
+            let relay_negotiate =
+                (proxy.is_some() && proxy_negotiate).then(|| crate::relay::ProxyNegotiate {
+                    credentials: proxy_credentials.clone(),
+                });
             let proxy_auth = (proxy.is_some() && proxy_negotiate).then(|| {
                 Arc::new(crate::proxy_auth::SystemAuth::new(proxy_credentials))
                     as Arc<dyn ProxyAuth>
@@ -238,6 +244,7 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
                 device_id,
                 routes: routes(relays, &pushed_relays, proxy, system, direct),
                 proxy_auth,
+                relay_negotiate,
                 pushed_relays,
                 relay,
                 relay_socket,
@@ -731,7 +738,7 @@ pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> an
             }
             if let Some(relay) = &relay {
                 relay.set_device(h.device_id);
-                relay.set_routes(&h.routes);
+                relay.set_routes(&h.routes, h.relay_negotiate.as_ref());
                 if h.phase != Phase::Active {
                     relay.set_enabled(false);
                 }

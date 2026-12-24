@@ -477,3 +477,170 @@ async fn salespeople_with_meetings_get_a_board_row() {
     assert_eq!(status, StatusCode::OK, "{rows}");
     assert!(row(&rows).is_none(), "{rows}");
 }
+
+/// sc-297: a sales meeting can't be booked over its owner's ticket
+/// appointment either (without saying which ticket), and capacity counts
+/// bookings outside a viewer's scope as hours only.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // two bookings, three viewers
+async fn appointments_block_meetings_and_scoped_capacity_counts_hidden_time() {
+    let Some(s) = setup().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "projects", true, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (rep_id, _) = user(&s.pools, Some(("sales", s.provider))).await;
+    let globex = org(&s.pools, s.provider, huxley_orgs::OrgKind::Client, "Globex").await;
+    // An hour on a Globex ticket.
+    let (status, ticket) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/tickets",
+            Some(json!({ "orgId": globex, "title": "Secret onsite: firewall" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{ticket}");
+    let reference = ticket["reference"].as_str().unwrap().to_owned();
+    let (status, booked) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/tickets/{}/appointments", ticket["id"].as_str().unwrap()),
+            Some(json!({ "userId": rep_id, "startsAt": "2099-07-07T09:00:00Z", "endsAt": "2099-07-07T10:00:00Z" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{booked}");
+
+    // A meeting at Acme over it is refused, by someone who can't read it.
+    let opp = s.opportunity().await;
+    let (_, seller) = user(&s.pools, Some(("sales", s.acme))).await;
+    let seller = login(&s.app, &seller).await;
+    let meeting = |from: &str, to: &str| {
+        json!({ "kind": "meeting", "subject": "Pricing", "opportunityId": opp,
+            "ownerId": rep_id, "startsAt": from, "endsAt": to })
+    };
+    let (status, problem) = s
+        .activity(
+            &seller,
+            meeting("2099-07-07T09:30:00Z", "2099-07-07T10:30:00Z"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "/startsAt");
+    let message = problem["errors"][0]["message"].as_str().unwrap();
+    assert!(message.contains("has a ticket appointment"), "{message}");
+    assert!(
+        !message.contains("Secret") && !message.contains(&reference) && !message.contains("Globex"),
+        "which ticket isn't said: {message}"
+    );
+    // Back to back is fine.
+    let (status, created) = s
+        .activity(
+            &seller,
+            meeting("2099-07-07T10:00:00Z", "2099-07-07T11:00:00Z"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let url = format!("/api/v1/activities/{}", created["id"].as_str().unwrap());
+    // Moving it over the appointment is refused; changing only its subject
+    // is not.
+    let (status, problem) = s
+        .call(
+            &seller,
+            "PUT",
+            &url,
+            Some(meeting("2099-07-07T09:00:00Z", "2099-07-07T10:00:00Z")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    let mut renamed = meeting("2099-07-07T10:00:00Z", "2099-07-07T11:00:00Z");
+    renamed["subject"] = json!("Pricing, again");
+    let (status, saved) = s.call(&seller, "PUT", &url, Some(renamed)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    // Tasks and calls take nobody's time.
+    let (status, call) = s
+        .activity(
+            &seller,
+            json!({ "kind": "call", "subject": "Call", "opportunityId": opp, "ownerId": rep_id,
+                "startsAt": "2099-07-07T09:15:00Z" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{call}");
+
+    // Capacity: the owner sees both; someone who reads only Acme sees the
+    // meeting, and the Globex hour as other hours, nothing more.
+    let capacity = "/api/v1/projects/capacity?from=2099-07-06&weeks=1";
+    let week_of = |plan: &Value| {
+        plan["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["userId"] == json!(rep_id))
+            .map(|p| p["weeks"][0].clone())
+    };
+    let (status, plan) = s.call(&s.owner, "GET", capacity, None).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let week = week_of(&plan).expect("a row");
+    assert_eq!(
+        (
+            &week["appointmentHours"],
+            &week["meetingHours"],
+            &week["otherHours"],
+            &week["bookedHours"]
+        ),
+        (&json!(1.0), &json!(1.0), &json!(0.0), &json!(2.0))
+    );
+    let (_, viewer) = user(&s.pools, Some(("read_only", s.acme))).await;
+    let viewer = login(&s.app, &viewer).await;
+    let (status, plan) = s.call(&viewer, "GET", capacity, None).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let week = week_of(&plan).unwrap_or_else(|| panic!("a row for the Acme meeting: {plan}"));
+    assert_eq!(
+        (
+            &week["appointmentHours"],
+            &week["meetingHours"],
+            &week["otherHours"],
+            &week["bookedHours"]
+        ),
+        (&json!(0.0), &json!(1.0), &json!(1.0), &json!(2.0))
+    );
+    let text = plan.to_string();
+    assert!(
+        !text.contains("Secret") && !text.contains(&globex.to_string()),
+        "nothing about the hidden booking: {text}"
+    );
+    // Hidden bookings alone don't put someone in the plan.
+    let (_, globex_only) = user(&s.pools, Some(("read_only", globex))).await;
+    let (other_rep, _) = user(&s.pools, Some(("sales", s.provider))).await;
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/tickets/{}/appointments", ticket["id"].as_str().unwrap()),
+            Some(json!({ "userId": other_rep, "startsAt": "2099-07-08T09:00:00Z", "endsAt": "2099-07-08T10:00:00Z" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, plan) = s.call(&viewer, "GET", capacity, None).await;
+    assert!(
+        !plan["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["userId"] == json!(other_rep)),
+        "{plan}"
+    );
+    let globex_only = login(&s.app, &globex_only).await;
+    let (_, plan) = s.call(&globex_only, "GET", capacity, None).await;
+    assert!(
+        plan["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["userId"] == json!(other_rep)),
+        "seen where it is: {plan}"
+    );
+}

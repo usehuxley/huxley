@@ -1565,6 +1565,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/sites': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Your company's sites, the primary one first, and how to draw their map. */
+		get: operations['portal_sites'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/surveys/{token}': {
 		parameters: {
 			query?: never;
@@ -1746,7 +1763,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds a task, call, meeting or note to a lead, opportunity, quote or
-		 *     contact. A task given to someone else tells them.
+		 *     contact. A task given to someone else tells them. A meeting can't be
+		 *     booked over its owner's ticket appointment.
 		 */
 		post: operations['create_activity'];
 		delete?: never;
@@ -5324,6 +5342,27 @@ export interface paths {
 		 *     for organizations where you may read tickets (with the service desk).
 		 */
 		get: operations['list_companies'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/companies/sites': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Every client's sites on one map (sc-295): those with a location, in
+		 *     the organizations where you hold `crm:read` (with the module on), at
+		 *     most 5000, and how many have no location yet.
+		 */
+		get: operations['client_site_map'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -9332,6 +9371,49 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/storage': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds S3 (or S3-compatible) or Azure Blob storage as an integration,
+		 *     and its first connection when credentials are given. Needs
+		 *     `integration:manage`, and `connection:manage` for the connection.
+		 */
+		post: operations['create_storage_integration'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/storage/available': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The storage integrations an organization's workflows can use (the
+		 *     nearest integration with each key, when it's a storage integration),
+		 *     with their usable connections. For pickers: needs `workflow:read`
+		 *     there.
+		 */
+		get: operations['list_storage_integrations'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/{id}': {
 		parameters: {
 			query?: never;
@@ -12032,9 +12114,10 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Each person's hours a week against what's booked: appointments and the
-		 *     remaining estimates of their project tasks, spread over the tasks'
-		 *     dates. Over-booked weeks are flagged.
+		 * Each person's hours a week against what's booked: appointments, sales
+		 *     meetings and the remaining estimates of their project tasks, spread over
+		 *     the tasks' dates. Bookings at organizations outside your scope count as
+		 *     other hours, without details. Over-booked weeks are flagged.
 		 */
 		get: operations['project_capacity'];
 		put?: never;
@@ -16794,6 +16877,48 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/users/{id}/passkey-grants': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The person's passkey grants, and whether they can have one. */
+		get: operations['list_passkey_grants'];
+		put?: never;
+		/**
+		 * Lets a person who signs in only with single sign-on add one passkey
+		 *     without "Sign In Again", for an identity provider that never sends
+		 *     `auth_time` (ADR-124). It lasts 30 minutes, works only from a sign-in
+		 *     after it's issued, and is used up by the passkey it adds. It signs
+		 *     nobody in. Issuing one revokes any other still waiting; the person is
+		 *     told. Only an owner can give one to an owner.
+		 */
+		post: operations['issue_passkey_grant'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/users/{id}/passkey-grants/{grant_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Revokes a passkey grant that hasn't been used. */
+		delete: operations['revoke_passkey_grant'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/users/{id}/password-reset': {
 		parameters: {
 			query?: never;
@@ -19301,7 +19426,9 @@ export interface components {
 			 *     servers without a key: send `connection` without a key.)
 			 */
 			apiKey?: string | null;
+			awsCredentials?: components['schemas']['BedrockCredentials'] | null;
 			connection?: components['schemas']['AiProviderFirstConnection'] | null;
+			externalId?: string | null;
 			/**
 			 * @description The integration's key. Default: the provider's (`anthropic`,
 			 *     `openai`, …), or one made from the title.
@@ -19309,6 +19436,11 @@ export interface components {
 			key?: string | null;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * @description Amazon Bedrock: an IAM role to assume with the credentials (STS
+			 *     `AssumeRole`), and the external ID its trust policy asks for.
+			 */
+			roleArn?: string | null;
 		};
 		AiProviderTest: {
 			/** @description The model's reply, or what went wrong. */
@@ -20563,6 +20695,11 @@ export interface components {
 		BTreeMap: {
 			[key: string]: number;
 		};
+		/**
+		 * @description How an Amazon Bedrock connection signs in (ADR-140).
+		 * @enum {string}
+		 */
+		BedrockCredentials: 'access_key' | 'api_key' | 'server_role';
 		/** @description One thing to bill, and the sources it bills. */
 		BillableLine: {
 			currency: string;
@@ -22943,6 +23080,7 @@ export interface components {
 			servers: components['schemas']['Server'][];
 			/** @description Which format it came from: `3.1.0`, `3.0.3`, `2.0`, … */
 			sourceFormat: string;
+			storage?: components['schemas']['StorageProfile'] | null;
 			tenant?: components['schemas']['TenantChoice'] | null;
 			title: string;
 			/** @description The API's own version (`info.version`). */
@@ -25616,7 +25754,8 @@ export interface components {
 			authKinds: string[];
 			/**
 			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137) or
-			 *     `ai` (an AI provider, ADR-140).
+			 *     `ai` (an AI provider, ADR-140) or `storage` (S3 or Azure Blob,
+			 *     ADR-142).
 			 */
 			kind: string;
 		};
@@ -26847,6 +26986,12 @@ export interface components {
 			attribution: string;
 			/** @description Where the attribution links to. */
 			attributionUrl?: string | null;
+			/**
+			 * @description A site's directions link: a URL with `{lat}` and `{lon}`, e.g.
+			 *     `https://www.google.com/maps/dir/?api=1&destination={lat},{lon}`.
+			 *     `null`: no link.
+			 */
+			directionsUrl?: string | null;
 			/** @description Off: no maps anywhere, and nothing is looked up. */
 			enabled: boolean;
 			/**
@@ -26870,6 +27015,8 @@ export interface components {
 		MapSettingsInput: {
 			attribution: string;
 			attributionUrl?: string | null;
+			/** @description Left out or empty: no directions link. */
+			directionsUrl?: string | null;
 			enabled: boolean;
 			geocoderUrl: string;
 			geocodingEnabled: boolean;
@@ -26894,6 +27041,11 @@ export interface components {
 		MapView: {
 			attribution: string;
 			attributionUrl?: string | null;
+			/**
+			 * @description A site's directions link, with `{lat}` and `{lon}` to fill in
+			 *     (`null`: none).
+			 */
+			directionsUrl?: string | null;
 			enabled: boolean;
 			/** @description Whether saved addresses are looked up. */
 			geocoding: boolean;
@@ -26906,6 +27058,25 @@ export interface components {
 			id: string;
 			name: string;
 			ref: string;
+		};
+		/** @description A located site on the all-clients map (sc-295). */
+		MappedSite: {
+			addressLine1?: string | null;
+			city?: string | null;
+			country?: string | null;
+			/** Format: uuid */
+			id: string;
+			isPrimary: boolean;
+			/** Format: double */
+			latitude: number;
+			/** Format: double */
+			longitude: number;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			postalCode?: string | null;
+			region?: string | null;
 		};
 		/** @enum {string} */
 		MappingKind: 'customer' | 'item' | 'tax_code' | 'class' | 'supplier' | 'account';
@@ -28138,6 +28309,38 @@ export interface components {
 			/** @description `credential.toJSON()` from `navigator.credentials.get`. */
 			credential: Record<string, never>;
 		};
+		/**
+		 * @description A one-time passkey grant (sc-299): it lets a person who signs in only
+		 *     with single sign-on add one passkey without "Sign In Again".
+		 */
+		PasskeyGrantView: {
+			/** @description Not used, revoked or expired. */
+			active: boolean;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Who issued it. */
+			issuedByName?: string | null;
+			/** Format: date-time */
+			revokedAt?: string | null;
+			/**
+			 * Format: date-time
+			 * @description When it added a passkey.
+			 */
+			usedAt?: string | null;
+		};
+		PasskeyGrants: {
+			/** @description The latest, newest first. */
+			grants: components['schemas']['PasskeyGrantView'][];
+			/**
+			 * @description Why this person can't be given one (they have a password, say), or
+			 *     none if they can.
+			 */
+			ineligible?: string | null;
+		};
 		PasskeyView: {
 			/** Format: date-time */
 			createdAt: string;
@@ -28271,6 +28474,12 @@ export interface components {
 			 * @description Their sales meetings that week (with the sales module).
 			 */
 			meetingHours: number;
+			/**
+			 * Format: double
+			 * @description Appointments and meetings that week you can't see (at organizations
+			 *     outside your scope): only their hours.
+			 */
+			otherHours: number;
 			/** @description Booked beyond capacity. */
 			over: boolean;
 			/**
@@ -29401,12 +29610,34 @@ export interface components {
 		PortalSetPassword: {
 			password: string;
 		};
+		/** @description A site as the portal shows it: no custom fields or bookkeeping. */
+		PortalSite: {
+			addressLine1?: string | null;
+			addressLine2?: string | null;
+			city?: string | null;
+			country?: string | null;
+			/** Format: uuid */
+			id: string;
+			isPrimary: boolean;
+			/** Format: double */
+			latitude?: number | null;
+			/** Format: double */
+			longitude?: number | null;
+			name: string;
+			phone?: string | null;
+			postalCode?: string | null;
+			region?: string | null;
+		};
 		/** @description A site's relay list, read-only. */
 		PortalSiteRelayList: {
 			relays: string[];
 			/** Format: uuid */
 			siteId: string;
 			siteName: string;
+		};
+		PortalSites: {
+			map?: components['schemas']['MapView'] | null;
+			sites: components['schemas']['PortalSite'][];
 		};
 		PortalSsoCallback: {
 			code: string;
@@ -29931,6 +30162,20 @@ export interface components {
 			preset: components['schemas']['Preset'];
 			roleClaim?: string | null;
 			scopes: string[];
+			/**
+			 * @description Whether its latest "Sign In Again" sent `auth_time`, which that needs
+			 *     (ADR-124). None before the first.
+			 */
+			signInAgainAuthTime?: boolean | null;
+			/** Format: date-time */
+			signInAgainAuthTimeAt?: string | null;
+			/**
+			 * @description Whether its latest ordinary sign-in sent `auth_time` (sc-299). None
+			 *     before the first.
+			 */
+			signInAuthTime?: boolean | null;
+			/** Format: date-time */
+			signInAuthTimeAt?: string | null;
 			trustEmail: boolean;
 			/** Format: date-time */
 			updatedAt: string;
@@ -33677,6 +33922,17 @@ export interface components {
 			 */
 			version?: number | null;
 		};
+		/** @description The clients' sites with a place on the map, and how many have none yet. */
+		SiteMap: {
+			sites: components['schemas']['MappedSite'][];
+			/** @description More than [`MAP_LIMIT`] are located: the rest aren't listed. */
+			truncated: boolean;
+			/**
+			 * Format: int64
+			 * @description Active sites with no location yet.
+			 */
+			unlocated: number;
+		};
 		/**
 		 * @description A site's relay list (sc-288): for the devices at that site (through
 		 *     their CRM asset), in place of their organization's list.
@@ -34161,6 +34417,116 @@ export interface components {
 		};
 		/** @enum {string} */
 		StepStatus: 'running' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+		StorageConnectionOption: {
+			authScheme?: string | null;
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			status: components['schemas']['ConnectionStatus'];
+		};
+		StorageCreated: {
+			connection?: components['schemas']['ConnectionView'] | null;
+			integration: components['schemas']['IntegrationDetail'];
+		};
+		/**
+		 * @description A connection's settings and secrets for the first connection Add
+		 *     Storage makes: S3 keys, or an Azure account key or SAS token.
+		 */
+		StorageCredentials:
+			| {
+					accessKeyId: string;
+					secretAccessKey: string;
+					/** @enum {string} */
+					type: 'keys';
+			  }
+			| {
+					accountKey: string;
+					/** @enum {string} */
+					type: 'shared_key';
+			  }
+			| {
+					token: string;
+					/** @enum {string} */
+					type: 'sas';
+			  };
+		/** @description What Add Storage asks for. */
+		StorageDocument: {
+			/** @description Azure: the storage account (required unless `url` names it). */
+			account?: string | null;
+			/** @description The default bucket or container. */
+			bucket?: string | null;
+			description?: string | null;
+			/** @description S3: the bucket in the path (default: on with `url`, off for AWS). */
+			pathStyle?: boolean | null;
+			provider: components['schemas']['StorageProviderKind'];
+			/** @description S3: the signing region (required without `url`). */
+			region?: string | null;
+			/** @description Default: the provider's name. */
+			title?: string | null;
+			/**
+			 * @description S3: the endpoint (default: AWS for the region). Azure: the blob
+			 *     endpoint (default `https://<account>.blob.core.windows.net`).
+			 */
+			url?: string | null;
+		};
+		/** @description A storage integration some organization can use: for pickers. */
+		StorageOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a step without `connection` uses.
+			 */
+			connections: components['schemas']['StorageConnectionOption'][];
+			/** Format: uuid */
+			id: string;
+			/** @description What a step's `storage` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			profile: components['schemas']['StorageProfile'];
+		};
+		/** @description How to talk to a storage integration (`Definition::storage`). */
+		StorageProfile: {
+			/** @description Azure: the storage account's name. */
+			account?: string | null;
+			/** @description The bucket (container) steps use when they don't name one. */
+			bucket?: string | null;
+			/**
+			 * @description S3: put the bucket in the path (`https://host/bucket/key`) rather
+			 *     than the host name (`https://bucket.host/key`).
+			 */
+			pathStyle?: boolean;
+			provider: components['schemas']['StorageProviderKind'];
+			/** @description S3: the region requests are signed for. */
+			region?: string | null;
+		};
+		/**
+		 * @description Which API a storage integration speaks.
+		 * @enum {string}
+		 */
+		StorageProviderKind: 's3' | 'azure_blob';
+		/**
+		 * @description A new storage integration: its document and, optionally, its first
+		 *     connection's credentials.
+		 */
+		StorageRequest: components['schemas']['StorageDocument'] & {
+			/** @description The first connection's name (default: the integration's). */
+			connectionName?: string | null;
+			credentials?: components['schemas']['StorageCredentials'] | null;
+			/**
+			 * @description The integration's key. Default: one made from the title, or the
+			 *     provider's (`s3`, `azure-blob`).
+			 */
+			key?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** @description Whether the organizations below may use it (default yes). */
+			shared?: boolean | null;
+		};
 		/** @enum {string} */
 		StoryType: 'feature' | 'bug' | 'chore';
 		/** @description A new stream, or changes to one. */
@@ -38603,6 +38969,25 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Signed'];
+				};
+			};
+		};
+	};
+	portal_sites: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalSites'];
 				};
 			};
 		};
@@ -45917,6 +46302,25 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	client_site_map: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SiteMap'];
 				};
 			};
 		};
@@ -53946,6 +54350,67 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['IntegrationListItem'][];
+				};
+			};
+		};
+	};
+	create_storage_integration: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorageRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorageCreated'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_storage_integrations: {
+		parameters: {
+			query: {
+				/** @description The organization whose workflows would use them. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorageOption'][];
 				};
 			};
 		};
@@ -68869,6 +69334,113 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_passkey_grants: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description User id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PasskeyGrants'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	issue_passkey_grant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description User id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PasskeyGrantView'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description They have a password, no single sign-on identity, or aren't an active person */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	revoke_passkey_grant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description User id */
+				id: string;
+				/** @description Grant id */
+				grant_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 			404: {
 				headers: {

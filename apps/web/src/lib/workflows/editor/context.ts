@@ -22,6 +22,17 @@ export interface McpServerChoice {
 	connections: { key: string; name: string; shared: boolean; status: string }[];
 }
 
+/** A storage integration a workflow's storage steps can use (ADR-142). */
+export interface StorageChoice {
+	key: string;
+	name: string;
+	provider: 's3' | 'azure_blob';
+	/** The bucket (container) steps use when they don't name one. */
+	bucket?: string | null;
+	/** Its connections the organization can use; the first is the default. */
+	connections: { key: string; name: string; shared: boolean; status: string }[];
+}
+
 /** One of an MCP server's tools, as it lists them. */
 export interface McpTool {
 	name: string;
@@ -102,6 +113,8 @@ export interface EditorContext {
 	orgId?: string;
 	/** MCP servers the workflow can call (Call an MCP Server). */
 	mcpServers?: McpServerChoice[];
+	/** Storage integrations the workflow can use (the storage steps). */
+	storages?: StorageChoice[];
 	/** A server's tools (as last listed, or listed now with `refresh`;
 	 * `cachedOnly` never asks the server), if offered. */
 	mcpTools?: (

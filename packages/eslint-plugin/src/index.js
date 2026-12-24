@@ -1,9 +1,13 @@
+import keepQueryOnActions from './keep-query-on-actions.js';
 import noSelectInLabel from './no-select-in-label.js';
 
 /** Huxley's own lint rules for the Svelte apps. */
 const plugin = {
 	meta: { name: '@usehuxley/eslint-plugin' },
-	rules: { 'no-select-in-label': noSelectInLabel },
+	rules: {
+		'keep-query-on-actions': keepQueryOnActions,
+		'no-select-in-label': noSelectInLabel
+	},
 	configs: {}
 };
 
@@ -11,7 +15,10 @@ const plugin = {
 plugin.configs.recommended = {
 	files: ['**/*.svelte'],
 	plugins: { huxley: plugin },
-	rules: { 'huxley/no-select-in-label': 'error' }
+	rules: {
+		'huxley/keep-query-on-actions': 'error',
+		'huxley/no-select-in-label': 'error'
+	}
 };
 
 export default plugin;

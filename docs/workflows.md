@@ -484,6 +484,7 @@ What each step takes (under `with`, unless noted) and what it returns as `steps.
 | `graphql.request` | Sends a GraphQL query or mutation: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). Same address rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`) unless `allow_errors`. With `paginate` it follows the pages, such as relay `pageInfo`. |
 | `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>` (on the step), inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. `all_pages: true` or `each_page` follows its pages (see [Paging](#paging)). See [Integrations](integrations.md). |
 | `mcp.call` | Calls a tool on an [MCP server](integrations.md#add-an-mcp-server): `server: <key>` and `tool: <name>` (on the step, not expressions), the tool's arguments under `with`, and optionally `connection: <key>`. Output: `{content, structured, text}`: the result's content blocks, its structured content (or `null`), and its text blocks joined with newlines. A result marked as an error fails the step with `kind: tool` (its `content` and `text` kept); the server refusing the call (an unknown tool, bad arguments) fails with `kind: mcp` and the JSON-RPC `code`. Instead of `tool`, give `resource: <uri>` (may be an expression; no `with`) to read a resource, output `{contents, text}`, or `prompt: <name>` (on the step, with its arguments under `with`, sent as text) to get a prompt, output `{description, messages, text}`. Exactly one of the three. Same address rules and size limit as `http.request`. In a test run, mock it like any step. |
+| `storage.list` … `storage.presign` | Work with objects in a [storage integration](integrations.md#add-storage-s3-or-azure-blob) (S3, S3-compatible or Azure Blob): see [Storage](#storage). |
 | `subworkflow` | Runs another published workflow (`workflow`: its key, found here or in an organization above) with inputs in `with`, and by default (`wait`) waits for its outputs. |
 | `script` | Runs the published version of the library script `script` (this organization's, or the nearest above with that key) with the parameters in `with`, checked against the script's parameter schema. A runner runs it in a sandbox. Output: what the script returns (PowerShell's pipeline output, Python's `result`, JavaScript's default export). `timeout` (default `15m`) includes waiting for a runner. A failed script fails the step with `kind: script`, its `exit_code` and the end of its `logs`. `env` sets environment variables, which can come from variables or secrets. `connections` (`NAME: <integration>` or `<integration>/<connection>`) gives the script a connection's credentials: `NAME_URL`, and `NAME_TOKEN` (OAuth 2.0 or bearer), `NAME_KEY` (API key), or `NAME_USERNAME` and `NAME_PASSWORD` (basic), plus `NAME_HEADER_<HEADER>` for each header the connection sends with every call (such as `NAME_HEADER_CLIENTID` for ConnectWise Manage). Secrets are scrubbed from the output and logs. See [Scripts and runners](runners.md). |
 | `core.email` | Emails any address through the instance's own email (**Settings → Email**): `to` (an address or a list, at most 20; each gets their own copy), `subject`, `text`, and optionally `html`. Output: `{sent, to}`. Fails with `kind: email` if mail isn't set up. For Microsoft Teams, post to a channel's **Workflows** webhook address with `http.request`; for Slack, use the built-in Slack integration. |
@@ -748,6 +749,41 @@ steps:
 The first run, with nothing stored, takes every item (up to `limit`). For a feed whose items have no dates, keep the ids you've seen instead: write each item to a dataset keyed by `id`, and skip those `lookup()` already finds.
 
 Feed text you already have, such as an `http.request` body, reads the same way with the `parse_feed` filter: `{{ steps.get.output.body | parse_feed }}` gives `{feed, items}` (see [Expressions](expressions.md)).
+
+### Storage
+
+In the editor they're under **Actions** (**List Objects**, **Get Object**, **Put Object**, **Get Object Details**, **Delete Object**, **Copy Object**, **Make a Download or Upload Link**); pick the **Storage** and, optionally, the **Connection** from the lists. The storage steps work with objects in a [storage integration](integrations.md#add-storage-s3-or-azure-blob): an S3 bucket (Amazon S3, MinIO, Wasabi, Cloudflare R2, Backblaze B2, …) or an Azure Blob container. Each names the integration by its key in `storage` and, optionally, a `connection` (both on the step, not expressions; the nearest connection the run's organization can use otherwise). Their settings go under `with`, where expressions are fine. `bucket` (a container, for Azure) defaults to the integration's.
+
+```yaml
+steps:
+  - id: export
+    type: storage.put
+    storage: client-backups
+    with:
+      key: "exports/{{ run.id }}.csv"
+      text: "{{ steps.report.output.csv }}"
+      content_type: text/csv
+      metadata: { run: "{{ run.id }}" }
+  - id: share
+    type: storage.presign
+    storage: client-backups
+    with: { key: "{{ steps.export.output.key }}", expires: 24h }
+```
+
+| Type | `with` | Output |
+|---|---|---|
+| `storage.list` | `bucket`, `prefix`, `delimiter` (`/` folds deeper keys into `prefixes`, like folders), `limit` (default 1000, at most 10000), `cursor` (the previous output's, for the next page) | `{bucket, objects: [{key, size, modified, etag}], prefixes, truncated, cursor}` |
+| `storage.get` | `bucket`, `key`, `as` (`auto`: text if it's UTF-8, else base64; `text`; `base64`; `json`), `max_bytes` (default 5 MiB, at most 25 MiB) | `{key, size, content_type, etag, modified, metadata, encoding, content}` |
+| `storage.put` | `bucket`, `key`, one of `text`, `base64` or `json`; `content_type` (default from which one), `metadata` (text values), `overwrite` (default `true`) | `{bucket, key, size, etag}` |
+| `storage.head` | `bucket`, `key` | `{exists, key, size, content_type, etag, modified, metadata}`; a missing object is `exists: false` |
+| `storage.delete` | `bucket`, `key` | `{key, deleted}` (`false` when Azure says it wasn't there; S3 doesn't say) |
+| `storage.copy` | `bucket`, `key`, `to_bucket` (default the same), `to_key` | `{bucket, key, etag, status}` (`pending` while Azure copies a large blob) |
+| `storage.presign` | `bucket`, `key`, `method` (`get` or `put`), `expires` (default `1h`, at most `7d`), `content_type` (for `put`) | `{url, method, headers, expires_at}`; whoever uses the URL sends `headers` with it |
+
+- Objects up to 25 MiB go in and out of a step. For bigger files, hand a presigned URL to whatever moves them.
+- A presigned URL lets anyone who has it read (or write) that object until it expires, and it's kept in the run's history like any output: keep `expires` short. On Azure it needs an account key connection.
+- Failures have a `kind`: `not_found` (404), `exists` (`overwrite: false` and the object is there), `denied` (the credentials were refused), `storage` (anything else the service refused, with its `status` and `code`), `limit`, and as for `http.request`, `egress`, `network` and `timeout`. Retries can match the `status` (`retry: { on: [5xx, 429] }`).
+- `storage.put`, `storage.delete`, `storage.copy` and `storage.presign` act on what they're given, so they need an approval after AI output they use, as other acting steps do. `storage.list`, `storage.get` and `storage.head` don't.
 
 ### Variables and secrets
 

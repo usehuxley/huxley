@@ -409,6 +409,122 @@ fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionS
     }
 }
 
+/// Most objects a `storage.list` step returns.
+pub const STORAGE_MAX_LIST: u64 = 10_000;
+
+/// Largest object a storage step reads or writes, in bytes.
+pub const STORAGE_MAX_BYTES: u64 = 25 * 1024 * 1024;
+
+/// A storage step: its target, and the literal settings it can check.
+fn storage(c: &mut Checker, path: &str, step: &Step) {
+    storage_target(c, path, step);
+    match step {
+        Step::StoragePut(s) => {
+            storage_put(c, path, &s.object);
+        }
+        Step::StorageList(s) => {
+            storage_number(
+                c,
+                &format!("{path}.with.limit"),
+                s.object.limit.as_ref(),
+                1,
+                STORAGE_MAX_LIST,
+            );
+        }
+        Step::StorageGet(s) => {
+            storage_choice(
+                c,
+                &format!("{path}.with.as"),
+                s.object.read_as.as_ref(),
+                &["auto", "text", "base64", "json"],
+            );
+            storage_number(
+                c,
+                &format!("{path}.with.max_bytes"),
+                s.object.max_bytes.as_ref(),
+                1,
+                STORAGE_MAX_BYTES,
+            );
+        }
+        Step::StoragePresign(s) => {
+            storage_choice(
+                c,
+                &format!("{path}.with.method"),
+                s.object.method.as_ref(),
+                &["get", "put"],
+            );
+            if let Some(Value::String(expires)) = &s.object.expires
+                && !expires.contains("{{")
+            {
+                match duration::parse(expires) {
+                    Some(d) if d.as_secs() <= 7 * 86_400 => {}
+                    _ => c.error(
+                        format!("{path}.with.expires"),
+                        "a duration up to 7d, e.g. 1h",
+                    ),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `storage` and `connection` are fixed, so publishing can check the
+/// integration and pack installs can bind the connection (ADR-142).
+fn storage_target(c: &mut Checker, path: &str, step: &Step) {
+    let Some((storage, connection)) = step.storage_target() else {
+        return;
+    };
+    if !is_valid_key(storage) {
+        c.error(
+            format!("{path}.storage"),
+            "a storage integration's key, e.g. client-backups (not an expression)",
+        );
+    }
+    if connection.is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.connection"),
+            "a connection key (not an expression)",
+        );
+    }
+}
+
+/// Exactly one of `text`, `base64` and `json`.
+fn storage_put(c: &mut Checker, path: &str, put: &crate::StoragePut) {
+    let given = [&put.text, &put.base64, &put.json]
+        .iter()
+        .filter(|f| f.is_some())
+        .count();
+    if given != 1 {
+        c.error(
+            format!("{path}.with"),
+            "exactly one of text, base64 or json: what to write",
+        );
+    }
+}
+
+/// A literal (not an expression) must be one of `allowed`.
+fn storage_choice(c: &mut Checker, path: &str, value: Option<&Value>, allowed: &[&str]) {
+    match value {
+        None | Some(Value::Null) => {}
+        Some(Value::String(s)) if s.contains("{{") || allowed.contains(&s.as_str()) => {}
+        Some(_) => c.error(path.to_owned(), format!("one of {}", allowed.join(", "))),
+    }
+}
+
+/// A literal number must be a whole number from `min` to `max`.
+fn storage_number(c: &mut Checker, path: &str, value: Option<&Value>, min: u64, max: u64) {
+    match value {
+        None | Some(Value::Null) => {}
+        Some(Value::String(s)) if s.contains("{{") => {}
+        Some(Value::Number(n)) if n.as_u64().is_some_and(|n| (min..=max).contains(&n)) => {}
+        Some(_) => c.error(
+            path.to_owned(),
+            format!("a whole number from {min} to {max}"),
+        ),
+    }
+}
+
 /// Longest MCP tool name accepted.
 pub const MAX_TOOL_NAME: usize = 128;
 
@@ -678,6 +794,13 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
         },
         Step::IntegrationAction(s) => integration_action(c, path, s),
         Step::McpCall(s) => mcp_call(c, path, s),
+        Step::StorageList(_)
+        | Step::StorageGet(_)
+        | Step::StoragePut(_)
+        | Step::StorageHead(_)
+        | Step::StorageDelete(_)
+        | Step::StorageCopy(_)
+        | Step::StoragePresign(_) => storage(c, path, step),
         Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),

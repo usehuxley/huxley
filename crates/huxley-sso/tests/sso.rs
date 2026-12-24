@@ -733,3 +733,47 @@ async fn signing_in_again_replaces_only_the_session_that_asked() {
     s.sso.callback(&ctx(), &started.state, &code).await.unwrap();
     assert!(!revoked(&s, phone.session_id).await);
 }
+
+/// sc-299: each sign-in notes whether the provider sent `auth_time`, kept
+/// apart for ordinary sign-ins and "Sign In Again", refused ones included.
+#[tokio::test]
+async fn whether_the_provider_sent_auth_time_is_recorded() {
+    let Some(s) = setup(|_| {}).await else { return };
+    let seen = || async {
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        let p = providers::get(&mut tx, s.provider.id).await.unwrap();
+        tx.commit().await.unwrap();
+        (
+            p.sign_in_auth_time,
+            p.sign_in_auth_time_at.is_some(),
+            p.sign_in_again_auth_time,
+            p.sign_in_again_auth_time_at.is_some(),
+        )
+    };
+    assert_eq!(seen().await, (None, false, None, false), "none yet");
+    s.sign_in(s.identity("ash")).await.unwrap();
+    assert_eq!(seen().await, (Some(false), true, None, false));
+    let mut with_time = s.identity("ash");
+    with_time.signed_in_ago = Some(chrono::Duration::seconds(5));
+    s.sign_in(with_time).await.unwrap();
+    assert_eq!(seen().await, (Some(true), true, None, false));
+    // A refused "Sign In Again" counts.
+    let started = s
+        .sso
+        .start(&s.provider.key, Some("/profile"), true, None)
+        .await
+        .unwrap();
+    let code = s
+        .mock
+        .authorize(&started.authorization_url, s.identity("ash"));
+    assert!(matches!(
+        s.sso.callback(&ctx(), &started.state, &code).await,
+        Err(SsoError::NoAuthTime { .. })
+    ));
+    assert_eq!(seen().await, (Some(true), true, Some(false), true));
+    // Signing in doesn't count as changing the provider.
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let p = providers::get(&mut tx, s.provider.id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(p.updated_at, s.provider.updated_at);
+}
