@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { Badge, Card, EmptyState, ReportBody } from '@usehuxley/ui';
+	import { statusTone } from '#lib/tickets/status.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -89,6 +91,22 @@
 										? 'Approved'
 										: 'Rejected'}
 							</Badge>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if p.relatedTickets.length > 0}
+				<h2 class="mt-3 text-sm font-semibold text-fg">Related Tickets</h2>
+				<ul class="mt-1 flex flex-col gap-1 text-sm" aria-label="Tickets about {p.name}">
+					{#each p.relatedTickets as t (t.id)}
+						<li class="flex items-center justify-between gap-2">
+							<a
+								href={resolve('/(portal)/tickets/[id]', { id: t.id })}
+								class="min-w-0 truncate text-fg hover:underline"
+							>
+								{t.reference} · {t.title}
+							</a>
+							<Badge tone={statusTone(t.statusCategory)}>{t.statusName}</Badge>
 						</li>
 					{/each}
 				</ul>

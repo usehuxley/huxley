@@ -496,7 +496,7 @@
 		</div>
 	</Card>
 
-	{#if data.related}<RelatedTickets tickets={data.related} />{/if}
+	{#if data.related}<RelatedTickets tickets={data.related} projectId={data.project.id} />{/if}
 	<QcChecklist project={p} canWrite={data.canWrite} canManage={data.canManage} />
 	<StatusReports reports={p.statusReports} canManage={data.canManage} />
 	<ScopeChanges changes={p.scopeChanges} canManage={data.canManage} />

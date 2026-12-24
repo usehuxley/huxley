@@ -4,14 +4,22 @@
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { Badge, Card } from '@usehuxley/ui';
+	import { Badge, Button, Card } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 	import { categoryTone, priorityOf } from '#lib/tickets/labels.ts';
 
-	let { tickets }: { tickets: components['schemas']['Ticket'][] } = $props();
+	let { tickets, projectId }: { tickets: components['schemas']['Ticket'][]; projectId: string } =
+		$props();
 </script>
 
 <Card title="Related Tickets">
+	{#snippet actions()}
+		{#if tickets.length > 0}
+			<Button href={`${resolve('/(app)/tickets')}?view=open&project=${projectId}`} size="sm">
+				Open in Tickets
+			</Button>
+		{/if}
+	{/snippet}
 	{#if tickets.length === 0}
 		<p class="text-sm text-fg-muted">
 			None. Relate a ticket to this project from the ticket’s Project section.

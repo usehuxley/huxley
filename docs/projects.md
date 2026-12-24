@@ -70,7 +70,7 @@ Under **Tasks**, fill in the **New task** line: its name, **Phase**, **Hours**, 
 
 ### See related tickets
 
-**Related Tickets** lists the service tickets about this project, with their priority, status and who has them. They aren't tasks: they're support tickets someone related to the project from the ticket's **Project** section (see [Relate a ticket to a project](servicedesk.md#relate-a-ticket-to-a-project)). Time on them doesn't count against the project's budget. You see the list if you can see tickets.
+**Related Tickets** lists the service tickets about this project, with their priority, status and who has them. They aren't tasks: they're support tickets someone related to the project from the ticket's **Project** section (see [Relate a ticket to a project](servicedesk.md#relate-a-ticket-to-a-project)). Time on them doesn't count against the project's budget. You see the list if you can see tickets. **Open in Tickets** shows the open ones in the Tickets list, filtered to this project, where you can narrow them further or save the filter as a view.
 
 ### Mark a milestone reached
 
@@ -150,7 +150,7 @@ Each report has **Share with the Client** or **Stop Sharing**, and **Delete**.
 
 ## What the client sees
 
-In the [client portal](portal.md), client approvers and admins see **Projects**: the company's projects marked for the portal (all but cancelled ones, by default), with their progress, the milestones and tasks marked for the client, scope changes sent to them, and the latest status report shared with them. Hours used and the budget never show there.
+In the [client portal](portal.md), client approvers and admins see **Projects**: the company's projects marked for the portal (all but cancelled ones, by default), with their progress, the milestones and tasks marked for the client, scope changes sent to them, the latest status report shared with them, and the support tickets related to the project (client admins see all of the company's; approvers only the ones they raised). Hours used and the budget never show there.
 
 ## Technical details
 
