@@ -31,6 +31,8 @@
 			off: ranges !== null && ranges.length === 0,
 			hours: ranges?.map(([a, b]) => `${a}–${b}`).join(', ') ?? '',
 			appointments: person.appointments.filter((a) => isoDay(new Date(a.startsAt)) === day),
+			// Sales meetings (sc-255), on the day they start.
+			meetings: person.meetings.filter((m) => isoDay(new Date(m.startsAt)) === day),
 			// Busy time from their calendar, on each day it overlaps.
 			busy: person.busy.filter((b) => {
 				const start = new Date(`${day}T00:00:00`).getTime();
@@ -146,6 +148,32 @@
 													<span class="tabular-nums">{clock(a.startsAt)}–{clock(a.endsAt)}</span>
 													<span class="block truncate">{a.ticketReference} {a.ticketTitle}</span>
 												</a>
+											</li>
+										{/each}
+										{#each c.meetings as m (m.id)}
+											<li>
+												{#if m.opportunityId || m.leadId}
+													<a
+														href={m.opportunityId
+															? resolve('/(app)/sales/opportunities/[id]', { id: m.opportunityId })
+															: resolve('/(app)/sales/leads/[id]', { id: m.leadId ?? '' })}
+														class="block rounded-control bg-accent-soft px-1.5 py-1 text-xs text-fg hover:underline"
+														title={[m.subject, m.about, m.location].filter(Boolean).join(' · ')}
+													>
+														<span class="tabular-nums">{clock(m.startsAt)}–{clock(m.endsAt)}</span>
+														<span class="block truncate">{m.subject ?? 'Meeting'}</span>
+														{#if m.about}
+															<span class="block truncate text-fg-subtle">{m.about}</span>
+														{/if}
+													</a>
+												{:else}
+													<p
+														class="rounded-control border border-dashed border-border-strong px-1.5 py-1 text-xs text-fg-muted"
+													>
+														<span class="tabular-nums">{clock(m.startsAt)}–{clock(m.endsAt)}</span>
+														<span class="block truncate">{m.subject ?? 'Meeting'}</span>
+													</p>
+												{/if}
 											</li>
 										{/each}
 									</ul>

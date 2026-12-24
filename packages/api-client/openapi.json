@@ -53303,7 +53303,7 @@
 			"BoardPerson": {
 				"type": "object",
 				"description": "One person on the dispatch board.",
-				"required": ["userId", "name", "timeOff", "appointments", "busy"],
+				"required": ["userId", "name", "timeOff", "appointments", "busy", "meetings"],
 				"properties": {
 					"appointments": {
 						"type": "array",
@@ -53332,6 +53332,13 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"meetings": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SalesMeeting"
+						},
+						"description": "Their sales meetings (with the sales module, sc-255). Only the time\nshows where you can't read the deal or lead."
 					},
 					"name": {
 						"type": "string"
@@ -79584,6 +79591,52 @@
 			"SalesActivityKind": {
 				"type": "string",
 				"enum": ["task", "call", "meeting", "note", "email"]
+			},
+			"SalesMeeting": {
+				"type": "object",
+				"description": "A sales meeting on someone's calendar, for the dispatch board.",
+				"required": ["id", "orgId", "userId", "startsAt", "endsAt"],
+				"properties": {
+					"about": {
+						"type": ["string", "null"],
+						"description": "The opportunity's name, or the lead's company."
+					},
+					"endsAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"leadId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"location": {
+						"type": ["string", "null"]
+					},
+					"opportunityId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"startsAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"subject": {
+						"type": ["string", "null"],
+						"description": "None when you can't read the deal (it still shows as busy)."
+					},
+					"userId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
 			},
 			"SalesOrder": {
 				"type": "object",

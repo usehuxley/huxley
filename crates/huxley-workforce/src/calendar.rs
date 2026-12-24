@@ -417,7 +417,7 @@ pub async fn record(
 }
 
 /// Busy blocks of these people overlapping `[from, to)`, by start, leaving
-/// out those that are appointments Huxley wrote to their calendar.
+/// out those that are appointments or meetings Huxley wrote to their calendar.
 pub async fn between(
     conn: &mut PgConnection,
     people: &[Uuid],
@@ -438,55 +438,63 @@ pub async fn between(
     .await?)
 }
 
-/// An appointment's event in someone's calendar.
+/// What Huxley writes to calendars: an appointment on a ticket, or a
+/// meeting on a deal or lead (sc-255).
+pub mod source {
+    pub const APPOINTMENT: &str = "appointment";
+    pub const SALES_MEETING: &str = "sales_meeting";
+}
+
+/// An appointment's or meeting's event in someone's calendar.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Written {
-    pub appointment_id: Uuid,
+    /// [`source`]: what it's for.
+    pub source: String,
+    /// The appointment's or meeting's id.
+    pub source_id: Uuid,
     pub user_id: Uuid,
     pub address: String,
     pub event_id: String,
 }
 
-/// The event written for an appointment, if any.
-pub async fn written(
-    conn: &mut PgConnection,
-    appointment: Uuid,
-) -> WorkforceResult<Option<Written>> {
+/// The event written for an appointment or meeting, if any.
+pub async fn written(conn: &mut PgConnection, item: Uuid) -> WorkforceResult<Option<Written>> {
     Ok(sqlx::query_as(
-        "SELECT appointment_id, user_id, address, event_id FROM wf_calendar_writes WHERE appointment_id = $1",
+        "SELECT source, source_id, user_id, address, event_id FROM wf_calendar_writes WHERE source_id = $1",
     )
-    .bind(appointment)
+    .bind(item)
     .fetch_optional(conn)
     .await?)
 }
 
-/// Records the event written for an appointment.
+/// Records the event written for an appointment or meeting.
 pub async fn record_written(
     conn: &mut PgConnection,
     w: &Written,
     (starts_at, ends_at): (OffsetDateTime, OffsetDateTime),
 ) -> WorkforceResult<()> {
     sqlx::query(
-        "INSERT INTO wf_calendar_writes (appointment_id, user_id, address, event_id, starts_at, ends_at) \
-         VALUES ($1, $2, $3, $4, $5, $6) \
-         ON CONFLICT (appointment_id) DO UPDATE SET user_id = $2, address = $3, event_id = $4, \
-                starts_at = $5, ends_at = $6, written_at = now()",
+        "INSERT INTO wf_calendar_writes (source_id, user_id, address, event_id, starts_at, ends_at, source) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+         ON CONFLICT (source_id) DO UPDATE SET user_id = $2, address = $3, event_id = $4, \
+                starts_at = $5, ends_at = $6, source = $7, written_at = now()",
     )
-    .bind(w.appointment_id)
+    .bind(w.source_id)
     .bind(w.user_id)
     .bind(&w.address)
     .bind(&w.event_id)
     .bind(starts_at)
     .bind(ends_at)
+    .bind(&w.source)
     .execute(conn)
     .await?;
     Ok(())
 }
 
-/// Forgets an appointment's event (it was removed from the calendar).
-pub async fn forget_written(conn: &mut PgConnection, appointment: Uuid) -> WorkforceResult<()> {
-    sqlx::query("DELETE FROM wf_calendar_writes WHERE appointment_id = $1")
-        .bind(appointment)
+/// Forgets an appointment's or meeting's event (it was removed from the calendar).
+pub async fn forget_written(conn: &mut PgConnection, item: Uuid) -> WorkforceResult<()> {
+    sqlx::query("DELETE FROM wf_calendar_writes WHERE source_id = $1")
+        .bind(item)
         .execute(conn)
         .await?;
     Ok(())
