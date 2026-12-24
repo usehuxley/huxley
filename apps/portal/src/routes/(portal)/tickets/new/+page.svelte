@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button, Card, Field, Input } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 

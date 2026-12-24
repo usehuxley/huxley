@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { type SubmitFunction } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
 	import { ExternalLink, LayoutGrid, Link2, List, Pencil, Plus, Search } from '@lucide/svelte';
 	import type { PageProps } from './$types';
