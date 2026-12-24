@@ -629,7 +629,7 @@ They talk over a local channel with ACLs (named pipe / Unix socket, peer credent
 
 - **Outbound only.** The endpoint has no listening ports.
 - A gRPC stream (HTTP/2 over TLS 1.3) to the agent gateway, with mTLS. The gateway CA is pinned at install. Key exchange is X25519MLKEM768 only (§6.10.3.8). Long-poll fallback for proxies that break HTTP/2.
-- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). Today the agent supports a plain `CONNECT` proxy set in its config (`proxy`); system settings, PAC and authenticated proxies are still to do.
+- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). Built 2026-12-23 (sc-248): after the relays, the configured `proxy` (optionally with HTTP Basic credentials, sent only to it), then `HTTPS_PROXY`/`NO_PROXY`, then the OS settings: WinHTTP and Internet Settings on Windows, including PAC and opt-in WPAD evaluated by WinHTTP; the HTTPS proxy and exceptions on macOS. Not yet: PAC on macOS and Linux, Negotiate/NTLM proxy authentication.
 - **Relays** (ADR-138, 2026-12-23) for devices that can't reach the internet: an enrolled agent with `[relay]` in its local config also accepts `CONNECT` tunnels on the LAN, only to its own configured gateway, and forwards them without terminating TLS. Agents list relays in their config (`relays`), tried in order before the proxy and a direct connection, and report the relay they came through in heartbeats. Huxley shows relays under Settings → Huxley Agent and can switch one off, never on.
 - Jittered reconnect with backoff, so a gateway restart doesn't cause a thundering herd.
 

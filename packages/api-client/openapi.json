@@ -71392,6 +71392,7 @@
 					"hostname",
 					"deviceStatus",
 					"enabled",
+					"listening",
 					"listen",
 					"agents",
 					"lastSeenAt"
@@ -71424,6 +71425,10 @@
 					},
 					"listen": {
 						"type": "string"
+					},
+					"listening": {
+						"type": "boolean",
+						"description": "False when the relay device can't open its port (sc-251)."
 					}
 				}
 			},

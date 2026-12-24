@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use huxley_agent_proto::client::Route;
+use huxley_agent_proto::client::{Proxy, Route};
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
     EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, GetUpdateChunkRequest,
@@ -108,11 +108,14 @@ struct Hello {
 }
 
 /// The config's relays first, then the pushed ones it doesn't list
-/// already (sc-249), then the proxy, then direct (unless switched off).
+/// already (sc-249), then the configured proxy, then the system's proxies,
+/// then direct (unless switched off). A system proxy that's also the
+/// configured one is tried once, with the configured credentials.
 fn routes(
     relays: Vec<String>,
     pushed: &[String],
-    proxy: Option<String>,
+    proxy: Option<Proxy>,
+    system: Vec<Proxy>,
     direct: bool,
 ) -> Vec<Route> {
     let mut relays = relays;
@@ -122,11 +125,60 @@ fn routes(
         }
     }
     let mut routes: Vec<Route> = relays.into_iter().map(Route::Relay).collect();
+    let configured = proxy.as_ref().map(|p| p.address.to_ascii_lowercase());
     routes.extend(proxy.map(Route::Proxy));
+    routes.extend(
+        system
+            .into_iter()
+            .filter(|p| Some(p.address.to_ascii_lowercase()) != configured)
+            .map(Route::Proxy),
+    );
     if direct || routes.is_empty() {
         routes.push(Route::Direct);
     }
     routes
+}
+
+/// How long a system proxy lookup is reused (a PAC file or WPAD can take
+/// seconds to answer).
+const PROXY_LOOKUP_TTL: Duration = Duration::from_mins(5);
+
+type ProxyCache = Option<(std::time::Instant, String, crate::proxy::Lookup, Vec<Proxy>)>;
+static SYSTEM_PROXIES: std::sync::Mutex<ProxyCache> = std::sync::Mutex::new(None);
+
+/// The system's proxies for `gateway`, looked up off the runtime and
+/// reused for a while.
+async fn system_proxies(gateway: &str, lookup: crate::proxy::Lookup) -> Vec<Proxy> {
+    if !lookup.enabled {
+        return Vec::new();
+    }
+    if let Ok(cache) = SYSTEM_PROXIES.lock()
+        && let Some((at, g, l, found)) = cache.as_ref()
+        && at.elapsed() < PROXY_LOOKUP_TTL
+        && g == gateway
+        && *l == lookup
+    {
+        return found.clone();
+    }
+    let (g, l) = (gateway.to_owned(), lookup.clone());
+    let found = tokio::task::spawn_blocking(move || crate::proxy::system(&g, &l))
+        .await
+        .unwrap_or_default();
+    if !found.is_empty() {
+        tracing::info!(
+            proxies = %found.iter().map(|p| p.address.as_str()).collect::<Vec<_>>().join(", "),
+            "found system proxies"
+        );
+    }
+    if let Ok(mut cache) = SYSTEM_PROXIES.lock() {
+        *cache = Some((
+            std::time::Instant::now(),
+            gateway.to_owned(),
+            lookup,
+            found.clone(),
+        ));
+    }
+    found
 }
 
 async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
@@ -143,25 +195,45 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             relays,
             pushed_relays,
             proxy,
+            proxy_authorization,
+            system_proxy,
+            proxy_pac,
+            proxy_auto_detect,
             direct,
             relay,
             relay_socket,
             relay_uid,
-        } => Ok(Hello {
-            phase,
-            gateway,
-            server_name,
-            ca_pem,
-            cert_pem,
-            cert_expires_at,
-            policy_version,
-            device_id,
-            routes: routes(relays, &pushed_relays, proxy, direct),
-            pushed_relays,
-            relay,
-            relay_socket,
-            relay_uid,
-        }),
+        } => {
+            let system = system_proxies(
+                &gateway,
+                crate::proxy::Lookup {
+                    enabled: system_proxy,
+                    pac_url: proxy_pac,
+                    auto_detect: proxy_auto_detect,
+                },
+            )
+            .await;
+            let proxy = proxy.map(|address| Proxy {
+                address,
+                authorization: proxy_authorization,
+                system: false,
+            });
+            Ok(Hello {
+                phase,
+                gateway,
+                server_name,
+                ca_pem,
+                cert_pem,
+                cert_expires_at,
+                policy_version,
+                device_id,
+                routes: routes(relays, &pushed_relays, proxy, system, direct),
+                pushed_relays,
+                relay,
+                relay_socket,
+                relay_uid,
+            })
+        }
         other => anyhow::bail!("unexpected answer from the core: {other:?}"),
     }
 }
@@ -704,21 +776,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn routes_go_relays_then_proxy_then_system_then_direct() {
+        let sys = |a: &str| Proxy {
+            address: a.into(),
+            authorization: None,
+            system: true,
+        };
+        let mine = Proxy {
+            address: "proxy:3128".into(),
+            authorization: Some("Basic dTpw".into()),
+            system: false,
+        };
+        let names = |r: &[Route]| r.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let all = routes(
+            vec!["r1:8445".into(), "r2:8445".into()],
+            &[],
+            Some(mine.clone()),
+            vec![sys("PROXY:3128"), sys("env:8080")],
+            true,
+        );
+        assert_eq!(
+            names(&all),
+            [
+                "relay r1:8445",
+                "relay r2:8445",
+                "proxy proxy:3128",
+                "system proxy env:8080",
+                "direct"
+            ]
+        );
+        // The configured proxy keeps its credentials.
+        assert_eq!(all[2], Route::Proxy(mine));
+        assert_eq!(
+            names(&routes(vec![], &[], None, vec![sys("env:8080")], false)),
+            ["system proxy env:8080"]
+        );
+        // Nothing else to try: direct, whatever the config says.
+        assert_eq!(names(&routes(vec![], &[], None, vec![], false)), ["direct"]);
+    }
+
+    #[test]
     fn pushed_relays_come_after_the_configs_own() {
         let names = |r: &[Route]| r.iter().map(ToString::to_string).collect::<Vec<_>>();
         assert_eq!(
             names(&routes(
                 vec!["a:1".into()],
                 &["B:2".into(), "A:1".into()],
-                Some("p:3".into()),
+                Some(Proxy {
+                    address: "p:3".into(),
+                    authorization: None,
+                    system: false,
+                }),
+                vec![],
                 true
             )),
             ["relay a:1", "relay B:2", "proxy p:3", "direct"]
         );
         assert_eq!(
-            names(&routes(vec![], &["b:2".into()], None, false)),
+            names(&routes(vec![], &["b:2".into()], None, vec![], false)),
             ["relay b:2"]
         );
-        assert_eq!(names(&routes(vec![], &[], None, false)), ["direct"]);
+        assert_eq!(names(&routes(vec![], &[], None, vec![], false)), ["direct"]);
     }
 }

@@ -138,6 +138,17 @@ A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its r
 | An implementor's re-signing used to launder a modified build | `huxley agent sign` re-signs only a file listed in the upstream repository (checked from a pinned root) or carrying the upstream release signature; the re-signed file differs from the official build only by its signature |
 | A provider's own repository served to another provider's devices | Each device verifies only the repository its pinned update root signs; the gateway picks `providers/<id>/` by the device's own provider |
 
+### Proxies
+
+The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in `agent.toml`, `HTTPS_PROXY`, or the OS settings (Windows WinHTTP, PAC and optional WPAD; macOS system proxy).
+
+| Threat | Example | Control |
+|---|---|---|
+| A hostile proxy (a spoofed WPAD answer, a poisoned PAC file, a wrong `HTTPS_PROXY`) reading or changing traffic | It can't: the agent's TLS to the gateway runs inside the tunnel and checks the pinned CA, as through a relay. It can drop the connection, and see the gateway's name, timing and sizes |
+| Proxy credentials sent to the wrong proxy | The `proxy_username`/`proxy_password` from agent.toml go only to the configured `proxy`, never to one found in the environment or the OS settings. WinHTTP is told not to send the machine's own credentials (`fAutoLogonIfChallenged` off). WPAD is off unless `proxy_auto_detect = true` |
+| Proxy credentials read from disk | They sit in agent.toml beside the enrolment token; the core warns if the file is world-readable on Unix (Windows keeps the folder to SYSTEM and admins). The network process gets the `Proxy-Authorization` value from the core, never logs it, and Debug output hides it |
+| A credential smuggling extra headers into the `CONNECT` | Control characters in the username, password or header value are refused |
+
 ### Residual risks (stated, not solved)
 
 - An attacker who holds the server can wait for a legitimate browser approval and swap what it covers. The mitigations above reduce this risk, but don't remove it.

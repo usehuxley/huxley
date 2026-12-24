@@ -27817,6 +27817,8 @@ export interface components {
 			/** Format: date-time */
 			lastSeenAt: string;
 			listen: string;
+			/** @description False when the relay device can't open its port (sc-251). */
+			listening: boolean;
 		};
 		PortalAgentRoot: {
 			custody: string;

@@ -1,6 +1,6 @@
 [package]
 name = "huxley-agent-tpm-win"
-description = "The Huxley agent's identity key in the TPM on Windows (CNG's Microsoft Platform Crypto Provider): the workspace's one crate with unsafe code"
+description = "The Huxley agent's Windows system calls: its identity key in the TPM (CNG's Microsoft Platform Crypto Provider) and proxy discovery (WinHTTP). The workspace's one crate with unsafe code"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish = false
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Networking_WinHttp"] }
 
 # Not the workspace's lints: those forbid unsafe code outright. Here it's
 # denied too, and allowed only in the Windows module, where every block

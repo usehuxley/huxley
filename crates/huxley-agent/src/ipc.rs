@@ -117,6 +117,18 @@ pub enum Response {
         /// An HTTP `CONNECT` proxy to try after them.
         #[serde(default)]
         proxy: Option<String>,
+        /// The `Proxy-Authorization` value for `proxy` (sc-248).
+        #[serde(default)]
+        proxy_authorization: Option<String>,
+        /// Whether to look for a system proxy after `proxy`.
+        #[serde(default = "yes")]
+        system_proxy: bool,
+        /// A PAC file to evaluate (Windows).
+        #[serde(default)]
+        proxy_pac: Option<String>,
+        /// Ask WPAD for a PAC file (Windows).
+        #[serde(default)]
+        proxy_auto_detect: bool,
         /// Whether to try the gateway directly last.
         #[serde(default = "yes")]
         direct: bool,

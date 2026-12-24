@@ -15,6 +15,10 @@ Type=simple
 ExecStart=/usr/bin/huxley-agent net --socket /run/huxley-agent/core.sock
 User=huxley-agent
 Group=huxley-agent
+# A proxy for the gateway (sc-248): HTTPS_PROXY and NO_PROXY from the
+# system's environment file, or from one of the agent's own.
+EnvironmentFile=-/etc/environment
+EnvironmentFile=-/etc/huxley-agent/environment
 # The relay socket's directory (sc-251): the relay process (its own user)
 # connects here, never to the core's socket.
 RuntimeDirectory=huxley-agent-relay
