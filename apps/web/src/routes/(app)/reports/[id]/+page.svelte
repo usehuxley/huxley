@@ -18,6 +18,8 @@
 	tagging={data.tagging}
 	blockKeys={data.blockKeys}
 	defaults={data.defaults}
+	samples={data.samples}
+	records={data.records}
 	permissions={data.user.grantedPermissions}
 	{form}
 	section="Reports"

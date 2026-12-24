@@ -54,7 +54,8 @@ With no block selected, the side panel shows the report's settings:
 
 - **Page**: **Size** (**A4**, **Letter** or **Legal**), **Orientation**, and the **Record**: the kind of record it's a PDF of, or **None: a data report**.
 - **Data**: the **Parameters** people can set when it runs (such as the period) and the **Queries** it reads, both written in YAML. Queries use the same data as [dashboards](analytics.md#sources).
-- **Preview With**: values for the parameters, or a **Record ID** to preview a record's PDF.
+- **Preview With**: values for the parameters, or the record to preview a record's PDF with: for invoices and quotes, a sample or one of the latest; for other records, a **Record ID**.
+- **Fields** (invoices and quotes): what the template can use, with sample values. Click one to copy it.
 
 When it looks right, click **Save Draft**, then **Publish v1** (the button shows the next version number) and **Publish Version 1** to confirm, with optional **Release notes**. Until you publish again, people keep getting the previous version. **Versions** shows earlier versions.
 
@@ -64,8 +65,10 @@ When it looks right, click **Save Draft**, then **Publish v1** (the button shows
 
 ## Change how invoices, quotes or other records look
 
-1. Go to **Engine → Reports**, click **New Report**, and under **Start From** pick the built-in report you want to change, for example **The built-in Invoice**. Create it.
-2. Change it in the designer: add your letterhead, move the totals, change the wording. Use **Preview With → Record ID** to preview it with a real invoice.
+For invoices and quotes, the quickest way is **Settings → Billing → Invoice PDF** or **Settings → Sales Pipeline → Quote PDF**: **Customize** copies the template in use, uses the copy for that provider and opens it here (see [Change how invoices look](billing.md#invoice-pdf)). For any kind of record, or for one client:
+
+1. Go to **Engine → Reports**, click **New Report**, and under **Start From** pick the built-in report you want to change, for example **The built-in Invoice**. Pick the organization it's for (a client, for a client's own invoices). Create it.
+2. Change it in the designer: add your letterhead, move the totals, change the wording. Invoices and quotes preview with a sample; pick a real one under **Preview With** (other records take a **Record ID**). The side panel's **Fields** list shows what an invoice's or quote's template can use; click one to copy it.
 3. Click **Save Draft**, then publish it.
 4. With no block selected, find **Invoice PDFs** in the side panel and click **Use for Invoice PDFs**.
 
@@ -178,6 +181,7 @@ Text is **minijinja**: `{{ … }}` for values and `{% … %}` for logic, with th
 | `number(places)` | `{{ 1234.5 \| number }}` | `1,234.5` |
 | `percent(places)` | `{{ 45.2 \| percent }}` | `45%` |
 | `date(format=…)` | `{{ record.createdAt \| date(format='long') }}` | `December 1 2026` |
+| `lines` | `{{ org.address \| lines }}` | Each line of a text (or item of a list) with a line break between |
 
 ### What a template sees
 
@@ -186,13 +190,14 @@ Text is **minijinja**: `{{ … }}` for values and `{% … %}` for logic, with th
 | `params` | The parameters' values. |
 | `data.<name>` | A query's rows, each a map by column key (`row.queue`, `row.count`). `columns.<name>` has its columns. |
 | `record` | For a record's PDF: the record as the API returns it (camelCase), plus what the built-in report needs: a quote's `sections` (lines by heading) and `options`, a review's `sections` as tables, a ticket's public `comments`, a policy's `facts`, `version` and `paragraphs` (its text as `heading`, `subheading`, `text`, `item`, `code` and `rule` blocks). A quote's costs and margin are left out. |
-| `org` | The organization it's for (`id`, `name`). |
+| `org` | The organization it's for: `id`, `name`, and from its company details `phone`, `website` and its primary site's `address` (one text, a line each: show it with `{{ org.address \| lines }}`) and `addressLines`. |
+| `provider` | The nearest provider organization at or above it (the one sending an invoice or quote), with the same fields as `org`. |
 | `brand` | Its branding: `name`, `accentColor`, `logo`. |
 | `now` | When it's rendered. |
 
 ### Record PDFs
 
-A record's PDF is rendered with the report chosen for that kind at the record's organization, looking up the organization tree, or else the built-in report. `GET /api/v1/reports/builtins` returns each built-in report's document. `PUT /api/v1/reports/defaults/invoice` with `{ "orgId": …, "reportId": … }` chooses a report for invoices; `DELETE` on the same path (with `?orgId=`) goes back to the one above, or the built-in one.
+A record's PDF is rendered with the report chosen for that kind at the record's organization, looking up the organization tree, or else the built-in report. `GET /api/v1/reports/builtins` returns each built-in report's document. `PUT /api/v1/reports/defaults/invoice` with `{ "orgId": …, "reportId": … }` chooses a report for invoices; `DELETE` on the same path (with `?orgId=`) goes back to the one above, or the built-in one. `POST /api/v1/reports/defaults/invoice/customize` with `{ "orgId": … }` copies the report invoices use there now (the built-in one at first) as a new report, publishes it and chooses it there; it returns the report. Built-in invoice and quote reports come with a `sample` record, which previews use when no `recordId` is given (with a made-up client as `org`).
 
 ### Delivery
 

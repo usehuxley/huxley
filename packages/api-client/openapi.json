@@ -34012,6 +34012,53 @@
 				}
 			}
 		},
+		"/api/v1/reports/defaults/{record}/customize": {
+			"post": {
+				"tags": ["reports"],
+				"summary": "Starts a custom report for a record kind at an organization: a copy of\nthe one its PDFs use there now (the built-in one, or one chosen here or\nabove), published as version 1 and chosen for the kind's PDFs here, so\nnothing changes until the copy is edited and published again.",
+				"operationId": "customize_report_default",
+				"parameters": [
+					{
+						"name": "record",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CustomizeReportRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Item"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/reports/preview": {
 			"post": {
 				"tags": ["reports"],
@@ -53583,6 +53630,10 @@
 					"record": {
 						"$ref": "#/components/schemas/RecordKind"
 					},
+					"sample": {
+						"type": ["object", "null"],
+						"description": "A made-up record of its kind (invoices and quotes): what the\ndesigner previews without a real one, and lists the fields of."
+					},
 					"spec": {
 						"$ref": "#/components/schemas/ReportSpec"
 					}
@@ -57826,6 +57877,17 @@
 						"type": "string"
 					}
 				}
+			},
+			"CustomizeReportRequest": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
 			},
 			"Dashboard": {
 				"type": "object",
@@ -73410,7 +73472,7 @@
 					"recordId": {
 						"type": ["string", "null"],
 						"format": "uuid",
-						"description": "For a record report: a record to show (default: an empty one)."
+						"description": "For a record report: a record to show (default: a made-up invoice or\nquote for a made-up client; an empty record for the other kinds)."
 					},
 					"spec": {
 						"type": "object"

@@ -413,6 +413,255 @@ pub fn policy_version<'a>(
         .or_else(|| versions.first())
 }
 
+/// A made-up client for previewing a record report without a real record:
+/// what the template sees as `org` with [`sample`]'s record.
+pub fn sample_org() -> Json {
+    json!({
+        "id": Uuid::nil(),
+        "name": "Northwind Traders",
+        "address": "12 Harbour Street\nSuite 4\nPortland, OR, 97205\nUS",
+        "addressLines": ["12 Harbour Street", "Suite 4", "Portland, OR, 97205", "US"],
+        "phone": "+1 503 555 0142",
+        "website": "https://northwind.example",
+    })
+}
+
+fn day(y: i32, m: time::Month, d: u8) -> Option<time::Date> {
+    time::Date::from_calendar_date(y, m, d).ok()
+}
+
+fn at(date: Option<time::Date>) -> time::OffsetDateTime {
+    date.unwrap_or(time::Date::MIN).with_hms(9, 0, 0).map_or(
+        time::OffsetDateTime::UNIX_EPOCH,
+        time::PrimitiveDateTime::assume_utc,
+    )
+}
+
+/// A made-up record of `kind` (an invoice or a quote) for the designer's
+/// preview and its list of fields: built from the real types, so it has
+/// every field a real one has. None for the other kinds.
+#[allow(clippy::too_many_lines)] // one record each, field by field
+pub fn sample(kind: RecordKind) -> Option<RecordData> {
+    use rust_decimal::Decimal;
+    use time::Month::{December, January, November};
+    let d = |n: i64, scale: u32| Decimal::new(n, scale);
+    match kind {
+        RecordKind::Invoice => {
+            use huxley_billing::invoices::{Invoice, Line, LineKind, Status};
+            let line =
+                |kind, description: &str, quantity: Decimal, unit: &str, price: Decimal| Line {
+                    id: Uuid::nil(),
+                    kind,
+                    description: description.to_owned(),
+                    quantity,
+                    unit: unit.to_owned(),
+                    unit_price: price,
+                    amount: (quantity * price).round_dp(2),
+                    product_id: None,
+                    tax_code: None,
+                    edited: false,
+                    sources: 1,
+                };
+            let lines = vec![
+                line(
+                    LineKind::Recurring,
+                    "Managed services, November",
+                    d(25, 0),
+                    "seat",
+                    d(45, 0),
+                ),
+                line(
+                    LineKind::Time,
+                    "Remote support",
+                    d(35, 1),
+                    "hour",
+                    d(150, 0),
+                ),
+                line(
+                    LineKind::Product,
+                    "Firewall licence (1 year)",
+                    d(1, 0),
+                    "each",
+                    d(320, 0),
+                ),
+            ];
+            let issued = day(2026, December, 1);
+            Some(invoice(&Invoice {
+                id: Uuid::nil(),
+                org_id: Uuid::nil(),
+                org_name: "Northwind Traders".into(),
+                number: 1001,
+                kind: "invoice".into(),
+                credit_of: None,
+                status: Status::Approved,
+                on_hold: false,
+                hold_reason: None,
+                currency: "USD".into(),
+                period_start: day(2026, November, 1),
+                period_end: day(2026, November, 30),
+                issued_on: issued,
+                due_on: day(2026, December, 31),
+                notes: Some("Thank you for your business.".into()),
+                run_id: None,
+                approved_by_name: Some("Sam Lee".into()),
+                approved_at: Some(at(issued)),
+                total: lines.iter().map(|l| l.amount).sum(),
+                review_status: huxley_billing::review::ReviewStatus::NotNeeded,
+                version: 1,
+                created_at: at(issued),
+                lines,
+            }))
+        }
+        RecordKind::Quote => {
+            use huxley_sales::quotes::{Billing, Line, LineKind, Quote, Status};
+            let mut position = 0;
+            let mut line = |kind,
+                            name: &str,
+                            billing,
+                            quantity: Decimal,
+                            unit: &str,
+                            price: Decimal,
+                            optional| {
+                position += 1;
+                Line {
+                    id: Uuid::nil(),
+                    position,
+                    kind,
+                    product_id: None,
+                    sku: (kind == LineKind::Item && unit == "each")
+                        .then(|| format!("HW-{position:03}")),
+                    name: name.to_owned(),
+                    description: String::new(),
+                    billing,
+                    quantity,
+                    unit: unit.to_owned(),
+                    unit_cost: Decimal::ZERO,
+                    unit_price: price,
+                    discount_pct: Decimal::ZERO,
+                    taxable: true,
+                    optional,
+                    selected: false,
+                    total: (quantity * price).round_dp(2),
+                }
+            };
+            let zero = Decimal::ZERO;
+            let lines = vec![
+                line(
+                    LineKind::Heading,
+                    "Hardware",
+                    Billing::OneTime,
+                    zero,
+                    "",
+                    zero,
+                    false,
+                ),
+                line(
+                    LineKind::Item,
+                    "24-port switch",
+                    Billing::OneTime,
+                    d(2, 0),
+                    "each",
+                    d(1200, 0),
+                    false,
+                ),
+                line(
+                    LineKind::Item,
+                    "Wi-Fi access point",
+                    Billing::OneTime,
+                    d(6, 0),
+                    "each",
+                    d(280, 0),
+                    false,
+                ),
+                line(
+                    LineKind::Heading,
+                    "Services",
+                    Billing::OneTime,
+                    zero,
+                    "",
+                    zero,
+                    false,
+                ),
+                line(
+                    LineKind::Item,
+                    "Installation",
+                    Billing::OneTime,
+                    d(8, 0),
+                    "hour",
+                    d(150, 0),
+                    false,
+                ),
+                line(
+                    LineKind::Item,
+                    "Managed network",
+                    Billing::Monthly,
+                    d(1, 0),
+                    "month",
+                    d(300, 0),
+                    false,
+                ),
+                line(
+                    LineKind::Item,
+                    "Spare switch",
+                    Billing::OneTime,
+                    d(1, 0),
+                    "each",
+                    d(1200, 0),
+                    true,
+                ),
+            ];
+            let created = day(2026, December, 1);
+            Some(quote(&Quote {
+                id: Uuid::nil(),
+                org_id: Uuid::nil(),
+                org_name: "Northwind Traders".into(),
+                number: 1001,
+                opportunity_id: None,
+                opportunity_name: Some("Office network refresh".into()),
+                title: "Office network refresh".into(),
+                status: Status::Sent,
+                revision: 1,
+                currency: "USD".into(),
+                valid_until: day(2027, January, 31),
+                contact_id: None,
+                contact_name: Some("Dana Reyes".into()),
+                contact_email: Some("dana@northwind.example".into()),
+                owner_id: None,
+                owner_name: Some("Sam Lee".into()),
+                intro: "Thanks for the chance to quote. This replaces the office switches and Wi-Fi.".into(),
+                terms: "Prices exclude tax. Payment is due within 30 days of acceptance.".into(),
+                sent_at: Some(at(created)),
+                decided_at: None,
+                decided_by: None,
+                decline_reason: None,
+                review_status: huxley_sales::review::ReviewStatus::NotNeeded,
+                sales_order_id: None,
+                version: 1,
+                created_at: at(created),
+                updated_at: at(created),
+                totals: huxley_sales::quotes::totals(&lines),
+                lines,
+                scope_version_id: None,
+                scope: Some(huxley_sales::scoping::ScopeOfWork {
+                    version_id: Uuid::nil(),
+                    number: 1,
+                    sections: vec![
+                        huxley_sales::scoping::SowSection {
+                            title: "What we'll do".into(),
+                            body: "Replace the two office switches and six access points, and set up monitoring.".into(),
+                        },
+                        huxley_sales::scoping::SowSection {
+                            title: "Not included".into(),
+                            body: "New cabling.".into(),
+                        },
+                    ],
+                }),
+            }))
+        }
+        _ => None,
+    }
+}
+
 /// Loads record `id` of `kind` in the connection's scope (none: not found
 /// there).
 pub async fn load(

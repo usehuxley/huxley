@@ -3,6 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { picklist, picklistActions } from '#lib/picklists/server.ts';
+import { loadRecordPdf, recordPdfActions } from '#lib/server/recordPdf.ts';
 import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -11,18 +12,25 @@ type RuleKind = components['schemas']['ReviewRuleKind'];
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [stages, reasons, rules, sources] = await Promise.all([
+	const [stages, reasons, rules, sources, orgs] = await Promise.all([
 		client.GET('/api/v1/sales/stages'),
 		client.GET('/api/v1/sales/reasons'),
 		client.GET('/api/v1/sales/review-rules'),
-		picklist(event, 'sales-sources')
+		picklist(event, 'sales-sources'),
+		client.GET('/api/v1/orgs')
 	]);
 	if (!stages.data) error(stages.response.status === 404 ? 404 : 503, 'Could not load stages.');
 	return {
 		stages: stages.data,
 		reasons: reasons.data ?? [],
 		rules: rules.data ?? [],
-		sources
+		sources,
+		pdf: await loadRecordPdf(
+			event,
+			'quote',
+			orgs.data ?? [],
+			(await event.parent()).user.grantedPermissions
+		)
 	};
 };
 
@@ -31,6 +39,7 @@ const failed = (status: number, problem: unknown, fallback: string) =>
 
 export const actions: Actions = {
 	...picklistActions(['sales-sources']),
+	...recordPdfActions,
 	saveStage: async (event) => {
 		const form = await event.request.formData();
 		const id = formString(form, 'id');
