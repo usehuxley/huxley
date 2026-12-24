@@ -234,6 +234,7 @@ impl Engine {
             Step::GraphqlRequest(_) => crate::pages::request_step(&self.egress, input, true)
                 .await
                 .into(),
+            Step::FeedRead(_) => crate::feed::read(&self.egress, input).await.into(),
             Step::IntegrationAction(_) => match self.call_action(run_id, org_id, input).await {
                 Ok(Ok(output)) => Executed::Done(output),
                 // Over the rate limit: wait for the next window (not a retry).

@@ -95,6 +95,32 @@ fn filters_functions_and_python_methods() {
 }
 
 #[test]
+fn parse_feed_reads_feed_text() {
+    let engine = Engine::new();
+    let s = Scope::new().with(
+        "steps",
+        &json!({ "get": { "output": { "body":
+            "<rss version=\"2.0\"><channel><title>T</title>\
+             <item><title>One</title><guid>a1</guid><link>https://x.example/1</link></item>\
+             </channel></rss>" } } }),
+    );
+    let eval = |t: &str| engine.eval_str(t, &s);
+    assert_eq!(
+        eval("{{ (steps.get.output.body | parse_feed).items[0].id }}")
+            .unwrap()
+            .value,
+        json!("a1")
+    );
+    assert_eq!(
+        eval("{{ (steps.get.output.body | parse_feed).feed.type }}")
+            .unwrap()
+            .value,
+        json!("rss2")
+    );
+    assert!(eval("{{ 'not a feed' | parse_feed }}").is_err());
+}
+
+#[test]
 fn conditions_use_truthiness() {
     let engine = Engine::new();
     let s = scope();

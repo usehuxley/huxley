@@ -29,6 +29,7 @@ export const FILTERS: Suggestion[] = [
 	['last', 'The last item'],
 	['tojson', 'As JSON text'],
 	['from_json', 'Parse JSON text'],
+	['parse_feed', 'Parse RSS or Atom feed text'],
 	['b64encode', 'Base64-encode'],
 	['b64decode', 'Base64-decode'],
 	['hash', 'SHA-256 (or sha512) as hex'],

@@ -96,6 +96,7 @@ Everything in Jinja's built-ins works (`lower`, `upper`, `trim`, `join`, `map`, 
 | `hash(algorithm='sha256')` | A hex hash, `sha256` or `sha512` | `{{ email \| hash }}` |
 | `slugify` | Text to a URL-friendly key | `"Hello World"` → `hello-world` |
 | `regex_match`, `regex_search`, `regex_replace`, `regex_findall` | Regular expressions | `{{ subject \| regex_search('#[0-9]+') }}` |
+| `parse_feed` | RSS, Atom or JSON feed text to `{feed, items}`, like the [`feed.read`](workflows.md#feeds) step's output (no network: the text must be in hand) | `{{ (steps.get.output.body \| parse_feed).items \| length }}` |
 | `default_if_none(value)` | A fallback for `null` as well as missing values | `{{ phone \| default_if_none('none') }}` |
 | `uuid()` | A new unique id (UUIDv7) | `{{ uuid() }}` |
 | `lookup(dataset, column=value, …)` | One row of a [dataset](datasets.md#looking-up-one-row), or `none` | `{{ lookup('m365-users', upn=inputs.email).display_name }}` |
