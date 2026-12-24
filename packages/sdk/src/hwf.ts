@@ -3198,6 +3198,15 @@ export type Trigger =
 			 * feed isn't downloaded again.
 			 */
 			feed?: string | null;
+			/**
+			 * Headers to send with a feed's request, e.g. `Authorization: "Bearer
+			 * {{ secrets.feed_token }}"`. Values are expressions over `vars`,
+			 * `secrets` and `org`: keep tokens in secret variables, not in the
+			 * document. Only for a feed.
+			 */
+			headers?: {
+				[k: string]: string;
+			};
 			id?: string | null;
 			/**
 			 * How often to check, e.g. `5m` (at least `1m`).
@@ -3864,12 +3873,21 @@ export interface ContactFind {
  * `match` (`email`, the default, or an external id's system, e.g.
  * `entra`) among the contacts of `org_id` (default: the run's
  * organization); a match is updated with the fields given, otherwise a
- * contact is created there. Output: `{ contact, created }`.
+ * contact is created there. A field that's `null` keeps its value unless
+ * `clear_nulls` is true. Output: `{ contact, created }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "ContactUpsert".
  */
 export interface ContactUpsert {
+	/**
+	 * `true`: a field given as `null` (or an expression that comes out
+	 * `null`) clears `email`, `phone`, `mobile` or `job_title`, so the
+	 * contact mirrors its source. By default `null` keeps the value, so a
+	 * sync that maps a missing field to `null` doesn't wipe it. Names are
+	 * never cleared.
+	 */
+	clear_nulls?: boolean;
 	email?: unknown;
 	/**
 	 * Identities elsewhere, merged into the contact's: `{ entra: "…" }`.

@@ -1779,3 +1779,51 @@ async fn ai_steps_fail_clearly_without_a_provider() {
     let error = error.unwrap().to_string();
     assert!(error.contains("no AI model is chosen"), "{error}");
 }
+
+#[tokio::test]
+async fn contact_upsert_keeps_nulls_unless_told_to_clear() {
+    let Some(h) = harness(1 << 20).await else {
+        return;
+    };
+    crm_on(&h).await;
+    let (_, status, outputs, error) = h
+        .run_with(
+            r#"  steps:
+    - id: first
+      type: core.contact.upsert
+      with: { email: ada@acme.example, first_name: Ada, last_name: Lovelace, job_title: CTO,
+              phone: "+44 20 7946 0000", mobile: "+44 7700 900000" }
+    - id: null_keeps
+      type: core.contact.upsert
+      with: { email: ada@acme.example, phone: null, job_title: null }
+    - id: null_clears
+      type: core.contact.upsert
+      with: { email: ada@acme.example, clear_nulls: true, phone: null, mobile: null,
+              first_name: null }
+  outputs:
+    kept_phone: "{{ steps.null_keeps.output.contact.phone }}"
+    kept_title: "{{ steps.null_keeps.output.contact.companies[0].jobTitle }}"
+    cleared_phone: "{{ steps.null_clears.output.contact.phone }}"
+    cleared_mobile: "{{ steps.null_clears.output.contact.mobile }}"
+    title: "{{ steps.null_clears.output.contact.companies[0].jobTitle }}"
+    name: "{{ steps.null_clears.output.contact.firstName }}"
+"#,
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(
+        outputs.unwrap(),
+        json!({
+            // `null` keeps a contact's field by default.
+            "kept_phone": "+44 20 7946 0000",
+            "kept_title": "CTO",
+            // With `clear_nulls` it clears; fields left out stay, and
+            // names are never cleared.
+            "cleared_phone": null,
+            "cleared_mobile": null,
+            "title": "CTO",
+            "name": "Ada",
+        })
+    );
+}

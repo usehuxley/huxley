@@ -213,7 +213,7 @@ Four steps work with these records. They act on the run's organization and those
 | Step | Does |
 |---|---|
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` |
-| `core.contact.upsert` | Updates the matching contact (by email or an external id), or adds one. Fields left out keep their values. |
+| `core.contact.upsert` | Updates the matching contact (by email or an external id), or adds one. Fields left out or `null` keep their values; with `clear_nulls: true`, `null` clears `email`, `phone`, `mobile` or `job_title`. |
 | `core.company.get` | Company details, sites and account team (`steps.x.output.team[]`: `roleName`, `userId`, `userName`, `userEmail`) |
 | `core.company.update` | Changes the company details given; `null` clears `website`, `phone` or `notes` |
 
