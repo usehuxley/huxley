@@ -18928,6 +18928,8 @@ export interface components {
 			/** @description Models the document lists (the only list for Azure and Voyage). */
 			models?: components['schemas']['AiModel'][];
 			provider: components['schemas']['AiProviderKind'];
+			/** @description Amazon Bedrock: the AWS region requests are signed for. */
+			region?: string | null;
 		};
 		AiProviderCreated: {
 			connection?: components['schemas']['ConnectionView'] | null;
@@ -18940,6 +18942,11 @@ export interface components {
 			description?: string | null;
 			models?: components['schemas']['AiModel'][];
 			provider: components['schemas']['AiProviderKind'];
+			/**
+			 * @description Amazon Bedrock: the AWS region (e.g. `us-east-1`). Required unless
+			 *     `url` names it.
+			 */
+			region?: string | null;
 			/** @description Default: the provider's name. */
 			title?: string | null;
 			/**
@@ -18960,7 +18967,13 @@ export interface components {
 		 * @enum {string}
 		 */
 		AiProviderKind:
-			'anthropic' | 'openai' | 'azure_openai' | 'gemini' | 'voyage' | 'openai_compatible';
+			| 'anthropic'
+			| 'openai'
+			| 'azure_openai'
+			| 'gemini'
+			| 'voyage'
+			| 'bedrock'
+			| 'openai_compatible';
 		/** @description An AI provider some organization can use: for pickers. */
 		AiProviderOption: {
 			/**
@@ -18980,6 +18993,11 @@ export interface components {
 		};
 		/** @description A new AI provider: its document and, optionally, its first connection. */
 		AiProviderRequest: components['schemas']['AiProviderDocument'] & {
+			/**
+			 * @description Amazon Bedrock: the IAM access key ID that goes with `apiKey`, the
+			 *     secret access key.
+			 */
+			accessKeyId?: string | null;
 			/**
 			 * @description The API key for a first connection, shared with the organizations
 			 *     below. Leave it out to add connections later. (OpenAI-compatible

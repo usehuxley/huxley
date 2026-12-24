@@ -3,8 +3,6 @@
 //! organization and use, inherited down the tree. Chat falls back to the
 //! `ai_model` variable.
 
-use std::collections::BTreeMap;
-
 use huxley_core::RequestContext;
 use huxley_crypto::Crypto;
 use huxley_db::audit::{self, AuditRecord};
@@ -263,6 +261,24 @@ async fn nearest_with_key(
     .await
 }
 
+/// The connection's settings and secrets for a provision's key (for AWS
+/// keys, `api_key` is `<access key ID>:<secret access key>`).
+fn key_fields(
+    p: &Provision<'_>,
+) -> (
+    serde_json::Map<String, Json>,
+    std::collections::BTreeMap<String, String>,
+) {
+    match p.api_key.filter(|k| !k.is_empty()) {
+        Some(k) if p.provider.uses_aws_keys() => {
+            let (id, secret) = k.split_once(':').unwrap_or(("", k));
+            ai_integration::key_fields(p.provider, Some(id), secret)
+        }
+        Some(k) => ai_integration::key_fields(p.provider, None, k),
+        None => Default::default(),
+    }
+}
+
 /// Sets up an AI provider at `org_id` (see [`Provision`]). An integration
 /// with the same key and document at or above it is reused; another with
 /// the key gets a suffix (`anthropic-2`).
@@ -279,6 +295,7 @@ pub async fn provision(
         title: None,
         description: None,
         url: p.url.map(str::to_owned),
+        region: None,
         models: Vec::new(),
         default_model: None,
         default_embedding_model: None,
@@ -319,10 +336,7 @@ pub async fn provision(
         }
         key = format!("{}-{n}", p.key);
     };
-    let mut secrets = BTreeMap::new();
-    if let Some(k) = p.api_key.filter(|k| !k.is_empty()) {
-        secrets.insert(p.provider.secret_field().to_owned(), k.to_owned());
-    }
+    let (settings, secrets) = key_fields(p);
     let mut connection_key = key.clone();
     let mut m = 1;
     let connection = loop {
@@ -331,6 +345,7 @@ pub async fn provision(
             key: Some(connection_key.clone()),
             auth_scheme: (!secrets.is_empty()).then(|| ai_integration::SCHEME_KEY.to_owned()),
             secrets: secrets.clone(),
+            settings: settings.clone(),
             shared: true,
             ..ConnectionInput::default()
         };

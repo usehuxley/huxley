@@ -10,6 +10,15 @@ describe('connections', () => {
 		expect(fieldsFor(undefined)).toEqual([]);
 	});
 
+	it('asks Amazon Bedrock for an AWS access key', () => {
+		const bedrock = { provider: 'bedrock' };
+		expect(fieldsFor({ type: 'basic' }, bedrock)).toEqual([
+			{ name: 'username', label: 'Access Key ID', secret: false },
+			{ name: 'password', label: 'Secret Access Key', secret: true }
+		]);
+		expect(fieldsFor({ type: 'basic' }, { provider: 'openai' })[0].label).toBe('Username');
+	});
+
 	it('adds the settings a scheme sends as headers', () => {
 		const scheme = { type: 'basic', extraHeaders: { clientId: 'client_id' } };
 		expect(fieldsFor(scheme)).toEqual([

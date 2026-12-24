@@ -2,6 +2,7 @@
 //! provider integrations, choices per step, by variable or in Settings
 //! (ADR-140).
 
+pub mod bedrock;
 pub mod chat;
 pub mod choice;
 pub mod embed;

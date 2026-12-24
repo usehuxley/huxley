@@ -50559,6 +50559,10 @@
 					},
 					"provider": {
 						"$ref": "#/components/schemas/AiProviderKind"
+					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "Amazon Bedrock: the AWS region requests are signed for."
 					}
 				}
 			},
@@ -50604,6 +50608,10 @@
 					"provider": {
 						"$ref": "#/components/schemas/AiProviderKind"
 					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "Amazon Bedrock: the AWS region (e.g. `us-east-1`). Required unless\n`url` names it."
+					},
 					"title": {
 						"type": ["string", "null"],
 						"description": "Default: the provider's name."
@@ -50634,7 +50642,15 @@
 			"AiProviderKind": {
 				"type": "string",
 				"description": "Which API an AI provider speaks.",
-				"enum": ["anthropic", "openai", "azure_openai", "gemini", "voyage", "openai_compatible"]
+				"enum": [
+					"anthropic",
+					"openai",
+					"azure_openai",
+					"gemini",
+					"voyage",
+					"bedrock",
+					"openai_compatible"
+				]
 			},
 			"AiProviderOption": {
 				"type": "object",
@@ -50677,6 +50693,10 @@
 						"type": "object",
 						"required": ["orgId"],
 						"properties": {
+							"accessKeyId": {
+								"type": ["string", "null"],
+								"description": "Amazon Bedrock: the IAM access key ID that goes with `apiKey`, the\nsecret access key."
+							},
 							"apiKey": {
 								"type": ["string", "null"],
 								"description": "The API key for a first connection, shared with the organizations\nbelow. Leave it out to add connections later. (OpenAI-compatible\nservers without a key: send `connection` without a key.)"
