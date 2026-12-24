@@ -5353,6 +5353,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/connections/oauth-client': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Huxley's client ID metadata document (MCP 2025-11-25): providers that
+		 *     accept these fetch it, at this URL, which is Huxley's client ID with
+		 *     them. Public, since the provider fetches it without credentials. 404
+		 *     until `auth.public_url` is an https address.
+		 */
+		get: operations['connection_oauth_client_metadata'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/connections/oauth-redirect': {
 		parameters: {
 			query?: never;
@@ -20454,6 +20476,13 @@ export interface components {
 			  }
 			| {
 					authorizationUrl: string;
+					/**
+					 * @description The provider accepts a client ID metadata document (MCP
+					 *     2025-11-25): Huxley's client ID is the URL of its own client
+					 *     metadata, so nothing is registered
+					 *     (`x-huxley-client-id-metadata-document` on the flow, ADR-141).
+					 */
+					clientIdMetadataDocument?: boolean;
 					refreshUrl?: string | null;
 					/**
 					 * @description Where Huxley registers itself as a client (RFC 7591), when the
@@ -26922,6 +26951,12 @@ export interface components {
 			| {
 					authorizationUrl: string;
 					/**
+					 * @description The authorization server accepts a client ID metadata document
+					 *     (MCP 2025-11-25), as discovered: Huxley's client ID is then the
+					 *     URL of its own metadata (ADR-141).
+					 */
+					clientIdMetadataDocument?: boolean;
+					/**
 					 * @description Where Huxley registers itself as a client (RFC 7591), as
 					 *     discovered: connections then need no client ID (ADR-141).
 					 */
@@ -26934,6 +26969,12 @@ export interface components {
 		/** @description What discovery found: enough to fill in Add MCP Server's OAuth fields. */
 		McpAuthDiscovery: {
 			authorizationUrl: string;
+			/**
+			 * @description The authorization server accepts a client ID metadata document
+			 *     (`client_id_metadata_document_supported`): Huxley's client ID is
+			 *     then the URL of its own metadata, and nothing is registered.
+			 */
+			clientIdMetadataDocument: boolean;
 			/** @description The authorization server's issuer. */
 			issuer: string;
 			/** @description Things worth knowing that didn't stop discovery. */
@@ -45938,6 +45979,31 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+		};
+	};
+	connection_oauth_client_metadata: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': Record<string, never>;
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

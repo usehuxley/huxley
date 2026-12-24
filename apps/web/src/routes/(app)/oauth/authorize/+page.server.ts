@@ -43,7 +43,9 @@ export const load: PageServerLoad = async (event) => {
 		error(400, message);
 	}
 	// Problems the app should hear about go straight back to it.
-	if (data.redirectTo) redirect(303, data.redirectTo);
+	// (The app's own redirect URI, which the API checked: another site, or
+	// a custom scheme.)
+	if (data.redirectTo) redirect(303, data.redirectTo, { external: true });
 	return { view: data, query: event.url.search };
 };
 
