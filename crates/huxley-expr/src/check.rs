@@ -229,6 +229,12 @@ impl Checker<'_> {
                     None => {}
                 }
             }
+            Trigger::Poll(p) => {
+                let site = site(names(&[]));
+                for (name, value) in &p.headers {
+                    self.text(&site, &format!("{path}.headers.{name}"), value);
+                }
+            }
             Trigger::IntegrationEvent(e) => {
                 if let Some(filter) = &e.filter {
                     let site = site(names(&["event"]));

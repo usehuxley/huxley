@@ -152,6 +152,12 @@ export const TRIGGERS: TriggerSpec[] = [
 				hint: 'e.g. https://example.com/feed.xml'
 			},
 			{ path: 'interval', label: 'Check every', kind: 'text', hint: 'e.g. 15m (at least 1m)' },
+			{
+				path: 'headers',
+				label: 'Headers',
+				kind: 'json',
+				hint: '{ "Authorization": "Bearer {{ secrets.feed_token }}" }: keep tokens in secret variables'
+			},
 			{ path: 'item_id', label: 'Item id', kind: 'text', hint: 'Default: id' },
 			{
 				path: 'on',

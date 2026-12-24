@@ -52,6 +52,22 @@ fn kept_or_cleared(
     }
 }
 
+/// A contact's optional text field on update: given, it's set; left out,
+/// it stays. `null` keeps it too, unless `clear_nulls` (a sync that maps
+/// a missing source field to null mustn't wipe it by default).
+fn contact_field(
+    input: &Json,
+    field: &str,
+    current: Option<String>,
+    clear_nulls: bool,
+) -> Result<Option<String>, Json> {
+    if clear_nulls {
+        kept_or_cleared(input, field, current.as_deref())
+    } else {
+        Ok(text(input, field)?.or(current))
+    }
+}
+
 /// An external id: `{ <system>: <id> }` with one entry.
 fn external_id(input: &Json) -> Result<Option<(String, String)>, Json> {
     match &input["external_id"] {
@@ -188,6 +204,9 @@ async fn upsert(tx: &mut sqlx::PgConnection, target: Uuid, input: &Json) -> Resu
     .map_err(crm_error)?;
     let ctx = context();
     let given = |field: &str| text(input, field);
+    let clear_nulls = input["clear_nulls"] == true;
+    let changed =
+        |field: &str, current: Option<String>| contact_field(input, field, current, clear_nulls);
     let (contact, created) = if let Some(id) = existing {
         {
             let current = contacts::get(tx, id).await.map_err(crm_error)?;
@@ -205,10 +224,10 @@ async fn upsert(tx: &mut sqlx::PgConnection, target: Uuid, input: &Json) -> Resu
             let update = ContactInput {
                 first_name: given("first_name")?.unwrap_or(current.first_name.clone()),
                 last_name: given("last_name")?.unwrap_or(current.last_name.clone()),
-                email: given("email")?.or(current.email.clone()),
-                phone: given("phone")?.or(current.phone.clone()),
-                mobile: given("mobile")?.or(current.mobile.clone()),
-                job_title: given("job_title")?.or(job_title),
+                email: changed("email", current.email.clone())?,
+                phone: changed("phone", current.phone.clone())?,
+                mobile: changed("mobile", current.mobile.clone())?,
+                job_title: changed("job_title", job_title)?,
                 external_ids: Some(Json::Object(external_ids)),
                 site_id: current.site_id,
                 version: Some(current.version),
