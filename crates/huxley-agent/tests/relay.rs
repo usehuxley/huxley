@@ -768,9 +768,10 @@ async fn through_a_real_squid_proxy() {
 
 /// Through Squid with Kerberos (sc-300): `negotiate_kerberos_auth` and a
 /// throwaway MIT KDC (`tests/proxies/squid-kerberos.sh`, which prints the
-/// environment: the client keytab and `HUXLEY_TEST_SQUID_KERBEROS`). The
-/// agent's only route is the proxy, which it authenticates to with its
-/// default Kerberos credentials. Opt-in, and not in CI: it needs MIT
+/// environment: the client keytab and `HUXLEY_TEST_SQUID_KERBEROS`). A
+/// relay's only route is the proxy, which its network and relay processes
+/// authenticate to with their default Kerberos credentials; an agent
+/// behind the relay gets through too. Opt-in, and not in CI: it needs MIT
 /// Kerberos on the host.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn through_squid_with_kerberos() {
@@ -782,7 +783,7 @@ async fn through_squid_with_kerberos() {
     let org = ensure_root(&pools).await;
     let stop = CancellationToken::new();
     let (gateway_address, ca_pem) = gateway(&pools, &stop).await;
-    let (token_id, secret) = token(&pools, org, 1).await;
+    let (token_id, secret) = token(&pools, org, 2).await;
 
     // Without Kerberos, Squid says what it wants.
     let tls = huxley_agent_proto::tls::client_config(&ca_pem, None).unwrap();
@@ -807,6 +808,9 @@ async fn through_squid_with_kerberos() {
         panic!("through Squid with Kerberos: {e:?}");
     }
 
+    // A relay whose only route is Squid: its network process and its
+    // relay process both authenticate with Kerberos.
+    let relay_listen = free_port().await;
     let dir = tempfile::tempdir().unwrap();
     start(
         config(
@@ -815,7 +819,7 @@ async fn through_squid_with_kerberos() {
             &ca_pem,
             &secret,
             &format!("proxy = \"{squid}\"\ndirect = false\nsystem_proxy = false"),
-            "",
+            &format!("[relay]\nlisten = \"{relay_listen}\"\nidle_timeout_secs = 30"),
         ),
         &stop,
     );
@@ -838,5 +842,47 @@ async fn through_squid_with_kerberos() {
         },
     )
     .await;
+    wait_for("the relay to switch on", || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT enabled FROM agent_relays WHERE device_id = $1 AND listening",
+        )
+        .bind(agent)
+        .fetch_optional(&pools.owner)
+        .await
+        .unwrap()
+        .filter(|on| *on)
+    })
+    .await;
+
+    // An agent whose only route is the relay: the relay process's tunnel
+    // to the gateway goes through Squid with Kerberos.
+    let behind_dir = tempfile::tempdir().unwrap();
+    start(
+        config(
+            behind_dir.path(),
+            &gateway_address,
+            &ca_pem,
+            &secret,
+            &format!("relays = [\"{relay_listen}\"]\ndirect = false\nsystem_proxy = false"),
+            "",
+        ),
+        &stop,
+    );
+    let behind = wait_for("the agent to enrol through the relay", || {
+        device_by_host(&pools, token_id, Some(agent))
+    })
+    .await;
+    approve(&pools, behind).await;
+    let via: Uuid = wait_for("the agent to check in through the relay", || async {
+        sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT via_relay_id FROM agent_devices WHERE id = $1",
+        )
+        .bind(behind)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap()
+    })
+    .await;
+    assert_eq!(via, agent);
     stop.cancel();
 }
