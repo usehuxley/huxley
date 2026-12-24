@@ -2126,6 +2126,20 @@
                 "null"
               ]
             },
+            "prompt": {
+              "description": "A prompt to get instead: its name, as the server lists it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resource": {
+              "description": "A resource to read instead: its URI (may be an expression), e.g.\n`docs://guides/setup`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "retry": {
               "anyOf": [
                 {
@@ -2148,8 +2162,11 @@
               ]
             },
             "tool": {
-              "description": "The tool's name, as the server lists it.",
-              "type": "string"
+              "description": "The tool's name, as the server lists it. One of `tool`, `resource`\nand `prompt` (ADR-141).",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "trust_ai": {
               "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
@@ -2160,14 +2177,13 @@
               "type": "string"
             },
             "with": {
-              "description": "The tool's arguments: an object (values may be expressions)."
+              "description": "The tool's or prompt's arguments: an object (values may be\nexpressions). A prompt's are sent as text."
             }
           },
           "required": [
             "type",
             "id",
-            "server",
-            "tool"
+            "server"
           ],
           "type": "object"
         },

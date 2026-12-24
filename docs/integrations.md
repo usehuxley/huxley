@@ -66,7 +66,7 @@ Huxley opens the new integration's page. If the spec had small mistakes that Hux
 
 ## Add an MCP server
 
-An MCP server offers tools that AI clients and workflows can call. Many vendors publish one next to their API. Huxley adds an MCP server as an integration: it gets connections for its credentials like any API, and workflows call its tools with the **Call an MCP tool** step (`mcp.call`). Only servers reached over HTTP ("Streamable HTTP") can be added; servers run as a local program (`stdio`) can't.
+An MCP server offers tools that AI clients and workflows can call. Many vendors publish one next to their API. Huxley adds an MCP server as an integration: it gets connections for its credentials like any API, and workflows call its tools, read its resources and get its prompts with the **Call an MCP Server** step (`mcp.call`). Only servers reached over HTTP ("Streamable HTTP") can be added; servers run as a local program (`stdio`) can't.
 
 1. Go to **Engine → Integrations** and click **Add Integration**.
 2. Under **Add an MCP Server**, click **Add**.
@@ -96,10 +96,18 @@ mcp:
 
 ### Use an MCP server in a workflow
 
-1. In the workflow editor, add a **Call an MCP tool** step.
+1. In the workflow editor, add a **Call an MCP Server** step.
 2. Pick the **MCP server**, and the **Connection** if it has more than one (the nearest one is used otherwise).
-3. Pick the **Tool**. Its arguments show as fields: type values or expressions such as `{{ inputs.name }}`. **All arguments (JSON)** shows the same arguments as one object, for anything the fields don't cover.
-4. Use the result in later steps: `{{ steps.<id>.output.text }}` is the tool's text, `{{ steps.<id>.output.structured }}` its structured result.
+3. Under **Use**, pick what the step does:
+   - **A tool**: pick the **Tool**. Its arguments show as fields: type values or expressions such as `{{ inputs.name }}`. **All arguments (JSON)** shows the same arguments as one object, for anything the fields don't cover.
+   - **A resource**: type the **Resource URI**, or choose one the server lists. The URI may be an expression; for a resource template such as `docs://guides/{name}`, fill in the part in braces.
+   - **A prompt**: pick the **Prompt**. Its arguments show as fields. MCP prompts take text, so other values are sent as JSON text.
+4. Use the result in later steps:
+   - a tool: `{{ steps.<id>.output.text }}` is its text, `{{ steps.<id>.output.structured }}` its structured result. When the tool says what its structured result looks like, autocomplete offers its fields, such as `steps.<id>.output.structured.total`;
+   - a resource: `output.text` is its text, `output.contents` everything the server sent (binary contents as base64 `blob`);
+   - a prompt: `output.text` is its messages' text, `output.messages` the messages and `output.description` what it's for.
+
+The editor lists a server's tools, resources and prompts when the step is first opened, and keeps the list; **Refresh** lists them again. Autocomplete only uses lists already kept, so it never calls the server.
 
 When the tool reports an error, the step fails like any other: tick **Continue if it fails** to carry on. Test runs can mock the step like any other.
 

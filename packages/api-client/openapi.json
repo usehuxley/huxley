@@ -68710,7 +68710,15 @@
 			"McpTools": {
 				"type": "object",
 				"description": "An MCP server's tools through a connection, as cached.",
-				"required": ["connectionId", "connectionKey", "tools", "serverInfo"],
+				"required": [
+					"connectionId",
+					"connectionKey",
+					"tools",
+					"resources",
+					"resourceTemplates",
+					"prompts",
+					"serverInfo"
+				],
 				"properties": {
 					"connectionId": {
 						"type": "string",
@@ -68725,8 +68733,29 @@
 						"format": "date-time",
 						"description": "When they were listed; none when they never were (and weren't\nfetched now)."
 					},
+					"prompts": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "Its prompts: `name`, and `title`, `description` and `arguments`\n(`name`, `description`, `required`)."
+					},
 					"protocolVersion": {
 						"type": ["string", "null"]
+					},
+					"resourceTemplates": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "Its resource templates: `uriTemplate` and the same."
+					},
+					"resources": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "Its resources: `uri`, and `name`, `title`, `description` and\n`mimeType` when given (ADR-141)."
 					},
 					"serverInfo": {
 						"type": "object",

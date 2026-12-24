@@ -9,7 +9,14 @@
 	import { pathKey, type Path } from './catalog.ts';
 	import type { Snippet } from 'svelte';
 	import { OUTPUTS_KEY, TRIGGERS_KEY, keyPath, ownerOf } from './problems.ts';
-	import type { ActionChoice, EditorContext, PreviewResult, Problem } from './context.ts';
+	import type {
+		ActionChoice,
+		EditorContext,
+		McpToolList,
+		PreviewResult,
+		Problem
+	} from './context.ts';
+	import { mcpListKey, mcpStepsIn } from './mcp.ts';
 
 	let {
 		draft,
@@ -71,6 +78,27 @@
 	});
 	$effect(() => {
 		document = doc;
+	});
+
+	// MCP lists, by server and connection: the step panels fill it, and
+	// expression autocomplete reads tool output schemas from it (ADR-141).
+	let mcpLists = $state<Record<string, McpToolList>>({});
+	// Lists as last fetched for the MCP steps in the document, without
+	// calling any server, so later steps can autocomplete their results.
+	$effect(() => {
+		const lister = mcpTools;
+		if (!lister) return;
+		for (const [server, connection] of mcpStepsIn(doc)) {
+			const key = mcpListKey(server, connection);
+			if (mcpLists[key]) continue;
+			mcpLists[key] = { tools: [] };
+			lister(server, connection, false, true)
+				.then((list) => {
+					// A panel may have loaded a fuller list meanwhile.
+					if ((mcpLists[key]?.tools.length ?? 0) === 0) mcpLists[key] = list;
+				})
+				.catch(() => {});
+		}
 	});
 
 	let byStep = $derived.by(() => {
@@ -147,6 +175,9 @@
 		},
 		get mcpTools() {
 			return mcpTools;
+		},
+		get mcpLists() {
+			return mcpLists;
 		}
 	};
 </script>

@@ -31,7 +31,20 @@ const TOOLS = [
 				pinned: { type: 'boolean' }
 			},
 			required: ['text']
+		},
+		outputSchema: {
+			type: 'object',
+			properties: { noteId: { type: 'string', description: 'The new note' } }
 		}
+	}
+];
+
+const PROMPTS = [
+	{
+		name: 'summarize_board',
+		title: 'Summarize the board',
+		description: 'Writes a summary of the notes.',
+		arguments: [{ name: 'audience', description: 'Who reads it', required: true }]
 	}
 ];
 
@@ -62,11 +75,13 @@ function mcpServer(token: string): Server {
 				case 'initialize':
 					return reply({
 						protocolVersion: '2025-06-18',
-						capabilities: { tools: {} },
+						capabilities: { tools: {}, prompts: {} },
 						serverInfo: { name: 'notes', version: '1.0' }
 					});
 				case 'tools/list':
 					return reply({ tools: TOOLS });
+				case 'prompts/list':
+					return reply({ prompts: PROMPTS });
 				case 'tools/call':
 					return reply({ content: [{ type: 'text', text: 'noted' }] });
 				default:
@@ -260,7 +275,7 @@ test.describe('MCP servers', () => {
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`MCP ${suffix}`);
 		await page.getByRole('button', { name: 'Add a step after greet' }).click();
-		await page.getByRole('menuitem', { name: /^Call an MCP tool/ }).click();
+		await page.getByRole('menuitem', { name: /^Call an MCP Server/ }).click();
 		const settings = page.getByLabel('Step settings');
 		await settings.getByLabel('MCP server').selectOption(key);
 		// A list once its tools are read (a text box before).
@@ -272,6 +287,29 @@ test.describe('MCP servers', () => {
 		await text.click();
 		await page.keyboard.type('Hello {{ inputs.name }}');
 		await text.blur();
+
+		// A second step gets one of the server's prompts; its argument
+		// completes the first step's structured result, from the tool's
+		// output schema.
+		await page
+			.getByRole('button', { name: /^Add a step after/ })
+			.last()
+			.click();
+		await page.getByRole('menuitem', { name: /^Call an MCP Server/ }).click();
+		await settings.getByLabel('MCP server').selectOption(key);
+		await settings.getByLabel('Use').selectOption('prompt');
+		await settings
+			.getByRole('combobox', { name: 'Prompt', exact: true })
+			.selectOption('summarize_board');
+		await expect(settings).toContainText('Writes a summary of the notes.');
+		const promptArgs = settings.getByRole('group', { name: 'Prompt arguments' });
+		const audience = promptArgs.getByRole('textbox', { name: 'audience', exact: true });
+		await audience.click();
+		await page.keyboard.type('{{ steps.');
+		await page.getByRole('option', { name: /output\.structured\.noteId/ }).click();
+		await expect(audience).toContainText('.output.structured.noteId');
+		await audience.blur();
+
 		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 
@@ -281,5 +319,7 @@ test.describe('MCP servers', () => {
 		await expect(yaml).toContainText(`server: ${key}`);
 		await expect(yaml).toContainText('tool: create_note');
 		await expect(yaml).toContainText('Hello {{ inputs.name }}');
+		await expect(yaml).toContainText('prompt: summarize_board');
+		await expect(yaml).toContainText('.output.structured.noteId');
 	});
 });

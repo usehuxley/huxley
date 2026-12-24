@@ -638,6 +638,109 @@ pub(crate) fn interpret(result: &Json) -> Result<Json, Json> {
     Ok(json!({ "content": content, "structured": structured, "text": text }))
 }
 
+/// The step's output from a `resources/read` result: `{contents, text}`.
+pub(crate) fn interpret_resource(result: &Json) -> Json {
+    let contents = match &result["contents"] {
+        Json::Array(items) => items.clone(),
+        _ => Vec::new(),
+    };
+    let text = contents
+        .iter()
+        .filter_map(|c| c["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    json!({ "contents": contents, "text": text })
+}
+
+/// The step's output from a `prompts/get` result: `{description,
+/// messages, text}`.
+pub(crate) fn interpret_prompt(result: &Json) -> Json {
+    let messages = match &result["messages"] {
+        Json::Array(items) => items.clone(),
+        _ => Vec::new(),
+    };
+    let text = messages
+        .iter()
+        .filter(|m| m["content"]["type"] == "text")
+        .filter_map(|m| m["content"]["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    json!({
+        "description": result.get("description").cloned().unwrap_or(Json::Null),
+        "messages": messages,
+        "text": text,
+    })
+}
+
+/// A prompt's arguments: MCP takes text, so other values are sent as
+/// JSON text (and nulls left out).
+fn prompt_arguments(arguments: &Map<String, Json>) -> Json {
+    let text: Map<String, Json> = arguments
+        .iter()
+        .filter(|(_, v)| !v.is_null())
+        .map(|(k, v)| {
+            let value = match v {
+                Json::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            (k.clone(), Json::String(value))
+        })
+        .collect();
+    Json::Object(text)
+}
+
+/// What an `mcp.call` step asks for.
+pub(crate) enum Ask<'a> {
+    Tool(&'a str),
+    Resource(&'a str),
+    Prompt(&'a str),
+}
+
+/// Sends one request on a pooled session (ADR-141).
+async fn ask(
+    pool: &SessionPool,
+    egress: &Egress,
+    endpoint: &Endpoint,
+    method: &str,
+    params: Json,
+) -> Result<Json, Json> {
+    let mut session = Session::checkout(pool, egress, endpoint).await?;
+    let result = session.request(method, params).await;
+    session.checkin(pool).await;
+    result
+}
+
+/// Reads a resource. `Ok` holds `{contents, text}`.
+pub(crate) async fn read_resource(
+    pool: &SessionPool,
+    egress: &Egress,
+    endpoint: &Endpoint,
+    uri: &str,
+) -> Result<Json, Json> {
+    let result = ask(
+        pool,
+        egress,
+        endpoint,
+        "resources/read",
+        json!({ "uri": uri }),
+    )
+    .await?;
+    Ok(interpret_resource(&result))
+}
+
+/// Gets a prompt. `Ok` holds `{description, messages, text}`.
+pub(crate) async fn get_prompt(
+    pool: &SessionPool,
+    egress: &Egress,
+    endpoint: &Endpoint,
+    name: &str,
+    arguments: &Map<String, Json>,
+) -> Result<Json, Json> {
+    let params = json!({ "name": name, "arguments": prompt_arguments(arguments) });
+    let result = ask(pool, egress, endpoint, "prompts/get", params).await?;
+    Ok(interpret_prompt(&result))
+}
+
 /// Calls a tool. `Ok` holds `{content, structured, text}`.
 pub(crate) async fn call_tool(
     pool: &SessionPool,
@@ -646,84 +749,142 @@ pub(crate) async fn call_tool(
     tool: &str,
     arguments: Json,
 ) -> Result<Json, Json> {
-    let mut session = Session::checkout(pool, egress, endpoint).await?;
-    let result = session
-        .request(
-            "tools/call",
-            json!({ "name": tool, "arguments": arguments }),
-        )
-        .await;
-    session.checkin(pool).await;
-    interpret(&result?)
+    let params = json!({ "name": tool, "arguments": arguments });
+    interpret(&ask(pool, egress, endpoint, "tools/call", params).await?)
 }
 
-/// What a server lists: its tools, `serverInfo` and protocol version.
+/// What a server lists: its tools, resources, resource templates and
+/// prompts, `serverInfo` and protocol version.
 pub(crate) struct ToolList {
     pub(crate) tools: Vec<Json>,
+    pub(crate) resources: Vec<Json>,
+    pub(crate) resource_templates: Vec<Json>,
+    pub(crate) prompts: Vec<Json>,
     pub(crate) server_info: Json,
     pub(crate) protocol: Option<String>,
 }
 
-/// Lists a server's tools, following `nextCursor`.
+/// Every page of a `*/list` method, following `nextCursor`.
+async fn list_all(
+    session: &mut Session<'_>,
+    method: &str,
+    field: &str,
+    entry: fn(&Json) -> Option<Json>,
+) -> Result<Vec<Json>, Json> {
+    let mut items = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..MAX_TOOL_PAGES {
+        let params = match &cursor {
+            Some(c) => json!({ "cursor": c }),
+            None => json!({}),
+        };
+        let page = session.request(method, params).await?;
+        if let Json::Array(found) = &page[field] {
+            items.extend(found.iter().filter_map(entry));
+        }
+        cursor = page["nextCursor"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    Ok(items)
+}
+
+/// Lists a server's tools, and its resources, resource templates and
+/// prompts when it says it has them (a failure listing those leaves them
+/// empty: tools are what most servers offer).
 pub(crate) async fn list_tools(
     pool: &SessionPool,
     egress: &Egress,
     endpoint: &Endpoint,
 ) -> Result<ToolList, Json> {
     let mut session = Session::checkout(pool, egress, endpoint).await?;
-    let mut tools = Vec::new();
-    let mut cursor: Option<String> = None;
-    let mut outcome = Ok(());
-    for _ in 0..MAX_TOOL_PAGES {
-        let params = match &cursor {
-            Some(c) => json!({ "cursor": c }),
-            None => json!({}),
-        };
-        match session.request("tools/list", params).await {
-            Ok(page) => {
-                if let Json::Array(items) = &page["tools"] {
-                    tools.extend(items.iter().filter_map(tool_entry));
-                }
-                cursor = page["nextCursor"]
-                    .as_str()
-                    .filter(|c| !c.is_empty())
-                    .map(str::to_owned);
-                if cursor.is_none() {
-                    break;
-                }
-            }
-            Err(failure) => {
-                outcome = Err(failure);
-                break;
-            }
-        }
-    }
-    let list = ToolList {
-        tools,
+    let tools = list_all(&mut session, "tools/list", "tools", tool_entry).await;
+    let offers = |what: &str| session.capabilities.get(what).is_some_and(Json::is_object);
+    let (has_resources, has_prompts) = (offers("resources"), offers("prompts"));
+    let mut list = ToolList {
+        tools: Vec::new(),
+        resources: Vec::new(),
+        resource_templates: Vec::new(),
+        prompts: Vec::new(),
         server_info: session.server_info.clone(),
         protocol: session.protocol.clone(),
+    };
+    let outcome = match tools {
+        Ok(tools) => {
+            list.tools = tools;
+            if has_resources {
+                list.resources =
+                    list_all(&mut session, "resources/list", "resources", resource_entry)
+                        .await
+                        .unwrap_or_default();
+                list.resource_templates = list_all(
+                    &mut session,
+                    "resources/templates/list",
+                    "resourceTemplates",
+                    template_entry,
+                )
+                .await
+                .unwrap_or_default();
+            }
+            if has_prompts {
+                list.prompts = list_all(&mut session, "prompts/list", "prompts", prompt_entry)
+                    .await
+                    .unwrap_or_default();
+            }
+            Ok(())
+        }
+        Err(failure) => Err(failure),
     };
     session.checkin(pool).await;
     outcome.map(|()| list)
 }
 
-/// A tool as kept: the fields people and the editor use.
-fn tool_entry(tool: &Json) -> Option<Json> {
-    let name = tool["name"].as_str().filter(|n| !n.is_empty())?;
+/// An entry with `key` and the listed `fields`, when `key` is there.
+fn entry(item: &Json, key: &str, fields: &[&str]) -> Option<Json> {
+    let value = item[key].as_str().filter(|n| !n.is_empty())?;
     let mut entry = Map::new();
-    entry.insert("name".into(), json!(name));
-    for field in [
-        "title",
-        "description",
-        "inputSchema",
-        "outputSchema",
-        "annotations",
-    ] {
-        if let Some(value) = tool.get(field).filter(|v| !v.is_null()) {
-            entry.insert(field.into(), value.clone());
+    entry.insert(key.into(), json!(value));
+    for field in fields {
+        if let Some(value) = item.get(*field).filter(|v| !v.is_null()) {
+            entry.insert((*field).into(), value.clone());
         }
     }
     Some(Json::Object(entry))
+}
+
+fn resource_entry(item: &Json) -> Option<Json> {
+    entry(item, "uri", &["name", "title", "description", "mimeType"])
+}
+
+fn template_entry(item: &Json) -> Option<Json> {
+    entry(
+        item,
+        "uriTemplate",
+        &["name", "title", "description", "mimeType"],
+    )
+}
+
+fn prompt_entry(item: &Json) -> Option<Json> {
+    entry(item, "name", &["title", "description", "arguments"])
+}
+
+/// A tool as kept: the fields people and the editor use.
+fn tool_entry(tool: &Json) -> Option<Json> {
+    entry(
+        tool,
+        "name",
+        &[
+            "title",
+            "description",
+            "inputSchema",
+            "outputSchema",
+            "annotations",
+        ],
+    )
 }
 
 /// An MCP server's tools through a connection, as cached.
@@ -737,6 +898,17 @@ pub struct McpTools {
     /// `outputSchema` and `annotations` when the server gives them.
     #[schema(value_type = Vec<Object>)]
     pub tools: Vec<Json>,
+    /// Its resources: `uri`, and `name`, `title`, `description` and
+    /// `mimeType` when given (ADR-141).
+    #[schema(value_type = Vec<Object>)]
+    pub resources: Vec<Json>,
+    /// Its resource templates: `uriTemplate` and the same.
+    #[schema(value_type = Vec<Object>)]
+    pub resource_templates: Vec<Json>,
+    /// Its prompts: `name`, and `title`, `description` and `arguments`
+    /// (`name`, `description`, `required`).
+    #[schema(value_type = Vec<Object>)]
+    pub prompts: Vec<Json>,
     /// The server's `serverInfo` (`name`, `version`).
     #[schema(value_type = Object)]
     pub server_info: Json,
@@ -746,6 +918,18 @@ pub struct McpTools {
     #[serde(with = "time::serde::rfc3339::option")]
     pub fetched_at: Option<time::OffsetDateTime>,
 }
+
+/// A cached list: tools, resources, templates, prompts, `serverInfo`,
+/// protocol version, when.
+type CachedRow = (
+    Json,
+    Json,
+    Json,
+    Json,
+    Json,
+    Option<String>,
+    time::OffsetDateTime,
+);
 
 /// When [`Engine::mcp_tools`] asks the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -913,7 +1097,9 @@ impl Engine {
         ))
     }
 
-    /// Runs an `mcp.call` step: `Ok` holds `{content, structured, text}`.
+    /// Runs an `mcp.call` step: `Ok` holds `{content, structured, text}`
+    /// for a tool, `{contents, text}` for a resource, `{description,
+    /// messages, text}` for a prompt.
     pub(crate) async fn call_mcp(
         &self,
         run_id: Uuid,
@@ -921,17 +1107,33 @@ impl Engine {
         input: &Json,
     ) -> EngineResult<Result<Json, Json>> {
         let server = input["server"].as_str().unwrap_or_default();
-        let tool = input["tool"].as_str().unwrap_or_default();
+        let wanted = if let Some(tool) = input["tool"].as_str() {
+            Ask::Tool(tool)
+        } else if let Some(uri) = input["resource"].as_str() {
+            Ask::Resource(uri)
+        } else if let Some(prompt) = input["prompt"].as_str() {
+            Ask::Prompt(prompt)
+        } else {
+            return Ok(Err(error(
+                "definition",
+                "give the step a tool, a resource or a prompt",
+            )));
+        };
         let arguments = match &input["with"] {
-            Json::Null => json!({}),
-            Json::Object(map) => Json::Object(map.clone()),
+            Json::Null => Map::new(),
+            Json::Object(map) => map.clone(),
             _ => {
                 return Ok(Err(error(
                     "definition",
-                    "the tool's arguments (with) must be an object",
+                    "the arguments (with) must be an object",
                 )));
             }
         };
+        if let Ask::Resource(uri) = wanted
+            && uri.trim().is_empty()
+        {
+            return Ok(Err(error("definition", "the resource's URI is empty")));
+        }
         let endpoint = match self
             .mcp_endpoint(Some(run_id), org_id, server, input["connection"].as_str())
             .await?
@@ -940,7 +1142,46 @@ impl Engine {
             Err(failure) => return Ok(Err(failure)),
         };
         self.touch_connection(endpoint.connection_id).await?;
-        Ok(call_tool(&self.mcp_sessions, &self.egress, &endpoint, tool, arguments).await)
+        let (pool, egress) = (&self.mcp_sessions, &self.egress);
+        Ok(match wanted {
+            Ask::Tool(tool) => {
+                call_tool(pool, egress, &endpoint, tool, Json::Object(arguments)).await
+            }
+            Ask::Resource(uri) => read_resource(pool, egress, &endpoint, uri.trim()).await,
+            Ask::Prompt(name) => get_prompt(pool, egress, &endpoint, name, &arguments).await,
+        })
+    }
+
+    /// Caches what a server listed, for the editor.
+    async fn keep_tool_list(
+        &self,
+        endpoint: &Endpoint,
+        list: &ToolList,
+    ) -> EngineResult<time::OffsetDateTime> {
+        let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
+        let fetched_at: time::OffsetDateTime = sqlx::query_scalar(
+            "INSERT INTO mcp_tool_lists (connection_id, org_id, tools, resources, resource_templates, \
+                    prompts, server_info, protocol_version, fetched_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now()) \
+             ON CONFLICT (connection_id) DO UPDATE SET tools = EXCLUDED.tools, \
+                 resources = EXCLUDED.resources, resource_templates = EXCLUDED.resource_templates, \
+                 prompts = EXCLUDED.prompts, \
+                 server_info = EXCLUDED.server_info, protocol_version = EXCLUDED.protocol_version, \
+                 fetched_at = EXCLUDED.fetched_at \
+             RETURNING fetched_at",
+        )
+        .bind(endpoint.connection_id)
+        .bind(endpoint.org_id)
+        .bind(Json::Array(list.tools.clone()))
+        .bind(Json::Array(list.resources.clone()))
+        .bind(Json::Array(list.resource_templates.clone()))
+        .bind(Json::Array(list.prompts.clone()))
+        .bind(&list.server_info)
+        .bind(&list.protocol)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(fetched_at)
     }
 
     async fn touch_connection(&self, connection_id: Uuid) -> EngineResult<()> {
@@ -972,9 +1213,9 @@ impl Engine {
             .bind(endpoint.connection_id)
             .fetch_one(&mut *tx)
             .await?;
-        let cached: Option<(Json, Json, Option<String>, time::OffsetDateTime)> = sqlx::query_as(
-            "SELECT tools, server_info, protocol_version, fetched_at FROM mcp_tool_lists \
-              WHERE connection_id = $1",
+        let cached: Option<CachedRow> = sqlx::query_as(
+            "SELECT tools, resources, resource_templates, prompts, server_info, protocol_version, \
+                    fetched_at FROM mcp_tool_lists WHERE connection_id = $1",
         )
         .bind(endpoint.connection_id)
         .fetch_optional(&mut *tx)
@@ -982,13 +1223,18 @@ impl Engine {
         tx.commit().await?;
         match (fetch, cached) {
             (ToolsFetch::Never | ToolsFetch::IfMissing, Some(cached)) => {
-                let (tools, server_info, protocol_version, fetched_at) = cached;
+                let (tools, resources, templates, prompts, server_info, protocol, fetched_at) =
+                    cached;
+                let items = |v: Json| v.as_array().cloned().unwrap_or_default();
                 return Ok(Ok(McpTools {
                     connection_id: endpoint.connection_id,
                     connection_key: key,
-                    tools: tools.as_array().cloned().unwrap_or_default(),
+                    tools: items(tools),
+                    resources: items(resources),
+                    resource_templates: items(templates),
+                    prompts: items(prompts),
                     server_info,
-                    protocol_version,
+                    protocol_version: protocol,
                     fetched_at: Some(fetched_at),
                 }));
             }
@@ -997,6 +1243,9 @@ impl Engine {
                     connection_id: endpoint.connection_id,
                     connection_key: key,
                     tools: Vec::new(),
+                    resources: Vec::new(),
+                    resource_templates: Vec::new(),
+                    prompts: Vec::new(),
                     server_info: json!({}),
                     protocol_version: None,
                     fetched_at: None,
@@ -1021,27 +1270,14 @@ impl Engine {
                 )));
             }
         };
-        let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
-        let fetched_at: time::OffsetDateTime = sqlx::query_scalar(
-            "INSERT INTO mcp_tool_lists (connection_id, org_id, tools, server_info, protocol_version, fetched_at) \
-             VALUES ($1, $2, $3, $4, $5, now()) \
-             ON CONFLICT (connection_id) DO UPDATE SET tools = EXCLUDED.tools, \
-                 server_info = EXCLUDED.server_info, protocol_version = EXCLUDED.protocol_version, \
-                 fetched_at = EXCLUDED.fetched_at \
-             RETURNING fetched_at",
-        )
-        .bind(endpoint.connection_id)
-        .bind(endpoint.org_id)
-        .bind(Json::Array(list.tools.clone()))
-        .bind(&list.server_info)
-        .bind(&list.protocol)
-        .fetch_one(&mut *tx)
-        .await?;
-        tx.commit().await?;
+        let fetched_at = self.keep_tool_list(&endpoint, &list).await?;
         Ok(Ok(McpTools {
             connection_id: endpoint.connection_id,
             connection_key: key,
             tools: list.tools,
+            resources: list.resources,
+            resource_templates: list.resource_templates,
+            prompts: list.prompts,
             server_info: list.server_info,
             protocol_version: list.protocol,
             fetched_at: Some(fetched_at),

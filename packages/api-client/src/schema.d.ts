@@ -26579,7 +26579,19 @@ export interface components {
 			 *     fetched now).
 			 */
 			fetchedAt?: string | null;
+			/**
+			 * @description Its prompts: `name`, and `title`, `description` and `arguments`
+			 *     (`name`, `description`, `required`).
+			 */
+			prompts: Record<string, never>[];
 			protocolVersion?: string | null;
+			/** @description Its resource templates: `uriTemplate` and the same. */
+			resourceTemplates: Record<string, never>[];
+			/**
+			 * @description Its resources: `uri`, and `name`, `title`, `description` and
+			 *     `mimeType` when given (ADR-141).
+			 */
+			resources: Record<string, never>[];
 			/** @description The server's `serverInfo` (`name`, `version`). */
 			serverInfo: Record<string, never>;
 			/**

@@ -152,7 +152,7 @@
 			title="Tools"
 			description="What the server offers, as last listed through {data.mcpTools?.connectionKey
 				? `the ${data.mcpTools.connectionKey} connection`
-				: 'a connection'}. Workflows call them with Call an MCP tool steps."
+				: 'a connection'}. Workflows call them with Call an MCP Server steps."
 		>
 			{#if mcpError}
 				<p class="mb-2 text-sm text-danger" role="alert">{mcpError}</p>

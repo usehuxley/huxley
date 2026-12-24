@@ -132,7 +132,10 @@ fn approval_input(s: &huxley_hwf::ApprovalStep, now: OffsetDateTime) -> Json {
 
 /// An `mcp.call` step's input, before expressions.
 fn mcp_input(s: &huxley_hwf::McpCallStep) -> Json {
-    json!({ "server": s.server, "connection": s.connection, "tool": s.tool, "with": s.arguments })
+    json!({
+        "server": s.server, "connection": s.connection, "tool": s.tool,
+        "resource": s.resource, "prompt": s.prompt, "with": s.arguments,
+    })
 }
 
 /// An `integration.action` step's input, before expressions.

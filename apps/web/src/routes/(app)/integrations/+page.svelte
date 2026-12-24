@@ -511,7 +511,7 @@
 		</p>
 		{#if current.kind === 'mcp'}
 			<p class="text-[13.5px]">
-				An MCP server: workflows call its tools with <b>Call an MCP tool</b> steps, as
+				An MCP server: workflows call its tools with <b>Call an MCP Server</b> steps, as
 				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
 					server: {current.key}
 				</code>.
@@ -662,7 +662,7 @@
 					</div>
 				</div>
 				<p class="flex-1 text-[13.5px] text-fg-muted">
-					Any MCP server reached over HTTP: workflows call its tools with Call an MCP tool steps.
+					Any MCP server reached over HTTP: workflows call its tools with Call an MCP Server steps.
 				</p>
 				<div class="flex">
 					<Button

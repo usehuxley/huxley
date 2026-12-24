@@ -94,12 +94,18 @@
 		});
 		return (await response.json()) as { value?: unknown; error?: string | null };
 	}
-	async function listMcpTools(server: string, connection: string | undefined, refresh: boolean) {
+	async function listMcpTools(
+		server: string,
+		connection: string | undefined,
+		refresh: boolean,
+		cachedOnly = false
+	) {
 		const query = new URLSearchParams({
 			orgId: workflow.orgId,
 			server,
 			...(connection ? { connection } : {}),
-			...(refresh ? { refresh: 'true' } : {})
+			...(refresh ? { refresh: 'true' } : {}),
+			...(cachedOnly ? { cached: 'true' } : {})
 		});
 		const response = await fetch(
 			`${resolve('/(app)/workflows/[id]/mcp-tools', { id: workflow.id })}?${query}`

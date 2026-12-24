@@ -45,7 +45,7 @@ fn answer(message: &Json) -> Json {
             id,
             &json!({
                 "protocolVersion": message["params"]["protocolVersion"],
-                "capabilities": { "tools": {} },
+                "capabilities": { "tools": {}, "resources": {}, "prompts": {} },
                 "serverInfo": { "name": "tiny", "version": "0.1" }
             }),
         ),
@@ -61,6 +61,38 @@ fn answer(message: &Json) -> Json {
             id,
             &json!({ "tools": [{ "name": "fail", "inputSchema": { "type": "object" } }] }),
         ),
+        "resources/list" => rpc(
+            id,
+            &json!({ "resources": [{ "uri": "docs://readme", "name": "readme", "mimeType": "text/markdown" }] }),
+        ),
+        "resources/templates/list" => rpc(
+            id,
+            &json!({ "resourceTemplates": [{ "uriTemplate": "docs://guides/{name}", "name": "guide" }] }),
+        ),
+        "resources/read" => rpc(
+            id,
+            &json!({ "contents": [
+                { "uri": message["params"]["uri"], "mimeType": "text/plain",
+                  "text": format!("contents of {}", message["params"]["uri"].as_str().unwrap_or_default()) },
+                { "uri": "docs://logo", "mimeType": "image/png", "blob": "AAAA" }
+            ] }),
+        ),
+        "prompts/list" => rpc(
+            id,
+            &json!({ "prompts": [{ "name": "triage", "description": "Triage a ticket",
+                                   "arguments": [{ "name": "subject", "required": true }] }] }),
+        ),
+        "prompts/get" => {
+            let args = &message["params"]["arguments"];
+            rpc(
+                id,
+                &json!({ "description": "Triage a ticket", "messages": [
+                    { "role": "user", "content": { "type": "text",
+                      "text": format!("Triage: {} (count {})", args["subject"].as_str().unwrap_or_default(),
+                                      args["count"].as_str().unwrap_or("none")) } }
+                ] }),
+            )
+        }
         "tools/call" => {
             let args = &message["params"]["arguments"];
             match message["params"]["name"].as_str().unwrap_or_default() {
@@ -374,7 +406,16 @@ async fn sessions_are_reused_but_never_across_organizations() {
         .unwrap()
         .unwrap();
     let seen = h.seen();
-    assert_eq!(methods(&seen), ["tools/list", "tools/list"]);
+    assert_eq!(
+        methods(&seen),
+        [
+            "tools/list",
+            "tools/list",
+            "resources/list",
+            "resources/templates/list",
+            "prompts/list"
+        ]
+    );
     assert_eq!(seen[0]["session"], "session-1");
     assert_eq!(h.server.lock().unwrap().deleted, 0);
 }
@@ -583,4 +624,67 @@ async fn tool_lists_follow_cursors_and_are_cached() {
         .unwrap()
         .unwrap_err();
     assert_eq!(missing["kind"], "connection");
+}
+
+#[tokio::test]
+async fn resources_are_read_and_prompts_got() {
+    let Some(h) = harness().await else { return };
+    h.add_server("tiny", "/mcp", "t-123").await;
+    let (_, run) = h
+        .run(
+            h.client,
+            r#"    - id: readme
+      type: mcp.call
+      server: tiny
+      resource: "docs://guides/{{ trigger.word }}"
+    - id: triage
+      type: mcp.call
+      server: tiny
+      prompt: triage
+      with: { subject: "{{ trigger.word }}", count: 3 }
+  outputs:
+    text: "{{ steps.readme.output.text }}"
+    second: "{{ steps.readme.output.contents[1].mimeType }}"
+    prompt: "{{ steps.triage.output.text }}"
+    about: "{{ steps.triage.output.description }}"
+"#,
+        )
+        .await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(
+        run.outputs.unwrap(),
+        json!({
+            "text": "contents of docs://guides/hello",
+            "second": "image/png",
+            "prompt": "Triage: hello (count 3)",
+            "about": "Triage a ticket"
+        })
+    );
+}
+
+#[tokio::test]
+async fn listing_includes_resources_and_prompts() {
+    let Some(h) = harness().await else { return };
+    h.add_server("tiny", "/mcp", "t-123").await;
+    let listed = h
+        .engine
+        .mcp_tools(h.client, "tiny", None, ToolsFetch::Always)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(listed.resources[0]["uri"], "docs://readme");
+    assert_eq!(
+        listed.resource_templates[0]["uriTemplate"],
+        "docs://guides/{name}"
+    );
+    assert_eq!(listed.prompts[0]["arguments"][0]["name"], "subject");
+    // Kept with the tools.
+    let cached = h
+        .engine
+        .mcp_tools(h.client, "tiny", None, ToolsFetch::Never)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cached.prompts, listed.prompts);
+    assert_eq!(cached.resources, listed.resources);
 }
