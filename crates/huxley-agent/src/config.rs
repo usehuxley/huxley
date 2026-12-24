@@ -67,6 +67,10 @@ struct Raw {
     direct: Option<bool>,
     #[serde(default)]
     relay: Option<RelaySettings>,
+    #[serde(default)]
+    relay_socket: Option<PathBuf>,
+    #[serde(default)]
+    relay_user: Option<String>,
 }
 
 /// `[relay]`: this device also forwards other agents' connections to the
@@ -102,7 +106,9 @@ impl RelaySettings {
         300
     }
 
-    fn check(&self) -> Result<(), ConfigError> {
+    /// Whether the settings make sense (also checked by the relay process,
+    /// which gets them from the network process).
+    pub fn check(&self) -> Result<(), ConfigError> {
         let bad = |m: &str| Err(ConfigError::Invalid(format!("relay: {m}")));
         if self.listen.parse::<std::net::SocketAddr>().is_err() {
             return bad("listen must be an IP address and port, e.g. 0.0.0.0:8445");
@@ -137,6 +143,23 @@ const DEFAULT_NET_USER: &str = if cfg!(target_os = "macos") {
 } else {
     "huxley-agent"
 };
+
+/// The relay process's user by default (sc-251): its own account, not the
+/// network process's, so it can't reach the core.
+const DEFAULT_RELAY_USER: &str = if cfg!(target_os = "macos") {
+    "_huxleyagentrelay"
+} else {
+    "huxley-agent-relay"
+};
+
+/// Where the network process listens for the relay process: a directory
+/// the relay's account can reach but that isn't the core's.
+#[cfg(target_os = "macos")]
+pub const DEFAULT_RELAY_SOCKET: &str = "/var/run/huxley-agent-relay/relay.sock";
+#[cfg(windows)]
+pub const DEFAULT_RELAY_SOCKET: &str = r"\\.\pipe\huxley-agent-relay";
+#[cfg(not(any(target_os = "macos", windows)))]
+pub const DEFAULT_RELAY_SOCKET: &str = "/run/huxley-agent-relay/relay.sock";
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
@@ -181,6 +204,11 @@ pub struct AgentConfig {
     pub direct: bool,
     /// Set when this device is a relay for others.
     pub relay: Option<RelaySettings>,
+    /// Where the network process listens for the relay process (sc-251).
+    pub relay_socket: PathBuf,
+    /// The user the relay process runs as (default `huxley-agent-relay`):
+    /// the only one, besides the network process's own, that may connect.
+    pub relay_user: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -293,6 +321,10 @@ impl AgentConfig {
             proxy: raw.proxy,
             direct,
             relay: raw.relay,
+            relay_socket: raw
+                .relay_socket
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_RELAY_SOCKET)),
+            relay_user: raw.relay_user.unwrap_or_else(|| DEFAULT_RELAY_USER.into()),
         })
     }
 }

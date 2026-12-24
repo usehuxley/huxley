@@ -9,6 +9,13 @@
   Put the agent's config at C:\ProgramData\Huxley\Agent\huxley-agent.toml
   through your own channel (Intune, GPO, your RMM), before or after
   installing: the core waits for it.
+
+  For a relay, RELAY_PORT=8445 (the port in [relay] listen) also adds an
+  inbound Windows Firewall rule for the relay service only (sc-252):
+
+    msiexec /i huxley-agent.msi /qn RELAY_PORT=8445
+
+  An upgrade without RELAY_PORT keeps the rule; uninstalling removes it.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Huxley agent" Manufacturer="Huxley" Version="$(Version)"
@@ -45,9 +52,19 @@
             <ServiceDependency Id="HuxleyAgentCore" />
             <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
           </ServiceInstall>
+          <!-- The relay listener (sc-251): its own virtual account, which
+               can't open the core's pipe; idle unless the config has [relay]. -->
+          <ServiceInstall Id="RelayService" Name="HuxleyAgentRelay" DisplayName="Huxley agent (relay)"
+                          Description="Forwards other Huxley agents' connections to the gateway when this device is a relay. Holds no keys and can't reach the core."
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT SERVICE\HuxleyAgentRelay"
+                          Arguments="relay --service" Vital="yes">
+            <ServiceDependency Id="HuxleyAgentNet" />
+            <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
+          </ServiceInstall>
           <ServiceControl Id="ControlCore" Name="HuxleyAgentCore" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <ServiceControl Id="ControlNet" Name="HuxleyAgentNet" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <ServiceControl Id="ControlExec" Name="HuxleyAgentExec" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          <ServiceControl Id="ControlRelay" Name="HuxleyAgentRelay" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
@@ -65,6 +82,10 @@
       </Directory>
     </StandardDirectory>
 
+    <!-- Optional (sc-252): the TCP port a relay listens on, let in for the
+         relay service's SID only. Empty: no rule. -->
+    <Property Id="RELAY_PORT" Secure="yes" />
+
     <!-- The core has no network: block its service SID in both directions. -->
     <SetProperty Id="AddFirewallOut" Before="AddFirewallOut" Sequence="execute"
                  Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Huxley agent core: no network (out)&quot; dir=out action=block service=HuxleyAgentCore" />
@@ -72,6 +93,12 @@
                  Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Huxley agent core: no network (in)&quot; dir=in action=block service=HuxleyAgentCore" />
     <SetProperty Id="RemoveFirewall" Before="RemoveFirewall" Sequence="execute"
                  Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent core: no network (out)&quot; &amp; &quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent core: no network (in)&quot;&quot;" />
+    <SetProperty Id="AddRelayFirewall" Before="AddRelayFirewall" Sequence="execute"
+                 Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Huxley agent relay (in)&quot; dir=in action=allow protocol=TCP localport=[RELAY_PORT] service=HuxleyAgentRelay" />
+    <SetProperty Id="RemoveRelayFirewall" Before="RemoveRelayFirewall" Sequence="execute"
+                 Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent relay (in)&quot;" />
+    <CustomAction Id="AddRelayFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="RemoveRelayFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
     <CustomAction Id="AddFirewallOut" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="AddFirewallIn" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="RemoveFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
@@ -80,6 +107,11 @@
       <Custom Action="RemoveFirewall" Before="AddFirewallOut" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="AddFirewallOut" Before="StartServices" Condition="NOT REMOVE" />
       <Custom Action="AddFirewallIn" After="AddFirewallOut" Condition="NOT REMOVE" />
+      <!-- The relay's port: replaced when RELAY_PORT is given, kept on an
+           upgrade without it, removed on uninstall. -->
+      <Custom Action="RemoveRelayFirewall" After="AddFirewallIn"
+              Condition="(REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE) OR (RELAY_PORT AND NOT REMOVE)" />
+      <Custom Action="AddRelayFirewall" After="RemoveRelayFirewall" Condition="RELAY_PORT AND NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>
 </Wix>
