@@ -830,6 +830,10 @@ mod tests {
         settle(&state, 0).await;
         let (_, head) = ask(&relay, &format!("CONNECT {gateway} HTTP/1.1\r\n\r\n")).await;
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        // That tunnel was dropped above. Wait for its slot, or the next
+        // connection is refused (503) before its head is read, and closing
+        // with unread bytes resets the socket (an empty answer on macOS).
+        settle(&state, 0).await;
 
         // A head that never ends is cut off.
         let mut s = TcpStream::connect(&relay).await.unwrap();
