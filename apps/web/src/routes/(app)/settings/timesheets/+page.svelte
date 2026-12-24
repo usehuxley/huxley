@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import type { SubmitFunction } from '$app/forms';
-	import { enhance } from '#lib/lists/enhance.ts';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button, Card, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 

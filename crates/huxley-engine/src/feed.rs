@@ -41,6 +41,17 @@ impl crate::Engine {
     pub async fn read_feed(&self, input: &Json) -> Result<Json, Json> {
         read(&self.egress, input).await
     }
+
+    /// The variables and decrypted secrets a run in `org_id` would see,
+    /// for a trigger whose settings are expressions (a feed poll's
+    /// headers).
+    pub async fn org_variables(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        org_id: uuid::Uuid,
+    ) -> huxley_variables::VariableResult<huxley_variables::RunVariables> {
+        huxley_variables::for_run(conn, &self.crypto, org_id).await
+    }
 }
 
 fn text(value: &Json) -> Option<&str> {

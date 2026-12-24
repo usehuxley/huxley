@@ -127,6 +127,67 @@ test.describe('document signing', () => {
 		await expect(page.getByText('Made by Huxley')).toBeVisible();
 	});
 
+	test('My Signatures opens the signing page on the portal', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const module of ['crm', 'signing']) {
+			await ok(api.put(`/api/v1/modules/${module}`, { data: { enabled: true } }));
+		}
+		const me = (await ok<{ id: string }>(api.get('/api/v1/auth/me'))).id;
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const title = `Mine ${stamp}`;
+		const envelope = await ok<{ id: string }>(
+			api.post('/api/v1/sign/envelopes/upload', {
+				multipart: {
+					orgId: root,
+					title,
+					file: { name: 'mine.pdf', mimeType: 'application/pdf', buffer: samplePdf() }
+				}
+			})
+		);
+		// Me as the signer, with one signature field.
+		const withMe = await ok<{ recipients: { id: string }[] }>(
+			api.put(`/api/v1/sign/envelopes/${envelope.id}/recipients`, { data: [{ userId: me }] })
+		);
+		const recipient = withMe.recipients[0].id;
+		await ok(
+			api.put(`/api/v1/sign/envelopes/${envelope.id}/fields`, {
+				data: [
+					{
+						recipientId: recipient,
+						kind: 'signature',
+						page: 1,
+						x: 0.2,
+						y: 0.2,
+						width: 0.3,
+						height: 0.06
+					}
+				]
+			})
+		);
+		await ok(api.post(`/api/v1/sign/envelopes/${envelope.id}/send`));
+		await api.dispose();
+
+		// The portal needn't be running: answer for it.
+		const portal = new URL(process.env.HUXLEY_HTTP__PORTAL_PUBLIC_URL ?? 'http://localhost:4174')
+			.origin;
+		await page.route(`${portal}/**`, (route) =>
+			route.fulfill({ contentType: 'text/html', body: '<h1>Portal signing page</h1>' })
+		);
+		await signIn(page);
+		await page.goto('/signing/mine');
+		const row = page.getByRole('row', { name: new RegExp(title) });
+		await row.getByRole('button', { name: 'Review and Sign' }).click();
+		// Off to the portal, not blocked by the form-action CSP.
+		await expect(page).toHaveURL(new RegExp(`^${portal}/`));
+		await expect(page.getByRole('heading', { name: 'Portal signing page' })).toBeVisible();
+	});
+
 	test('an agreement opens as a draft envelope from Send for Signature', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const api = await request.newContext({

@@ -1297,6 +1297,7 @@ use crate::workforce_routes;
         crate::connection_routes::begin_sign_in,
         crate::connection_routes::complete_sign_in,
         crate::connection_routes::oauth_redirect,
+        crate::connection_routes::oauth_client,
         crate::connection_routes::tenants,
         crate::connection_routes::set_tenant,
         crate::integration_event_routes::receive,
@@ -2125,6 +2126,7 @@ const PUBLIC: &[&str] = &[
     "sign_document",
     "decline_signing",
     "verify_signed_document",
+    "connection_oauth_client_metadata",
 ];
 
 /// How callers sign in: an API token or a staff session everywhere, a

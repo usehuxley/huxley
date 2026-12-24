@@ -145,5 +145,6 @@ Changing how invoices and quotes look meant knowing that the built-in report had
 ### Follow-ups (sc-285)
 
 - **Per-client cards:** a client's page has a **PDF Templates** tab with the same Invoice PDF and Quote PDF cards for that client alone (Customize makes the copy at the client). It shows only to people who hold `report:manage` at that client: `GET /reports/defaults` now returns `canManage` per organization, and the cards (in Settings too) show their actions from it rather than from the person's permissions anywhere.
+- **More per-client cards (sc-302):** the tab has a card for every record kind whose module is on (purchase orders, tickets, agreements, policies and business reviews too), loaded with one `GET /reports` and one `GET /reports/defaults` for all of them.
 - **Samples for every kind:** purchase orders, tickets (with public updates and the resolution as `comments`; internal notes left out), agreements, policies (a published version's text as `paragraphs`) and business reviews (summary, service, health and action item sections) get a made-up record built from the real types, through the same functions as a real record. So the designer previews each without a record, lists its **Fields**, and offers the latest 25 records of the kind under **Preview With**.
 - Tax lines are still not added: Huxley doesn't calculate tax.

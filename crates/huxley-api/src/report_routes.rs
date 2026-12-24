@@ -709,7 +709,7 @@ fn record_kind(s: &str) -> ApiResult<RecordKind> {
     RecordKind::parse(s).ok_or_else(|| {
         ApiError::validation().with_field_error(
             "/record",
-            "invoice, quote, purchase_order, business_review or ticket",
+            "invoice, quote, purchase_order, business_review, ticket, agreement or policy",
         )
     })
 }

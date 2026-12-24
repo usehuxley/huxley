@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import type { SubmitFunction } from '$app/forms';
-	import { enhance } from '#lib/lists/enhance.ts';
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Card, toast } from '@usehuxley/ui';
 	import { ago } from '#lib/tickets/labels.ts';

@@ -1,7 +1,9 @@
 //! OAuth for MCP servers (ADR-141): finding a server's authorization
 //! server from its protected resource metadata (RFC 9728) and that
 //! server's metadata (RFC 8414 / OIDC discovery), and
-//! registering Huxley as a client there (RFC 7591).
+//! registering Huxley as a client there (RFC 7591), deleting such a
+//! client again (RFC 7592), or using Huxley's client ID metadata document
+//! where the server accepts one (MCP 2025-11-25).
 //!
 //! Everything found is checked before it's used: the metadata must be
 //! about the server that was asked (`resource`) and come from the
@@ -13,7 +15,7 @@ use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_integrations::AuthKind;
-use huxley_integrations::client_registration::{self, Registration, is_secure_url};
+use huxley_integrations::client_registration::{self, ClientKind, Registration, is_secure_url};
 use huxley_integrations::connections;
 use serde::Serialize;
 use serde_json::{Value as Json, json};
@@ -44,6 +46,10 @@ pub struct McpAuthDiscovery {
     /// Where Huxley can register itself; none when the server doesn't
     /// allow dynamic registration (then connections need a client ID).
     pub registration_url: Option<String>,
+    /// The authorization server accepts a client ID metadata document
+    /// (`client_id_metadata_document_supported`): Huxley's client ID is
+    /// then the URL of its own metadata, and nothing is registered.
+    pub client_id_metadata_document: bool,
     /// The scopes to ask for: from the server's 401, else the ones the
     /// resource lists.
     pub scopes: Vec<String>,
@@ -161,7 +167,7 @@ fn check_issuer_metadata(
     issuer: &str,
     metadata: &Json,
     notes: &mut Vec<String>,
-) -> Result<(String, String, Option<String>), DiscoveryError> {
+) -> Result<(String, String, Option<String>, bool), DiscoveryError> {
     let said = metadata["issuer"].as_str().unwrap_or_default();
     if trimmed(said) != trimmed(issuer) {
         return Err(format!(
@@ -191,22 +197,29 @@ fn check_issuer_metadata(
     if !responses.is_empty() && !responses.iter().any(|r| r == "code") {
         return Err("the authorization server doesn't offer the authorization code flow".into());
     }
+    let metadata_document = metadata["client_id_metadata_document_supported"] == true;
     let registration = match metadata["registration_endpoint"].as_str() {
         Some(url) if is_secure_url(url) => Some(url.to_owned()),
-        Some(url) => {
+        Some(url) if !metadata_document => {
             notes.push(format!(
                 "the registration endpoint {url:?} isn't an https URL, so Huxley won't register itself: give connections a client ID"
             ));
             None
         }
-        None => {
+        None if !metadata_document => {
             notes.push(
                 "the authorization server doesn't allow dynamic client registration: register Huxley with the vendor and give connections the client ID".into(),
             );
             None
         }
+        _ => None,
     };
-    Ok((authorization, token, registration))
+    if metadata_document && registration.is_none() {
+        notes.push(
+            "the authorization server takes Huxley's client ID metadata document instead of registration: that needs Huxley's address (auth.public_url) to be https and reachable by the server".into(),
+        );
+    }
+    Ok((authorization, token, registration, metadata_document))
 }
 
 impl Engine {
@@ -369,7 +382,7 @@ impl Engine {
                 "the authorization server {issuer} doesn't publish its metadata (RFC 8414): enter the URLs yourself"
             ));
         };
-        let (authorization_url, token_url, registration_url) =
+        let (authorization_url, token_url, registration_url, client_id_metadata_document) =
             check_issuer_metadata(&issuer, &metadata, &mut notes)?;
         Ok(McpAuthDiscovery {
             resource,
@@ -378,50 +391,52 @@ impl Engine {
             authorization_url,
             token_url,
             registration_url,
+            client_id_metadata_document,
             scopes,
             notes,
         })
     }
 
-    /// Registers a client for a connection whose auth scheme allows it
-    /// and that has no client ID of its own, unless one registered earlier
-    /// still fits (same registration URL and redirect URI, not expired).
-    /// `Ok(true)` when it registered one now.
+    /// Makes sure a connection that signs in without a client ID of its
+    /// own has a client: Huxley's client ID metadata document where the
+    /// provider accepts one and `metadata_url` (Huxley's, when its public
+    /// address is https) is given, else a client registered for it (RFC
+    /// 7591), unless one registered earlier still fits (same registration
+    /// URL and redirect URI, not expired). A client registered before and
+    /// replaced now is deleted at the provider (RFC 7592), best effort.
+    /// `Ok(true)` when the connection's client changed.
     pub async fn register_connection_client(
         &self,
         ctx: &RequestContext,
         connection_id: Uuid,
         redirect_uri: &str,
+        metadata_url: Option<&str>,
     ) -> Result<bool, TokenError> {
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(EngineError::from)?;
-        let view = connections::get(&mut tx, connection_id).await?;
-        let integration = huxley_integrations::store::get(&mut tx, view.integration_id)
-            .await
-            .map_err(|e| EngineError::Document(e.to_string()))?;
-        let kind = view.auth_scheme.as_deref().and_then(|k| {
-            integration
-                .definition
-                .auth_schemes
-                .iter()
-                .find(|s| s.key == k)
-                .map(|s| &s.kind)
-        });
+        let (view, kind) = auth_scheme(&mut tx, connection_id).await?;
         let Some(AuthKind::OAuth2AuthorizationCode {
-            registration_url: Some(registration_url),
+            registration_url,
+            client_id_metadata_document,
             scopes,
             ..
-        }) = kind
+        }) = &kind
         else {
             tx.commit().await?;
             return Ok(false);
         };
-        if view.settings["client_id"]
+        let document = metadata_url.filter(|_| *client_id_metadata_document);
+        let own_client = view.settings["client_id"]
             .as_str()
-            .is_some_and(|c| !c.is_empty())
-        {
+            .is_some_and(|c| !c.is_empty());
+        if own_client || (registration_url.is_none() && document.is_none()) {
             tx.commit().await?;
+            if !own_client && *client_id_metadata_document {
+                return Err(TokenError::Failed(
+                    "this server's sign-in takes Huxley's client ID metadata document, which needs Huxley's address (auth.public_url) to be https: set that, or give the connection a client ID".into(),
+                ));
+            }
             return Ok(false);
         }
         // One registration at a time per connection.
@@ -429,26 +444,49 @@ impl Engine {
             .bind(connection_id)
             .execute(&mut *tx)
             .await?;
-        if let Some(existing) =
-            client_registration::get(&mut tx, &self.crypto, connection_id).await?
-            && existing.is_current(registration_url, redirect_uri)
-        {
-            // Ends the transaction now: a dropped one would keep the lock
-            // until its connection is next used.
-            tx.commit().await?;
-            return Ok(false);
-        }
-        let chosen: Vec<String> = view.settings["scopes"]
-            .as_array()
-            .map_or_else(|| scopes.clone(), |a| strings(&Json::Array(a.clone())));
-        let registration = match self
-            .register_client(registration_url, redirect_uri, &chosen)
-            .await
-        {
-            Ok(registration) => registration,
-            Err(message) => {
+        let existing = client_registration::get(&mut tx, &self.crypto, connection_id).await?;
+        let registration = if let Some(document) = document {
+            if existing.as_ref().is_some_and(|e| {
+                e.kind == ClientKind::MetadataDocument
+                    && e.client_id == document
+                    && e.redirect_uri == redirect_uri
+            }) {
                 tx.commit().await?;
-                return Err(TokenError::Failed(message));
+                return Ok(false);
+            }
+            Registration {
+                kind: ClientKind::MetadataDocument,
+                registration_url: document.to_owned(),
+                redirect_uri: redirect_uri.to_owned(),
+                client_id: document.to_owned(),
+                client_secret: None,
+                registration_access_token: None,
+                registration_client_uri: None,
+                expires_at: None,
+            }
+        } else {
+            let registration_url = registration_url.as_deref().unwrap_or_default();
+            if existing
+                .as_ref()
+                .is_some_and(|e| e.is_current(registration_url, redirect_uri))
+            {
+                // Ends the transaction now: a dropped one would keep the
+                // lock until its connection is next used.
+                tx.commit().await?;
+                return Ok(false);
+            }
+            let chosen: Vec<String> = view.settings["scopes"]
+                .as_array()
+                .map_or_else(|| scopes.clone(), |a| strings(&Json::Array(a.clone())));
+            match self
+                .register_client(registration_url, redirect_uri, &chosen)
+                .await
+            {
+                Ok(registration) => registration,
+                Err(message) => {
+                    tx.commit().await?;
+                    return Err(TokenError::Failed(message));
+                }
             }
         };
         client_registration::store(
@@ -462,19 +500,90 @@ impl Engine {
         audit::record(
             &mut tx,
             ctx,
-            AuditRecord::new("connection.client_registered")
-                .org(view.org_id)
-                .target("connection", connection_id)
-                .details(json!({
-                    "registrationUrl": registration_url,
-                    "clientId": registration.client_id,
-                    "redirectUri": redirect_uri,
-                })),
+            client_audit(view.org_id, connection_id, &registration),
         )
         .await
         .map_err(EngineError::from)?;
         tx.commit().await?;
+        // The client it replaces is of no more use: ask the provider to
+        // forget it.
+        if let Some(old) = existing
+            && old.client_id != registration.client_id
+        {
+            self.delete_registered_client(connection_id, &old).await;
+        }
         Ok(true)
+    }
+
+    /// Asks the provider to delete a client Huxley registered (RFC 7592
+    /// §2.3: `DELETE` its `registration_client_uri` with its registration
+    /// access token), when it gave the means to. Best effort: the outcome
+    /// is logged, and a failure changes nothing here. `true` if the
+    /// provider deleted it.
+    pub async fn delete_registered_client(
+        &self,
+        connection_id: Uuid,
+        registration: &Registration,
+    ) -> bool {
+        if !registration.can_be_deleted() {
+            return false;
+        }
+        let (Some(uri), Some(token)) = (
+            registration.registration_client_uri.as_deref(),
+            registration.registration_access_token.as_deref(),
+        ) else {
+            return false;
+        };
+        match self.delete_client_at(uri, token).await {
+            Ok(()) => {
+                tracing::info!(
+                    connection = %connection_id,
+                    client_id = %registration.client_id,
+                    "deleted the client registered at the provider"
+                );
+                true
+            }
+            Err(message) => {
+                tracing::warn!(
+                    connection = %connection_id,
+                    client_id = %registration.client_id,
+                    "couldn't delete the client registered at the provider: {message}"
+                );
+                false
+            }
+        }
+    }
+
+    async fn delete_client_at(&self, uri: &str, token: &str) -> Result<(), String> {
+        if !is_secure_url(uri) {
+            return Err(format!("the client's URI {uri:?} isn't an https URL"));
+        }
+        let url = Url::parse(uri).map_err(|_| format!("{uri:?} isn't a URL"))?;
+        self.egress
+            .policy
+            .check_url(&url)
+            .map_err(|b| format!("the client's URI is blocked: {}", b.0))?;
+        let response = self
+            .egress
+            .client
+            .delete(url)
+            .bearer_auth(token)
+            .timeout(DISCOVERY_TIMEOUT)
+            .send()
+            .await
+            .map_err(|e| {
+                crate::egress::blocked_reason(&e).map_or_else(
+                    || format!("the provider couldn't be reached: {e}"),
+                    |b| format!("the client's URI is blocked: {b}"),
+                )
+            })?;
+        let status = response.status();
+        // 204 deleted; 401/404: the provider has already forgotten it.
+        if status.is_success() || matches!(status.as_u16(), 401 | 404) {
+            Ok(())
+        } else {
+            Err(format!("the provider answered {status}"))
+        }
     }
 
     /// The registration request (RFC 7591 §3): a confidential client that
@@ -549,6 +658,46 @@ impl Engine {
     }
 }
 
+/// A connection and how it signs in (its auth scheme's kind).
+async fn auth_scheme(
+    conn: &mut sqlx::PgConnection,
+    connection_id: Uuid,
+) -> Result<(connections::ConnectionView, Option<AuthKind>), TokenError> {
+    let view = connections::get(&mut *conn, connection_id).await?;
+    let integration = huxley_integrations::store::get(&mut *conn, view.integration_id)
+        .await
+        .map_err(|e| EngineError::Document(e.to_string()))?;
+    let kind = view.auth_scheme.as_deref().and_then(|k| {
+        integration
+            .definition
+            .auth_schemes
+            .iter()
+            .find(|s| s.key == k)
+            .map(|s| s.kind.clone())
+    });
+    Ok((view, kind))
+}
+
+/// The audit record of a connection's new client (no secrets).
+fn client_audit(
+    org_id: Uuid,
+    connection_id: Uuid,
+    registration: &Registration,
+) -> AuditRecord<'static> {
+    AuditRecord::new("connection.client_registered")
+        .org(org_id)
+        .target("connection", connection_id)
+        .details(json!({
+            "registrationUrl": registration.registration_url,
+            "clientId": registration.client_id,
+            "redirectUri": registration.redirect_uri,
+            "method": match registration.kind {
+                ClientKind::Dynamic => "dynamic_registration",
+                ClientKind::MetadataDocument => "client_id_metadata_document",
+            },
+        }))
+}
+
 /// The client a registration endpoint issued.
 fn registration_from(
     answer: &Json,
@@ -566,7 +715,15 @@ fn registration_from(
         .as_i64()
         .filter(|at| *at > 0)
         .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok());
+    // Where to manage the client later (RFC 7592), if it's a URL Huxley
+    // would call.
+    let registration_client_uri = answer["registration_client_uri"]
+        .as_str()
+        .filter(|u| is_secure_url(u))
+        .map(str::to_owned);
     Ok(Registration {
+        kind: ClientKind::Dynamic,
+        registration_client_uri,
         registration_url: registration_url.to_owned(),
         redirect_uri: redirect_uri.to_owned(),
         client_id: client_id.to_owned(),
@@ -680,8 +837,9 @@ mod tests {
             "response_types_supported": ["code"],
         });
         let mut notes = Vec::new();
-        let (a, t, r) =
+        let (a, t, r, document) =
             check_issuer_metadata("https://auth.example.com/", &good, &mut notes).unwrap();
+        assert!(!document);
         assert_eq!(a, "https://auth.example.com/authorize");
         assert_eq!(t, "https://auth.example.com/token");
         assert_eq!(r.as_deref(), Some("https://auth.example.com/register"));
@@ -705,11 +863,25 @@ mod tests {
 
         let mut no_registration = good.clone();
         no_registration["registration_endpoint"] = json!("http://auth.example.com/register");
-        let (_, _, r) =
+        let (_, _, r, _) =
             check_issuer_metadata("https://auth.example.com", &no_registration, &mut notes)
                 .unwrap();
         assert_eq!(r, None);
         assert_eq!(notes.len(), 1);
+
+        // A server taking client ID metadata documents needs no registration.
+        let mut documents = good.clone();
+        documents["client_id_metadata_document_supported"] = json!(true);
+        documents
+            .as_object_mut()
+            .unwrap()
+            .remove("registration_endpoint");
+        let mut notes = Vec::new();
+        let (_, _, r, document) =
+            check_issuer_metadata("https://auth.example.com", &documents, &mut notes).unwrap();
+        assert_eq!(r, None);
+        assert!(document);
+        assert!(notes[0].contains("metadata document"), "{notes:?}");
     }
 
     #[test]
@@ -728,6 +900,23 @@ mod tests {
         assert_eq!(r.client_secret.as_deref(), Some("s3cret"));
         assert_eq!(r.expires_at, None);
         assert_eq!(r.registration_access_token.as_deref(), Some("rat"));
+        assert_eq!(r.registration_client_uri, None);
+        let managed = registration_from(
+            &json!({ "client_id": "abc", "registration_access_token": "rat",
+                     "registration_client_uri": "https://a/register/abc" }),
+            "https://a/register",
+            "https://h/cb",
+        )
+        .unwrap();
+        assert!(managed.can_be_deleted());
+        let plain_http = registration_from(
+            &json!({ "client_id": "abc", "registration_access_token": "rat",
+                     "registration_client_uri": "http://a.example/register/abc" }),
+            "https://a/register",
+            "https://h/cb",
+        )
+        .unwrap();
+        assert!(!plain_http.can_be_deleted());
         let public = registration_from(
             &json!({ "client_id": "abc" }),
             "https://a/register",
