@@ -51343,6 +51343,17 @@
 								"type": ["string", "null"],
 								"description": "The API key for a first connection, shared with the organizations\nbelow. Leave it out to add connections later. (OpenAI-compatible\nservers without a key: send `connection` without a key.)"
 							},
+							"awsCredentials": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/BedrockCredentials",
+										"description": "Amazon Bedrock: how the first connection signs in (default an\naccess key). `apiKey` is then the Bedrock API key, or nothing for\nthe server's own role."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"connection": {
 								"oneOf": [
 									{
@@ -51354,6 +51365,9 @@
 									}
 								]
 							},
+							"externalId": {
+								"type": ["string", "null"]
+							},
 							"key": {
 								"type": ["string", "null"],
 								"description": "The integration's key. Default: the provider's (`anthropic`,\n`openai`, …), or one made from the title."
@@ -51361,6 +51375,10 @@
 							"orgId": {
 								"type": "string",
 								"format": "uuid"
+							},
+							"roleArn": {
+								"type": ["string", "null"],
+								"description": "Amazon Bedrock: an IAM role to assume with the credentials (STS\n`AssumeRole`), and the external ID its trust policy asks for."
 							}
 						}
 					}
@@ -54474,6 +54492,11 @@
 				"propertyNames": {
 					"type": "string"
 				}
+			},
+			"BedrockCredentials": {
+				"type": "string",
+				"description": "How an Amazon Bedrock connection signs in (ADR-140).",
+				"enum": ["access_key", "api_key", "server_role"]
 			},
 			"BillableLine": {
 				"type": "object",

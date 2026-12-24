@@ -40,6 +40,15 @@
 	let chosen = $derived(PROVIDERS.find((p) => p.value === provider) ?? PROVIDERS[0]);
 	let needsUrl = $derived(!chosen.url);
 	let bedrock = $derived(provider === 'bedrock');
+	/** How a Bedrock connection signs in. */
+	const AWS_CREDENTIALS = [
+		{ value: 'access_key', label: 'Access Key' },
+		{ value: 'api_key', label: 'Bedrock API Key' },
+		{ value: 'server_role', label: "This Server's AWS Role" }
+	];
+	let awsCredentials = $state('access_key');
+	let accessKey = $derived(bedrock && awsCredentials === 'access_key');
+	let serverRole = $derived(bedrock && awsCredentials === 'server_role');
 	let adding = $state(false);
 </script>
 
@@ -103,29 +112,67 @@
 						placeholder="us-east-1"
 					/>
 				</Field>
-				<Field label="Access Key ID" for="ai-access-key-id" hint="An IAM user's access key">
-					<Input id="ai-access-key-id" name="accessKeyId" autocomplete="off" required />
+				<Field label="Credentials" for="ai-aws-credentials">
+					<Select
+						id="ai-aws-credentials"
+						name="awsCredentials"
+						options={AWS_CREDENTIALS}
+						bind:value={awsCredentials}
+					/>
+				</Field>
+				{#if accessKey}
+					<Field label="Access Key ID" for="ai-access-key-id" hint="An IAM user's access key">
+						<Input id="ai-access-key-id" name="accessKeyId" autocomplete="off" required />
+					</Field>
+				{/if}
+			{/if}
+			{#if !serverRole}
+				<Field
+					label={accessKey ? 'Secret Access Key' : 'API Key'}
+					for="ai-api-key"
+					hint={provider === 'openai_compatible'
+						? 'Optional for servers without one'
+						: 'Stored encrypted; never shown again'}
+				>
+					<Input
+						id="ai-api-key"
+						name="apiKey"
+						type="password"
+						autocomplete="off"
+						required={provider !== 'openai_compatible'}
+					/>
 				</Field>
 			{/if}
-			<Field
-				label={bedrock ? 'Secret Access Key' : 'API Key'}
-				for="ai-api-key"
-				hint={provider === 'openai_compatible'
-					? 'Optional for servers without one'
-					: 'Stored encrypted; never shown again'}
-			>
-				<Input
-					id="ai-api-key"
-					name="apiKey"
-					type="password"
-					autocomplete="off"
-					required={provider !== 'openai_compatible'}
-				/>
-			</Field>
+			{#if bedrock && awsCredentials !== 'api_key'}
+				<Field
+					label="Role ARN"
+					for="ai-role-arn"
+					hint="Optional; an IAM role to assume with these credentials"
+				>
+					<Input
+						id="ai-role-arn"
+						name="roleArn"
+						autocomplete="off"
+						pattern="arn:aws[a-z\-]*:iam::[0-9]{12}:role/.+"
+						placeholder="arn:aws:iam::123456789012:role/huxley-bedrock"
+					/>
+				</Field>
+				<Field
+					label="External ID"
+					for="ai-external-id"
+					hint="Optional; if the role's trust policy asks for one"
+				>
+					<Input id="ai-external-id" name="externalId" autocomplete="off" />
+				</Field>
+			{/if}
 		</div>
 		<p class="text-xs text-fg-muted">
 			The key goes in a connection shared with the organizations below. Add connections for clients
 			with keys of their own on the provider's page.
+			{#if serverRole}
+				The server's own AWS role works only where whoever runs Huxley has allowed it, and only for
+				connections at an MSP organization.
+			{/if}
 		</p>
 		{#if message}<p class="text-sm text-danger" role="alert">{message}</p>{/if}
 		<div class="flex justify-end gap-2">

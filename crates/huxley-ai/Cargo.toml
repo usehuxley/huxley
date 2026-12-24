@@ -11,6 +11,7 @@ publish = false
 aws-credential-types.workspace = true
 aws-sigv4.workspace = true
 aws-smithy-runtime-api.workspace = true
+crc32fast.workspace = true
 huxley-core.workspace = true
 huxley-crypto.workspace = true
 huxley-db.workspace = true

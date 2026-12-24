@@ -572,6 +572,120 @@ async fn ai_providers_are_added_as_integrations() {
     }
 }
 
+/// sc-298: Add AI Provider makes Bedrock connections with an access key
+/// and a role to assume, a Bedrock API key, or the server's own role.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn bedrock_connections_take_each_kind_of_aws_credentials() {
+    let Some(s) = setup().await else { return };
+    let arn = "arn:aws:iam::123456789012:role/huxley";
+    let add = |key: &str, extra: serde_json::Value| {
+        let mut body = json!({ "orgId": s.org, "provider": "bedrock", "region": "us-east-1",
+                                "key": key, "connection": { "key": key } });
+        for (k, v) in extra.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        body
+    };
+    let (status, body) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(add(
+                "bedrock-assumed",
+                json!({ "accessKeyId": "AKIA1", "apiKey": "secret", "roleArn": arn,
+                        "externalId": "ext" }),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["connection"]["authScheme"], "key");
+    assert_eq!(
+        body["connection"]["settings"],
+        json!({ "username": "AKIA1", "role_arn": arn, "external_id": "ext" })
+    );
+    let schemes: Vec<&str> = body["integration"]["definition"]["authSchemes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(schemes, ["key", "api_key"]);
+
+    let (status, body) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(add(
+                "bedrock-api-key",
+                json!({ "awsCredentials": "api_key", "apiKey": "ABSKkey" }),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["connection"]["authScheme"], "api_key");
+    assert_eq!(body["connection"]["secretFields"], json!(["token"]));
+
+    let (status, body) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(add(
+                "bedrock-server",
+                json!({ "awsCredentials": "server_role", "roleArn": arn }),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["connection"]["authScheme"], Value::Null);
+    assert_eq!(body["connection"]["settings"], json!({ "role_arn": arn }));
+
+    for (extra, field) in [
+        (
+            json!({ "awsCredentials": "api_key", "apiKey": "k", "roleArn": arn }),
+            "roleArn",
+        ),
+        (
+            json!({ "accessKeyId": "AKIA1", "apiKey": "s", "roleArn": "role/x" }),
+            "roleArn",
+        ),
+        (
+            json!({ "awsCredentials": "server_role", "apiKey": "k" }),
+            "apiKey",
+        ),
+        (
+            json!({ "awsCredentials": "api_key" , "connection": {} }),
+            "apiKey",
+        ),
+    ] {
+        let (status, body) = s
+            .call(
+                &s.owner,
+                "POST",
+                "/api/v1/integrations/ai",
+                Some(add("bedrock-bad", extra)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(body.to_string().contains(field), "{field}: {body}");
+    }
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/integrations/ai",
+            Some(
+                json!({ "orgId": s.org, "provider": "openai", "apiKey": "sk",
+                         "awsCredentials": "access_key" }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
 /// ADR-140: an AI model variable must name an AI provider that chats.
 #[tokio::test]
 async fn ai_model_variables_name_ai_providers() {

@@ -19345,7 +19345,9 @@ export interface components {
 			 *     servers without a key: send `connection` without a key.)
 			 */
 			apiKey?: string | null;
+			awsCredentials?: components['schemas']['BedrockCredentials'] | null;
 			connection?: components['schemas']['AiProviderFirstConnection'] | null;
+			externalId?: string | null;
 			/**
 			 * @description The integration's key. Default: the provider's (`anthropic`,
 			 *     `openai`, …), or one made from the title.
@@ -19353,6 +19355,11 @@ export interface components {
 			key?: string | null;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * @description Amazon Bedrock: an IAM role to assume with the credentials (STS
+			 *     `AssumeRole`), and the external ID its trust policy asks for.
+			 */
+			roleArn?: string | null;
 		};
 		AiProviderTest: {
 			/** @description The model's reply, or what went wrong. */
@@ -20607,6 +20614,11 @@ export interface components {
 		BTreeMap: {
 			[key: string]: number;
 		};
+		/**
+		 * @description How an Amazon Bedrock connection signs in (ADR-140).
+		 * @enum {string}
+		 */
+		BedrockCredentials: 'access_key' | 'api_key' | 'server_role';
 		/** @description One thing to bill, and the sources it bills. */
 		BillableLine: {
 			currency: string;

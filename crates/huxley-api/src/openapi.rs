@@ -1839,6 +1839,7 @@ use crate::workforce_routes;
         huxley_integrations::ai::Model,
         huxley_integrations::ai::Profile,
         huxley_integrations::ai::DocumentInput,
+        huxley_integrations::ai::BedrockCredentials,
         huxley_integrations::ai::AiProviderOption,
         huxley_integrations::ai::AiConnectionOption,
         crate::ai_routes::TestChoiceRequest,
