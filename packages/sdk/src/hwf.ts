@@ -3877,7 +3877,8 @@ export interface CompanyRef {
 }
 /**
  * Company details to change (`core.company.update`); fields left out stay
- * as they are. Output: `{ company }`.
+ * as they are, and `null` clears `website`, `phone` or `notes`. Output:
+ * `{ company }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "CompanyUpdate".
@@ -3986,9 +3987,9 @@ export interface TicketFind {
  * Changes to a ticket (`core.ticket.update`): any of `title`,
  * `description`, `impact`, `urgency`, `priority` (or `auto`), and
  * `queue_id`, `requester_id`, `assignee_user_id`, `assignee_team_id`,
- * `project_id` (`null` clears); then `status` (a status's key), with `resolution` where
- * the status needs one. Applied to the ticket as it is now. Output:
- * `{ ticket }`.
+ * `project_id` (`null` clears these and `description`); then `status` (a
+ * status's key), with `resolution` where the status needs one. Applied to
+ * the ticket as it is now. Output: `{ ticket }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "TicketUpdate".
