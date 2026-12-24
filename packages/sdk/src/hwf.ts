@@ -3166,9 +3166,10 @@ export type Trigger =
 	  }
 	| {
 			/**
-			 * The list action: `<integration key>/<action key>`.
+			 * The list action: `<integration key>/<action key>`. Set this or
+			 * `feed`.
 			 */
-			action: string;
+			action?: string | null;
 			/**
 			 * A connection key; default: the nearest one, as for action steps.
 			 */
@@ -3177,6 +3178,15 @@ export type Trigger =
 			 * Keep the trigger but start no runs from it.
 			 */
 			disabled?: boolean;
+			/**
+			 * A feed to read instead of an action: its address, e.g.
+			 * `https://example.com/feed.xml` (RSS, Atom or JSON Feed, read as
+			 * `feed.read` reads it). Each new item starts a run with the item in
+			 * `trigger.item` (and the feed's details in `trigger.feed`); the feed's
+			 * `etag` and `last_modified` are kept between checks, so an unchanged
+			 * feed isn't downloaded again.
+			 */
+			feed?: string | null;
 			id?: string | null;
 			/**
 			 * How often to check, e.g. `5m` (at least `1m`).

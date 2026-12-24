@@ -7,6 +7,10 @@
 //!   hash). Its first check (and the first after its configuration
 //!   changes) only records a baseline: polling doesn't replay history.
 //! - A failed check is kept as the trigger's `last_error` until one works.
+//! - A feed poll (`feed:` instead of `action:`) reads the feed as
+//!   `feed.read` does, keyed on each item's stable `id`. The feed's `etag`
+//!   and `last_modified` are kept in `poll_state` and sent back, so an
+//!   unchanged feed answers 304 and nothing more happens.
 
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_engine::{Engine, StartRun};
@@ -32,6 +36,7 @@ struct DuePoll {
     trigger_id: String,
     config: Json,
     last_run_at: Option<OffsetDateTime>,
+    poll_state: Option<Json>,
     current_version: Option<i32>,
     active: bool,
 }
@@ -69,7 +74,7 @@ async fn claim(engine: &Engine) -> TriggerResult<Option<DuePoll>> {
     let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
     let due: Option<DuePoll> = sqlx::query_as(
         "SELECT t.id, t.workflow_id, t.org_id, t.trigger_id, t.config, t.last_run_at, \
-                w.current_version, w.status = 'active' AS active \
+                t.poll_state, w.current_version, w.status = 'active' AS active \
            FROM workflow_triggers t JOIN workflows w ON w.id = t.workflow_id \
           WHERE t.type = 'poll' AND t.enabled AND t.next_run_at <= now() \
           ORDER BY t.next_run_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED",
@@ -116,6 +121,48 @@ async fn check(engine: &Engine, poll: &DuePoll) -> TriggerResult<usize> {
     ) else {
         return Ok(0);
     };
+    let (items, feed, state) = match &config.feed {
+        Some(url) => match read_feed(engine, poll, url).await? {
+            Some(read) => read,
+            // Unchanged since the last check, or failed (recorded).
+            None => return Ok(0),
+        },
+        None => match list(engine, poll, &config).await? {
+            Some(items) => (items, None, None),
+            None => return Ok(0),
+        },
+    };
+
+    let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
+    let started = take_items(
+        engine,
+        &mut tx,
+        poll,
+        &config,
+        version,
+        &items,
+        feed.as_ref(),
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE workflow_triggers SET last_run_at = now(), last_error = NULL, poll_state = $2 \
+          WHERE id = $1",
+    )
+    .bind(poll.id)
+    .bind(state)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(started)
+}
+
+/// Calls the poll's list action: its items, or `None` once a failure is
+/// recorded.
+async fn list(
+    engine: &Engine,
+    poll: &DuePoll,
+    config: &PollTrigger,
+) -> TriggerResult<Option<Vec<Json>>> {
     let call = json!({
         "action": config.action,
         "connection": config.connection,
@@ -128,7 +175,7 @@ async fn check(engine: &Engine, poll: &DuePoll) -> TriggerResult<usize> {
         Err(failure) => {
             let message = failure["message"].as_str().unwrap_or("the action failed");
             record_error(engine, poll.id, message).await?;
-            return Ok(0);
+            return Ok(None);
         }
     };
     let path = config.items.as_deref().unwrap_or("");
@@ -139,19 +186,50 @@ async fn check(engine: &Engine, poll: &DuePoll) -> TriggerResult<usize> {
             format!("the response has no list at {path:?}")
         };
         record_error(engine, poll.id, &message).await?;
-        return Ok(0);
+        return Ok(None);
     };
+    Ok(Some(items.clone()))
+}
 
-    let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
-    let started = take_items(engine, &mut tx, poll, &config, version, items).await?;
-    sqlx::query(
-        "UPDATE workflow_triggers SET last_run_at = now(), last_error = NULL WHERE id = $1",
-    )
-    .bind(poll.id)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(started)
+/// What one read of a feed gives: its items, the feed's details, and the
+/// state to send back next time.
+type FeedRead = (Vec<Json>, Option<Json>, Option<Json>);
+
+/// Reads the poll's feed with the last check's `etag`/`last_modified`.
+/// `None` if it's unchanged (the check is still recorded) or failed (the
+/// failure is).
+async fn read_feed(engine: &Engine, poll: &DuePoll, url: &str) -> TriggerResult<Option<FeedRead>> {
+    let state = poll.poll_state.clone().unwrap_or(Json::Null);
+    let input = json!({
+        "url": url,
+        "etag": state["etag"],
+        "last_modified": state["last_modified"],
+        "limit": MAX_ITEMS,
+    });
+    let read = match engine.read_feed(&input).await {
+        Ok(read) => read,
+        Err(failure) => {
+            let message = failure["message"]
+                .as_str()
+                .unwrap_or("the feed couldn't be read");
+            record_error(engine, poll.id, message).await?;
+            return Ok(None);
+        }
+    };
+    if read["not_modified"] == true {
+        let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
+        sqlx::query(
+            "UPDATE workflow_triggers SET last_run_at = now(), last_error = NULL WHERE id = $1",
+        )
+        .bind(poll.id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(None);
+    }
+    let kept = json!({ "etag": read["etag"], "last_modified": read["last_modified"] });
+    let items = read["items"].as_array().cloned().unwrap_or_default();
+    Ok(Some((items, Some(read["feed"].clone()), Some(kept))))
 }
 
 /// Records the items and starts runs for those that are new (or changed).
@@ -162,6 +240,7 @@ async fn take_items(
     config: &PollTrigger,
     version: i32,
     items: &[Json],
+    feed: Option<&Json>,
 ) -> TriggerResult<usize> {
     // The first check (or the first after a change) is the baseline.
     let baseline = poll.last_run_at.is_none();
@@ -217,11 +296,17 @@ async fn take_items(
                     version: Some(version),
                     document: None,
                     trigger_type: "poll".into(),
-                    trigger: json!({
-                        "trigger_id": poll.trigger_id,
-                        "change": change,
-                        "item": item,
-                    }),
+                    trigger: {
+                        let mut trigger = json!({
+                            "trigger_id": poll.trigger_id,
+                            "change": change,
+                            "item": item,
+                        });
+                        if let Some(feed) = feed {
+                            trigger["feed"] = feed.clone();
+                        }
+                        trigger
+                    },
                     inputs: json!({}),
                     actor_id: actor,
                 },

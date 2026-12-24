@@ -139,6 +139,48 @@ test.describe('workflows', () => {
 		await expect(yaml).not.toContainText('type: schedule');
 	});
 
+	test('a feed trigger polls a feed address', async ({ browser }) => {
+		const page = await signIn(browser);
+		const key = `feed-trigger-${Date.now().toString(36)}`;
+		await page.goto('/workflows');
+		await openNewWorkflow(page);
+		await page.getByLabel('Name').fill(`Feed Trigger ${key}`);
+		await page.getByLabel('Key', { exact: true }).fill(key);
+		await page.getByRole('button', { name: 'Create' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Feed Trigger ${key}`);
+
+		const start = page.getByRole('button', { name: /^Start: .*Edit triggers$/ });
+		await start.click();
+		const panel = page.getByRole('group', { name: 'Triggers' });
+		const card = panel
+			.locator('details')
+			.filter({ has: page.locator('summary', { hasText: 'Feed' }) });
+		await panel.getByLabel('Add a trigger').selectOption({ label: 'Feed' });
+		await panel.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(start).toContainText('Feed');
+		// Not a web address: reported against the trigger.
+		const address = card.getByLabel('Feed address');
+		await address.fill('ftp://status.example/feed.xml');
+		await address.blur();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Draft saved, with 1 problem')).toBeVisible();
+		await expect(card).toContainText('an http(s) address');
+		// Cleared, it stays a feed trigger.
+		await address.fill('');
+		await address.blur();
+		await expect(card.getByLabel('Feed address')).toBeVisible();
+		await address.fill('https://status.example/feed.xml');
+		await address.blur();
+		await page.getByRole('button', { name: 'Save Draft' }).click();
+		await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+		await expect(card).not.toContainText('an http(s) address');
+		await page.getByRole('radio', { name: 'Code' }).click();
+		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
+		await expect(yaml).toContainText('type: poll');
+		await expect(yaml).toContainText('feed: https://status.example/feed.xml');
+		await expect(yaml).toContainText('interval: 15m');
+	});
+
 	test('a long workflow scrolls inside the YAML editor, not the page', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `long-${Date.now().toString(36)}`;

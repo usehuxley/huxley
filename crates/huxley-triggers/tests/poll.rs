@@ -192,3 +192,111 @@ async fn a_bad_items_path_is_reported() {
     h.poll().await;
     assert_eq!(h.last_error(workflow).await, None);
 }
+
+/// A feed server: its items (id, title), and the `If-None-Match` of each
+/// request it got.
+#[derive(Clone, Default)]
+struct Feed {
+    items: Arc<Mutex<Vec<(String, String)>>>,
+    asked: Arc<Mutex<Vec<Option<String>>>>,
+}
+
+async fn rss(State(feed): State<Feed>, headers: axum::http::HeaderMap) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let items = feed.items.lock().unwrap().clone();
+    let etag = format!("\"v{}\"", items.len());
+    let asked = headers
+        .get("if-none-match")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    feed.asked.lock().unwrap().push(asked.clone());
+    if asked.as_deref() == Some(etag.as_str()) {
+        return (axum::http::StatusCode::NOT_MODIFIED, [("etag", etag)]).into_response();
+    }
+    let body = items.iter().fold(String::new(), |mut body, (id, title)| {
+        use std::fmt::Write as _;
+        let _ = write!(body, "<item><guid>{id}</guid><title>{title}</title></item>");
+        body
+    });
+    (
+        [("content-type", "application/rss+xml".to_owned()), ("etag", etag)],
+        format!(
+            "<rss version=\"2.0\"><channel><title>Status</title><link>https://status.example/</link>{body}</channel></rss>"
+        ),
+    )
+        .into_response()
+}
+
+#[tokio::test]
+async fn a_feed_poll_starts_a_run_per_new_item_and_sends_its_etag() {
+    let Some(h) = harness().await else { return };
+    let feed = Feed::default();
+    feed.items
+        .lock()
+        .unwrap()
+        .push(("a1".into(), "Old news".into()));
+    let app = axum::Router::new()
+        .route("/feed.xml", get(rss))
+        .with_state(feed.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let document = serde_json::to_value(
+        huxley_hwf::parse_yaml(&format!(
+            r#"apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata: {{ key: feed, name: Feed }}
+spec:
+  triggers:
+    - {{ type: poll, feed: "http://localhost:{port}/feed.xml", interval: 5m }}
+  steps:
+    - {{ id: seen, type: transform, output: "{{{{ trigger.item.title }}}}" }}
+"#
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let ctx = RequestContext::system(Via::System);
+    let expr = huxley_expr::Engine::new();
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let created = huxley_workflows::create(&mut tx, &ctx, &expr, h.org, document)
+        .await
+        .unwrap();
+    huxley_workflows::publish(&mut tx, &ctx, &expr, created.summary.id, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let workflow = created.summary.id;
+
+    // The baseline: what's there already starts nothing.
+    assert_eq!(h.poll().await, 0);
+    assert_eq!(h.last_error(workflow).await, None);
+    // Unchanged: the server answers 304 to the kept etag.
+    assert_eq!(h.poll().await, 0);
+    // Two new items: a run each, with the item and the feed.
+    {
+        let mut items = feed.items.lock().unwrap();
+        items.insert(0, ("a3".into(), "Outage over".into()));
+        items.insert(1, ("a2".into(), "Outage".into()));
+    }
+    assert_eq!(h.poll().await, 2);
+    let runs = h.runs(workflow).await;
+    let titles: Vec<_> = runs.iter().map(|r| r["item"]["title"].clone()).collect();
+    assert_eq!(titles, [json!("Outage over"), json!("Outage")]);
+    assert_eq!(runs[0]["change"], "new");
+    assert_eq!(runs[0]["item"]["id"], "a3");
+    assert_eq!(runs[0]["feed"]["title"], "Status");
+    // Seen already: nothing more, even when the feed is sent again.
+    assert_eq!(h.poll().await, 0);
+    assert_eq!(h.runs(workflow).await.len(), 2);
+    assert_eq!(
+        *feed.asked.lock().unwrap(),
+        [
+            None,
+            Some("\"v1\"".to_owned()),
+            Some("\"v1\"".to_owned()),
+            Some("\"v3\"".to_owned()),
+        ]
+    );
+}

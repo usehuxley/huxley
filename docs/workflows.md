@@ -347,7 +347,7 @@ spec:
 | `schedule` | A five-field `cron` (in `timezone`, else the organization's time zone, else UTC) or an `interval` like `15m` comes round. `inputs` are given to each run. Missed times run once, then the schedule continues. |
 | `webhook` | `POST /hooks/{id}` arrives (the address is in the workflow's Overview and stays the same across versions). Auth: `hmac` (signature header, SHA-256/512/1, optional prefix and signed timestamp), `bearer`, or `basic`. The body becomes the inputs. `response: sync` waits (up to `timeout`, at most 5m) and answers with the outputs; `async` answers 202 with the run id. With a signed timestamp (`timestamp_header`), requests more than 5 minutes old are refused, and a request already received in that window starts no run: it gets `200 {"duplicate": true}`. Without one, a captured request can be replayed, so use a timestamp when the sender supports it. The run gets the request's headers (`trigger.headers`, without `Authorization` and cookies) and query (`trigger.query`); values whose names look like credentials are kept as `«redacted»`. |
 | `event` | A domain event matches `event` (e.g. `org.created`, or `org.*`) in the workflow's organization or below, and the `filter` expression is true. The run happens in the event's organization. |
-| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the Overview's triggers. |
+| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the Overview's triggers. Or `feed` (an http(s) address) instead of `action`: each new item of that RSS, Atom or JSON feed starts a run, keyed on its `id`, with the feed's details in `trigger.feed`; see [Feeds](#feeds). |
 | `integration_event` | A callback from an integration's vendor arrives on a connection's address (see [Integrations](integrations.md)): `integration` (its key), `event` (a type, `prefix.*`, `*`, or a list), optional `connection` (default: any connection to it in the workflow's organization or below) and `filter`. The run happens in the connection's organization. `trigger` holds `type`, `payload`, `connection` (`id`, `key`, `name`), `integration`, `id` and `received_at`. The workflow can't need inputs. Only events received after the trigger was first published count; **Replay Event** in the connection's inbox sends an older one again. |
 | `form` | Someone submits the form with this `form` key, in the workflow's organization. The answers are the inputs (`inputs.<name>`), the run happens in the organization the form was submitted for, and it acts as the person who submitted it. `trigger` holds `form`, `submission` and `context` (the record, for a form run as an Action). A submission that doesn't fit the workflow's inputs doesn't start it. See [Forms](forms.md). |
 | `mcp_tool` | Offers the published workflow as a tool to the [MCP server](mcp.md) and [the assistant](assistant.md), named `run_<key>`, with its inputs as the tool's input schema. Optional `description` (default: the workflow's). |
@@ -687,7 +687,29 @@ Each page's fetch is a step attempt of its own (`computers#page[0]`, `[1]`, … 
 
 ### Feeds
 
-`feed.read` gets a feed's items, whatever its format: RSS 2.0, RSS 1.0 (RDF), Atom or JSON Feed. To act only on new items, run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
+`feed.read` gets a feed's items, whatever its format: RSS 2.0, RSS 1.0 (RDF), Atom or JSON Feed. To start a run for each new item, use a **Poll** trigger with `feed` in place of `action`. It needs no other steps:
+
+```yaml
+triggers:
+  - type: poll
+    feed: https://vendor.example.com/advisories.xml
+    interval: 30m
+steps:
+  - id: tell
+    type: core.notify
+    with:
+      to: role:admin
+      title: "{{ trigger.item.title }}"
+      message: "{{ trigger.item.summary }} {{ trigger.item.link }}"
+```
+
+- **Each run** has the item in `trigger.item` (the same fields as `feed.read`'s items), the feed's details in `trigger.feed`, and `trigger.change`.
+- **New items** are told apart by their `id`. `feed.read` makes that stable even when a feed has no ids, so undated items work too. `item_id` picks another field, and `on: new_or_changed` also starts runs for items whose content changed.
+- **The first check** only records what's there, as for any poll; so does the first after the trigger changes.
+- **Unchanged feeds** aren't downloaded again: the feed's `etag` and `last_modified` are kept between checks and sent back, and a `304 Not Modified` ends the check.
+- **Limits:** a check reads up to 500 items. The feed is fetched with the same address rules and size limit as `http.request`. A feed that needs headers (such as a token) needs the pattern below.
+
+To read a feed in a step instead (for example to send a digest, or with headers), run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
 
 ```yaml
 triggers:

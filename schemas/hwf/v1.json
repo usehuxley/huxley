@@ -8510,8 +8510,11 @@
           "description": "New (or changed) items from an integration's list action, checked at\nan interval.",
           "properties": {
             "action": {
-              "description": "The list action: `<integration key>/<action key>`.",
-              "type": "string"
+              "description": "The list action: `<integration key>/<action key>`. Set this or\n`feed`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "connection": {
               "description": "A connection key; default: the nearest one, as for action steps.",
@@ -8523,6 +8526,13 @@
             "disabled": {
               "description": "Keep the trigger but start no runs from it.",
               "type": "boolean"
+            },
+            "feed": {
+              "description": "A feed to read instead of an action: its address, e.g.\n`https://example.com/feed.xml` (RSS, Atom or JSON Feed, read as\n`feed.read` reads it). Each new item starts a run with the item in\n`trigger.item` (and the feed's details in `trigger.feed`); the feed's\n`etag` and `last_modified` are kept between checks, so an unchanged\nfeed isn't downloaded again.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "id": {
               "type": [
@@ -8563,7 +8573,6 @@
           },
           "required": [
             "type",
-            "action",
             "interval"
           ],
           "type": "object"
