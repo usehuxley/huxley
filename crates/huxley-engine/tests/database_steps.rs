@@ -6,7 +6,9 @@
 //! `HUXLEY_TEST_REDIS_URL` points at a Redis or Valkey server
 //! (`redis://user:pass@host:port`), over TLS too when
 //! `HUXLEY_TEST_REDIS_TLS_URL` (`rediss://…`, its host name in the
-//! certificate) and `HUXLEY_TEST_REDIS_CA` (the CA's PEM file) are set.
+//! certificate) and `HUXLEY_TEST_REDIS_CA` (the CA's PEM file) are set;
+//! `nosql.*` when `HUXLEY_TEST_MONGODB_URL` points at a `MongoDB` server
+//! (`mongodb://user:pass@host:port/db?authSource=admin`).
 
 use std::time::{Duration, Instant};
 
@@ -916,4 +918,229 @@ async fn redis_over_tls_checks_the_certificate() {
         .await;
     let failure = h.failure(h.client, &ping("tls-off")).await;
     assert_eq!(failure["kind"], "connection", "{failure}");
+}
+
+/// A `MongoDB` login from a URL (credentials out of it, options kept).
+fn mongo_login(raw: &str) -> Login {
+    let parsed = url::Url::parse(raw).expect("a MongoDB URL");
+    let host = parsed.host_str().unwrap();
+    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let query = parsed.query().map(|q| format!("?{q}")).unwrap_or_default();
+    Login {
+        url: format!("mongodb://{host}{port}{}{query}", parsed.path()),
+        username: parsed.username().to_owned(),
+        password: parsed.password().unwrap_or_default().to_owned(),
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn mongodb_steps_take_documents_as_data() {
+    let Ok(raw) = std::env::var("HUXLEY_TEST_MONGODB_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_MONGODB_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("nosql_steps", local()).await else {
+        return;
+    };
+    let l = mongo_login(&raw);
+    let collection = unique("t").replace(' ', "_");
+    let doc = |extra: Json| {
+        let mut db = json!({ "engine": "mongodb", "url": l.url, "tls": "disable" });
+        for (k, v) in extra.as_object().unwrap() {
+            db[k] = v.clone();
+        }
+        json!({ "database": db })
+    };
+    h.add_database("crm", &doc(json!({})), &l).await;
+    h.add_database(
+        "crm-ro",
+        &doc(json!({ "read_only": true, "limits": { "max_rows": 2 } })),
+        &l,
+    )
+    .await;
+    let step = |kind: &str, db: &str, with: Json| {
+        json!({ "id": "s", "type": kind, "database": db, "collection": collection, "with": with })
+            .to_string()
+    };
+
+    let out = h
+        .output(
+            h.client,
+            &step(
+                "nosql.insert",
+                "crm",
+                json!({ "documents": [
+                    { "name": "{{ trigger.name }}", "n": 1, "tags": ["a"] },
+                    { "name": "gamma", "n": 2, "when": { "$date": "2026-01-02T03:04:05Z" } },
+                    { "name": "delta", "n": 3 }
+                ] }),
+            ),
+        )
+        .await;
+    assert_eq!(out["count"], 3, "{out}");
+    let first_id = out["inserted_ids"][0]["$oid"].as_str().unwrap().to_owned();
+
+    // Expressions fill values in filters.
+    let out = h
+        .output(
+            h.client,
+            &step(
+                "nosql.find",
+                "crm",
+                json!({ "filter": { "name": "{{ trigger.name }}" } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["count"], 1, "{out}");
+    assert_eq!(out["documents"][0]["name"], "beta");
+    let out = h
+        .output(
+            h.client,
+            &step(
+                "nosql.find",
+                "crm",
+                json!({ "filter": { "n": { "$gte": 2 } }, "sort": { "n": -1 },
+                        "projection": { "_id": 0, "name": 1, "when": 1 }, "limit": 5 }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        out["documents"],
+        json!([
+            { "name": "delta" },
+            { "name": "gamma", "when": { "$date": "2026-01-02T03:04:05Z" } }
+        ]),
+        "{out}"
+    );
+
+    let out = h
+        .output(
+            h.client,
+            &step("nosql.get", "crm", json!({ "id": first_id })),
+        )
+        .await;
+    assert_eq!(out["document"]["name"], "beta", "{out}");
+
+    let out = h
+        .output(
+            h.client,
+            &step(
+                "nosql.update",
+                "crm",
+                json!({ "filter": { "n": { "$lt": 3 } }, "update": { "$inc": { "n": 10 } }, "many": true }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (out["matched"].as_u64(), out["modified"].as_u64()),
+        (Some(2), Some(2)),
+        "{out}"
+    );
+
+    // Code on the server, and replacement documents, are refused.
+    let failure = h
+        .failure(
+            h.client,
+            &step(
+                "nosql.find",
+                "crm",
+                json!({ "filter": { "$where": "sleep(100) || true" } }),
+            ),
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+    let failure = h
+        .failure(
+            h.client,
+            &step(
+                "nosql.update",
+                "crm",
+                json!({ "filter": {}, "update": { "name": "x" } }),
+            ),
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+
+    // Read-only: no writes; the database's row limit caps finds.
+    let failure = h
+        .failure(
+            h.client,
+            &step("nosql.delete", "crm-ro", json!({ "filter": { "n": 3 } })),
+        )
+        .await;
+    assert_eq!(failure["kind"], "read_only", "{failure}");
+    let out = h
+        .output(
+            h.client,
+            &step("nosql.find", "crm-ro", json!({ "limit": 100 })),
+        )
+        .await;
+    assert_eq!(
+        (out["count"].as_u64(), out["truncated"].as_bool()),
+        (Some(2), Some(true)),
+        "{out}"
+    );
+
+    let out = h
+        .output(
+            h.client,
+            &step(
+                "nosql.delete",
+                "crm",
+                json!({ "filter": { "n": { "$gt": 0 } }, "many": true }),
+            ),
+        )
+        .await;
+    assert_eq!(out["deleted"], 3, "{out}");
+
+    // A wrong password is an auth failure, without the password.
+    let bad = Login {
+        password: "not-the-password-sc305".into(),
+        ..mongo_login(&raw)
+    };
+    h.add_database("crm-bad", &doc(json!({})), &bad).await;
+    let failure = h
+        .failure(h.client, &step("nosql.find", "crm-bad", json!({})))
+        .await;
+    assert_eq!(failure["kind"], "auth", "{failure}");
+    assert!(!failure.to_string().contains("not-the-password-sc305"));
+
+    let tested = h
+        .engine
+        .test_database(h.client, "crm", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        tested["server"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("MongoDB")),
+        "{tested}"
+    );
+}
+
+#[tokio::test]
+async fn mongodb_hosts_are_checked_by_the_egress_policy() {
+    let Some(h) = harness_with("nosql_egress", EgressConfig::default()).await else {
+        return;
+    };
+    let l = Login {
+        url: "mongodb://127.0.0.1:27017,10.0.0.5:27017/crm".into(),
+        username: "u".into(),
+        password: "p".into(),
+    };
+    h.add_database(
+        "crm",
+        &json!({ "database": { "engine": "mongodb", "url": l.url, "tls": "disable" } }),
+        &l,
+    )
+    .await;
+    let failure = h
+        .failure(
+            h.client,
+            "{ id: s, type: nosql.find, database: crm, collection: c }",
+        )
+        .await;
+    assert_eq!(failure["kind"], "egress", "{failure}");
 }

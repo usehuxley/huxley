@@ -1911,6 +1911,142 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'nosql.find',
+		label: 'Find Documents',
+		description: 'Find documents in a MongoDB collection; filters are data, never text.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { filter: {} } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{ path: 'collection', label: 'Collection', kind: 'text', kept: true },
+			{
+				path: 'with.filter',
+				label: 'Filter',
+				kind: 'json',
+				hint: 'Which documents, e.g. {"email": "{{ trigger.email }}"}; values may be expressions'
+			},
+			{
+				path: 'with.projection',
+				label: 'Fields (optional)',
+				kind: 'json',
+				hint: 'e.g. {"name": 1, "email": 1}'
+			},
+			{ path: 'with.sort', label: 'Sort (optional)', kind: 'json', hint: 'e.g. {"created": -1}' },
+			{
+				path: 'with.limit',
+				label: 'At most this many',
+				kind: 'number',
+				hint: "1 to 10000; the database's limit applies too"
+			}
+		]
+	},
+	{
+		type: 'nosql.get',
+		label: 'Get a Document',
+		description: 'Get one document from a MongoDB collection, by ID or filter.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { id: '' } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{ path: 'collection', label: 'Collection', kind: 'text', kept: true },
+			{
+				path: 'with.id',
+				label: 'ID (optional)',
+				kind: 'expression',
+				hint: 'The document’s _id, instead of or with the filter'
+			},
+			{
+				path: 'with.filter',
+				label: 'Filter',
+				kind: 'json',
+				hint: 'Which documents, e.g. {"email": "{{ trigger.email }}"}; values may be expressions'
+			}
+		]
+	},
+	{
+		type: 'nosql.insert',
+		label: 'Insert Documents',
+		description: 'Insert a document (or several) into a MongoDB collection.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { document: {} } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{ path: 'collection', label: 'Collection', kind: 'text', kept: true },
+			{
+				path: 'with.document',
+				label: 'Document',
+				kind: 'json',
+				hint: 'An object; values may be expressions'
+			},
+			{
+				path: 'with.documents',
+				label: 'Documents (instead)',
+				kind: 'json',
+				hint: 'A list of objects'
+			}
+		]
+	},
+	{
+		type: 'nosql.update',
+		label: 'Update Documents',
+		description: 'Change documents in a MongoDB collection with update operators.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { filter: {}, update: { $set: {} } } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{ path: 'collection', label: 'Collection', kind: 'text', kept: true },
+			{
+				path: 'with.id',
+				label: 'ID (optional)',
+				kind: 'expression',
+				hint: 'The document’s _id, instead of or with the filter'
+			},
+			{
+				path: 'with.filter',
+				label: 'Filter',
+				kind: 'json',
+				hint: 'Which documents, e.g. {"email": "{{ trigger.email }}"}; values may be expressions'
+			},
+			{
+				path: 'with.update',
+				label: 'Update',
+				kind: 'json',
+				hint: 'Operators, e.g. {"$set": {"status": "done"}, "$inc": {"visits": 1}}'
+			},
+			{ path: 'with.many', label: 'Every matching document', kind: 'boolean' },
+			{ path: 'with.upsert', label: 'Insert one if none match', kind: 'boolean' }
+		]
+	},
+	{
+		type: 'nosql.delete',
+		label: 'Delete Documents',
+		description: 'Delete documents from a MongoDB collection.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { filter: {} } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{ path: 'collection', label: 'Collection', kind: 'text', kept: true },
+			{
+				path: 'with.id',
+				label: 'ID (optional)',
+				kind: 'expression',
+				hint: 'The document’s _id, instead of or with the filter'
+			},
+			{
+				path: 'with.filter',
+				label: 'Filter',
+				kind: 'json',
+				hint: 'Which documents, e.g. {"email": "{{ trigger.email }}"}; values may be expressions'
+			},
+			{ path: 'with.many', label: 'Every matching document', kind: 'boolean' }
+		]
+	},
+	{
 		type: 'approval',
 		label: 'Approval',
 		description: 'Pause until someone approves, rejects or (if allowed) asks for changes.',
@@ -2233,6 +2369,12 @@ export function summary(step: Step): string {
 			return [text(step.database), text(step.sql).replace(/\s+/g, ' ').slice(0, 60)]
 				.filter(Boolean)
 				.join(' · ');
+		case 'nosql.find':
+		case 'nosql.get':
+		case 'nosql.insert':
+		case 'nosql.update':
+		case 'nosql.delete':
+			return [text(step.database), text(step.collection)].filter(Boolean).join(' · ');
 		case 'redis.command':
 			return [text(step.database), text(step.command)].filter(Boolean).join(' · ');
 		case 'approval':

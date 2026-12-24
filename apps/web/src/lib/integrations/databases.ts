@@ -28,14 +28,21 @@ export const DATABASE_ENGINES = [
 		port: 6379,
 		placeholder: '',
 		hint: 'Also Amazon ElastiCache and MemoryDB, Azure Cache for Redis'
+	},
+	{
+		value: 'mongodb',
+		label: 'MongoDB',
+		port: 27017,
+		placeholder: '',
+		hint: 'Also Atlas, Amazon DocumentDB, Azure Cosmos DB for MongoDB'
 	}
 ] as const;
 
-/** Which steps use a database: `sql.*` or `redis.command`. */
-export type DatabaseFamily = 'sql' | 'redis';
+/** Which steps use a database: `sql.*`, `redis.command` or `nosql.*`. */
+export type DatabaseFamily = 'sql' | 'redis' | 'nosql';
 
 export function familyOf(engine: string): DatabaseFamily {
-	return engine === 'redis' ? 'redis' : 'sql';
+	return engine === 'redis' ? 'redis' : engine === 'mongodb' ? 'nosql' : 'sql';
 }
 
 export type DatabaseEngine = (typeof DATABASE_ENGINES)[number]['value'];

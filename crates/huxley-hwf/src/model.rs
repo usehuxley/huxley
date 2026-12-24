@@ -485,6 +485,21 @@ pub enum Step {
     /// integration of kind database) and get its reply (ADR-143).
     #[serde(rename = "redis.command")]
     RedisCommand(RedisCommandStep),
+    /// Find documents in a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.find")]
+    NosqlFind(NosqlStep),
+    /// Get one document from a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.get")]
+    NosqlGet(NosqlStep),
+    /// Insert documents into a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.insert")]
+    NosqlInsert(NosqlStep),
+    /// Update documents in a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.update")]
+    NosqlUpdate(NosqlStep),
+    /// Delete documents from a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.delete")]
+    NosqlDelete(NosqlStep),
     /// Run `then` or `else` depending on a condition.
     #[serde(rename = "if")]
     If(IfStep),
@@ -997,6 +1012,22 @@ step!(RedisCommandStep {
     pub args: Vec<Value>,
 });
 
+step!(NosqlStep {
+    /// The database's integration key, e.g. `crm-mongo`.
+    pub database: String,
+    /// A connection key. Default: the nearest connection to the database
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The collection, fixed (not an expression).
+    pub collection: String,
+    /// The operation's fields (`filter`, `document`, `update`, `limit`,
+    /// …), as an object; values may be expressions. Filters and documents
+    /// are data (MongoDB Extended JSON), never text.
+    #[serde(default, rename = "with", skip_serializing_if = "Option::is_none")]
+    pub operation: Option<Value>,
+});
+
 step!(WaitForCallbackStep {
     /// How long the URL works, e.g. `2h` (default `24h`). After that the
     /// step fails with `kind: timeout`.
@@ -1481,6 +1512,8 @@ pub enum DatabaseFamily {
     Sql,
     /// Redis and Valkey: `redis.command`.
     Redis,
+    /// `MongoDB` (and `DocumentDB`, Cosmos DB for `MongoDB`): `nosql.*` steps.
+    Nosql,
 }
 
 impl DatabaseFamily {
@@ -1489,6 +1522,7 @@ impl DatabaseFamily {
         match self {
             Self::Sql => "SQL database",
             Self::Redis => "Redis database",
+            Self::Nosql => "NoSQL database",
         }
     }
 }
@@ -1527,6 +1561,15 @@ impl Step {
                 s.database.as_str(),
                 s.connection.as_deref(),
             )),
+            Self::NosqlFind(s)
+            | Self::NosqlGet(s)
+            | Self::NosqlInsert(s)
+            | Self::NosqlUpdate(s)
+            | Self::NosqlDelete(s) => Some((
+                DatabaseFamily::Nosql,
+                s.database.as_str(),
+                s.connection.as_deref(),
+            )),
             _ => None,
         }
     }
@@ -1559,6 +1602,11 @@ impl Step {
             SqlQuery,
             SqlExecute,
             RedisCommand,
+            NosqlFind,
+            NosqlGet,
+            NosqlInsert,
+            NosqlUpdate,
+            NosqlDelete,
             If,
             Switch,
             Foreach,
@@ -1653,6 +1701,7 @@ impl Step {
     }
 
     /// The `type` as written in HWF.
+    #[allow(clippy::too_many_lines)] // one line per kind of step
     pub const fn type_name(&self) -> &'static str {
         match self {
             Self::Transform(_) => "transform",
@@ -1665,6 +1714,11 @@ impl Step {
             Self::SqlQuery(_) => "sql.query",
             Self::SqlExecute(_) => "sql.execute",
             Self::RedisCommand(_) => "redis.command",
+            Self::NosqlFind(_) => "nosql.find",
+            Self::NosqlGet(_) => "nosql.get",
+            Self::NosqlInsert(_) => "nosql.insert",
+            Self::NosqlUpdate(_) => "nosql.update",
+            Self::NosqlDelete(_) => "nosql.delete",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
             Self::Foreach(_) => "foreach",

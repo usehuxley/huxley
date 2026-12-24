@@ -460,6 +460,74 @@ fn redis_command(c: &mut Checker, path: &str, s: &crate::RedisCommandStep) {
     }
 }
 
+/// Most documents a `nosql.find` returns.
+pub const MAX_NOSQL_DOCUMENTS: u64 = 10_000;
+
+/// What each `NoSQL` operation needs in `with`, and may have.
+fn nosql_fields(kind: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    match kind {
+        "nosql.find" => (&[], &["filter", "projection", "sort", "limit", "skip"]),
+        "nosql.get" => (&[], &["filter", "id", "projection"]),
+        "nosql.insert" => (&[], &["document", "documents"]),
+        "nosql.update" => (&["update"], &["filter", "id", "many", "upsert"]),
+        _ => (&[], &["filter", "id", "many"]),
+    }
+}
+
+/// A `nosql.*` step: a fixed collection, and an operation object.
+fn nosql_step(c: &mut Checker, path: &str, kind: &str, s: &crate::NosqlStep) {
+    database_step(c, path, &s.database, s.connection.as_deref());
+    let name = s.collection.trim();
+    if name.is_empty()
+        || name.len() > 255
+        || name.contains("{{")
+        || name.contains('\0')
+        || name.starts_with("system.")
+    {
+        c.error(
+            format!("{path}.collection"),
+            "the collection's name (not an expression)",
+        );
+    }
+    let at = format!("{path}.with");
+    let (required, optional) = nosql_fields(kind);
+    let fields = match &s.operation {
+        None => serde_json::Map::new(),
+        Some(serde_json::Value::Object(o)) => o.clone(),
+        // A whole expression is checked when the step runs.
+        Some(serde_json::Value::String(e)) if e.trim_start().starts_with("{{") => return,
+        Some(_) => {
+            c.error(at, "an object of the operation's fields");
+            return;
+        }
+    };
+    for name in required {
+        if !fields.contains_key(*name) {
+            c.error(format!("{at}.{name}"), "required");
+        }
+    }
+    for name in fields.keys() {
+        if !required.contains(&name.as_str()) && !optional.contains(&name.as_str()) {
+            c.error(
+                format!("{at}.{name}"),
+                format!(
+                    "not a field of {kind}: {}",
+                    [required, optional].concat().join(", ")
+                ),
+            );
+        }
+    }
+    if kind == "nosql.insert" && fields.contains_key("document") == fields.contains_key("documents")
+    {
+        c.error(at.clone(), "give document or documents");
+    }
+    if let Some(limit) = fields.get("limit").and_then(serde_json::Value::as_u64)
+        && (limit == 0 || limit > MAX_NOSQL_DOCUMENTS)
+    {
+        c.error(format!("{at}.limit"), format!("1 to {MAX_NOSQL_DOCUMENTS}"));
+    }
+}
+
 /// Longest MCP tool name accepted.
 pub const MAX_TOOL_NAME: usize = 128;
 
@@ -749,6 +817,11 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
             None,
         ),
         Step::RedisCommand(s) => redis_command(c, path, s),
+        Step::NosqlFind(s)
+        | Step::NosqlGet(s)
+        | Step::NosqlInsert(s)
+        | Step::NosqlUpdate(s)
+        | Step::NosqlDelete(s) => nosql_step(c, path, step.type_name(), s),
         Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),

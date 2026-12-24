@@ -243,6 +243,8 @@ pub enum Family {
     Sql,
     /// Redis and Valkey: `redis.command`.
     Redis,
+    /// MongoDB and compatible: `nosql.*` steps.
+    Nosql,
 }
 
 impl From<Family> for DatabaseFamily {
@@ -250,6 +252,7 @@ impl From<Family> for DatabaseFamily {
         match f {
             Family::Sql => Self::Sql,
             Family::Redis => Self::Redis,
+            Family::Nosql => Self::Nosql,
         }
     }
 }

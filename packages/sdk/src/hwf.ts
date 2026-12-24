@@ -480,6 +480,251 @@ export type Step =
 			type: 'redis.command';
 	  }
 	| {
+			/**
+			 * The collection, fixed (not an expression).
+			 */
+			collection: string;
+			/**
+			 * A connection key. Default: the nearest connection to the database
+			 * that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			/**
+			 * The database's integration key, e.g. `crm-mongo`.
+			 */
+			database: string;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'nosql.find';
+			/**
+			 * The operation's fields (`filter`, `document`, `update`, `limit`,
+			 * …), as an object; values may be expressions. Filters and documents
+			 * are data (MongoDB Extended JSON), never text.
+			 */
+			with?: unknown;
+	  }
+	| {
+			/**
+			 * The collection, fixed (not an expression).
+			 */
+			collection: string;
+			/**
+			 * A connection key. Default: the nearest connection to the database
+			 * that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			/**
+			 * The database's integration key, e.g. `crm-mongo`.
+			 */
+			database: string;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'nosql.get';
+			/**
+			 * The operation's fields (`filter`, `document`, `update`, `limit`,
+			 * …), as an object; values may be expressions. Filters and documents
+			 * are data (MongoDB Extended JSON), never text.
+			 */
+			with?: unknown;
+	  }
+	| {
+			/**
+			 * The collection, fixed (not an expression).
+			 */
+			collection: string;
+			/**
+			 * A connection key. Default: the nearest connection to the database
+			 * that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			/**
+			 * The database's integration key, e.g. `crm-mongo`.
+			 */
+			database: string;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'nosql.insert';
+			/**
+			 * The operation's fields (`filter`, `document`, `update`, `limit`,
+			 * …), as an object; values may be expressions. Filters and documents
+			 * are data (MongoDB Extended JSON), never text.
+			 */
+			with?: unknown;
+	  }
+	| {
+			/**
+			 * The collection, fixed (not an expression).
+			 */
+			collection: string;
+			/**
+			 * A connection key. Default: the nearest connection to the database
+			 * that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			/**
+			 * The database's integration key, e.g. `crm-mongo`.
+			 */
+			database: string;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'nosql.update';
+			/**
+			 * The operation's fields (`filter`, `document`, `update`, `limit`,
+			 * …), as an object; values may be expressions. Filters and documents
+			 * are data (MongoDB Extended JSON), never text.
+			 */
+			with?: unknown;
+	  }
+	| {
+			/**
+			 * The collection, fixed (not an expression).
+			 */
+			collection: string;
+			/**
+			 * A connection key. Default: the nearest connection to the database
+			 * that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			/**
+			 * The database's integration key, e.g. `crm-mongo`.
+			 */
+			database: string;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'nosql.delete';
+			/**
+			 * The operation's fields (`filter`, `document`, `update`, `limit`,
+			 * …), as an object; values may be expressions. Filters and documents
+			 * are data (MongoDB Extended JSON), never text.
+			 */
+			with?: unknown;
+	  }
+	| {
 			condition: string;
 			/**
 			 * Record the error as the step's output and carry on.

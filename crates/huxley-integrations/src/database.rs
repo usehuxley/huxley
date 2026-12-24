@@ -64,10 +64,18 @@ pub enum Engine {
     Mssql,
     /// Redis and Valkey (and `ElastiCache`, `MemoryDB`, Azure Cache for Redis).
     Redis,
+    /// `MongoDB` (and Atlas, Amazon `DocumentDB`, Azure Cosmos DB for `MongoDB`).
+    Mongodb,
 }
 
 impl Engine {
-    pub const ALL: [Self; 4] = [Self::Postgres, Self::Mysql, Self::Mssql, Self::Redis];
+    pub const ALL: [Self; 5] = [
+        Self::Postgres,
+        Self::Mysql,
+        Self::Mssql,
+        Self::Redis,
+        Self::Mongodb,
+    ];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -75,6 +83,7 @@ impl Engine {
             Self::Mysql => "MySQL / MariaDB",
             Self::Mssql => "SQL Server",
             Self::Redis => "Redis / Valkey",
+            Self::Mongodb => "MongoDB",
         }
     }
 
@@ -84,6 +93,7 @@ impl Engine {
             Self::Mysql => "mysql",
             Self::Mssql => "mssql",
             Self::Redis => "redis",
+            Self::Mongodb => "mongodb",
         }
     }
 
@@ -91,6 +101,7 @@ impl Engine {
         match self {
             Self::Postgres | Self::Mysql | Self::Mssql => DatabaseFamily::Sql,
             Self::Redis => DatabaseFamily::Redis,
+            Self::Mongodb => DatabaseFamily::Nosql,
         }
     }
 
@@ -100,6 +111,7 @@ impl Engine {
             Self::Mysql => 3306,
             Self::Mssql => 1433,
             Self::Redis => 6379,
+            Self::Mongodb => 27017,
         }
     }
 
@@ -112,6 +124,8 @@ impl Engine {
             Self::Mssql => &["mssql", "sqlserver"],
             // `rediss://` always uses TLS.
             Self::Redis => &["redis", "rediss"],
+            // `mongodb+srv://` finds the servers through DNS (and uses TLS).
+            Self::Mongodb => &["mongodb", "mongodb+srv"],
         }
     }
 
@@ -122,6 +136,7 @@ impl Engine {
             Self::Mysql => "?".into(),
             Self::Mssql => format!("@P{n}"),
             Self::Redis => format!("argument {n}"),
+            Self::Mongodb => format!("value {n}"),
         }
     }
 
@@ -129,6 +144,7 @@ impl Engine {
         let description = match self {
             Self::Mssql => "SQL login and password",
             Self::Redis => "User name (default, for a password only) and password",
+            Self::Mongodb => "Database user name and password (SCRAM)",
             _ => "Database user name and password",
         };
         json!({ "type": "http", "scheme": "basic", "description": description })
@@ -207,10 +223,113 @@ pub struct Target {
     pub options: Vec<(String, String)>,
 }
 
+/// `MongoDB` URL options a document or connection may set: the others
+/// (TLS files, credentials, other auth mechanisms, proxies) are Huxley's
+/// to set, or read files on the server.
+pub const MONGODB_OPTIONS: &[&str] = &[
+    "replicaSet",
+    "authSource",
+    "authMechanism",
+    "retryWrites",
+    "retryReads",
+    "readPreference",
+    "readPreferenceTags",
+    "maxStalenessSeconds",
+    "w",
+    "journal",
+    "wtimeoutMS",
+    "readConcernLevel",
+    "directConnection",
+    "loadBalanced",
+    "srvMaxHosts",
+    "srvServiceName",
+    "appName",
+];
+
+/// A `MongoDB` URL's hosts (`mongodb://a:27017,b:27017/db?…`), which the
+/// URL parser doesn't read.
+pub fn mongodb_hosts(url: &str) -> Result<(Vec<(String, u16)>, Target), String> {
+    let url = url.trim();
+    let (scheme, rest) = url
+        .split_once("://")
+        .ok_or_else(|| "a MongoDB URL starts with mongodb:// or mongodb+srv://".to_owned())?;
+    if !Engine::Mongodb.schemes().contains(&scheme) {
+        return Err("a MongoDB URL starts with mongodb:// or mongodb+srv://".into());
+    }
+    let (authority, tail) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+    if authority.contains('@') {
+        return Err("the URL can't hold a user name or password: they go in the connection".into());
+    }
+    let mut hosts = Vec::new();
+    for item in authority.split(',') {
+        let item = item.trim();
+        if item.is_empty() {
+            return Err("the URL has an empty host".into());
+        }
+        let default = Engine::Mongodb.default_port();
+        let port_of = |p: &str| {
+            p.parse::<u16>()
+                .map_err(|_| format!("{item:?} has a bad port"))
+        };
+        let (host, port) = if let Some(inner) = item.strip_prefix('[') {
+            // [IPv6] or [IPv6]:port
+            let (h, after) = inner
+                .split_once(']')
+                .ok_or_else(|| format!("{item:?} is missing a ]"))?;
+            match after.strip_prefix(':') {
+                Some(p) => (h, port_of(p)?),
+                None if after.is_empty() => (h, default),
+                None => return Err(format!("{item:?} isn't a host")),
+            }
+        } else if item.matches(':').count() == 1 {
+            let (h, p) = item.split_once(':').unwrap_or((item, ""));
+            (h, port_of(p)?)
+        } else {
+            (item, default)
+        };
+        if host.is_empty() {
+            return Err("the URL has no host".into());
+        }
+        hosts.push((host.to_owned(), port));
+    }
+    if scheme == "mongodb+srv" && hosts.len() != 1 {
+        return Err("a mongodb+srv:// URL names one host".into());
+    }
+    let (path, query) = tail.split_once('?').unwrap_or((tail, ""));
+    let database = path.trim_start_matches('/').trim_end_matches('/');
+    let database = (!database.is_empty()).then(|| percent_decode(database));
+    let mut options = Vec::new();
+    for pair in query.split('&').filter(|p| !p.is_empty()) {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if !MONGODB_OPTIONS.iter().any(|o| o.eq_ignore_ascii_case(k)) {
+            return Err(format!(
+                "the URL option {k:?} isn't one Huxley passes on (TLS and sign-in are set on the database and its connections)"
+            ));
+        }
+        if k.eq_ignore_ascii_case("authMechanism") && !v.starts_with("SCRAM-SHA-") {
+            return Err("authMechanism is SCRAM-SHA-256 or SCRAM-SHA-1".into());
+        }
+        options.push((k.to_owned(), percent_decode(v)));
+    }
+    let (host, port) = hosts[0].clone();
+    Ok((
+        hosts,
+        Target {
+            host,
+            port,
+            database,
+            options,
+        },
+    ))
+}
+
 /// Reads a database URL for `engine`: its scheme must be the engine's, it
 /// must have a host, and it must not carry credentials (they go in the
 /// connection).
 pub fn parse_url(engine: Engine, url: &str) -> Result<Target, String> {
+    if engine == Engine::Mongodb {
+        return mongodb_hosts(url).map(|(_, target)| target);
+    }
     let parsed = url::Url::parse(url.trim()).map_err(|_| format!("{url:?} isn't a URL"))?;
     if !engine.schemes().contains(&parsed.scheme()) {
         return Err(format!(
@@ -750,6 +869,33 @@ mod tests {
 
     fn imported(doc: &Json) -> Result<Imported, ImportError> {
         crate::import_value(doc.clone())
+    }
+
+    #[test]
+    fn mongodb_urls_list_hosts_and_only_safe_options() {
+        let (hosts, t) = mongodb_hosts(
+            "mongodb://a.example.com:27018,b.example.com/crm?replicaSet=rs0&authSource=admin",
+        )
+        .unwrap();
+        assert_eq!(
+            hosts,
+            vec![
+                ("a.example.com".to_owned(), 27018),
+                ("b.example.com".to_owned(), 27017)
+            ]
+        );
+        assert_eq!(t.database.as_deref(), Some("crm"));
+        assert_eq!(t.options.len(), 2);
+        assert!(parse_url(Engine::Mongodb, "mongodb+srv://cluster0.example.net/app").is_ok());
+        for bad in [
+            "mongodb://u:p@a.example.com/db",
+            "mongodb://a.example.com/db?tlsCAFile=/etc/passwd",
+            "mongodb://a.example.com/db?authMechanism=MONGODB-X509",
+            "mongodb+srv://a.example.com,b.example.com/db",
+            "postgres://a.example.com/db",
+        ] {
+            assert!(parse_url(Engine::Mongodb, bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

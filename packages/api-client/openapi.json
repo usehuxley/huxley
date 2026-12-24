@@ -59786,12 +59786,12 @@
 			"DatabaseEngine": {
 				"type": "string",
 				"description": "Which database server it is.",
-				"enum": ["postgres", "mysql", "mssql", "redis"]
+				"enum": ["postgres", "mysql", "mssql", "redis", "mongodb"]
 			},
 			"DatabaseFamilyName": {
 				"type": "string",
 				"description": "Which kind of database steps use.",
-				"enum": ["sql", "redis"]
+				"enum": ["sql", "redis", "nosql"]
 			},
 			"DatabaseFirstConnection": {
 				"type": "object",

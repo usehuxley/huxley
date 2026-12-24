@@ -24,13 +24,14 @@
 	let chosen = $derived(DATABASE_ENGINES.find((e) => e.value === engine) ?? DATABASE_ENGINES[0]);
 	let tls = $state('verify');
 	let redis = $derived(engine === 'redis');
+	let mongo = $derived(engine === 'mongodb');
 	let adding = $state(false);
 </script>
 
 <Dialog
 	bind:open
 	title="Add a Database"
-	description="A server workflows can query with SQL or Redis steps. Values are always sent as parameters."
+	description="A server workflows can query with SQL, Redis or NoSQL steps. Values are always sent as parameters or data, never as text in a query."
 >
 	<form
 		method="POST"
@@ -118,7 +119,9 @@
 				<span class="block text-xs text-fg-muted">
 					{redis
 						? 'Only commands that read run (GET, HGETALL, …). A user that can only read is the real guarantee.'
-						: 'SQL Execute steps are refused, and queries run in read-only transactions where the server supports them. A login that can only read is the real guarantee.'}
+						: mongo
+							? 'Only finds and gets run. A user that can only read is the real guarantee.'
+							: 'SQL Execute steps are refused, and queries run in read-only transactions where the server supports them. A login that can only read is the real guarantee.'}
 				</span>
 			</span>
 		</label>

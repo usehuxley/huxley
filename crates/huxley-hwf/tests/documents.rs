@@ -529,3 +529,25 @@ fn redis_steps_take_an_allowlisted_command() {
         assert!(found.contains(expected), "{expected} not in {found}");
     }
 }
+
+#[test]
+fn nosql_steps_name_a_collection_and_take_their_fields() {
+    let ok = with_steps(
+        "    - { id: a, type: nosql.find, database: crm, collection: customers, with: { filter: { email: \"{{ trigger.email }}\" }, limit: 10 } }\n    - { id: b, type: nosql.insert, database: crm, collection: notes, with: { document: { text: hi } } }\n    - { id: c, type: nosql.update, database: crm, collection: notes, with: { id: \"{{ steps.b.output.inserted_id }}\", update: { $set: { done: true } } } }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    assert_eq!(workflow.spec.steps[0].type_name(), "nosql.find");
+    let bad = with_steps(
+        "    - { id: a, type: nosql.find, database: crm, collection: \"{{ x }}\", with: { where: 1, limit: 0 } }\n    - { id: b, type: nosql.update, database: crm, collection: c, with: { filter: {} } }\n    - { id: c, type: nosql.insert, database: crm, collection: c, with: {} }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in [
+        "steps[0].collection",
+        "steps[0].with.where",
+        "steps[0].with.limit",
+        "steps[1].with.update",
+        "steps[2].with",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}

@@ -113,7 +113,7 @@ When the tool reports an error, the step fails like any other: tick **Continue i
 
 ## Add a database
 
-Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL; and Redis and Valkey caches, including Amazon ElastiCache and MemoryDB and Azure Cache for Redis. A database is an integration too, with connections holding its logins.
+Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL; Redis and Valkey caches, including Amazon ElastiCache and MemoryDB and Azure Cache for Redis; and MongoDB, including MongoDB Atlas, Amazon DocumentDB and Azure Cosmos DB for MongoDB. A database is an integration too, with connections holding its logins.
 
 1. Click **Add Integration**, then **Add** under **Add a Database**.
 2. Pick the **Engine** and type the **Host**, and the **Port** and **Database** if they aren't the defaults.
@@ -158,6 +158,28 @@ For Redis, add a **Redis Command** step, pick the **Database** and the **Command
 ```
 
 The reply is `{{ steps.seen.output.result }}`: here `OK`, or nothing (`null`) when the key was already set.
+
+For MongoDB, add a **Find Documents**, **Get a Document**, **Insert Documents**, **Update Documents** or **Delete Documents** step, pick the **Database** and type the **Collection**. Filters, documents and updates are JSON objects whose values can be expressions; Huxley sends them to MongoDB as data:
+
+```yaml
+- id: customer
+  type: nosql.find
+  database: crm
+  collection: customers
+  with:
+    filter: { email: "{{ trigger.email }}", active: true }
+    projection: { name: 1, plan: 1 }
+    limit: 1
+- id: touch
+  type: nosql.update
+  database: crm
+  collection: customers
+  with:
+    id: "{{ steps.customer.output.documents[0]._id }}"
+    update: { $set: { last_ticket: "{{ trigger.ticket.id }}" } }
+```
+
+A find gives `output.documents` (and `count`, `truncated`), a get `output.document` (or `null`), an insert `output.inserted_id` (or `inserted_ids`), an update `output.matched` and `modified`, and a delete `output.deleted`.
 
 ## Add an AI provider
 
@@ -422,6 +444,24 @@ A database's versions have the source format `database`, a `database` profile an
 - **Replies** become JSON: text as strings (or `{"base64": "…"}` when it isn't UTF-8), integers and doubles as numbers, nil as `null`, lists as lists, and maps and `HGETALL` as objects. A reply larger than the instance's response size limit fails the step with `kind: too_large`.
 - **Failures:** an error reply fails the step with `kind: database` and its `code` (such as `WRONGTYPE`), a rejected password with `kind: auth`, and otherwise as for SQL. Pools work as for SQL databases. Redis Cluster and Sentinel aren't supported yet: use a single endpoint (such as ElastiCache's primary endpoint with cluster mode off).
 
+### Querying MongoDB
+
+The `nosql.*` steps (ADR-143) name a fixed `collection` in the database the URL names (`mongodb://host1:27017,host2:27017/crm?replicaSet=rs0`, or `mongodb+srv://cluster0.example.net/crm`), and take their fields under `with`:
+
+| Step | Fields | Output |
+|---|---|---|
+| `nosql.find` | `filter`, `projection`, `sort`, `limit` (1 to 10000), `skip` | `{documents, count, truncated}` |
+| `nosql.get` | `id` and/or `filter`, `projection` | `{document}` |
+| `nosql.insert` | `document`, or `documents` (a list) | `{inserted_id}`, or `{inserted_ids, count}` |
+| `nosql.update` | `id` and/or `filter`, `update` (operators such as `$set`), `many`, `upsert` | `{matched, modified, upserted_id}` |
+| `nosql.delete` | `id` and/or `filter`, `many` (needs a filter) | `{deleted}` |
+
+- **Values** are MongoDB Extended JSON: `{"$oid": "…"}` for an ObjectId, `{"$date": "2026-01-02T03:04:05Z"}` for a date, and the same comes back in results (relaxed form). An `id` that looks like an ObjectId is one. Operators that run JavaScript on the server (`$where`, `$function`, `$accumulator`) are refused anywhere in a step. An update must be operators: replacing a whole document isn't supported.
+- **Limits:** finds return at most the step's `limit`, the database's `maxRows` and the response size limit, saying `truncated`. A find has the statement timeout as its `maxTimeMS`, and every operation the same timeout on Huxley's side.
+- **Connecting:** the official MongoDB driver (rustls), signing in with SCRAM; `authSource`, `replicaSet`, `readPreference`, `retryWrites`, `directConnection` and a few other URL options are passed on, but not options for TLS files or other sign-in mechanisms (Huxley sets TLS from the database's settings). A CA you give is kept in a file in the server's temporary folder, because the driver reads it from one. For Amazon DocumentDB add `retryWrites=false` and the Amazon CA bundle; for Cosmos DB use the connection string's host and port with TLS on.
+- **Addresses:** the driver resolves names and finds a replica set's other members itself, so Huxley checks every host in the URL (after `mongodb+srv` lookups) against the egress policy before connecting, and every server the driver has found before and after each step. A step that finds one the policy refuses fails with `kind: egress` and the client is dropped. Between the driver finding a server and Huxley's next check, the driver may open a monitoring connection to it (no credentials or data are sent on it).
+- **Failures:** `database` with the server's `code` (such as `11000` for a duplicate key), `auth`, `read_only`, `connection`, `egress`, `timeout` and `definition` (a bad filter or update).
+
 ### Paging styles
 
 Set in an action's **Pagination** (the overlay's `pagination`). Paths are dot-separated paths in the response body; `items` is where each page's list is (the body itself if left out).
@@ -470,8 +510,8 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `POST /api/v1/integrations/mcp/discover` | How an MCP server signs in (`{ "orgId", "url" }`): authorization, token and registration URLs and scopes, from its metadata (needs `integration:manage`) |
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
-| `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql` or `redis`; `{ "orgId", "engine", "host", "port"?, "database"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
-| `GET /api/v1/integrations/databases?orgId=&family=` | The databases an organization's workflows can use (`family`: `sql` or `redis`), with the connections they'd use |
+| `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql`, `redis` or `mongodb`; `{ "orgId", "engine", "host", "port"?, "database"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
+| `GET /api/v1/integrations/databases?orgId=&family=` | The databases an organization's workflows can use (`family`: `sql`, `redis` or `nosql`), with the connections they'd use |
 | `POST /api/v1/integrations/databases/test` | Sign in to a database through a connection (`{ "orgId", "database", "connection"? }`) and report the server's version, or the failure's `kind` and message (needs `workflow:write` or `connection:manage`) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |
 | `PUT /api/v1/integrations/{id}/current` | Make an earlier version current (`{ "version" }`) |

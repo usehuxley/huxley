@@ -134,6 +134,9 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 # Money: numeric(18,4) in Postgres (design doc §8.11), as decimal strings in JSON.
 # SQL Server (ADR-143): rustls only, no native TLS or Windows auth.
 tiberius = { version = "0.13", default-features = false, features = ["tds80", "rustls", "rustls-webpki-roots", "time", "rust_decimal"] }
+# MongoDB, DocumentDB and Cosmos DB for MongoDB (ADR-143): rustls only; 3.10 is
+# the newest within the MSRV.
+mongodb = { version = "3.10", default-features = false, features = ["compat-3-0-0", "rustls-tls", "dns-resolver"] }
 rust_decimal = { version = "1", default-features = false, features = ["std", "serde-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

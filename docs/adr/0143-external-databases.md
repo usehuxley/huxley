@@ -114,6 +114,8 @@ Each names the `collection` (a MongoDB collection, a Cosmos container, a DynamoD
 
 Outputs are JSON: `{ documents, count, truncated }` for `find`, `{ document }` (or `null`) for `get`, and counts or ids for writes. DynamoDB's typed attribute values (`{"S": …}`) are converted to and from plain JSON; MongoDB's BSON as relaxed Extended JSON (`ObjectId` as `{"$oid": …}`, dates as `{"$date": …}`), and the same is accepted in filters and documents.
 
+For MongoDB, `nosql.get`, `nosql.update` and `nosql.delete` also take `id` (an `ObjectId` when it looks like one) instead of or with `filter`; `nosql.find` takes `skip`. An update must be update operators (no whole-document replacement), `many` deletes need a non-empty filter, and `$where`, `$function` and `$accumulator` are refused anywhere in a step, since they run JavaScript on the server. URL options are an allowlist (`replicaSet`, `authSource`, `authMechanism` limited to SCRAM, `readPreference`, `retryWrites`, `directConnection`, …): options naming files (`tlsCAFile`, `tlsCertificateKeyFile`) or other mechanisms are refused, and Unix-socket hosts too. The driver reads a custom CA from a file, so Huxley writes the database's PEM to a file named by its SHA-256 under the server's temporary directory.
+
 #### Redis and Valkey: `redis.command`
 
 ```yaml
