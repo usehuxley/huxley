@@ -263,6 +263,21 @@ impl Engine {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },
+            Step::StorageList(_)
+            | Step::StorageGet(_)
+            | Step::StoragePut(_)
+            | Step::StorageHead(_)
+            | Step::StorageDelete(_)
+            | Step::StorageCopy(_)
+            | Step::StoragePresign(_) => {
+                match self
+                    .storage_step(step.type_name(), run_id, org_id, input)
+                    .await
+                {
+                    Ok(result) => result.into(),
+                    Err(e) => Executed::Failed(error("internal", e.to_string())),
+                }
+            }
             Step::Notify(_) => Executed::Notify(input.clone()),
             Step::Announce(_) => Executed::Announce(input.clone()),
             Step::Email(_) => self.send_email(input).await.into(),

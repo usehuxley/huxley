@@ -44,6 +44,7 @@ pub fn routes() -> Router<AppState> {
         )
         .merge(crate::ai_provider_routes::routes())
         .merge(crate::database_routes::routes())
+        .merge(crate::storage_routes::routes())
         .layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES))
 }
 

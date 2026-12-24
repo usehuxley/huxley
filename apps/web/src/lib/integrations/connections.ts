@@ -8,16 +8,18 @@ type AuthScheme = components['schemas']['AuthScheme'];
 
 /**
  * What a special integration says it is: an AI provider's `definition.ai`
- * (ADR-140) or a database's `definition.database` (ADR-143).
+ * (ADR-140), a storage integration's `definition.storage` (ADR-142) or a
+ * database's `definition.database` (ADR-143).
  */
 type AiProfile = { provider?: string; engine?: string } | null | undefined;
 
 /** The profile of a definition, for the functions below. */
 export function profileOf(definition: {
 	ai?: { provider?: string } | null;
+	storage?: { provider?: string } | null;
 	database?: { engine?: string } | null;
 }): AiProfile {
-	return definition.ai ?? definition.database ?? null;
+	return definition.ai ?? definition.storage ?? definition.database ?? null;
 }
 
 /**
@@ -26,6 +28,10 @@ export function profileOf(definition: {
  * role); with any of the first and last, a role to assume.
  */
 const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock';
+/** S3 storage connections hold an AWS access key in basic auth's fields (ADR-142). */
+const s3Keys = (ai: AiProfile) => ai?.provider === 's3';
+/** Azure Blob Storage: an account key, a SAS token or an Entra ID app (ADR-142). */
+const azureBlob = (ai: AiProfile) => ai?.provider === 'azure_blob';
 
 /** A database's connections hold its login, and may override its TLS. */
 const isDatabase = (profile: AiProfile) => Boolean(profile?.engine);
@@ -72,6 +78,12 @@ export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
 	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
 	if (scheme.type === 'bearer' && awsKeys(ai)) return 'Amazon Bedrock API key';
 	if (scheme.type === 'basic' && isDatabase(ai)) return 'Database login (user name and password)';
+	if (scheme.type === 'basic' && s3Keys(ai)) return 'AWS access key (Signature Version 4)';
+	if (azureBlob(ai)) {
+		if (scheme.type === 'apiKey') return 'Account key (Shared Key)';
+		if (scheme.type === 'bearer') return 'SAS token';
+		if (scheme.type === 'oAuth2ClientCredentials') return 'Entra ID app (client credentials)';
+	}
 	switch (scheme.type) {
 		case 'apiKey':
 			return `API key in ${scheme.location} ${scheme.name}`;
@@ -154,6 +166,20 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 			{ name: 'username', label: 'User name', secret: false },
 			{ name: 'password', label: 'Password', secret: true },
 			...DATABASE_TLS_FIELDS
+		];
+	}
+	if (scheme.type === 'basic' && s3Keys(ai)) {
+		return [
+			{ name: 'username', label: 'Access Key ID', secret: false },
+			{ name: 'password', label: 'Secret Access Key', secret: true }
+		];
+	}
+	if (azureBlob(ai) && scheme.type === 'apiKey') {
+		return [{ name: 'key', label: 'Account Key', secret: true, hint: 'Base64, as Azure shows it' }];
+	}
+	if (azureBlob(ai) && scheme.type === 'bearer') {
+		return [
+			{ name: 'token', label: 'SAS Token', secret: true, hint: 'The query string, starting sv=' }
 		];
 	}
 	const fields = kindFields(scheme);

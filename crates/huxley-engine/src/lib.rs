@@ -59,6 +59,7 @@ pub mod script;
 mod script_credentials;
 mod sign;
 mod step;
+mod storage;
 mod tickets;
 mod timesheets;
 mod triage;

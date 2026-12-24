@@ -19,14 +19,16 @@
 		CircleDot,
 		Database,
 		FileCode,
+		HardDrive,
 		Plus,
 		Search,
 		Sparkles,
 		Workflow,
 		Zap
 	} from '@lucide/svelte';
-	import AddAiProvider from '#lib/integrations/AddAiProvider.svelte';
 	import AddDatabase from '#lib/integrations/AddDatabase.svelte';
+	import AddAiProvider from '#lib/integrations/AddAiProvider.svelte';
+	import AddStorage from '#lib/integrations/AddStorage.svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -178,6 +180,12 @@
 	let aiOpen = $state(false);
 	$effect(() => {
 		if (form && 'aiMessage' in form && form.aiMessage) aiOpen = true;
+	});
+
+	// Adding storage.
+	let storageOpen = $state(false);
+	$effect(() => {
+		if (form && 'storageMessage' in form && form.storageMessage) storageOpen = true;
 	});
 
 	// Adding a database.
@@ -448,6 +456,10 @@
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Sparkles size={14} />AI provider
 									</span>
+								{:else if i.kind === 'storage'}
+									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+										<HardDrive size={14} />Storage
+									</span>
 								{:else if i.kind === 'database'}
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Database size={14} />Database
@@ -536,6 +548,13 @@
 					server: {current.key}
 				</code>.
 			</p>
+		{:else if current.kind === 'storage'}
+			<p class="text-[13.5px]">
+				Buckets or blob containers: workflows read and write objects with the Storage steps, as
+				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
+					storage: {current.key}
+				</code>.
+			</p>
 		{:else if current.kind === 'database'}
 			<p class="text-[13.5px]">
 				A database: workflows use it with <b>SQL Query</b>, <b>SQL Execute</b> or
@@ -597,7 +616,7 @@
 	bind:open={adding}
 	size="wide"
 	title="Add Integration"
-	description="Integration packs from your registries, any API with an OpenAPI spec, or an MCP server."
+	description="Integration packs from your registries, any API with an OpenAPI spec, an MCP server, an AI provider or storage."
 >
 	<div class="flex flex-col gap-3">
 		{#if catalog.length}
@@ -732,6 +751,38 @@
 						onclick={() => {
 							adding = false;
 							aiOpen = true;
+						}}
+					>
+						Add
+					</Button>
+				</div>
+			</div>
+			<div
+				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
+					>
+						<HardDrive size={18} />
+					</span>
+					<div>
+						<b class="font-bold">Add Storage</b>
+						<div class="text-xs text-fg-subtle">Buckets and blobs</div>
+					</div>
+				</div>
+				<p class="flex-1 text-[13.5px] text-fg-muted">
+					Amazon S3, an S3-compatible service (MinIO, Wasabi, R2, B2…) or Azure Blob Storage, for
+					the Storage steps.
+				</p>
+				<div class="flex">
+					<Button
+						size="sm"
+						class="ml-auto"
+						aria-label="Add Storage"
+						onclick={() => {
+							adding = false;
+							storageOpen = true;
 						}}
 					>
 						Add
@@ -971,6 +1022,13 @@
 		</div>
 	</form>
 </Dialog>
+
+<AddStorage
+	bind:open={storageOpen}
+	bind:orgId
+	orgs={orgOptions}
+	message={form && 'storageMessage' in form ? form.storageMessage : null}
+/>
 
 <AddDatabase
 	bind:open={databaseOpen}

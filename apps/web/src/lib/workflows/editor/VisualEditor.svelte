@@ -30,6 +30,7 @@
 		vaultItems = [],
 		orgId,
 		mcpServers = [],
+		storages = [],
 		mcpTools,
 		modules = [],
 		preview,
@@ -51,6 +52,8 @@
 		/** MCP servers the workflow can call, and how to list their tools. */
 		mcpServers?: EditorContext['mcpServers'];
 		mcpTools?: EditorContext['mcpTools'];
+		/** Storage integrations the workflow can use. */
+		storages?: EditorContext['storages'];
 		/** Active feature modules (their steps are offered). */
 		modules?: string[];
 		preview?: (expression: unknown) => Promise<PreviewResult>;
@@ -172,6 +175,9 @@
 		},
 		get mcpServers() {
 			return mcpServers;
+		},
+		get storages() {
+			return storages;
 		},
 		get mcpTools() {
 			return mcpTools;

@@ -138,6 +138,23 @@ fn mcp_input(s: &huxley_hwf::McpCallStep) -> Json {
     })
 }
 
+/// A storage step's input, before expressions (ADR-142).
+fn storage_input(step: &Step) -> Json {
+    let (storage, connection) = step.storage_target().unwrap_or_default();
+    let with = match step {
+        Step::StorageList(s) => serde_json::to_value(&s.object),
+        Step::StorageGet(s) => serde_json::to_value(&s.object),
+        Step::StoragePut(s) => serde_json::to_value(&s.object),
+        Step::StorageHead(s) => serde_json::to_value(&s.object),
+        Step::StorageDelete(s) => serde_json::to_value(&s.object),
+        Step::StorageCopy(s) => serde_json::to_value(&s.object),
+        Step::StoragePresign(s) => serde_json::to_value(&s.object),
+        _ => Ok(Json::Null),
+    }
+    .unwrap_or(Json::Null);
+    json!({ "storage": storage, "connection": connection, "with": with })
+}
+
 /// A `sql.query` step's input, before expressions.
 fn sql_input(s: &huxley_hwf::SqlQueryStep, max_rows: Option<u32>) -> Json {
     json!({
@@ -569,6 +586,13 @@ impl<'a> Walker<'a> {
                 });
                 self.external(step, &value, frame)
             }
+            Step::StorageList(_)
+            | Step::StorageGet(_)
+            | Step::StoragePut(_)
+            | Step::StorageHead(_)
+            | Step::StorageDelete(_)
+            | Step::StorageCopy(_)
+            | Step::StoragePresign(_) => self.external(step, &storage_input(step), frame),
             Step::If(s) => self.if_step(step, s, frame),
             Step::Switch(s) => self.switch_step(step, s, frame),
             Step::Foreach(s) => self.foreach_step(step, s, frame),
