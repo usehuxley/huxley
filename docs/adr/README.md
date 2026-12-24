@@ -144,3 +144,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [138](0138-agent-relays.md) | Agent relays: a CONNECT forwarder on an enrolled agent, TLS end to end | Accepted |
 | [140](0140-ai-provider-integrations.md) | AI providers are integrations; models chosen per step, by variable, or in Settings | Accepted |
 | [141](0141-mcp-client-oauth-sessions-resources.md) | MCP servers: OAuth discovery and client registration, reused sessions, resources and prompts | Accepted |
+| [143](0143-external-databases.md) | External databases (SQL, NoSQL, Redis) are integrations; steps bind values as parameters | Accepted |

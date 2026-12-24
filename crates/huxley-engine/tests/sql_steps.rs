@@ -1,0 +1,658 @@
+//! `sql.query` and `sql.execute` steps (ADR-143) against real databases:
+//! PostgreSQL (the test server itself, always), and MySQL/MariaDB and SQL
+//! Server when `HUXLEY_TEST_MYSQL_URL` / `HUXLEY_TEST_MSSQL_URL` point at
+//! one (`mysql://user:pass@host:port/db`, `mssql://user:pass@host:port/db`).
+
+use std::time::{Duration, Instant};
+
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{IsolatedDb, TestPools, ensure_root, isolated, unique};
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_engine::{EgressConfig, Engine, EngineConfig, RunStatus, StartRun};
+use huxley_integrations::connections::{self, ConnectionInput};
+use huxley_integrations::database::{DocumentInput, document};
+use huxley_integrations::store;
+use serde_json::{Value as Json, json};
+use uuid::Uuid;
+
+struct Harness {
+    _db: IsolatedDb,
+    pools: TestPools,
+    engine: Engine,
+    crypto: Crypto,
+    msp: Uuid,
+    client: Uuid,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct RunRow {
+    status: RunStatus,
+    outputs: Option<Json>,
+    error: Option<Json>,
+}
+
+async fn org(pools: &TestPools, parent: Uuid, kind: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO organizations (id, parent_id, kind, name, path) VALUES ($1, $2, $3::org_kind, $4, '')",
+    )
+    .bind(id)
+    .bind(parent)
+    .bind(kind)
+    .bind(unique("org"))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    id
+}
+
+async fn harness_with(prefix: &str, egress: EgressConfig) -> Option<Harness> {
+    let db = isolated(prefix).await?;
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let msp = org(&pools, root, "provider").await;
+    let client = org(&pools, msp, "client").await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let config = EngineConfig {
+        egress,
+        ..EngineConfig::default()
+    };
+    let engine = Engine::with_config(pools.app.clone(), crypto.clone(), &config);
+    Some(Harness {
+        _db: db,
+        pools,
+        engine,
+        crypto,
+        msp,
+        client,
+    })
+}
+
+fn local() -> EgressConfig {
+    EgressConfig {
+        private_hosts: vec!["127.0.0.1".into(), "localhost".into()],
+        ..EgressConfig::default()
+    }
+}
+
+/// Where a database URL from the environment points, and its login.
+struct Login {
+    url: String,
+    username: String,
+    password: String,
+}
+
+fn login(raw: &str, scheme: &str) -> Login {
+    let parsed = url::Url::parse(raw).expect("a database URL");
+    let host = parsed.host_str().unwrap();
+    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    Login {
+        url: format!("{scheme}://{host}{port}{}", parsed.path()),
+        username: parsed.username().to_owned(),
+        password: parsed
+            .password()
+            .unwrap_or_default()
+            .replace("%21", "!")
+            .replace("%40", "@"),
+    }
+}
+
+impl Harness {
+    /// Registers a database `key` in the MSP with two shared connections
+    /// to it, `<key>-main` (the nearest) and `<key>-other`.
+    async fn add_database(&self, key: &str, doc: &Json, login: &Login) -> Uuid {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let integration = store::create(&mut tx, &ctx, self.msp, Some(key), &doc.to_string())
+            .await
+            .unwrap();
+        for name in ["main", "other"] {
+            let input = ConnectionInput {
+                name: name.into(),
+                key: Some(format!("{key}-{name}")),
+                auth_scheme: Some("login".into()),
+                settings: [("username".to_owned(), json!(login.username))]
+                    .into_iter()
+                    .collect(),
+                secrets: [("password".to_owned(), login.password.clone())].into(),
+                shared: true,
+                ..ConnectionInput::default()
+            };
+            connections::create(
+                &mut tx,
+                &self.crypto,
+                &ctx,
+                self.msp,
+                integration.summary.id,
+                &input,
+            )
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        integration.summary.id
+    }
+
+    async fn run(&self, org: Uuid, steps: &str) -> (Uuid, RunRow) {
+        let yaml = format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: t, name: T }}\nspec:\n  steps:\n{steps}"
+        );
+        let document = serde_json::to_value(huxley_hwf::parse_yaml(&yaml).unwrap()).unwrap();
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let id = self
+            .engine
+            .start_run(
+                &mut tx,
+                StartRun {
+                    org_id: org,
+                    workflow_id: None,
+                    version: None,
+                    document: Some(document),
+                    trigger_type: "manual".into(),
+                    trigger: json!({ "min": 2, "name": "beta", "since": "2026-01-01T00:00:00Z" }),
+                    inputs: json!({}),
+                    actor_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.engine.drain("test", 50).await.unwrap();
+            let run: RunRow =
+                sqlx::query_as("SELECT status, outputs, error FROM runs WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&self.pools.owner)
+                    .await
+                    .unwrap();
+            if run.status.is_finished() {
+                return (id, run);
+            }
+            assert!(Instant::now() < deadline, "run didn't finish: {run:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    async fn step_error(&self, run: Uuid, key: &str) -> Json {
+        sqlx::query_scalar(
+            "SELECT error FROM step_runs WHERE run_id = $1 AND step_key = $2 ORDER BY attempt DESC LIMIT 1",
+        )
+        .bind(run)
+        .bind(key)
+        .fetch_one(&self.pools.owner)
+        .await
+        .unwrap()
+    }
+
+    /// Runs one step and returns its output (asserting it succeeded).
+    async fn output(&self, org: Uuid, step: &str) -> Json {
+        let steps = format!(
+            "    - {step}\n    - {{ id: done, type: return, outputs: {{ out: \"{{{{ steps.s.output }}}}\" }} }}\n"
+        );
+        let (_, run) = self.run(org, &steps).await;
+        assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+        run.outputs.unwrap()["out"].clone()
+    }
+
+    /// Runs one step that fails and returns its error.
+    async fn failure(&self, org: Uuid, step: &str) -> Json {
+        let (id, run) = self.run(org, &format!("    - {step}\n")).await;
+        assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+        let _ = run.error;
+        self.step_error(id, "s").await
+    }
+}
+
+/// The test PostgreSQL server, as a database integration pointing at the
+/// isolated test database itself.
+async fn postgres_login(h: &Harness) -> Login {
+    let admin = std::env::var("HUXLEY_TEST_DATABASE_URL").unwrap();
+    let name: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+    let mut l = login(&admin, "postgres");
+    let (base, _) = l.url.rsplit_once('/').unwrap();
+    l.url = format!("{base}/{name}");
+    l
+}
+
+fn pg_doc(url: &str, extra: &Json) -> Json {
+    let mut db = json!({ "engine": "postgres", "url": url, "tls": "disable" });
+    for (k, v) in extra.as_object().unwrap() {
+        db[k] = v.clone();
+    }
+    json!({ "database": db })
+}
+
+async fn seed_postgres(h: &Harness) {
+    sqlx::raw_sql(
+        "CREATE TABLE ext_invoices (id serial PRIMARY KEY, number text NOT NULL, total numeric(12,2), \
+           due_at timestamptz, ref uuid, tags text[], meta jsonb, paid boolean DEFAULT false, day date); \
+         INSERT INTO ext_invoices (number, total, due_at, ref, tags, meta, day) VALUES \
+           ('A-1', 10.50, '2025-06-01T00:00:00Z', '0191d1a2-0000-7000-8000-000000000001', '{x,y}', '{\"k\": 1}', '2025-06-01'), \
+           ('B-2', 99.99, '2026-06-01T00:00:00Z', NULL, '{}', NULL, NULL), \
+           ('C-3', 5, '2026-07-01T00:00:00Z', NULL, NULL, '[1,2]', '2026-07-01'); \
+         GRANT ALL ON ext_invoices TO PUBLIC; GRANT ALL ON SEQUENCE ext_invoices_id_seq TO PUBLIC;",
+    )
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn postgres_queries_bind_values_as_parameters() {
+    let Some(h) = harness_with("sql_pg", local()).await else {
+        return;
+    };
+    seed_postgres(&h).await;
+    let l = postgres_login(&h).await;
+    h.add_database("erp", &pg_doc(&l.url, &json!({})), &l).await;
+
+    // Typed parameters: a string fills a timestamptz, a number a numeric.
+    let out = h
+        .output(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT id, number, total, due_at, ref, tags, meta, paid, day, total AS number FROM ext_invoices WHERE due_at > $1 AND total > $2 ORDER BY id", params: ["{{ trigger.since }}", "{{ trigger.min }}"] }"#,
+        )
+        .await;
+    assert_eq!(out["row_count"], 2, "{out}");
+    assert_eq!(out["truncated"], false);
+    let row = &out["rows"][0];
+    assert_eq!(row["number"], "B-2");
+    assert_eq!(row["number_2"], 99.99);
+    assert_eq!(row["total"], 99.99);
+    assert_eq!(row["due_at"], "2026-06-01T00:00:00Z");
+    assert_eq!(row["ref"], Json::Null);
+    assert_eq!(row["tags"], json!([]));
+    assert_eq!(row["paid"], false);
+    assert_eq!(out["rows"][1]["meta"], json!([1, 2]));
+    assert_eq!(out["rows"][1]["day"], "2026-07-01");
+    assert_eq!(
+        out["columns"][3],
+        json!({ "name": "due_at", "type": "TIMESTAMPTZ" })
+    );
+
+    // A value that looks like SQL is only ever a value.
+    let out = h
+        .output(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT count(*) AS n FROM ext_invoices WHERE number = $1", params: ["A-1' OR '1'='1"] }"#,
+        )
+        .await;
+    assert_eq!(out["rows"][0]["n"], 0);
+
+    // Arrays, UUIDs and JSON parameters.
+    let out = h
+        .output(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT number FROM ext_invoices WHERE number = ANY($1) OR ref = $2 OR meta @> $3 ORDER BY id", params: [["C-3"], "0191d1a2-0000-7000-8000-000000000001", { k: 1 }] }"#,
+        )
+        .await;
+    assert_eq!(
+        out["rows"],
+        json!([{ "number": "A-1" }, { "number": "C-3" }])
+    );
+
+    // Row limits truncate rather than fail.
+    let out = h
+        .output(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT id FROM ext_invoices ORDER BY id", max_rows: 2 }"#,
+        )
+        .await;
+    assert_eq!(out["row_count"], 2);
+    assert_eq!(out["truncated"], true);
+
+    // Writes report what they changed, and commit.
+    let out = h
+        .output(
+            h.client,
+            r#"{ id: s, type: sql.execute, database: erp, sql: "UPDATE ext_invoices SET paid = true WHERE total < $1", params: [50] }"#,
+        )
+        .await;
+    assert_eq!(out, json!({ "rows_affected": 2 }));
+    let paid: i64 = sqlx::query_scalar("SELECT count(*) FROM ext_invoices WHERE paid")
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(paid, 2);
+    let out = h
+        .output(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "INSERT INTO ext_invoices (number) VALUES ($1) RETURNING id, number", params: ["D-4"] }"#,
+        )
+        .await;
+    assert_eq!(out["rows"][0]["number"], "D-4");
+
+    // Failures say why, with the database's code.
+    let e = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT * FROM nowhere" }"#,
+        )
+        .await;
+    assert_eq!(e["kind"], "database", "{e}");
+    assert_eq!(e["code"], "42P01");
+    let e = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT $1::int + $2::int AS n", params: [1] }"#,
+        )
+        .await;
+    assert_eq!(e["kind"], "definition", "{e}");
+    assert!(e["message"].as_str().unwrap().contains("$1, $2"), "{e}");
+    let e = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT $1::int AS n", params: ["many"] }"#,
+        )
+        .await;
+    assert_eq!(e["kind"], "definition", "{e}");
+    let e = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.query, database: nope, sql: "SELECT 1" }"#,
+        )
+        .await;
+    assert_eq!(e["kind"], "definition", "{e}");
+}
+
+#[tokio::test]
+async fn read_only_databases_refuse_writes() {
+    let Some(h) = harness_with("sql_ro", local()).await else {
+        return;
+    };
+    seed_postgres(&h).await;
+    let l = postgres_login(&h).await;
+    h.add_database(
+        "erp",
+        &pg_doc(
+            &l.url,
+            &json!({ "read_only": true, "limits": { "max_rows": 1, "statement_timeout": "1s" } }),
+        ),
+        &l,
+    )
+    .await;
+    let e = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.execute, database: erp, sql: "DELETE FROM ext_invoices" }"#,
+        )
+        .await;
+    assert_eq!(e["kind"], "read_only", "{e}");
+    // A write hidden in a query fails on the server (read-only transaction).
+    let e = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "DELETE FROM ext_invoices RETURNING id" }"#,
+        )
+        .await;
+    assert_eq!(e["kind"], "database", "{e}");
+    assert_eq!(e["code"], "25006");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM ext_invoices")
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(left, 3);
+    // The database's row limit caps what a step asks for.
+    let out = h
+        .output(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT id FROM ext_invoices", max_rows: 100 }"#,
+        )
+        .await;
+    assert_eq!(out["row_count"], 1);
+    // And its statement time-out stops long ones on the server.
+    let e = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT pg_sleep(5)" }"#,
+        )
+        .await;
+    assert_eq!(e["kind"], "timeout", "{e}");
+}
+
+#[tokio::test]
+async fn pooled_connections_are_never_shared_across_organizations_or_connections() {
+    let Some(h) = harness_with("sql_pool", local()).await else {
+        return;
+    };
+    let l = postgres_login(&h).await;
+    h.add_database("erp", &pg_doc(&l.url, &json!({})), &l).await;
+    let pid = |org: Uuid, connection: &'static str| {
+        let h = &h;
+        async move {
+            h.output(
+                org,
+                &format!(
+                    r#"{{ id: s, type: sql.query, database: erp, connection: {connection}, sql: "SELECT pg_backend_pid() AS pid" }}"#
+                ),
+            )
+            .await["rows"][0]["pid"]
+                .as_i64()
+                .unwrap()
+        }
+    };
+    let first = pid(h.client, "erp-main").await;
+    assert_eq!(
+        pid(h.client, "erp-main").await,
+        first,
+        "reused for the same org"
+    );
+    assert_ne!(pid(h.msp, "erp-main").await, first, "not for another org");
+    assert_ne!(
+        pid(h.client, "erp-other").await,
+        first,
+        "not for another connection"
+    );
+}
+
+#[tokio::test]
+async fn the_egress_policy_applies() {
+    let Some(h) = harness_with("sql_egress", EgressConfig::default()).await else {
+        return;
+    };
+    let l = postgres_login(&h).await;
+    h.add_database("erp", &pg_doc(&l.url, &json!({})), &l).await;
+    let e = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, sql: "SELECT 1" }"#,
+        )
+        .await;
+    assert_eq!(e["kind"], "egress", "{e}");
+    // Test Connection says the same.
+    let tested = h.engine.test_database(h.client, "erp", None).await.unwrap();
+    assert_eq!(tested.unwrap_err()["kind"], "egress");
+}
+
+#[tokio::test]
+async fn test_connection_reports_the_server() {
+    let Some(h) = harness_with("sql_test", local()).await else {
+        return;
+    };
+    let l = postgres_login(&h).await;
+    h.add_database("erp", &pg_doc(&l.url, &json!({})), &l).await;
+    let tested = h
+        .engine
+        .test_database(h.client, "erp", Some("erp-main"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        tested["server"].as_str().unwrap().starts_with("PostgreSQL"),
+        "{tested}"
+    );
+    // A refused login is an auth failure, and says nothing of the password.
+    let wrong = Login {
+        username: "nobody_sc305".into(),
+        password: "not-the-password".into(),
+        ..postgres_login(&h).await
+    };
+    h.add_database("erp2", &pg_doc(&wrong.url, &json!({})), &wrong)
+        .await;
+    let e = h
+        .engine
+        .test_database(h.client, "erp2", None)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(e["kind"], "auth", "{e}");
+    assert!(!e.to_string().contains("not-the-password"));
+}
+
+#[tokio::test]
+async fn mysql_and_mariadb() {
+    let Ok(raw) = std::env::var("HUXLEY_TEST_MYSQL_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("sql_my", local()).await else {
+        return;
+    };
+    let l = login(&raw, "mysql");
+    let table = unique("t").replace(' ', "_");
+    // MariaDB's image has no TLS; MySQL 8's logins need it.
+    let tls = std::env::var("HUXLEY_TEST_MYSQL_TLS").unwrap_or_else(|_| "disable".into());
+    let doc = json!({ "database": { "engine": "mysql", "url": l.url, "tls": tls } });
+    h.add_database("shop", &doc, &l).await;
+    let create = format!(
+        r#"{{ id: s, type: sql.execute, database: shop, sql: "CREATE TABLE {table} (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50), price DECIMAL(8,2), seen DATETIME, flags BIGINT UNSIGNED, doc JSON)" }}"#
+    );
+    h.output(h.client, &create).await;
+    let out = h
+        .output(
+            h.client,
+            &format!(
+                r#"{{ id: s, type: sql.execute, database: shop, sql: "INSERT INTO {table} (name, price, seen, flags, doc) VALUES (?, ?, ?, ?, ?), ('beta', 2.5, NULL, 1, NULL)", params: ["alpha", 1.25, "2026-01-02 03:04:05", 18446744073709551615, "{{\"a\": 1}}"] }}"#
+            ),
+        )
+        .await;
+    assert_eq!(out["rows_affected"], 2);
+    let out = h
+        .output(
+            h.client,
+            &format!(
+                r#"{{ id: s, type: sql.query, database: shop, sql: "SELECT id, name, price, seen, flags, doc FROM {table} WHERE name <> ? ORDER BY id", params: ["{{{{ trigger.name }}}}"] }}"#
+            ),
+        )
+        .await;
+    assert_eq!(out["row_count"], 1, "{out}");
+    let row = &out["rows"][0];
+    assert_eq!(row["name"], "alpha");
+    assert_eq!(row["price"], 1.25);
+    assert_eq!(row["seen"], "2026-01-02T03:04:05");
+    assert_eq!(row["flags"], json!(18_446_744_073_709_551_615_u64));
+    // MySQL's JSON type comes back as JSON; MariaDB's is text.
+    assert!(
+        row["doc"] == json!({ "a": 1 }) || row["doc"] == json!("{\"a\": 1}"),
+        "{row}"
+    );
+    let e = h
+        .failure(
+            h.client,
+            &format!(r#"{{ id: s, type: sql.query, database: shop, sql: "SELECT * FROM {table} WHERE id = ?" }}"#),
+        )
+        .await;
+    assert_eq!(e["kind"], "definition", "{e}");
+    h.output(
+        h.client,
+        &format!(r#"{{ id: s, type: sql.execute, database: shop, sql: "DROP TABLE {table}" }}"#),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn sql_server() {
+    let Ok(raw) = std::env::var("HUXLEY_TEST_MSSQL_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_MSSQL_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("sql_ms", local()).await else {
+        return;
+    };
+    let l = login(&raw, "mssql");
+    let table = unique("t").replace(' ', "_");
+    let doc = json!({ "database": { "engine": "mssql", "url": l.url, "tls": "require" } });
+    h.add_database("ms", &doc, &l).await;
+    let ro = json!({ "database": { "engine": "mssql", "url": l.url, "tls": "require", "read_only": true } });
+    h.add_database("ms-ro", &ro, &l).await;
+    h.output(
+        h.client,
+        &format!(
+            r#"{{ id: s, type: sql.execute, database: ms, sql: "CREATE TABLE {table} (id INT IDENTITY PRIMARY KEY, name NVARCHAR(50), price DECIMAL(8,2), seen DATETIME2, ref UNIQUEIDENTIFIER, ok BIT)" }}"#
+        ),
+    )
+    .await;
+    let out = h
+        .output(
+            h.client,
+            &format!(
+                r#"{{ id: s, type: sql.execute, database: ms, sql: "INSERT INTO {table} (name, price, seen, ref, ok) VALUES (@P1, @P2, @P3, @P4, @P5)", params: ["alpha", 1.25, "2026-01-02T03:04:05", "0191d1a2-0000-7000-8000-000000000001", true] }}"#
+            ),
+        )
+        .await;
+    assert_eq!(out["rows_affected"], 1);
+    let out = h
+        .output(
+            h.client,
+            &format!(
+                r#"{{ id: s, type: sql.query, database: ms, sql: "SELECT id, name, price, seen, ref, ok FROM {table} WHERE name = @P1", params: ["alpha"] }}"#
+            ),
+        )
+        .await;
+    let row = &out["rows"][0];
+    assert_eq!(row["name"], "alpha", "{out}");
+    assert_eq!(row["price"], 1.25);
+    assert_eq!(row["seen"], "2026-01-02T03:04:05");
+    assert_eq!(row["ok"], true);
+    // Read only rolls back what a query changed.
+    h.output(
+        h.client,
+        &format!(
+            r#"{{ id: s, type: sql.query, database: ms-ro, sql: "DELETE FROM {table}; SELECT COUNT(*) AS n FROM {table}" }}"#
+        ),
+    )
+    .await;
+    let out = h
+        .output(
+            h.client,
+            &format!(r#"{{ id: s, type: sql.query, database: ms, sql: "SELECT COUNT(*) AS n FROM {table}" }}"#),
+        )
+        .await;
+    assert_eq!(out["rows"][0]["n"], 1, "{out}");
+    let e = h
+        .failure(
+            h.client,
+            &format!(
+                r#"{{ id: s, type: sql.execute, database: ms-ro, sql: "DROP TABLE {table}" }}"#
+            ),
+        )
+        .await;
+    assert_eq!(e["kind"], "read_only");
+    h.output(
+        h.client,
+        &format!(r#"{{ id: s, type: sql.execute, database: ms, sql: "DROP TABLE {table}" }}"#),
+    )
+    .await;
+}
+
+#[test]
+fn add_database_documents_import() {
+    let input: DocumentInput = serde_json::from_value(json!({
+        "engine": "postgres", "host": "db.example.com", "database": "erp", "readOnly": true
+    }))
+    .unwrap();
+    let imported = huxley_integrations::import_value(document(&input)).unwrap();
+    assert!(huxley_integrations::database::is_database(
+        &imported.definition
+    ));
+}

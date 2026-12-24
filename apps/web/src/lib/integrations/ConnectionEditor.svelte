@@ -8,7 +8,7 @@
 	import { enhance } from '$app/forms';
 	import type { components } from '@usehuxley/api-client';
 	import { Badge, Button, Field, Input, Select } from '@usehuxley/ui';
-	import { describeAuth, fieldsFor } from './connections.ts';
+	import { describeAuth, fieldsFor, profileOf } from './connections.ts';
 
 	type Connection = components['schemas']['ConnectionView'];
 	type Definition = components['schemas']['Definition'];
@@ -28,7 +28,7 @@
 	let schemeOptions = $derived([
 		...definition.authSchemes.map((s) => ({
 			value: s.key,
-			label: `${describeAuth(s, definition.ai)} (${s.key})`
+			label: `${describeAuth(s, profileOf(definition))} (${s.key})`
 		})),
 		{ value: '', label: 'No authentication' }
 	]);
@@ -36,7 +36,7 @@
 	let fields = $derived(
 		fieldsFor(
 			definition.authSchemes.find((s) => s.key === schemeKey),
-			definition.ai
+			profileOf(definition)
 		)
 	);
 	let eventField = $derived(

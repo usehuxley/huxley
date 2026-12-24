@@ -111,6 +111,42 @@ The editor lists a server's tools, resources and prompts when the step is first 
 
 When the tool reports an error, the step fails like any other: tick **Continue if it fails** to carry on. Test runs can mock the step like any other.
 
+## Add a database
+
+Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL. A database is an integration too, with connections holding its logins.
+
+1. Click **Add Integration**, then **Add** under **Add a Database**.
+2. Pick the **Engine** and type the **Host**, and the **Port** and **Database** if they aren't the defaults.
+3. Choose **TLS**:
+   - **Verify** (the default) encrypts the connection and checks the server's certificate and name. For a server whose certificate isn't from a public authority, such as Amazon RDS, paste its CA certificate (the RDS bundle, for example) under **CA Certificate**.
+   - **Require** encrypts the connection without checking the certificate.
+   - **Disable** doesn't encrypt it. Only use this on a private network.
+4. Leave **Read Only** ticked unless workflows need to change data. A read-only database refuses **SQL Execute** steps, and runs queries in read-only transactions where the server supports it.
+5. Type the **User Name** and **Password** of a database login, then click **Add Database**.
+
+The login goes in a connection shared with the organizations below. To give a client its own login (or its own server), add a connection on the database's page: it can override the URL, such as `postgres://db.client.example:5432/erp`, and the TLS settings. Give the login only the rights workflows need: a login that can only read is the real guarantee that nothing changes.
+
+On the database's page, **Test Connection** signs in through a connection and shows the server's version, or why it failed.
+
+Huxley connects from its own server, under the same outbound rules as HTTP steps: a database on a private network needs your administrator to allow its address under `engine.egress.private_hosts`. Reaching databases through the Huxley Agent or a runner on the client's network isn't supported yet.
+
+### Use a database in a workflow
+
+1. In the workflow editor, add an **SQL Query** step (to read) or an **SQL Execute** step (to insert, update or delete).
+2. Pick the **Database**, and the **Connection** if it has more than one (the nearest one to the run's organization is used otherwise).
+3. Type the **SQL**. It's fixed text: put each value in **Parameters** instead, and refer to it with the engine's placeholders: `$1`, `$2` for PostgreSQL, `?` for MySQL and MariaDB, `@P1`, `@P2` for SQL Server. Parameters are a list, in order, and each can be an expression:
+
+   ```yaml
+   - id: find_customer
+     type: sql.query
+     database: erp
+     sql: SELECT id, name, balance FROM customers WHERE email = $1 AND active = $2
+     params: ["{{ trigger.email }}", true]
+   ```
+
+   Huxley sends parameters separately from the SQL, so a value can never change what the statement does. That's why `{{ }}` isn't allowed in the SQL itself.
+4. Use the result in later steps: `{{ steps.find_customer.output.rows[0].name }}`, or `output.row_count`. An SQL Execute step gives `output.rows_affected`.
+
 ## Add an AI provider
 
 AI providers (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, or an OpenAI-compatible server) are integrations too. Click **Add Integration**, then **Add** under **Add an AI Provider**, pick the provider and paste its API key. The key goes in a connection, like any other integration's credentials; add more connections for clients with keys of their own. An AI provider has no actions: AI steps and the features in **Settings → AI** use it. See [Add an AI provider](ai.md#add-an-ai-provider).
@@ -353,6 +389,18 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 
 An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. A new session starts with `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`) and `notifications/initialized`. When the server gives the session an id, Huxley keeps it open and reuses it for later calls (ADR-141), so a call is one request instead of four. A session is only reused for the same connection, the same organization (a shared connection still gets one per organization) and the same credentials, by one call at a time. Unused sessions are ended after five minutes; if the server has forgotten one, Huxley opens a new one and sends the call again. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). **Find Sign-In Settings** reads the server's protected resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and a connection without a client ID registers one (RFC 7591) on its first sign-in; the registered client's secret is sealed like the connection's other secrets (ADR-141). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
 
+### Querying databases
+
+A database's versions have the source format `database`, a `database` profile and no actions (ADR-143). The profile says the `engine` (`postgres`, `mysql` or `mssql`), `tls` (`verify`, `require` or `disable`) and `tlsCa`, `readOnly`, `maxRows` (default 1000, at most 10000) and `statementTimeout` (seconds, default 30, at most 600). Its URL is `postgres://host:5432/db`, `mysql://host:3306/db` or `mssql://host:1433/db` (`postgresql`, `mariadb` and `sqlserver` work too), never with credentials in it. Connections use the `login` scheme: `username` as a setting and `password` as a secret; their optional `tls_mode` and `tls_ca` settings override the profile's.
+
+- **Addresses:** the host is resolved and checked against the egress policy before connecting, and the driver connects to the checked address (TLS still checks the host name), so a name can't be re-pointed at a forbidden address in between. Azure SQL redirects are checked the same way.
+- **Pools:** idle connections are kept for a minute and reused, at most four per connection and organization, keyed by the connection, the organization the run is for, and a hash of the URL, login and TLS settings. Two organizations, or two connections, never share a database session. A connection is dropped rather than reused after a failure that may have left it in a bad state.
+- **Statements:** each step runs in its own transaction, committed when it succeeds and rolled back when it fails. PostgreSQL uses `SET LOCAL statement_timeout` and, when read only, `BEGIN READ ONLY`; MySQL and MariaDB use `max_execution_time` (or `max_statement_time`) and `START TRANSACTION READ ONLY`. SQL Server has no read-only transactions: a read-only database's queries run in a transaction that's always rolled back, which doesn't stop everything (such as a procedure that commits on its own), so use a read-only login. The client also gives up after the statement timeout. A step's `timeout` lowers it.
+- **Parameters:** PostgreSQL parameters are converted to the types the server expects (numbers, booleans, text, UUIDs, dates and times, JSON, arrays); MySQL and SQL Server get JSON numbers, booleans and text as they are, objects and lists as JSON text, and `null` as NULL.
+- **Results:** rows are objects by column name (a repeated name gets `_2`, `_3`); numbers, text, booleans and JSON as themselves, decimals as text (to keep their precision), dates and times as ISO 8601 text, binary data as base64. `columns` lists each column's `name` and `type`, and `unsupported` names columns of a type Huxley can't read yet (their values are `null`). Rows stop at the step's `max_rows`, the database's `maxRows`, or the instance's response size limit, whichever comes first; `truncated` says so.
+- **Failures:** a step fails with `kind: database` (and the server's `code`, such as PostgreSQL's SQLSTATE or the MySQL or SQL Server error number) for an error in the SQL or the data, `read_only` for a write against a read-only database, `auth` for a rejected login, `connection` when the server can't be reached or TLS fails, `egress` when the address isn't allowed, and `timeout` when the statement took too long. Messages never include the password, the parameters or the rows.
+- **TLS:** Huxley uses its own TLS (rustls) with the public web roots, plus the CA you give. MySQL 8 logins using `caching_sha2_password` need TLS. SQL Server signs in with SQL logins; Microsoft Entra ID and Windows authentication aren't supported yet.
+
 ### Paging styles
 
 Set in an action's **Pagination** (the overlay's `pagination`). Paths are dot-separated paths in the response body; `items` is where each page's list is (the body itself if left out).
@@ -401,6 +449,9 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `POST /api/v1/integrations/mcp/discover` | How an MCP server signs in (`{ "orgId", "url" }`): authorization, token and registration URLs and scopes, from its metadata (needs `integration:manage`) |
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
+| `POST /api/v1/integrations/databases` | Add a database (`{ "orgId", "engine", "host", "port"?, "database"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
+| `GET /api/v1/integrations/databases?orgId=&family=sql` | The databases an organization's workflows can query, with the connections they'd use |
+| `POST /api/v1/integrations/databases/test` | Sign in to a database through a connection (`{ "orgId", "database", "connection"? }`) and report the server's version, or the failure's `kind` and message (needs `workflow:write` or `connection:manage`) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |
 | `PUT /api/v1/integrations/{id}/current` | Make an earlier version current (`{ "version" }`) |
 | `GET`, `POST /api/v1/connections`; `GET`, `PUT`, `DELETE /api/v1/connections/{id}` | Connections (each with `status`, `statusMessage`, `lastUsedAt`) |

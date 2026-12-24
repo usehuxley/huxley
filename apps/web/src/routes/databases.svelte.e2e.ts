@@ -1,0 +1,56 @@
+import { randomBytes } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { signInPage } from '@usehuxley/e2e';
+
+// Full-stack: needs the API and a bootstrapped owner. The database added is
+// the suite's own PostgreSQL (on 127.0.0.1, allowed by the e2e egress
+// settings), signed in with its login: the test only reads its version.
+const ownerEmail = process.env.E2E_EMAIL;
+const ownerPassword = process.env.E2E_PASSWORD;
+const databaseUrl = process.env.HUXLEY_DATABASE__URL;
+
+test.describe('Databases', () => {
+	test.skip(!ownerEmail || !ownerPassword, 'set E2E_EMAIL and E2E_PASSWORD');
+	test.skip(!databaseUrl, 'set HUXLEY_DATABASE__URL');
+
+	test('a PostgreSQL database is added in Integrations and its connection tested', async ({
+		browser
+	}) => {
+		const url = new URL(databaseUrl!);
+		const suffix = randomBytes(3).toString('hex');
+		const name = `Shop DB ${suffix}`;
+		const password = decodeURIComponent(url.password);
+		const page = await (await browser.newContext()).newPage();
+		await signInPage(page, ownerEmail, ownerPassword);
+		await page.goto('/integrations');
+		await page.getByRole('button', { name: 'Add Integration' }).click();
+		await page.getByRole('button', { name: 'Add a Database' }).click();
+		const adding = page.getByRole('dialog', { name: 'Add a Database' });
+		await adding.getByLabel('Engine').selectOption('postgres');
+		await adding.getByLabel('Name', { exact: true }).fill(name);
+		await adding.getByLabel('Key', { exact: true }).fill(`shop-db-${suffix}`);
+		await adding.getByLabel('Host').fill('127.0.0.1');
+		await adding.getByLabel('Port').fill(url.port || '5432');
+		await adding.getByLabel('Database', { exact: true }).fill(url.pathname.slice(1));
+		await adding.getByLabel('TLS').selectOption('disable');
+		await adding.getByLabel('User Name').fill(decodeURIComponent(url.username));
+		await adding.getByLabel('Password').fill(password);
+		await adding.getByRole('button', { name: 'Add Database' }).click();
+
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+		await expect(page.getByText('PostgreSQL database')).toBeVisible();
+		await expect(page.getByText('Read only', { exact: true })).toBeVisible();
+		// The login is in a shared connection; the password is never shown.
+		await expect(page.getByText('Shared').first()).toBeVisible();
+		await expect(page.locator('input[type=password]').first()).toHaveValue('');
+
+		await page.getByRole('button', { name: 'Test Connection' }).click();
+		await expect(page.getByRole('status').filter({ hasText: 'Connected in' })).toContainText(
+			'PostgreSQL'
+		);
+
+		// The list says what it is.
+		await page.goto('/integrations');
+		await expect(page.getByRole('row').filter({ hasText: name })).toContainText('Database');
+	});
+});

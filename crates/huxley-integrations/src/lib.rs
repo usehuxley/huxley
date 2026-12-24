@@ -14,6 +14,7 @@
 pub mod ai;
 pub mod client_registration;
 pub mod connections;
+pub mod database;
 pub mod detect;
 pub mod diff;
 pub mod events;
@@ -54,6 +55,8 @@ pub enum ImportError {
     NotAi(String),
     #[error("not a valid MCP server document: {0}")]
     NotMcp(String),
+    #[error("not a valid database document: {0}")]
+    NotDatabase(String),
 }
 
 /// An API, as Huxley uses it.
@@ -82,6 +85,10 @@ pub struct Definition {
     /// it is and its models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<ai::Profile>,
+    /// For an external database (`source_format: database`, ADR-143): its
+    /// engine, TLS and limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<database::Profile>,
 }
 
 /// How a connection's tenant is chosen (`x-huxley-tenant`): a read-only

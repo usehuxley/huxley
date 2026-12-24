@@ -9204,6 +9204,54 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/databases': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The databases an organization's workflows can use (the nearest
+		 *     integration with each key, when it's a database), with their
+		 *     connections. For pickers: needs `workflow:read` there.
+		 */
+		get: operations['list_databases'];
+		put?: never;
+		/**
+		 * Adds a database as an integration, and its first connection when a
+		 *     login is given. Needs `integration:manage`, and `connection:manage` for
+		 *     the connection.
+		 */
+		post: operations['create_database'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/databases/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Connects through the connection a workflow in the organization would
+		 *     use and asks the server its version. It signs in with the
+		 *     connection's credentials, as a test run could, so it needs
+		 *     `workflow:write` or `connection:manage` there.
+		 */
+		post: operations['test_database'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/mcp': {
 		parameters: {
 			query?: never;
@@ -22807,6 +22855,148 @@ export interface components {
 			dashboard: components['schemas']['Dashboard'];
 			range: string;
 		};
+		DatabaseConnectionOption: {
+			/** Format: uuid */
+			id: string;
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			shared: boolean;
+			status: components['schemas']['ConnectionStatus'];
+		};
+		DatabaseCreated: {
+			connection?: components['schemas']['ConnectionView'] | null;
+			integration: components['schemas']['IntegrationDetail'];
+		};
+		/** @description What Add Database asks for. */
+		DatabaseDocument: {
+			database?: string | null;
+			description?: string | null;
+			engine: components['schemas']['DatabaseEngine'];
+			host?: string | null;
+			/** Format: int32 */
+			maxRows?: number | null;
+			/** Format: int32 */
+			port?: number | null;
+			readOnly?: boolean;
+			/**
+			 * Format: int32
+			 * @description Seconds.
+			 */
+			statementTimeout?: number | null;
+			/** @description Default: the host. */
+			title?: string | null;
+			tls?: components['schemas']['DatabaseTlsMode'];
+			tlsCa?: string | null;
+			/**
+			 * @description The database's URL, e.g. `postgres://db.example.com:5432/erp`
+			 *     (no credentials). Or give `host` (and `port`, `database`).
+			 */
+			url?: string | null;
+		};
+		/**
+		 * @description Which database server it is.
+		 * @enum {string}
+		 */
+		DatabaseEngine: 'postgres' | 'mysql' | 'mssql';
+		/**
+		 * @description Which kind of database steps use.
+		 * @enum {string}
+		 */
+		DatabaseFamilyName: 'sql';
+		DatabaseFirstConnection: {
+			key?: string | null;
+			name?: string | null;
+			/** @description Usable by the organizations below (default yes). */
+			shared?: boolean | null;
+		};
+		/** @description A database some organization's workflows can use: for pickers. */
+		DatabaseOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a step without `connection` uses.
+			 */
+			connections: components['schemas']['DatabaseConnectionOption'][];
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** @description What a step's `database` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			profile: components['schemas']['DatabaseProfile'];
+			/** @description Its URL (connections may use another). */
+			url?: string | null;
+		};
+		/** @description What a database integration is (`Definition::database`). */
+		DatabaseProfile: {
+			engine: components['schemas']['DatabaseEngine'];
+			/** Format: int32 */
+			maxRows: number;
+			/**
+			 * @description Write steps are refused, and queries run read only where the
+			 *     server can enforce it.
+			 */
+			readOnly?: boolean;
+			/**
+			 * Format: int32
+			 * @description Seconds.
+			 */
+			statementTimeout: number;
+			tls?: components['schemas']['DatabaseTlsMode'];
+			/** @description PEM certificates to trust instead of the public roots. */
+			tlsCa?: string | null;
+		};
+		/** @description A new database: its document and, optionally, its first connection. */
+		DatabaseRequest: components['schemas']['DatabaseDocument'] & {
+			connection?: components['schemas']['DatabaseFirstConnection'] | null;
+			/**
+			 * @description The integration's key. Default: one made from the title (or the
+			 *     host).
+			 */
+			key?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			password?: string | null;
+			/**
+			 * @description The first connection's user name (with `password`). Leave both out
+			 *     to add connections later.
+			 */
+			username?: string | null;
+		};
+		/** @description What to test. */
+		DatabaseTestRequest: {
+			/** @description A connection key; default the nearest the organization can use. */
+			connection?: string | null;
+			/** @description The database's integration key. */
+			database: string;
+			/**
+			 * Format: uuid
+			 * @description The organization whose workflows would connect.
+			 */
+			orgId: string;
+		};
+		/** @description How a test went. */
+		DatabaseTestResult: {
+			/**
+			 * @description Why not: the error's kind (`egress`, `auth`, `connection`, …) and
+			 *     message.
+			 */
+			kind?: string | null;
+			message?: string | null;
+			/** Format: int64 */
+			millis?: number | null;
+			ok: boolean;
+			/** @description The server's version, when it answered. */
+			server?: string | null;
+		};
+		/**
+		 * @description How connections use TLS.
+		 * @enum {string}
+		 */
+		DatabaseTlsMode: 'disable' | 'require' | 'verify';
 		Dataset: {
 			columns: components['schemas']['Column'][];
 			/** Format: date-time */
@@ -22905,6 +23095,7 @@ export interface components {
 			actions: components['schemas']['Action'][];
 			ai?: components['schemas']['AiProfile'] | null;
 			authSchemes: components['schemas']['AuthScheme'][];
+			database?: components['schemas']['DatabaseProfile'] | null;
 			description?: string | null;
 			/**
 			 * @description Its callbacks (ADR-129): from the spec's `x-huxley-events`, or the
@@ -53728,6 +53919,92 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AiProviderOption'][];
+				};
+			};
+		};
+	};
+	list_databases: {
+		parameters: {
+			query: {
+				/** @description The organization whose workflows would use them. */
+				orgId: string;
+				/** @description Only this kind of database. */
+				family?: components['schemas']['DatabaseFamilyName'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DatabaseOption'][];
+				};
+			};
+		};
+	};
+	create_database: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DatabaseRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DatabaseCreated'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	test_database: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DatabaseTestRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DatabaseTestResult'];
 				};
 			};
 		};

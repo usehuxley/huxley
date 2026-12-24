@@ -248,6 +248,13 @@ impl Engine {
                 Ok(Err(failure)) => Executed::Failed(failure),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },
+            Step::SqlQuery(_) | Step::SqlExecute(_) => match self
+                .sql_step(run_id, org_id, matches!(step, Step::SqlExecute(_)), input)
+                .await
+            {
+                Ok(result) => result.into(),
+                Err(e) => Executed::Failed(error("internal", e.to_string())),
+            },
             Step::McpCall(_) => match self.call_mcp(run_id, org_id, input).await {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),

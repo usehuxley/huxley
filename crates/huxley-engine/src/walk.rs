@@ -138,6 +138,14 @@ fn mcp_input(s: &huxley_hwf::McpCallStep) -> Json {
     })
 }
 
+/// A `sql.query` step's input, before expressions.
+fn sql_input(s: &huxley_hwf::SqlQueryStep, max_rows: Option<u32>) -> Json {
+    json!({
+        "database": s.database, "connection": s.connection, "sql": s.sql,
+        "params": s.params, "max_rows": max_rows, "timeout": s.timeout,
+    })
+}
+
 /// An `integration.action` step's input, before expressions.
 fn action_input(s: &huxley_hwf::IntegrationActionStep) -> Json {
     let mut value = json!({ "action": s.action, "connection": s.connection, "inputs": s.inputs });
@@ -546,6 +554,14 @@ impl<'a> Walker<'a> {
             }
             Step::IntegrationAction(s) => self.external(step, &action_input(s), frame),
             Step::McpCall(s) => self.external(step, &mcp_input(s), frame),
+            Step::SqlQuery(s) => self.external(step, &sql_input(s, s.max_rows), frame),
+            Step::SqlExecute(s) => {
+                let value = json!({
+                    "database": s.database, "connection": s.connection, "sql": s.sql,
+                    "params": s.params, "timeout": s.timeout,
+                });
+                self.external(step, &value, frame)
+            }
             Step::If(s) => self.if_step(step, s, frame),
             Step::Switch(s) => self.switch_step(step, s, frame),
             Step::Foreach(s) => self.foreach_step(step, s, frame),

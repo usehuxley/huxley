@@ -374,6 +374,71 @@ fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionS
     }
 }
 
+/// Most rows a `sql.query` step can ask for (ADR-143).
+pub const MAX_SQL_ROWS: u32 = 10_000;
+
+/// Longest SQL statement accepted.
+pub const MAX_SQL_LEN: usize = 100_000;
+
+/// Most parameters a SQL statement can take.
+pub const MAX_SQL_PARAMS: usize = 1000;
+
+/// `database` and `connection` are fixed keys, so publishing can check the
+/// database and the editor can offer pickers (ADR-143).
+fn database_step(c: &mut Checker, path: &str, database: &str, connection: Option<&str>) {
+    if !is_valid_key(database) {
+        c.error(
+            format!("{path}.database"),
+            "a database's integration key, e.g. acme-erp (not an expression)",
+        );
+    }
+    if connection.is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.connection"),
+            "a connection key (not an expression)",
+        );
+    }
+}
+
+/// A `sql.query` or `sql.execute` step.
+fn sql_step(
+    c: &mut Checker,
+    path: &str,
+    database: &str,
+    connection: Option<&str>,
+    sql: &str,
+    params: usize,
+    max_rows: Option<u32>,
+) {
+    database_step(c, path, database, connection);
+    sql_text(c, path, sql, params);
+    if max_rows.is_some_and(|n| n == 0 || n > MAX_SQL_ROWS) {
+        c.error(format!("{path}.max_rows"), format!("1 to {MAX_SQL_ROWS}"));
+    }
+}
+
+/// SQL is fixed text: values go in `params`, never into the statement.
+fn sql_text(c: &mut Checker, path: &str, sql: &str, params: usize) {
+    let at = format!("{path}.sql");
+    if sql.trim().is_empty() {
+        c.error(at, "the SQL statement to run");
+    } else if sql.len() > MAX_SQL_LEN {
+        c.error(at, format!("at most {MAX_SQL_LEN} characters"));
+    } else if ["{{", "{%", "{#"].iter().any(|t| sql.contains(t)) {
+        c.error(
+            at,
+            "SQL can't contain expressions: put values in params and use the database's \
+             placeholders ($1, ? or @P1)",
+        );
+    }
+    if params > MAX_SQL_PARAMS {
+        c.error(
+            format!("{path}.params"),
+            format!("at most {MAX_SQL_PARAMS} parameters"),
+        );
+    }
+}
+
 /// Longest MCP tool name accepted.
 pub const MAX_TOOL_NAME: usize = 128;
 
@@ -574,6 +639,7 @@ fn step_id(c: &mut Checker, path: &str, id: &str) {
     }
 }
 
+#[allow(clippy::too_many_lines)] // one arm per kind of step
 fn one(c: &mut Checker, path: &str, step: &Step) {
     c.steps += 1;
     let common = step.common();
@@ -643,6 +709,24 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
         },
         Step::IntegrationAction(s) => integration_action(c, path, s),
         Step::McpCall(s) => mcp_call(c, path, s),
+        Step::SqlQuery(s) => sql_step(
+            c,
+            path,
+            &s.database,
+            s.connection.as_deref(),
+            &s.sql,
+            s.params.len(),
+            s.max_rows,
+        ),
+        Step::SqlExecute(s) => sql_step(
+            c,
+            path,
+            &s.database,
+            s.connection.as_deref(),
+            &s.sql,
+            s.params.len(),
+            None,
+        ),
         Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),

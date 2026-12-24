@@ -17,7 +17,8 @@ pub mod yaml;
 pub use model::*;
 pub use pagination::{PageStyle, Pagination};
 pub use validate::{
-    API_VERSION, Diagnostic, MAX_EACH_PAGE, MAX_PAGES, is_valid_key, is_valid_step_id, validate,
+    API_VERSION, Diagnostic, MAX_EACH_PAGE, MAX_PAGES, MAX_SQL_ROWS, is_valid_key,
+    is_valid_step_id, validate,
 };
 
 /// Largest document accepted, in bytes.

@@ -24,7 +24,12 @@ export type FieldKind =
 	| 'mcpServer'
 	| 'mcpConnection'
 	| 'mcpTool'
-	| 'mcpArguments';
+	| 'mcpArguments'
+	/** A SQL step's database and connection, together (ADR-143). */
+	| 'database'
+	| 'databaseConnection'
+	/** Fixed SQL text: never an expression (values go in parameters). */
+	| 'sql';
 
 export interface FieldSpec {
 	/** Dotted path within the step, e.g. `with.url`. */
@@ -1752,6 +1757,59 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'sql.query',
+		label: 'SQL Query',
+		description: 'Read rows from a database added under Integrations; values go in as parameters.',
+		group: 'Actions',
+		template: { database: '', sql: 'SELECT 1', params: [] },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'sql',
+				label: 'SQL',
+				kind: 'sql',
+				hint: 'Fixed text: put values in Parameters, as $1 / ? / @P1 placeholders'
+			},
+			{
+				path: 'params',
+				label: 'Parameters',
+				kind: 'json',
+				hint: 'A list, in placeholder order; each may be an expression, e.g. ["{{ trigger.email }}", 10]'
+			},
+			{
+				path: 'max_rows',
+				label: 'At most this many rows',
+				kind: 'number',
+				hint: "1 to 10000; the database's limit applies too"
+			}
+		]
+	},
+	{
+		type: 'sql.execute',
+		label: 'SQL Execute',
+		description:
+			'Insert, update or delete in a database added under Integrations; gives the rows affected.',
+		group: 'Actions',
+		template: { database: '', sql: '', params: [] },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'sql',
+				label: 'SQL',
+				kind: 'sql',
+				hint: 'Fixed text: put values in Parameters, as $1 / ? / @P1 placeholders'
+			},
+			{
+				path: 'params',
+				label: 'Parameters',
+				kind: 'json',
+				hint: 'A list, in placeholder order; each may be an expression, e.g. ["{{ trigger.email }}", 10]'
+			}
+		]
+	},
+	{
 		type: 'approval',
 		label: 'Approval',
 		description: 'Pause until someone approves, rejects or (if allowed) asks for changes.',
@@ -2067,6 +2125,11 @@ export function summary(step: Step): string {
 			return text(step.action);
 		case 'mcp.call':
 			return [text(step.server), text(step.tool) || text(step.prompt) || text(step.resource)]
+				.filter(Boolean)
+				.join(' · ');
+		case 'sql.query':
+		case 'sql.execute':
+			return [text(step.database), text(step.sql).replace(/\s+/g, ' ').slice(0, 60)]
 				.filter(Boolean)
 				.join(' · ');
 		case 'approval':

@@ -6,15 +6,46 @@ import type { components } from '@usehuxley/api-client';
 
 type AuthScheme = components['schemas']['AuthScheme'];
 
-/** What an AI provider integration says it is (`definition.ai`), if it is one. */
-type AiProfile = { provider?: string } | null | undefined;
+/**
+ * What a special integration says it is: an AI provider's `definition.ai`
+ * (ADR-140) or a database's `definition.database` (ADR-143).
+ */
+type AiProfile = { provider?: string; engine?: string } | null | undefined;
+
+/** The profile of a definition, for the functions below. */
+export function profileOf(definition: {
+	ai?: { provider?: string } | null;
+	database?: { engine?: string } | null;
+}): AiProfile {
+	return definition.ai ?? definition.database ?? null;
+}
 
 /** Amazon Bedrock connections hold an AWS access key in basic auth's fields. */
 const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock';
 
+/** A database's connections hold its login, and may override its TLS. */
+const isDatabase = (profile: AiProfile) => Boolean(profile?.engine);
+
+/** Database connection settings beside the login (ADR-143). */
+export const DATABASE_TLS_FIELDS: ConnectionField[] = [
+	{
+		name: 'tls_mode',
+		label: 'TLS',
+		secret: false,
+		hint: 'Optional: verify, require or disable; overrides the database'
+	},
+	{
+		name: 'tls_ca',
+		label: 'CA certificate',
+		secret: false,
+		hint: 'Optional PEM, for a server with its own CA'
+	}
+];
+
 /** How an auth scheme reads to a person. */
 export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
 	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
+	if (scheme.type === 'basic' && isDatabase(ai)) return 'Database login (user name and password)';
 	switch (scheme.type) {
 		case 'apiKey':
 			return `API key in ${scheme.location} ${scheme.name}`;
@@ -84,6 +115,13 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 			{ name: 'password', label: 'Secret Access Key', secret: true }
 		];
 	}
+	if (scheme.type === 'basic' && isDatabase(ai)) {
+		return [
+			{ name: 'username', label: 'User name', secret: false },
+			{ name: 'password', label: 'Password', secret: true },
+			...DATABASE_TLS_FIELDS
+		];
+	}
 	const fields = kindFields(scheme);
 	for (const name of new Set(Object.values(scheme.extraHeaders ?? {}))) {
 		if (!fields.some((f) => f.name === name)) {
@@ -132,7 +170,8 @@ export interface ConnectionBody {
  */
 export function connectionFromForm(
 	form: FormData,
-	scheme: SchemeShape | undefined
+	scheme: SchemeShape | undefined,
+	profile?: AiProfile
 ): ConnectionBody {
 	const text = (name: string) => {
 		const value = form.get(name);
@@ -146,7 +185,7 @@ export function connectionFromForm(
 	}
 	const settings: Record<string, string | string[]> = {};
 	const secrets: Record<string, string> = {};
-	for (const field of fieldsFor(scheme)) {
+	for (const field of fieldsFor(scheme, profile)) {
 		const value = text(`field.${field.name}`);
 		if (!value) continue;
 		if (field.secret) secrets[field.name] = value;

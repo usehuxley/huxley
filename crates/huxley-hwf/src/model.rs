@@ -473,6 +473,14 @@ pub enum Step {
     /// server) through a connection (ADR-137).
     #[serde(rename = "mcp.call")]
     McpCall(McpCallStep),
+    /// Run a SQL query on an external database (an integration of kind
+    /// database) and get its rows (ADR-143).
+    #[serde(rename = "sql.query")]
+    SqlQuery(SqlQueryStep),
+    /// Run a SQL statement that changes data (`INSERT`, `UPDATE`,
+    /// `DELETE`, DDL) and get the number of rows it affected (ADR-143).
+    #[serde(rename = "sql.execute")]
+    SqlExecute(SqlExecuteStep),
     /// Run `then` or `else` depending on a condition.
     #[serde(rename = "if")]
     If(IfStep),
@@ -930,6 +938,43 @@ step!(McpCallStep {
     /// expressions). A prompt's are sent as text.
     #[serde(default, rename = "with", skip_serializing_if = "Option::is_none")]
     pub arguments: Option<Value>,
+});
+
+step!(SqlQueryStep {
+    /// The database's integration key, e.g. `acme-erp` (this
+    /// organization's or the nearest one above that has it).
+    pub database: String,
+    /// A connection key. Default: the nearest connection to the database
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// One SQL statement, fixed (not an expression): values go in
+    /// `params`, with the database's placeholders (`$1` on PostgreSQL,
+    /// `?` on MySQL, `@P1` on SQL Server).
+    pub sql: String,
+    /// The statement's parameter values, in order (may be expressions).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<Value>,
+    /// The most rows returned (default and at most the database's limit,
+    /// 1000 unless it says otherwise); the rest are left out and the
+    /// output says `truncated`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rows: Option<u32>,
+});
+
+step!(SqlExecuteStep {
+    /// The database's integration key, e.g. `acme-erp`.
+    pub database: String,
+    /// A connection key. Default: the nearest connection to the database
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The SQL statement, fixed (not an expression): values go in
+    /// `params`.
+    pub sql: String,
+    /// The statement's parameter values, in order (may be expressions).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<Value>,
 });
 
 step!(WaitForCallbackStep {
@@ -1409,6 +1454,22 @@ const fn is_true(value: &bool) -> bool {
     *value
 }
 
+/// The kinds of external database steps use (ADR-143).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DatabaseFamily {
+    /// PostgreSQL, MySQL and MariaDB, SQL Server: `sql.*` steps.
+    Sql,
+}
+
+impl DatabaseFamily {
+    /// How the family is named in messages.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sql => "SQL database",
+        }
+    }
+}
+
 impl Step {
     /// For steps that call an AI provider (ADR-140): the `integration` and
     /// `connection` they name, if any. `None` for other steps.
@@ -1421,6 +1482,25 @@ impl Step {
             _ => return None,
         };
         Some((integration.as_deref(), connection.as_deref()))
+    }
+
+    /// For steps that use an external database (ADR-143): the family of
+    /// database they need, its `database` key and the `connection` they
+    /// name, if any. `None` for other steps.
+    pub fn database_target(&self) -> Option<(DatabaseFamily, &str, Option<&str>)> {
+        match self {
+            Self::SqlQuery(s) => Some((
+                DatabaseFamily::Sql,
+                s.database.as_str(),
+                s.connection.as_deref(),
+            )),
+            Self::SqlExecute(s) => Some((
+                DatabaseFamily::Sql,
+                s.database.as_str(),
+                s.connection.as_deref(),
+            )),
+            _ => None,
+        }
     }
 
     /// The fields every step has.
@@ -1448,6 +1528,8 @@ impl Step {
             FeedRead,
             IntegrationAction,
             McpCall,
+            SqlQuery,
+            SqlExecute,
             If,
             Switch,
             Foreach,
@@ -1551,6 +1633,8 @@ impl Step {
             Self::FeedRead(_) => "feed.read",
             Self::IntegrationAction(_) => "integration.action",
             Self::McpCall(_) => "mcp.call",
+            Self::SqlQuery(_) => "sql.query",
+            Self::SqlExecute(_) => "sql.execute",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
             Self::Foreach(_) => "foreach",

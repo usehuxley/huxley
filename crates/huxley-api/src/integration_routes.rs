@@ -43,6 +43,7 @@ pub fn routes() -> Router<AppState> {
             post(detect_pagination),
         )
         .merge(crate::ai_provider_routes::routes())
+        .merge(crate::database_routes::routes())
         .layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES))
 }
 

@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
-import { connectionFromForm } from '#lib/integrations/connections.ts';
+import { connectionFromForm, profileOf } from '#lib/integrations/connections.ts';
 import { specFrom } from '#lib/integrations/spec.ts';
 import { paginationFromForm, samePagination } from '#lib/integrations/pagination.ts';
 import { api } from '#lib/server/api.ts';
@@ -100,6 +100,36 @@ export const actions: Actions = {
 		return { models };
 	},
 	/** Lists an MCP server's tools again, through the connection workflows here use. */
+	/** Connects through a connection and asks the server its version (ADR-143). */
+	testDatabase: async (event) => {
+		const form = await event.request.formData();
+		const client = api(event);
+		const integration = await client.GET('/api/v1/integrations/{id}', {
+			params: { path: { id: event.params.id } }
+		});
+		if (!integration.data) return fail(404, { databaseTest: null });
+		const connection = formString(form, 'connection').trim();
+		const {
+			data,
+			error: problem,
+			response
+		} = await client.POST('/api/v1/integrations/databases/test', {
+			body: {
+				orgId: integration.data.orgId,
+				database: integration.data.key,
+				connection: connection || null
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				databaseTest: {
+					ok: false,
+					message: problemMessage(problem, 'Could not test the connection.')
+				}
+			});
+		}
+		return { databaseTest: data };
+	},
 	listTools: async (event) => {
 		const client = api(event);
 		const integration = await client.GET('/api/v1/integrations/{id}', {
@@ -170,7 +200,11 @@ export const actions: Actions = {
 		const scheme = integration.data?.definition.authSchemes.find(
 			(s) => s.key === formString(form, 'authScheme')
 		);
-		const connection = connectionFromForm(form, scheme);
+		const connection = connectionFromForm(
+			form,
+			scheme,
+			integration.data ? profileOf(integration.data.definition) : null
+		);
 		if (!connection.name) return fail(400, { connectMessage: 'Give the connection a name.' });
 		const {
 			data,

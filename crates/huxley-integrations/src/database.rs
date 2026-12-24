@@ -1,0 +1,836 @@
+//! External databases as integrations (ADR-143).
+//!
+//! A database is registered with a small document instead of an OpenAPI
+//! spec:
+//!
+//! ```yaml
+//! database:
+//!   engine: postgres
+//!   title: Acme ERP
+//!   url: postgres://{host}:5432/erp
+//!   variables: { host: { default: erp.acme.example } }
+//!   tls: { mode: verify }
+//!   read_only: true
+//!   limits: { max_rows: 1000, statement_timeout: 30s }
+//! ```
+//!
+//! It becomes a [`Definition`] with `source_format: database`, the URL as
+//! its one server, one auth scheme (the engine's credentials) and no
+//! actions: connections, sharing and per-client overrides then work as for
+//! any integration. The `sql.*` steps use it.
+
+use std::fmt::Write as _;
+
+use huxley_hwf::{DatabaseFamily, Diagnostic, Step, Workflow};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value as Json, json};
+use sqlx::PgConnection;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::connections::ConnectionStatus;
+use crate::{Definition, ImportError, Imported};
+
+/// The `source_format` of a database's versions.
+pub const SOURCE_FORMAT: &str = "database";
+
+/// The auth scheme every database integration has.
+pub const SCHEME_KEY: &str = "login";
+
+/// Connection settings a database connection takes besides its
+/// credentials: they override the document's TLS.
+pub const TLS_MODE_SETTING: &str = "tls_mode";
+pub const TLS_CA_SETTING: &str = "tls_ca";
+
+/// Default and largest row limits.
+pub const DEFAULT_MAX_ROWS: u32 = 1000;
+pub const MAX_ROWS: u32 = huxley_hwf::MAX_SQL_ROWS;
+/// Default and longest statement time-outs, in seconds.
+pub const DEFAULT_STATEMENT_TIMEOUT: u32 = 30;
+pub const MAX_STATEMENT_TIMEOUT: u32 = 600;
+/// Largest CA bundle accepted.
+pub const MAX_CA_BYTES: usize = 64 * 1024;
+
+/// Which database server it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = DatabaseEngine)]
+pub enum Engine {
+    /// PostgreSQL (and RDS, Aurora, Azure, `CockroachDB`, …).
+    Postgres,
+    /// MySQL and MariaDB (and RDS, Aurora, Azure, …).
+    Mysql,
+    /// Microsoft SQL Server and Azure SQL.
+    Mssql,
+}
+
+impl Engine {
+    pub const ALL: [Self; 3] = [Self::Postgres, Self::Mysql, Self::Mssql];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Postgres => "PostgreSQL",
+            Self::Mysql => "MySQL / MariaDB",
+            Self::Mssql => "SQL Server",
+        }
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgres",
+            Self::Mysql => "mysql",
+            Self::Mssql => "mssql",
+        }
+    }
+
+    pub const fn family(self) -> DatabaseFamily {
+        match self {
+            Self::Postgres | Self::Mysql | Self::Mssql => DatabaseFamily::Sql,
+        }
+    }
+
+    pub const fn default_port(self) -> u16 {
+        match self {
+            Self::Postgres => 5432,
+            Self::Mysql => 3306,
+            Self::Mssql => 1433,
+        }
+    }
+
+    /// URL schemes its documents and connections may use; the first is
+    /// what Add Database writes.
+    pub const fn schemes(self) -> &'static [&'static str] {
+        match self {
+            Self::Postgres => &["postgres", "postgresql"],
+            Self::Mysql => &["mysql", "mariadb"],
+            Self::Mssql => &["mssql", "sqlserver"],
+        }
+    }
+
+    /// The placeholder for the `n`th parameter (from 1), for messages.
+    pub fn placeholder(self, n: usize) -> String {
+        match self {
+            Self::Postgres => format!("${n}"),
+            Self::Mysql => "?".into(),
+            Self::Mssql => format!("@P{n}"),
+        }
+    }
+
+    fn security_scheme(self) -> Json {
+        let description = match self {
+            Self::Mssql => "SQL login and password",
+            _ => "Database user name and password",
+        };
+        json!({ "type": "http", "scheme": "basic", "description": description })
+    }
+}
+
+/// How connections use TLS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = DatabaseTlsMode)]
+pub enum TlsMode {
+    /// No TLS.
+    Disable,
+    /// Encrypted, but the server's certificate isn't checked.
+    Require,
+    /// Encrypted, and the certificate chain and host name are checked.
+    #[default]
+    Verify,
+}
+
+impl TlsMode {
+    pub fn parse(text: &str) -> Option<Self> {
+        serde_json::from_value(json!(text)).ok()
+    }
+}
+
+/// What a database integration is (`Definition::database`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseProfile)]
+pub struct Profile {
+    pub engine: Engine,
+    #[serde(default)]
+    pub tls: TlsMode,
+    /// PEM certificates to trust instead of the public roots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca: Option<String>,
+    /// Write steps are refused, and queries run read only where the
+    /// server can enforce it.
+    #[serde(default)]
+    pub read_only: bool,
+    pub max_rows: u32,
+    /// Seconds.
+    pub statement_timeout: u32,
+}
+
+/// Whether a definition is a database's.
+pub fn is_database(definition: &Definition) -> bool {
+    definition.source_format == SOURCE_FORMAT && definition.database.is_some()
+}
+
+/// Whether a parsed document is a database document.
+pub(crate) fn is_document(doc: &Json) -> bool {
+    doc.get("database").is_some_and(Json::is_object) && doc.get("openapi").is_none()
+}
+
+fn bad(message: impl Into<String>) -> ImportError {
+    ImportError::NotDatabase(message.into())
+}
+
+fn text(value: &Json) -> Option<String> {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
+/// Where a database URL points.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub host: String,
+    pub port: u16,
+    pub database: Option<String>,
+    /// The URL's query parameters (driver options), as given.
+    pub options: Vec<(String, String)>,
+}
+
+/// Reads a database URL for `engine`: its scheme must be the engine's, it
+/// must have a host, and it must not carry credentials (they go in the
+/// connection).
+pub fn parse_url(engine: Engine, url: &str) -> Result<Target, String> {
+    let parsed = url::Url::parse(url.trim()).map_err(|_| format!("{url:?} isn't a URL"))?;
+    if !engine.schemes().contains(&parsed.scheme()) {
+        return Err(format!(
+            "a {} URL starts with {}://",
+            engine.label(),
+            engine.schemes()[0]
+        ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("the URL can't hold a user name or password: they go in the connection".into());
+    }
+    let host = parsed
+        .host_str()
+        .map(|h| h.trim_start_matches('[').trim_end_matches(']'))
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| "the URL has no host".to_owned())?
+        .to_owned();
+    let database = parsed
+        .path()
+        .trim_start_matches('/')
+        .trim_end_matches('/')
+        .to_owned();
+    let database = if database.is_empty() {
+        None
+    } else {
+        let decoded = percent_decode(&database);
+        if decoded.contains('/') {
+            return Err("the URL's path is one database name".into());
+        }
+        Some(decoded)
+    };
+    Ok(Target {
+        host,
+        port: parsed.port().unwrap_or(engine.default_port()),
+        database,
+        options: parsed
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect(),
+    })
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let Some(hex) = text.get(i + 1..i + 3)
+            && let Ok(b) = u8::from_str_radix(hex, 16)
+        {
+            out.push(b);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Checks a PEM bundle looks like certificates.
+pub fn check_ca(pem: &str) -> Result<(), String> {
+    if pem.len() > MAX_CA_BYTES {
+        return Err(format!(
+            "a CA bundle of at most {} KiB",
+            MAX_CA_BYTES / 1024
+        ));
+    }
+    if !pem.contains("-----BEGIN CERTIFICATE-----") {
+        return Err("PEM certificates (-----BEGIN CERTIFICATE-----)".into());
+    }
+    Ok(())
+}
+
+/// Reads a duration in seconds within the limits.
+fn seconds(value: &Json, field: &str, default: u32) -> Result<u32, ImportError> {
+    let secs = match value {
+        Json::Null => return Ok(default),
+        Json::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
+        Json::String(s) => {
+            huxley_hwf::duration::parse(s).and_then(|d| u32::try_from(d.as_secs()).ok())
+        }
+        _ => None,
+    };
+    match secs {
+        Some(s) if (1..=MAX_STATEMENT_TIMEOUT).contains(&s) => Ok(s),
+        _ => Err(bad(format!(
+            "{field} is a duration from 1s to {}m",
+            MAX_STATEMENT_TIMEOUT / 60
+        ))),
+    }
+}
+
+/// Imports a database document.
+#[allow(clippy::too_many_lines)] // one block per field
+pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
+    let db = &doc["database"];
+    let engine: Engine = serde_json::from_value(db["engine"].clone()).map_err(|_| {
+        bad(format!(
+            "database.engine is one of {}",
+            Engine::ALL.map(Engine::key).join(", ")
+        ))
+    })?;
+    let url = text(&db["url"]).ok_or_else(|| bad("database.url is required"))?;
+    // `{variables}`: their defaults fill the URL for the checks.
+    let mut variables = Map::new();
+    let mut filled = url.clone();
+    match &db["variables"] {
+        Json::Null => {}
+        Json::Object(vars) => {
+            for (name, v) in vars {
+                if name.is_empty()
+                    || !name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                {
+                    return Err(bad(format!("database.variables: bad name {name:?}")));
+                }
+                let (default, description) = match v {
+                    Json::String(d) => (d.clone(), None),
+                    Json::Object(o) => (
+                        o.get("default")
+                            .and_then(Json::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                        o.get("description").and_then(Json::as_str),
+                    ),
+                    _ => {
+                        return Err(bad(format!(
+                            "database.variables.{name} is a default value or an object"
+                        )));
+                    }
+                };
+                filled = filled.replace(&format!("{{{name}}}"), &default);
+                let mut entry = json!({ "default": default });
+                if let Some(d) = description {
+                    entry["description"] = json!(d);
+                }
+                variables.insert(name.clone(), entry);
+            }
+        }
+        _ => return Err(bad("database.variables must be an object")),
+    }
+    if filled.contains('{') {
+        // A variable without a default: check the rest with a stand-in.
+        let stand_in = regex_free_fill(&filled);
+        parse_url(engine, &stand_in).map_err(|e| bad(format!("database.url: {e}")))?;
+    } else {
+        parse_url(engine, &filled).map_err(|e| bad(format!("database.url: {e}")))?;
+    }
+    let (tls, tls_ca) = match &db["tls"] {
+        Json::Null => (TlsMode::default(), None),
+        Json::String(mode) => (
+            TlsMode::parse(mode)
+                .ok_or_else(|| bad("database.tls is disable, require or verify"))?,
+            None,
+        ),
+        Json::Object(o) => {
+            let mode = match o.get("mode") {
+                None | Some(Json::Null) => TlsMode::default(),
+                Some(m) => m
+                    .as_str()
+                    .and_then(TlsMode::parse)
+                    .ok_or_else(|| bad("database.tls.mode is disable, require or verify"))?,
+            };
+            let ca = text(o.get("ca").unwrap_or(&Json::Null));
+            if let Some(ca) = &ca {
+                check_ca(ca).map_err(|e| bad(format!("database.tls.ca: {e}")))?;
+            }
+            (mode, ca)
+        }
+        _ => return Err(bad("database.tls is a mode or an object")),
+    };
+    let read_only = match &db["read_only"] {
+        Json::Null => false,
+        Json::Bool(b) => *b,
+        _ => return Err(bad("database.read_only is true or false")),
+    };
+    let limits = &db["limits"];
+    if !(limits.is_null() || limits.is_object()) {
+        return Err(bad("database.limits must be an object"));
+    }
+    let max_rows = match &limits["max_rows"] {
+        Json::Null => DEFAULT_MAX_ROWS,
+        v => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| (1..=MAX_ROWS).contains(n))
+            .ok_or_else(|| bad(format!("database.limits.max_rows is 1 to {MAX_ROWS}")))?,
+    };
+    let statement_timeout = seconds(
+        &limits["statement_timeout"],
+        "database.limits.statement_timeout",
+        DEFAULT_STATEMENT_TIMEOUT,
+    )?;
+    let title = text(&db["title"]).unwrap_or_else(|| {
+        parse_url(engine, &regex_free_fill(&filled))
+            .map_or_else(|_| engine.label().to_owned(), |t| t.host)
+    });
+    let mut server = json!({ "url": url });
+    if !variables.is_empty() {
+        server["variables"] = Json::Object(variables);
+    }
+    // Through the OpenAPI importer, for its server and auth handling.
+    let openapi = json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": title,
+            "version": db["version"].as_str().unwrap_or("1"),
+            "description": db["description"],
+        },
+        "servers": [server],
+        "components": { "securitySchemes": { SCHEME_KEY: engine.security_scheme() } },
+        "paths": {},
+    });
+    let mut imported = crate::import::import_value(openapi)?;
+    imported.definition.source_format = SOURCE_FORMAT.into();
+    imported.definition.actions.clear();
+    imported.definition.database = Some(Profile {
+        engine,
+        tls,
+        tls_ca,
+        read_only,
+        max_rows,
+        statement_timeout,
+    });
+    Ok(imported)
+}
+
+/// `{name}` placeholders replaced by `x`, for checking a URL's shape.
+fn regex_free_fill(url: &str) -> String {
+    let mut out = String::with_capacity(url.len());
+    let mut inside = false;
+    for c in url.chars() {
+        match c {
+            '{' => inside = true,
+            '}' if inside => {
+                inside = false;
+                out.push('x');
+            }
+            _ if inside => {}
+            _ => out.push(c),
+        }
+    }
+    // A port placeholder became `x`: make it a number.
+    out.replace(":x/", ":1/").replace(":x?", ":1?")
+}
+
+/// What Add Database asks for.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = DatabaseDocument)]
+pub struct DocumentInput {
+    pub engine: Engine,
+    /// Default: the host.
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The database's URL, e.g. `postgres://db.example.com:5432/erp`
+    /// (no credentials). Or give `host` (and `port`, `database`).
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub database: Option<String>,
+    #[serde(default)]
+    pub tls: TlsMode,
+    #[serde(default)]
+    pub tls_ca: Option<String>,
+    #[serde(default)]
+    pub read_only: bool,
+    #[serde(default)]
+    pub max_rows: Option<u32>,
+    /// Seconds.
+    #[serde(default)]
+    pub statement_timeout: Option<u32>,
+}
+
+/// Encodes a database name for a URL's path.
+fn path_segment(name: &str) -> String {
+    let mut out = String::new();
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+impl DocumentInput {
+    /// The URL: as given, or made from the host, port and database.
+    pub fn url(&self) -> Option<String> {
+        if let Some(url) = self.url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+            return Some(url.to_owned());
+        }
+        let host = self
+            .host
+            .as_deref()
+            .map(str::trim)
+            .filter(|h| !h.is_empty())?;
+        let host = if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        let mut url = format!(
+            "{}://{host}:{}",
+            self.engine.schemes()[0],
+            self.port.unwrap_or(self.engine.default_port())
+        );
+        if let Some(db) = self
+            .database
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+        {
+            url.push('/');
+            url.push_str(&path_segment(db));
+        }
+        Some(url)
+    }
+}
+
+/// The document for a new database.
+pub fn document(input: &DocumentInput) -> Json {
+    let mut db = json!({ "engine": input.engine });
+    if let Some(url) = input.url() {
+        db["url"] = json!(url);
+    }
+    for (field, value) in [("title", &input.title), ("description", &input.description)] {
+        if let Some(v) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            db[field] = json!(v);
+        }
+    }
+    let mut tls = json!({ "mode": input.tls });
+    if let Some(ca) = input
+        .tls_ca
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
+        tls["ca"] = json!(ca);
+    }
+    db["tls"] = tls;
+    if input.read_only {
+        db["read_only"] = json!(true);
+    }
+    let mut limits = Map::new();
+    if let Some(n) = input.max_rows {
+        limits.insert("max_rows".into(), json!(n));
+    }
+    if let Some(s) = input.statement_timeout {
+        limits.insert("statement_timeout".into(), json!(format!("{s}s")));
+    }
+    if !limits.is_empty() {
+        db["limits"] = Json::Object(limits);
+    }
+    json!({ "database": db })
+}
+
+/// A database some organization's workflows can use: for pickers.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseOption {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    /// What a step's `database` says.
+    pub key: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub profile: Profile,
+    /// Its URL (connections may use another).
+    pub url: Option<String>,
+    /// The connections the organization can use: its own, then shared
+    /// ones above it. The first is what a step without `connection` uses.
+    pub connections: Vec<DatabaseConnectionOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseConnectionOption {
+    pub id: Uuid,
+    pub key: String,
+    pub name: String,
+    pub org_id: Uuid,
+    pub shared: bool,
+    pub status: ConnectionStatus,
+}
+
+/// A database row: id, owner, key, name, description, definition.
+type DatabaseRow = (Uuid, Uuid, String, String, Option<String>, Json);
+
+/// The databases workflows in `org_id` can use (of `family`, if given):
+/// the nearest integration with each key, here or above, when it's a
+/// database.
+pub async fn available(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    family: Option<DatabaseFamily>,
+) -> sqlx::Result<Vec<DatabaseOption>> {
+    let rows: Vec<DatabaseRow> = sqlx::query_as(
+        "SELECT id, org_id, key, name, description, definition FROM ( \
+           SELECT DISTINCT ON (i.key) i.id, i.org_id, i.key, i.name, i.description, \
+                  v.source_format, v.definition \
+             FROM integrations i \
+             JOIN organizations o ON o.id = i.org_id \
+             JOIN integration_versions v ON v.integration_id = i.id AND v.version = i.current_version \
+            WHERE o.path @> (SELECT path FROM organizations WHERE id = $1) \
+            ORDER BY i.key, nlevel(o.path) DESC) nearest \
+          WHERE source_format = $2 ORDER BY lower(name), key",
+    )
+    .bind(org_id)
+    .bind(SOURCE_FORMAT)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out = Vec::new();
+    for (id, owner, key, name, description, definition) in rows {
+        let Ok(profile) = serde_json::from_value::<Profile>(definition["database"].clone()) else {
+            continue;
+        };
+        if family.is_some_and(|f| profile.engine.family() != f) {
+            continue;
+        }
+        let connections: Vec<DatabaseConnectionOption> = sqlx::query_as(
+            "SELECT c.id, c.key, c.name, c.org_id, c.shared, c.status \
+               FROM connections c JOIN organizations o ON o.id = c.org_id \
+              WHERE c.integration_id = $1 \
+                AND (c.org_id = $2 OR (c.shared AND \
+                     o.path @> (SELECT path FROM organizations WHERE id = $2))) \
+              ORDER BY nlevel(o.path) DESC, c.id",
+        )
+        .bind(id)
+        .bind(org_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        out.push(DatabaseOption {
+            id,
+            org_id: owner,
+            key,
+            name,
+            description,
+            profile,
+            url: definition["servers"][0]["url"].as_str().map(str::to_owned),
+            connections,
+        });
+    }
+    Ok(out)
+}
+
+/// Every database step's path, family and database key.
+pub fn step_uses(workflow: &Workflow) -> Vec<(String, DatabaseFamily, String)> {
+    fn visit(path: &str, steps: &[Step], out: &mut Vec<(String, DatabaseFamily, String)>) {
+        for (i, step) in steps.iter().enumerate() {
+            let here = format!("{path}[{i}]");
+            if let Some((family, database, _)) = step.database_target() {
+                out.push((here.clone(), family, database.to_owned()));
+            }
+            for (label, block) in step.blocks() {
+                visit(&format!("{here}.{label}"), block, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (key, steps) in workflow.spec.blocks() {
+        visit(&format!("spec.{key}"), steps, &mut out);
+    }
+    out
+}
+
+/// Problems with a workflow's database steps, as seen from `org_id`: a
+/// database that isn't there, isn't a database, or is the wrong kind for
+/// the step.
+pub async fn check_steps(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    workflow: &Workflow,
+) -> sqlx::Result<Vec<Diagnostic>> {
+    let mut problems = Vec::new();
+    let mut cache = std::collections::BTreeMap::<String, Option<(String, Json)>>::new();
+    for (path, family, database) in step_uses(workflow) {
+        if !cache.contains_key(&database) {
+            let found: Option<(String, Json)> = sqlx::query_as(
+                "SELECT v.source_format, v.definition FROM integrations i \
+                   JOIN organizations o ON o.id = i.org_id \
+                   JOIN integration_versions v ON v.integration_id = i.id AND v.version = i.current_version \
+                  WHERE i.key = $1 AND o.path @> (SELECT path FROM organizations WHERE id = $2) \
+                  ORDER BY nlevel(o.path) DESC LIMIT 1",
+            )
+            .bind(&database)
+            .bind(org_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+            cache.insert(database.clone(), found);
+        }
+        let message = match &cache[&database] {
+            None => Some(format!(
+                "there is no database {database:?} in this organization or above"
+            )),
+            Some((format, _)) if format != SOURCE_FORMAT => {
+                Some(format!("the integration {database:?} isn't a database"))
+            }
+            Some((_, definition)) => {
+                match serde_json::from_value::<Profile>(definition["database"].clone()) {
+                    Ok(p) if p.engine.family() == family => None,
+                    Ok(p) => Some(format!(
+                        "{database:?} is a {} database, not a {}",
+                        p.engine.label(),
+                        family.label()
+                    )),
+                    Err(_) => Some(format!("the integration {database:?} isn't a database")),
+                }
+            }
+        };
+        if let Some(message) = message {
+            problems.push(Diagnostic {
+                path: format!("{path}.database"),
+                message,
+            });
+        }
+    }
+    Ok(problems)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn imported(doc: &Json) -> Result<Imported, ImportError> {
+        crate::import_value(doc.clone())
+    }
+
+    #[test]
+    fn documents_become_definitions_without_actions() {
+        let doc = json!({ "database": {
+            "engine": "postgres", "title": "ERP",
+            "url": "postgres://{host}:5432/erp",
+            "variables": { "host": { "default": "db.example.com" } },
+            "tls": { "mode": "require" }, "read_only": true,
+            "limits": { "max_rows": 50, "statement_timeout": "2m" } } });
+        let d = imported(&doc).unwrap().definition;
+        assert!(is_database(&d));
+        assert_eq!(d.title, "ERP");
+        assert_eq!(d.actions.len(), 0);
+        assert_eq!(d.servers[0].url, "postgres://{host}:5432/erp");
+        assert_eq!(d.servers[0].variables[0].default, "db.example.com");
+        assert_eq!(d.auth_schemes.len(), 1);
+        assert_eq!(d.auth_schemes[0].key, SCHEME_KEY);
+        let p = d.database.unwrap();
+        assert_eq!(p.engine, Engine::Postgres);
+        assert_eq!(p.tls, TlsMode::Require);
+        assert!(p.read_only);
+        assert_eq!(p.max_rows, 50);
+        assert_eq!(p.statement_timeout, 120);
+    }
+
+    #[test]
+    fn defaults_and_titles() {
+        let d = imported(&json!({ "database": { "engine": "mssql",
+            "url": "mssql://sql.acme.example/erp" } }))
+        .unwrap()
+        .definition;
+        assert_eq!(d.title, "sql.acme.example");
+        let p = d.database.unwrap();
+        assert_eq!(p.tls, TlsMode::Verify);
+        assert!(!p.read_only);
+        assert_eq!(p.max_rows, DEFAULT_MAX_ROWS);
+        assert_eq!(p.statement_timeout, DEFAULT_STATEMENT_TIMEOUT);
+    }
+
+    #[test]
+    fn bad_documents_are_refused() {
+        for doc in [
+            json!({ "database": { "engine": "oracle", "url": "oracle://x" } }),
+            json!({ "database": { "engine": "postgres" } }),
+            json!({ "database": { "engine": "postgres", "url": "mysql://x/db" } }),
+            json!({ "database": { "engine": "postgres", "url": "postgres://u:p@x/db" } }),
+            json!({ "database": { "engine": "postgres", "url": "postgres:///db" } }),
+            json!({ "database": { "engine": "mysql", "url": "mysql://x", "tls": "maybe" } }),
+            json!({ "database": { "engine": "mysql", "url": "mysql://x", "tls": { "ca": "nope" } } }),
+            json!({ "database": { "engine": "mysql", "url": "mysql://x", "limits": { "max_rows": 0 } } }),
+            json!({ "database": { "engine": "mysql", "url": "mysql://x", "limits": { "statement_timeout": "1h" } } }),
+        ] {
+            assert!(
+                matches!(imported(&doc), Err(ImportError::NotDatabase(_))),
+                "{doc}"
+            );
+        }
+    }
+
+    #[test]
+    fn urls_are_read() {
+        let t = parse_url(
+            Engine::Postgres,
+            "postgresql://db.example.com/my%20db?sslmode=x",
+        )
+        .unwrap();
+        assert_eq!(t.host, "db.example.com");
+        assert_eq!(t.port, 5432);
+        assert_eq!(t.database.as_deref(), Some("my db"));
+        assert_eq!(t.options, vec![("sslmode".into(), "x".into())]);
+        let t = parse_url(Engine::Mssql, "sqlserver://[::1]:14330").unwrap();
+        assert_eq!(t.host, "::1");
+        assert_eq!(t.port, 14330);
+        assert_eq!(t.database, None);
+        assert!(parse_url(Engine::Mysql, "https://x").is_err());
+    }
+
+    #[test]
+    fn add_database_writes_a_document() {
+        let input: DocumentInput = serde_json::from_value(json!({
+            "engine": "mysql", "host": "db.acme.example", "database": "erp db",
+            "readOnly": true, "tls": "require", "maxRows": 10
+        }))
+        .unwrap();
+        let doc = document(&input);
+        assert_eq!(
+            doc["database"]["url"],
+            "mysql://db.acme.example:3306/erp%20db"
+        );
+        let d = imported(&doc).unwrap().definition;
+        let p = d.database.unwrap();
+        assert!(p.read_only);
+        assert_eq!(p.tls, TlsMode::Require);
+        assert_eq!(p.max_rows, 10);
+    }
+}

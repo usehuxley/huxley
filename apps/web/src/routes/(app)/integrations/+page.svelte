@@ -17,6 +17,7 @@
 		Building2,
 		Cable,
 		CircleDot,
+		Database,
 		FileCode,
 		Plus,
 		Search,
@@ -25,6 +26,7 @@
 		Zap
 	} from '@lucide/svelte';
 	import AddAiProvider from '#lib/integrations/AddAiProvider.svelte';
+	import AddDatabase from '#lib/integrations/AddDatabase.svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -176,6 +178,12 @@
 	let aiOpen = $state(false);
 	$effect(() => {
 		if (form && 'aiMessage' in form && form.aiMessage) aiOpen = true;
+	});
+
+	// Adding a database.
+	let databaseOpen = $state(false);
+	$effect(() => {
+		if (form && 'databaseMessage' in form && form.databaseMessage) databaseOpen = true;
 	});
 
 	// Adding an MCP server.
@@ -432,6 +440,10 @@
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Sparkles size={14} />AI provider
 									</span>
+								{:else if i.kind === 'database'}
+									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+										<Database size={14} />Database
+									</span>
 								{:else}
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Zap size={14} />{i.actionCount}
@@ -514,6 +526,13 @@
 				An MCP server: workflows call its tools with <b>Call an MCP Server</b> steps, as
 				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
 					server: {current.key}
+				</code>.
+			</p>
+		{:else if current.kind === 'database'}
+			<p class="text-[13.5px]">
+				A database: workflows query it with <b>SQL Query</b> and <b>SQL Execute</b> steps, as
+				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
+					database: {current.key}
 				</code>.
 			</p>
 		{:else if current.kind === 'ai'}
@@ -710,6 +729,38 @@
 					</Button>
 				</div>
 			</div>
+			<div
+				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
+					>
+						<Database size={18} />
+					</span>
+					<div>
+						<b class="font-bold">Add a Database</b>
+						<div class="text-xs text-fg-subtle">SQL for workflows</div>
+					</div>
+				</div>
+				<p class="flex-1 text-[13.5px] text-fg-muted">
+					PostgreSQL, MySQL, MariaDB or SQL Server, including Amazon RDS, Aurora and Azure SQL:
+					workflows query it with SQL steps.
+				</p>
+				<div class="flex">
+					<Button
+						size="sm"
+						class="ml-auto"
+						aria-label="Add a Database"
+						onclick={() => {
+							adding = false;
+							databaseOpen = true;
+						}}
+					>
+						Add
+					</Button>
+				</div>
+			</div>
 		</div>
 		{#if !data.registriesConfigured}
 			<p class="text-[13px] text-fg-subtle">
@@ -900,6 +951,13 @@
 		</div>
 	</form>
 </Dialog>
+
+<AddDatabase
+	bind:open={databaseOpen}
+	bind:orgId
+	orgs={orgOptions}
+	message={form && 'databaseMessage' in form ? form.databaseMessage : null}
+/>
 
 <AddAiProvider
 	bind:open={aiOpen}

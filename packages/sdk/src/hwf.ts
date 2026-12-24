@@ -327,6 +327,110 @@ export type Step =
 			with?: unknown;
 	  }
 	| {
+			/**
+			 * A connection key. Default: the nearest connection to the database
+			 * that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			/**
+			 * The database's integration key, e.g. `acme-erp` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			database: string;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			/**
+			 * The most rows returned (default and at most the database's limit,
+			 * 1000 unless it says otherwise); the rest are left out and the
+			 * output says `truncated`.
+			 */
+			max_rows?: number | null;
+			name?: string | null;
+			/**
+			 * The statement's parameter values, in order (may be expressions).
+			 */
+			params?: unknown[];
+			retry?: RetryPolicy | null;
+			/**
+			 * One SQL statement, fixed (not an expression): values go in
+			 * `params`, with the database's placeholders (`$1` on PostgreSQL,
+			 * `?` on MySQL, `@P1` on SQL Server).
+			 */
+			sql: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'sql.query';
+	  }
+	| {
+			/**
+			 * A connection key. Default: the nearest connection to the database
+			 * that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			/**
+			 * The database's integration key, e.g. `acme-erp`.
+			 */
+			database: string;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			/**
+			 * The statement's parameter values, in order (may be expressions).
+			 */
+			params?: unknown[];
+			retry?: RetryPolicy | null;
+			/**
+			 * The SQL statement, fixed (not an expression): values go in
+			 * `params`.
+			 */
+			sql: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'sql.execute';
+	  }
+	| {
 			condition: string;
 			/**
 			 * Record the error as the step's output and carry on.

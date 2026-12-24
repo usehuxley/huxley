@@ -1,6 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
-import { connectionFromForm } from '#lib/integrations/connections.ts';
+import { connectionFromForm, profileOf } from '#lib/integrations/connections.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -72,7 +72,7 @@ export const actions: Actions = {
 		const scheme = integration.data.definition.authSchemes.find(
 			(s) => s.key === formString(form, 'authScheme')
 		);
-		const connection = connectionFromForm(form, scheme);
+		const connection = connectionFromForm(form, scheme, profileOf(integration.data.definition));
 		if (!connection.name) return fail(400, { editMessage: 'Give the connection a name.' });
 		// The events' secret field goes with any auth scheme.
 		const eventField = formString(form, 'eventSecretField');
