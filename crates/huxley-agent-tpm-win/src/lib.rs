@@ -1,7 +1,8 @@
 //! The Huxley Agent's identity key in the TPM on Windows, through CNG's
 //! Microsoft Platform Crypto Provider.
 //!
-//! This is the workspace's only crate with `unsafe` code: the few `NCrypt`
+//! This is one of the workspace's two crates with `unsafe` code (the other
+//! is `huxley-agent-gss`, for GSSAPI on Linux and macOS): the few `NCrypt`
 //! calls the key needs, each in its own block with a SAFETY comment. It
 //! opens (or makes, once) a persisted, non-exportable ECDSA P-256 machine
 //! key in the TPM, exports its public point, and signs SHA-256 digests.
@@ -12,6 +13,9 @@
 //! Internet Settings and WinHTTP proxies, and a URL's proxy from a PAC file
 //! or WPAD, which WinHTTP evaluates. Parsing what comes back stays in
 //! `huxley-agent`.
+//!
+//! And it makes the tokens for proxies that want Negotiate or NTLM
+//! (sc-288, [`sspi`]), through SSPI.
 //!
 //! On other platforms it compiles to a stub that finds no key.
 
@@ -58,6 +62,8 @@ pub struct ProxyConfig {
     pub bypass: Option<String>,
 }
 
+#[cfg(windows)]
+pub mod sspi;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

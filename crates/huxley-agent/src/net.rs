@@ -20,6 +20,7 @@ use huxley_agent_proto::proto::{
     GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest, RelayStatus,
     RenewRequest, ReportTaskRequest,
 };
+use huxley_agent_proto::proxy_auth::ProxyAuth;
 use huxley_agent_proto::{client, tls};
 use tokio_util::sync::CancellationToken;
 use tonic::Code;
@@ -100,6 +101,8 @@ struct Hello {
     device_id: Option<uuid::Uuid>,
     /// How to reach the gateway, in order (ADR-138).
     routes: Vec<Route>,
+    /// Negotiate and NTLM for the configured proxy (sc-288).
+    proxy_auth: Option<Arc<dyn ProxyAuth>>,
     /// The relays Huxley pushed, as the core holds them (sc-249).
     pushed_relays: Vec<String>,
     relay: Option<RelaySettings>,
@@ -196,6 +199,8 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             pushed_relays,
             proxy,
             proxy_authorization,
+            proxy_credentials,
+            proxy_negotiate,
             system_proxy,
             proxy_pac,
             proxy_auto_detect,
@@ -213,6 +218,10 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
                 },
             )
             .await;
+            let proxy_auth = (proxy.is_some() && proxy_negotiate).then(|| {
+                Arc::new(crate::proxy_auth::SystemAuth::new(proxy_credentials))
+                    as Arc<dyn ProxyAuth>
+            });
             let proxy = proxy.map(|address| Proxy {
                 address,
                 authorization: proxy_authorization,
@@ -228,6 +237,7 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
                 policy_version,
                 device_id,
                 routes: routes(relays, &pushed_relays, proxy, system, direct),
+                proxy_auth,
                 pushed_relays,
                 relay,
                 relay_socket,
@@ -239,11 +249,12 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
 }
 
 async fn anonymous(h: &Hello) -> anyhow::Result<AgentGatewayClient<Channel>> {
-    Ok(client::connect_via(
+    Ok(client::connect_via_with(
         &h.gateway,
         &h.server_name,
         tls::client_config(&h.ca_pem, None)?,
         &h.routes,
+        h.proxy_auth.clone(),
     )
     .await?
     .client)
@@ -340,7 +351,14 @@ async fn device_client(h: &Hello, socket: &std::path::Path) -> anyhow::Result<cl
     let chain = tls::certs(h.cert_pem.as_deref().unwrap_or_default())?;
     let resolver = Arc::new(CoreCertResolver::new(chain, socket.to_owned()));
     let config = tls::client_config_with_resolver(&h.ca_pem, resolver)?;
-    Ok(client::connect_via(&h.gateway, &h.server_name, config, &h.routes).await?)
+    Ok(client::connect_via_with(
+        &h.gateway,
+        &h.server_name,
+        config,
+        &h.routes,
+        h.proxy_auth.clone(),
+    )
+    .await?)
 }
 
 fn relay_status(relay: &RelayLink) -> RelayStatus {

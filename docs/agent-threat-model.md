@@ -148,6 +148,8 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 | Proxy credentials sent to the wrong proxy | The `proxy_username`/`proxy_password` from agent.toml go only to the configured `proxy`, never to one found in the environment or the OS settings. WinHTTP is told not to send the machine's own credentials (`fAutoLogonIfChallenged` off). WPAD is off unless `proxy_auto_detect = true` |
 | Proxy credentials read from disk | They sit in agent.toml beside the enrolment token; the core warns if the file is world-readable on Unix (Windows keeps the folder to SYSTEM and admins). The network process gets the `Proxy-Authorization` value from the core, never logs it, and Debug output hides it |
 | A credential smuggling extra headers into the `CONNECT` | Control characters in the username, password or header value are refused |
+| The machine's own identity used against the wrong proxy (Negotiate and NTLM, sc-288) | Only the configured `proxy` gets Kerberos or NTLM tokens, never a proxy from `HTTPS_PROXY`, the OS settings or WPAD: an NTLM exchange with a planted proxy could be relayed to another server as this machine. A Kerberos ticket names the proxy's service (`HTTP/<proxy host>`), so it's no use to anyone else. `proxy_negotiate = false` turns it off |
+| A hostile proxy's tokens attacking the parser | The agent reads at most 4 KiB of head and 64 KiB of body per `407`, and at most four round trips; the tokens go to SSPI or GSSAPI as opaque bytes. GSSAPI runs in the network process, which holds no keys |
 
 ### Residual risks (stated, not solved)
 

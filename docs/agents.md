@@ -334,7 +334,16 @@ The agent reaches the gateway through an HTTP proxy that accepts `CONNECT` (most
    - **macOS:** the system's **Secure Web Proxy (HTTPS)** and its bypass list, as `scutil --proxy` shows them. PAC files and auto-discovery aren't supported yet: name the proxy in the config instead.
    - **Linux:** there's no system-wide setting beyond the environment, so only step 2. PAC files aren't supported (the agent would need a JavaScript engine to run them).
 
-Turn steps 2 and 3 off with `system_proxy = false`. `huxley-agent status` lists the proxies it would try. Proxies that need Kerberos or NTLM (Negotiate) aren't supported yet; give the agent a proxy account with Basic, or let the gateway's address through the proxy without authentication.
+Turn steps 2 and 3 off with `system_proxy = false`. `huxley-agent status` lists the proxies it would try.
+
+#### Proxies that want Kerberos or NTLM
+
+When the configured `proxy` answers with `Negotiate` (Kerberos) or `NTLM`, the agent authenticates as the machine:
+
+- **Windows:** through Windows' own security support (SSPI), as the network service. On a domain-joined machine that's the computer account (`DOMAIN\COMPUTER$`), so allow the computer accounts (or a group of them) through the proxy. With `proxy_username` and `proxy_password` in the config, it uses that account instead (`DOMAIN\user` or `user@domain`). Negotiate tries Kerberos first, then NTLM.
+- **Linux and macOS:** through the system's GSSAPI library (MIT Kerberos or Heimdal on Linux, the GSS framework on macOS), loaded when needed: the agent starts without it. It uses GSSAPI's default credentials, so give the network service a Kerberos identity. On Linux, add a keytab for a principal the proxy accepts to `/etc/huxley-agent/environment` (`KRB5_CLIENT_KTNAME=/etc/huxley-agent/proxy.keytab`, readable by the `huxley-agent` user, and `KRB5CCNAME=MEMORY:huxley`); on macOS, set the same variables in `com.usehuxley.agent.net.plist`. NTLM works only with a GSSAPI NTLM module (`gss-ntlmssp` on Linux, with its `NTLM_USER_FILE`). `proxy_username` and `proxy_password` are used for Basic only here.
+
+With a username and password in the config, the agent sends Basic first, and switches to Negotiate or NTLM if the proxy refuses it and offers one. Only the proxy named in `proxy` gets Kerberos or NTLM, never a proxy from `HTTPS_PROXY`, the OS settings or WPAD (an NTLM exchange with a proxy someone else planted could be passed on to another server as this machine). Set `proxy_negotiate = false` to send only Basic.
 
 Whatever proxy is used, the agent's TLS runs end to end with the gateway inside the tunnel and checks the CA pinned at install, so a wrong or hostile proxy can only stop the connection, not read or change it.
 
@@ -568,7 +577,8 @@ The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dum
 | `update_root` | The pinned update root. Default `/etc/huxley-agent/update-root.json`, `/Library/Application Support/Huxley Agent/update-root.json` or `C:\ProgramData\Huxley\Agent\update-root.json`. Without it the agent never updates itself. |
 | `relays` | Relays to reach the gateway through, as `host:port`, tried in order. See [Devices without internet access: relays](#devices-without-internet-access-relays). |
 | `proxy` | An HTTP proxy (`host:port`) that accepts `CONNECT`, tried after the relays. See [Proxies](#proxies). |
-| `proxy_username`, `proxy_password` | HTTP Basic credentials for `proxy`, sent only to it. |
+| `proxy_username`, `proxy_password` | HTTP Basic credentials for `proxy`, sent only to it. On Windows, also the account for Negotiate and NTLM. |
+| `proxy_negotiate` | `true` (the default) to answer `proxy`'s Negotiate (Kerberos) and NTLM challenges as this machine; `false` for Basic only. See [Proxies that want Kerberos or NTLM](#proxies-that-want-kerberos-or-ntlm). |
 | `system_proxy` | `true` (the default) to also try `HTTPS_PROXY` and the operating system's proxy settings after `proxy`; `false` to not look. |
 | `proxy_pac` | Windows: the URL of a proxy auto-config (PAC) file for WinHTTP to evaluate. |
 | `proxy_auto_detect` | Windows: `true` to look for a PAC file with WPAD. Default `false`. |
@@ -607,7 +617,7 @@ Why a fourth? The relay is the only part that takes connections from the LAN. It
 **The identity key** is ECDSA P-256:
 
 - **Linux:** in the TPM 2.0 when the kernel exposes one (`/dev/tpmrm0`): a primary key under the owner hierarchy, made in the TPM and unable to leave it. Otherwise, and when the owner hierarchy has a password, a root-only file.
-- **Windows:** in the TPM when there is one: a non-exportable machine key (*Huxley Agent Identity*) in the Microsoft Platform Crypto Provider. Otherwise, a DPAPI-encrypted file. The CNG calls are in `huxley-agent-tpm-win`, the workspace's only crate with `unsafe` code.
+- **Windows:** in the TPM when there is one: a non-exportable machine key (*Huxley Agent Identity*) in the Microsoft Platform Crypto Provider. Otherwise, a DPAPI-encrypted file. The CNG calls are in `huxley-agent-tpm-win`, one of the workspace's two crates with `unsafe` code (the other, `huxley-agent-gss`, calls GSSAPI for proxy authentication on Linux and macOS).
 - **macOS:** a root-only file for now. The Secure Enclave follows once the agent is signed with the project's Apple Developer ID.
 
 A device keeps the backing it enrolled with, since its certificate is bound to the key. A device enrolled with its TPM stops with a clear message if the TPM is missing or was cleared, rather than quietly making a new key. Enrol it again in that case.

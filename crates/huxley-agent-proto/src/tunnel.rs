@@ -107,7 +107,9 @@ pub async fn open<S: AsyncRead + AsyncWrite + Unpin>(
 }
 
 /// Reads byte by byte up to the blank line, so nothing after it is lost.
-async fn read_response_head<S: AsyncRead + Unpin>(stream: &mut S) -> Result<String, TunnelError> {
+pub(crate) async fn read_response_head<S: AsyncRead + Unpin>(
+    stream: &mut S,
+) -> Result<String, TunnelError> {
     let mut buf = Vec::with_capacity(256);
     let mut byte = [0u8; 1];
     while !buf.ends_with(b"\r\n\r\n") {

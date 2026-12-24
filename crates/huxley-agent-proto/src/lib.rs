@@ -6,6 +6,7 @@
 pub mod client;
 pub mod inventory;
 pub mod policy;
+pub mod proxy_auth;
 pub mod task;
 pub mod tls;
 pub mod tunnel;

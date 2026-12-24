@@ -44,6 +44,8 @@ CONNECT was chosen over a raw TCP forwarder (a fixed port forward) because the s
 
 The agent gains a plain HTTP proxy route (`proxy = "host:port"`) from the same code: an unauthenticated `CONNECT` proxy. System proxy settings, PAC and authenticated proxies (§6.10.4.3) are still to do. (Added by sc-248: Basic credentials for `proxy`, then `HTTPS_PROXY` and the OS settings, after the configured proxy and before direct.)
 
+**Amended (sc-288): Negotiate and NTLM.** When the configured proxy answers `407` offering `Negotiate` or `NTLM`, the agent answers on the same connection (`huxley_agent_proto::proxy_auth`), reconnecting once if the proxy closes the connection after its first `407`. The tokens come from the platform: SSPI on Windows (in `huxley-agent-tpm-win`), as the network service (the computer account on a domain) or the configured `proxy_username`; GSSAPI on Linux and macOS (the new `huxley-agent-gss` crate, which loads `libgssapi_krb5`, Heimdal's `libgssapi` or the GSS framework at run time, so no package is needed to install the agent), with GSSAPI's default credentials (a client keytab or credential cache). Only the configured proxy gets them, never a system proxy (NTLM is relayable, and WPAD answers can come from anyone on the LAN). Rejected: a pure-Rust NTLM/Kerberos stack (the `sspi` crate) for explicit credentials on every platform, for its size and dependencies, and writing NTLMv2 ourselves. NTLM on Linux and macOS therefore needs a GSSAPI NTLM module (gss-ntlmssp), and `proxy_username` is used for Basic only there. The relay process's own route (sc-288) still uses Basic only.
+
 ### How agents find relays
 
 From `agent.toml`, set by the MSP's deployment channel like the rest of it:

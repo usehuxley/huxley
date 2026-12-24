@@ -23,6 +23,7 @@ pub mod inventory;
 pub mod ipc;
 pub mod net;
 pub mod proxy;
+pub mod proxy_auth;
 pub mod relay;
 pub mod sandbox;
 pub mod signer;

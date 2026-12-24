@@ -15,6 +15,7 @@ use rustls::pki_types::ServerName;
 use tonic::transport::{Channel, Endpoint, Uri};
 
 use crate::proto::agent_gateway_client::AgentGatewayClient;
+use crate::proxy_auth::{self, ProxyAuth};
 use crate::tunnel;
 
 #[derive(Debug, thiserror::Error)]
@@ -37,6 +38,16 @@ pub struct Proxy {
 }
 
 impl Proxy {
+    /// The proxy's host, without the port (or brackets): its Kerberos
+    /// service is `HTTP/<host>`.
+    pub fn host(&self) -> &str {
+        let host = self
+            .address
+            .rsplit_once(':')
+            .map_or(self.address.as_str(), |(h, _)| h);
+        host.trim_start_matches('[').trim_end_matches(']')
+    }
+
     /// A proxy from agent.toml, with no credentials.
     pub fn configured(address: impl Into<String>) -> Self {
         Self {
@@ -126,6 +137,18 @@ pub async fn connect_via(
     config: Arc<rustls::ClientConfig>,
     routes: &[Route],
 ) -> Result<Connection, ConnectError> {
+    connect_via_with(address, server_name, config, routes, None).await
+}
+
+/// Like [`connect_via`], answering Negotiate or NTLM challenges from the
+/// configured proxy (not a system one) with `auth` (sc-288).
+pub async fn connect_via_with(
+    address: &str,
+    server_name: &str,
+    config: Arc<rustls::ClientConfig>,
+    routes: &[Route],
+    auth: Option<Arc<dyn ProxyAuth>>,
+) -> Result<Connection, ConnectError> {
     if routes.is_empty() {
         return Err(ConnectError::Address("no route to the gateway".into()));
     }
@@ -149,12 +172,13 @@ pub async fn connect_via(
             let name = name.clone();
             let routes = routes.clone();
             let seen = seen.clone();
+            let auth = auth.clone();
             async move {
                 let mut failures = Vec::new();
                 for route in routes.iter() {
                     let attempt = tokio::time::timeout(
                         ROUTE_TIMEOUT,
-                        open(route, &address, &connector, name.clone()),
+                        open(route, &address, &connector, name.clone(), auth.as_ref()),
                     )
                     .await
                     .unwrap_or_else(|_| {
@@ -196,6 +220,7 @@ async fn open(
     gateway: &str,
     connector: &tokio_rustls::TlsConnector,
     name: ServerName<'static>,
+    auth: Option<&Arc<dyn ProxyAuth>>,
 ) -> std::io::Result<(Tls, Option<String>)> {
     let (tcp, relay) = match route {
         Route::Direct => (tokio::net::TcpStream::connect(gateway).await?, None),
@@ -207,12 +232,21 @@ async fn open(
             (tcp, opened.relay)
         }
         Route::Proxy(proxy) => {
-            let mut tcp = tokio::net::TcpStream::connect(&proxy.address).await?;
+            // Negotiate and NTLM only for the configured proxy: one found
+            // by WPAD could be anyone's, and NTLM can be relayed.
+            let auth = auth.filter(|_| !proxy.system);
+            let connect = || tokio::net::TcpStream::connect(&proxy.address);
             // A proxy's Huxley-Relay header, if any, is ignored: only a
             // relay's own name counts.
-            tunnel::open(&mut tcp, gateway, proxy.authorization.as_deref())
-                .await
-                .map_err(std::io::Error::other)?;
+            let (tcp, _) = proxy_auth::open(
+                connect,
+                gateway,
+                proxy.host(),
+                proxy.authorization.as_deref(),
+                auth,
+            )
+            .await
+            .map_err(std::io::Error::other)?;
             (tcp, None)
         }
     };

@@ -70,6 +70,8 @@ struct Raw {
     #[serde(default)]
     proxy_password: Option<String>,
     #[serde(default)]
+    proxy_negotiate: Option<bool>,
+    #[serde(default)]
     system_proxy: Option<bool>,
     #[serde(default)]
     proxy_pac: Option<String>,
@@ -219,6 +221,10 @@ pub struct AgentConfig {
     pub proxy: Option<String>,
     /// HTTP Basic credentials for `proxy` (sc-248), sent only to it.
     pub proxy_credentials: Option<ProxyCredentials>,
+    /// Whether to answer `proxy`'s Negotiate (Kerberos) and NTLM
+    /// challenges with this machine's credentials, or on Windows with
+    /// `proxy_credentials` (sc-288; default on).
+    pub proxy_negotiate: bool,
     /// Whether to look for a proxy in the environment (`HTTPS_PROXY`) and
     /// the OS settings, tried after `proxy` (default on).
     pub system_proxy: bool,
@@ -240,7 +246,8 @@ pub struct AgentConfig {
 
 /// A username and password for the configured proxy. Debug never shows
 /// the password.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProxyCredentials {
     pub username: String,
     pub password: String,
@@ -381,6 +388,7 @@ impl AgentConfig {
             pushed_relays: raw.pushed_relays.unwrap_or(true),
             proxy: raw.proxy,
             proxy_credentials,
+            proxy_negotiate: raw.proxy_negotiate.unwrap_or(true),
             system_proxy: raw.system_proxy.unwrap_or(true),
             proxy_pac: raw.proxy_pac.filter(|u| !u.trim().is_empty()),
             proxy_auto_detect: raw.proxy_auto_detect.unwrap_or(false),
@@ -531,6 +539,8 @@ pub(crate) mod tests {
                 false,
             ),
             ("system_proxy = false", true),
+            ("proxy = \"p:1\"\nproxy_negotiate = false", true),
+            ("proxy_negotiate = \"no\"", false),
             ("proxy_pac = \"http://wpad.corp/wpad.dat\"", true),
             ("proxy_pac = \"wpad.dat\"", false),
             ("proxy_auto_detect = true", true),
@@ -563,6 +573,7 @@ pub(crate) mod tests {
         }
         let defaults = AgentConfig::parse(&good).unwrap();
         assert!(defaults.system_proxy && !defaults.proxy_auto_detect);
+        assert!(defaults.proxy_negotiate, "Negotiate is on by default");
         assert!(defaults.proxy_credentials.is_none() && defaults.proxy_pac.is_none());
         let with = AgentConfig::parse(&format!(
             "{good}\nproxy = \"p:1\"\nproxy_username = \"u\"\nproxy_password = \"secret\"\n"
