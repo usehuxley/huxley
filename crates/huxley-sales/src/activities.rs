@@ -212,6 +212,26 @@ pub async fn meetings_between(
     .await?)
 }
 
+/// Who has meetings overlapping `[from, to)` (sc-279), at these
+/// organizations, or anywhere when `orgs` is `None`.
+pub async fn meeting_owners_between(
+    conn: &mut PgConnection,
+    from: OffsetDateTime,
+    to: OffsetDateTime,
+    orgs: Option<&[Uuid]>,
+) -> SalesResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT DISTINCT a.owner_id FROM sales_activities a \
+          WHERE a.kind = 'meeting' AND a.owner_id IS NOT NULL AND a.starts_at < $2 AND {MEETING_END} > $1 \
+            AND ($3::uuid[] IS NULL OR a.org_id = ANY($3))"
+    )))
+    .bind(from)
+    .bind(to)
+    .bind(orgs.map(<[Uuid]>::to_vec))
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Raises `sales.meeting.booked`, `.moved` or `.cancelled` for a meeting
 /// (what the calendar sync pack listens for).
 async fn announce_meeting(

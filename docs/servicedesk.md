@@ -320,7 +320,7 @@ Some sections can't move or be hidden: the **Description** always comes first, a
 **Desk → Dispatch** shows who's booked, away or off for the week, one row per person.
 
 - Each day shows the person's appointments (click one to open its ticket), their [sales meetings](sales.md#meetings-in-calendars) (click one to open its deal or lead), and, with the [Workforce](workforce.md) module, their working hours ("Off" on days they don't work) and their time off.
-- People appear once they're members of a queue or are booked on a ticket. Choose a **Queue** to see only its members.
+- People appear once they're members of a queue, are booked on a ticket, or have a sales meeting that week (with the **Sales** module, so salespeople get a row without a queue). Choose a **Queue** to see only its members.
 - Use the arrows to move between weeks.
 
 You see appointments on tickets you can see. Titles from people's calendars show only to the person themselves and to dispatchers (who can work tickets); everyone else sees the time as busy.

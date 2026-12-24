@@ -16917,7 +16917,7 @@
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
-				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nand anyone booked), with their appointments, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
+				"summary": "The dispatch board: people (a queue's members, or everyone in a queue,\nanyone booked, and anyone with a sales meeting), with their\nappointments, sales meetings, working hours and time off\nover some days. Appointments are those on tickets you can read, and the\nqueues those in organizations where you may read tickets. Calendar event\ntitles show only to the person and to dispatchers (`ticket:write`).",
 				"operationId": "dispatch_board",
 				"parameters": [
 					{
