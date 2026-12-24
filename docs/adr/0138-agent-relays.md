@@ -42,7 +42,7 @@ The agent then does its normal TLS 1.3 handshake (X25519MLKEM768 only, pinned CA
 
 CONNECT was chosen over a raw TCP forwarder (a fixed port forward) because the same client code then works with ordinary HTTP proxies, and the head lets the relay refuse other destinations explicitly and identify itself. SNI and ALPN pass through untouched inside the tunnel.
 
-The agent gains a plain HTTP proxy route (`proxy = "host:port"`) from the same code: an unauthenticated `CONNECT` proxy. System proxy settings, PAC and authenticated proxies (§6.10.4.3) are still to do.
+The agent gains a plain HTTP proxy route (`proxy = "host:port"`) from the same code: an unauthenticated `CONNECT` proxy. System proxy settings, PAC and authenticated proxies (§6.10.4.3) are still to do. (Added by sc-248: Basic credentials for `proxy`, then `HTTPS_PROXY` and the OS settings, after the configured proxy and before direct.)
 
 ### How agents find relays
 
@@ -78,4 +78,5 @@ Relay chaining, TLS between agent and relay, relay discovery (DNS, broadcast), p
 - Devices without internet access can enrol, check in, run approved scripts and update through a relay, with the same end-to-end guarantees as a direct connection.
 - A relay device has a listening port, so its `net` process parses LAN input (one bounded request head). The threat model gains a trust boundary for it.
 - A compromised relay can drop, delay or observe the timing and size of traffic, and see which devices use it. It can't read or change the traffic, impersonate the gateway or the devices, or reach anywhere but the gateway.
+- **Amended (sc-251, 2026-12-23):** the listener now runs as its own process after all (`huxley-agent relay`, under its own account on each platform), the alternative rejected above. The network process opens a relay socket (Unix socket checked by uid, or a named pipe whose access list names the relay service) and answers the relay process's polls every 2 seconds with where to listen, the gateway's address and whether it may forward; the relay process sends back its counters, and whether it's listening (`RelayStatus.listening`, `agent_relays.listening`, migration 20270301000372; shown as **Not Listening**). The relay process can't reach the core, so a bug in the LAN-facing parser can't get TLS handshakes signed. The wire protocol is unchanged.
 - Migrations 20270301000344 onwards: `agent_relays`, and `via_relay_id`/`via_relay_at` on `agent_devices`.

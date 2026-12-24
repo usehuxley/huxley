@@ -228,18 +228,21 @@ async fn engine_with_ai(pools: &huxley_db::testing::TestPools, provider: Uuid) -
     let ctx = RequestContext::system(Via::System);
     let port = mock_anthropic().await;
     let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let input: huxley_ai::store::ProviderInput = serde_json::from_value(json!({
-        "kind": "anthropic", "baseUrl": format!("http://localhost:{port}"), "apiKey": "sk-ant-test"
-    }))
-    .unwrap();
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    huxley_ai::store::set(
+    huxley_ai::settings::provision(
         &mut tx,
-        &ctx,
         &crypto,
+        &ctx,
         provider,
-        huxley_ai::store::Use::Chat,
-        &input,
+        &huxley_ai::settings::Provision {
+            provider: huxley_ai::ProviderKind::Anthropic,
+            key: "anthropic",
+            url: Some(&format!("http://localhost:{port}")),
+            api_key: Some("sk-ant-test"),
+            model: None,
+            monthly_token_budget: None,
+            uses: &[huxley_ai::Use::Chat],
+        },
     )
     .await
     .unwrap();

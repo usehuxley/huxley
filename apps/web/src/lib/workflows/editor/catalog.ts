@@ -16,6 +16,9 @@ export type FieldKind =
 	| 'secrets'
 	/** One value or several, typed comma-separated: a string, or a list of them. */
 	| 'list'
+	/** An AI step's provider, connection and model (`with.integration`,
+	 * `with.connection`, `with.model`), together (ADR-140). */
+	| 'aiModel'
 	/** Call an MCP tool: the server, its connection, the tool, and the
 	 * tool's arguments as fields from its input schema. */
 	| 'mcpServer'
@@ -875,7 +878,7 @@ export const STEPS: StepSpec[] = [
 		template: { with: { expense_id: '{{ inputs.expenseId }}' } },
 		fields: [
 			{ path: 'with.expense_id', label: 'Expense', kind: 'expression' },
-			{ path: 'with.model', label: 'Model', kind: 'expression' }
+			{ path: 'with.integration', label: 'AI Model', kind: 'aiModel' }
 		]
 	},
 	{
@@ -1551,7 +1554,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'ai.prompt',
 		label: 'Ask AI',
-		description: 'Send a prompt to your AI provider; the answer is text.',
+		description: 'Send a prompt to an AI provider; the answer is text.',
 		group: 'Actions',
 		template: { with: { prompt: '' } },
 		fields: [
@@ -1568,12 +1571,7 @@ export const STEPS: StepSpec[] = [
 				hint: 'An email, ticket or page to work on: fenced off, and treated only as data'
 			},
 			{ path: 'with.system', label: 'Instructions (optional)', kind: 'expression' },
-			{
-				path: 'with.model',
-				label: 'Model (optional)',
-				kind: 'text',
-				hint: 'Default: the provider’s'
-			},
+			{ path: 'with.integration', label: 'AI Model', kind: 'aiModel' },
 			{
 				path: 'with.max_tokens',
 				label: 'Longest answer in tokens (optional)',
@@ -1597,7 +1595,7 @@ export const STEPS: StepSpec[] = [
 				hint: 'e.g. ["billing", "outage", "other"]'
 			},
 			{ path: 'with.instructions', label: 'How to choose (optional)', kind: 'expression' },
-			{ path: 'with.model', label: 'Model (optional)', kind: 'text' }
+			{ path: 'with.integration', label: 'AI Model', kind: 'aiModel' }
 		]
 	},
 	{
@@ -1615,7 +1613,7 @@ export const STEPS: StepSpec[] = [
 				hint: '{ "type": "object", "properties": { "name": { "type": "string" } } }'
 			},
 			{ path: 'with.instructions', label: 'Instructions (optional)', kind: 'expression' },
-			{ path: 'with.model', label: 'Model (optional)', kind: 'text' }
+			{ path: 'with.integration', label: 'AI Model', kind: 'aiModel' }
 		]
 	},
 	{

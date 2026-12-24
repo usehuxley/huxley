@@ -55,9 +55,19 @@ jobs:
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" debian:13 sh -euxc '
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /dist/huxley-agent_*_amd64.deb
+            # A relay config already in place: the install says which port to open (sc-252).
+            mkdir -p /etc/huxley-agent
+            printf "gateway = \"gw.example:8444\"\n[relay]\nlisten = \"0.0.0.0:8445\"\n" > /etc/huxley-agent/agent.toml
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /dist/huxley-agent_*_amd64.deb > /tmp/install.log 2>&1 \
+              || { cat /tmp/install.log; exit 1; }
+            cat /tmp/install.log
+            grep -q "relay on TCP 8445" /tmp/install.log
             huxley-agent --version
             id huxley-agent
+            id huxley-agent-relay
+            # The relay user must not be in the group that reaches the core.
+            ! id -nG huxley-agent-relay | tr " " "\n" | grep -qx huxley-agent
+            grep -q "User=huxley-agent-relay" /usr/lib/systemd/system/huxley-agent-relay.service
             test "$(stat -c %a /usr/bin/huxley-agent)" = 755
             grep -q ConditionPathExists /usr/lib/systemd/system/huxley-agent-core.service
             grep -q "huxley-agent exec" /usr/lib/systemd/system/huxley-agent-exec.service
@@ -70,6 +80,7 @@ jobs:
             dnf install -y -q /dist/huxley-agent-*.x86_64.rpm
             huxley-agent --version
             id huxley-agent
+            id huxley-agent-relay
             rpm -V huxley-agent
             dnf remove -y -q huxley-agent
             test ! -e /usr/bin/huxley-agent'
@@ -103,14 +114,19 @@ jobs:
         run: packaging/macos/build-pkg.sh "$VERSION" dist/huxley-agent "dist/huxley-agent-$VERSION.pkg"
       - name: Install and check
         run: |
-          sudo installer -pkg "dist/huxley-agent-$VERSION.pkg" -target /
+          # With the optional relay firewall choice picked (sc-252).
+          sudo installer -pkg "dist/huxley-agent-$VERSION.pkg" -target / \
+            -applyChoiceChangesXML packaging/macos/relay-firewall-choice.xml
+          sudo /usr/libexec/ApplicationFirewall/socketfilterfw --listapps | grep -q /usr/local/libexec/huxley-agent
           /usr/local/libexec/huxley-agent --version
           id _huxleyagent
+          id _huxleyagentrelay
           test -f /Library/LaunchDaemons/com.usehuxley.agent.core.plist
           # Both daemons are loaded; the core waits for its config.
           sudo launchctl print system/com.usehuxley.agent.core | grep -E 'state|program'
           sudo launchctl print system/com.usehuxley.agent.net | grep -E 'state|program'
           sudo launchctl print system/com.usehuxley.agent.exec | grep -E 'state|program'
+          sudo launchctl print system/com.usehuxley.agent.relay | grep -E 'state|program'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: huxley-agent-macos
@@ -146,23 +162,34 @@ jobs:
         shell: pwsh
         run: |
           $msi = (Resolve-Path "dist/huxley-agent-$env:VERSION.msi").Path
-          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn RELAY_PORT=8445 /l*v install.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; throw "install failed: $($p.ExitCode)" }
           & "$env:ProgramFiles\Huxley Agent\huxley-agent.exe" --version
           sc.exe qc HuxleyAgentCore
           sc.exe qc HuxleyAgentNet
           sc.exe qc HuxleyAgentExec
+          sc.exe qc HuxleyAgentRelay
+          if ($LASTEXITCODE -ne 0) { throw "no relay service" }
           sc.exe qsidtype HuxleyAgentCore
           # The core runs (waiting for its config), and the firewall blocks it.
           (Get-Service HuxleyAgentCore).Status
           if ((Get-Service HuxleyAgentCore).Status -ne 'Running') { throw "the core isn't running" }
           netsh advfirewall firewall show rule name="Huxley agent core: no network (out)"
           if ($LASTEXITCODE -ne 0) { throw "no firewall rule" }
+          # RELAY_PORT let the relay's port in, for the relay service only (sc-252).
+          $rule = Get-NetFirewallRule -DisplayName 'Huxley agent relay (in)'
+          $port = ($rule | Get-NetFirewallPortFilter).LocalPort
+          $service = ($rule | Get-NetFirewallServiceFilter).Service
+          if ($port -ne '8445' -or $service -ne 'HuxleyAgentRelay' -or $rule.Action -ne 'Allow') {
+            $rule | Format-List; throw "the relay rule is wrong: port $port, service $service"
+          }
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn /l*v uninstall.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content uninstall.log -Tail 60; throw "uninstall failed: $($p.ExitCode)" }
           if (Get-Service HuxleyAgentCore -ErrorAction SilentlyContinue) { throw "the service is still there" }
           netsh advfirewall firewall show rule name="Huxley agent core: no network (out)"
           if ($LASTEXITCODE -eq 0) { throw "the firewall rule is still there" }
+          netsh advfirewall firewall show rule name="Huxley agent relay (in)"
+          if ($LASTEXITCODE -eq 0) { throw "the relay firewall rule is still there" }
           $global:LASTEXITCODE = 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

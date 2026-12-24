@@ -1,0 +1,12 @@
+#!/bin/sh
+# The optional "Let Relay Connections Through the Firewall" choice (sc-252):
+# allows incoming connections to the agent in the macOS application
+# firewall. The firewall works per program, not per port; of the agent's
+# daemons only the relay listens, and only when agent.toml has [relay].
+set -eu
+fw=/usr/libexec/ApplicationFirewall/socketfilterfw
+agent=/usr/local/libexec/huxley-agent
+"$fw" --add "$agent" >/dev/null
+"$fw" --unblockapp "$agent" >/dev/null
+echo "huxley-agent: incoming connections allowed in the application firewall"
+exit 0

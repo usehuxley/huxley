@@ -5,7 +5,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use huxley_agent::config::AgentConfig;
@@ -96,9 +96,11 @@ fn config(
 ) -> AgentConfig {
     let text = format!(
         "gateway = \"{gateway}\"\nserver_name = \"localhost\"\nenrollment_token = \"{token}\"\n\
-         {top}\nstate_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca_pem}\"\"\"\n{tables}\n",
+         {top}\nstate_dir = \"{}\"\nsocket = \"{}\"\nrelay_socket = \"{}\"\n\
+         ca_pem = \"\"\"\n{ca_pem}\"\"\"\n{tables}\n",
         dir.join("state").display(),
         dir.join("run/core.sock").display(),
+        dir.join("relay/relay.sock").display(),
     );
     AgentConfig::parse(&text).unwrap()
 }
@@ -165,9 +167,17 @@ fn test_inventory() -> core::InventorySource {
     })
 }
 
-/// Runs a device's core and network process until `stop`.
+/// Runs a device's core and network process (and its relay process, as a
+/// relay) until `stop`.
 fn start(config: AgentConfig, stop: &CancellationToken) {
     let socket = config.socket.clone();
+    if config.relay.is_some() {
+        tokio::spawn(huxley_agent::relay::run(
+            config.relay_socket.clone(),
+            None,
+            stop.clone(),
+        ));
+    }
     let core = Arc::new(
         Core::open(config)
             .unwrap()
@@ -239,8 +249,12 @@ async fn an_agent_enrols_and_checks_in_through_a_relay() {
         device_by_host(&pools, token_id, None)
     })
     .await;
-    // Until it's approved and the gateway says so, it forwards nothing.
-    let mut early = TcpStream::connect(&relay_listen).await.unwrap();
+    // Until it's approved and the gateway says so, it forwards nothing. The
+    // relay process listens once the network process has told it where.
+    let mut early = wait_for("the relay process to listen", || async {
+        TcpStream::connect(&relay_listen).await.ok()
+    })
+    .await;
     early
         .write_all(format!("CONNECT {gateway_address} HTTP/1.1\r\n\r\n").as_bytes())
         .await
@@ -251,11 +265,13 @@ async fn an_agent_enrols_and_checks_in_through_a_relay() {
 
     approve(&pools, relay).await;
     let (enabled, listen): (bool, String) = wait_for("the relay to report itself", || async {
-        sqlx::query_as("SELECT enabled, listen FROM agent_relays WHERE device_id = $1")
-            .bind(relay)
-            .fetch_optional(&pools.owner)
-            .await
-            .unwrap()
+        sqlx::query_as(
+            "SELECT enabled, listen FROM agent_relays WHERE device_id = $1 AND listening",
+        )
+        .bind(relay)
+        .fetch_optional(&pools.owner)
+        .await
+        .unwrap()
     })
     .await;
     assert!(enabled, "a new relay is enabled");
@@ -536,5 +552,95 @@ async fn a_hostile_relay_can_neither_read_nor_change_the_traffic() {
     let via = fallback.via.lock().unwrap().clone();
     assert_eq!(via.route, Some(Route::Direct));
     assert!(via.relay.is_none());
+    stop.cancel();
+}
+
+/// A `CONNECT` proxy that wants `Proxy-Authorization: <expected>` (sc-248).
+/// Counts the tunnels it opened and the requests it refused with 407.
+async fn auth_proxy(expected: String) -> (String, Arc<AtomicU32>, Arc<AtomicU32>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let (opened, refused) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    let (o, r) = (opened.clone(), refused.clone());
+    tokio::spawn(async move {
+        while let Ok((mut agent, _)) = listener.accept().await {
+            let (expected, o, r) = (expected.clone(), o.clone(), r.clone());
+            tokio::spawn(async move {
+                let Ok((head, _)) = huxley_agent_proto::tunnel::read_head(&mut agent).await else {
+                    return;
+                };
+                let target = head.split(' ').nth(1).unwrap_or_default().to_owned();
+                let authorized = head.lines().any(|l| {
+                    l.split_once(':').is_some_and(|(k, v)| {
+                        k.eq_ignore_ascii_case("proxy-authorization") && v.trim() == expected
+                    })
+                });
+                if !authorized {
+                    r.fetch_add(1, Ordering::Relaxed);
+                    let _ = agent
+                        .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"corp\"\r\n\r\n")
+                        .await;
+                    return;
+                }
+                let Ok(mut gateway) = TcpStream::connect(&target).await else {
+                    return;
+                };
+                o.fetch_add(1, Ordering::Relaxed);
+                let _ = agent
+                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    .await;
+                let _ = tokio::io::copy_bidirectional(&mut agent, &mut gateway).await;
+            });
+        }
+    });
+    (address, opened, refused)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_enrols_through_a_proxy_that_wants_a_password() {
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let stop = CancellationToken::new();
+    let (gateway_address, ca_pem) = gateway(&pools, &stop).await;
+    let (token_id, secret) = token(&pools, org, 1).await;
+    let expected = huxley_agent::proxy::basic("huxley agent", "s3cret:pw");
+    let (proxy, opened, refused) = auth_proxy(expected).await;
+
+    // Wrong credentials: refused, and the agent moves on.
+    let tls = huxley_agent_proto::tls::client_config(&ca_pem, None).unwrap();
+    let wrong = client::Proxy {
+        address: proxy.clone(),
+        authorization: Some(huxley_agent::proxy::basic("huxley agent", "nope")),
+        system: false,
+    };
+    assert!(
+        client::connect_via(&gateway_address, "localhost", tls, &[Route::Proxy(wrong)])
+            .await
+            .is_err()
+    );
+    assert_eq!(refused.load(Ordering::Relaxed), 1);
+
+    // The right ones from agent.toml, with no other way to the gateway.
+    let dir = tempfile::tempdir().unwrap();
+    start(
+        config(
+            dir.path(),
+            &gateway_address,
+            &ca_pem,
+            &secret,
+            &format!(
+                "proxy = \"{proxy}\"\nproxy_username = \"huxley agent\"\nproxy_password = \"s3cret:pw\"\n\
+                 direct = false\nsystem_proxy = false"
+            ),
+            "",
+        ),
+        &stop,
+    );
+    wait_for("the agent to enrol through the proxy", || {
+        device_by_host(&pools, token_id, None)
+    })
+    .await;
+    assert!(opened.load(Ordering::Relaxed) >= 1);
+    assert_eq!(refused.load(Ordering::Relaxed), 1, "it sent the password");
     stop.cancel();
 }

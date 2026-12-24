@@ -25,13 +25,46 @@ pub enum ConnectError {
     Transport(#[from] tonic::transport::Error),
 }
 
+/// An HTTP proxy that accepts `CONNECT` (sc-248).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Proxy {
+    /// `host:port`.
+    pub address: String,
+    /// The `Proxy-Authorization` value to send (`Basic …`), if any.
+    pub authorization: Option<String>,
+    /// Found in the environment or the OS settings, not set in agent.toml.
+    pub system: bool,
+}
+
+impl Proxy {
+    /// A proxy from agent.toml, with no credentials.
+    pub fn configured(address: impl Into<String>) -> Self {
+        Self {
+            address: address.into(),
+            authorization: None,
+            system: false,
+        }
+    }
+}
+
+impl std::fmt::Debug for Proxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never the credentials.
+        f.debug_struct("Proxy")
+            .field("address", &self.address)
+            .field("authorization", &self.authorization.as_ref().map(|_| "…"))
+            .field("system", &self.system)
+            .finish()
+    }
+}
+
 /// One way to reach the gateway.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     /// A Huxley relay (`host:port`).
     Relay(String),
-    /// An HTTP proxy that accepts `CONNECT` (`host:port`).
-    Proxy(String),
+    /// An HTTP proxy that accepts `CONNECT`.
+    Proxy(Proxy),
     /// Straight to the gateway.
     Direct,
 }
@@ -40,7 +73,8 @@ impl std::fmt::Display for Route {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Relay(a) => write!(f, "relay {a}"),
-            Self::Proxy(a) => write!(f, "proxy {a}"),
+            Self::Proxy(p) if p.system => write!(f, "system proxy {}", p.address),
+            Self::Proxy(p) => write!(f, "proxy {}", p.address),
             Self::Direct => f.write_str("direct"),
         }
     }
@@ -165,16 +199,21 @@ async fn open(
 ) -> std::io::Result<(Tls, Option<String>)> {
     let (tcp, relay) = match route {
         Route::Direct => (tokio::net::TcpStream::connect(gateway).await?, None),
-        Route::Relay(hop) | Route::Proxy(hop) => {
+        Route::Relay(hop) => {
             let mut tcp = tokio::net::TcpStream::connect(hop).await?;
-            let opened = tunnel::open(&mut tcp, gateway)
+            let opened = tunnel::open(&mut tcp, gateway, None)
                 .await
                 .map_err(std::io::Error::other)?;
-            // Only a relay's own name counts; a proxy's header is ignored.
-            let relay = matches!(route, Route::Relay(_))
-                .then_some(opened.relay)
-                .flatten();
-            (tcp, relay)
+            (tcp, opened.relay)
+        }
+        Route::Proxy(proxy) => {
+            let mut tcp = tokio::net::TcpStream::connect(&proxy.address).await?;
+            // A proxy's Huxley-Relay header, if any, is ignored: only a
+            // relay's own name counts.
+            tunnel::open(&mut tcp, gateway, proxy.authorization.as_deref())
+                .await
+                .map_err(std::io::Error::other)?;
+            (tcp, None)
         }
     };
     tcp.set_nodelay(true)?;

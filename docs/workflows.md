@@ -224,7 +224,7 @@ Each run has its own page. It draws the run on its workflow: the path it took is
 - **Cancel** stops a running run: nothing new starts, and workflows it started stop too.
 - **Resume** restarts a failed run after you've fixed the cause (for example a missing permission in another system). Steps that succeeded aren't run again.
 - **Run Again From Here** starts a test run of the draft from that step (see [Test a draft](#test-a-draft)).
-- **Explain with AI**, on a failed run, asks your organization's [AI provider](ai.md) what went wrong, the likely cause and what to do. It sends the failed step's definition, input (with secrets already hidden) and error. Nothing is saved.
+- **Explain with AI**, on a failed run, asks the AI model chosen for chat in [Settings → AI](ai.md#choose-the-models) what went wrong, the likely cause and what to do. It sends the failed step's definition, input (with secrets already hidden) and error. Nothing is saved.
 
 Very large inputs and outputs (over 256 KB by default) show their size and a download link instead.
 
@@ -259,6 +259,8 @@ Variables are inherited down the organization tree: set one at your MSP and ever
 The page shows each variable's value at each organization: **Set here**, **Override**, **Inherited**, or **Not set, but used** when a workflow reads one that has no value. Click a variable to change its value, override it for an organization, or see which workflows use it under **Used by**. **Copy** copies the expression to paste into a step.
 
 <Screenshot alt="Engine → Variables: the Organization picker, a list of variables with Set here, Override and Inherited badges, a secret shown as hidden, and the Add Variable button" />
+
+An **AI Model** variable holds an AI provider, optionally a connection, and a model, picked from those you've added. The `ai_model` variable is the one AI steps use when they don't choose their own (set it in **Settings → AI → Workflow Default**); add others, such as `ai_fast`, and choose them on a step with **From a Variable**. See [Choose the AI model for a step](ai.md#choose-the-ai-model-for-a-step).
 
 In steps, read variables as `{{ vars.<name> }}` and secrets as `{{ secrets.<name> }}`. You need Manage variables (`variable:manage`) to change them. Variables can also be set on an organization's page under **Settings**.
 
@@ -404,7 +406,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Record ticket insight** | `core.ticket.insight` | Show a summary, the people, devices, applications and errors a ticket mentions, and a next step on the ticket. | Service desk |
 | **Apply triage** | `core.triage.apply` | Record an AI triage answer and apply it while no one has worked the ticket (or record it in an accuracy evaluation). | Service desk |
 | **Score client health** | `core.health.compute` | Score each client here and below for today, from satisfaction, NPS, SLA misses, reopened tickets, ticket volume and renewals; declining clients raise an event. | Client experience |
-| **Ask AI** | `ai.prompt` | Send a prompt to your AI provider; the answer is text. |  |
+| **Ask AI** | `ai.prompt` | Send a prompt to an AI provider; the answer is text. |  |
 | **Classify with AI** | `ai.classify` | Have AI pick one of your labels for some text. |  |
 | **Extract with AI** | `ai.extract` | Have AI pull structured data out of some text. |  |
 | **Notify** | `core.notify` | Tell people in the app and by email. |  |
@@ -570,7 +572,7 @@ These need the [Service desk](servicedesk.md) module.
 | `core.invoice.sync_result` | Records how syncing an invoice (`invoice_id`) to the accounting system went: `ok`, and its `remote_id`, `remote_number` and `remote_url` there (the invoice is then sent), or `error` (it joins the sync error queue). |
 | `core.invoice.unpaid` | The invoices synced to an accounting system (`target`, such as `quickbooks` or `xero`) not known to be paid, least recently checked first, at most `limit`. |
 | `core.invoice.status` | Records what the accounting system (`target`) says about invoices: `statuses`, a list of `{ remote_id, amount_due, amount_paid, status, pay_url }`. Paid invoices raise `invoice.paid`, and clients' balances and credit holds are worked out again. |
-| `core.expense.read_receipt` | Has AI read the receipt on an expense (`expense_id`; optional `model`): amount, tax, date and vendor, for the person to confirm. It never changes the expense by itself (see [Expenses](expenses.md)). |
+| `core.expense.read_receipt` | Has AI read the receipt on an expense (`expense_id`; optional `integration`, `connection` and `model`, as for AI steps): amount, tax, date and vendor, for the person to confirm. It never changes the expense by itself (see [Expenses](expenses.md)). |
 | `core.expense.report_decide` | Records an expense report's decision (`report_id`, `decision`: approved, changes_requested or rejected, `by`, `comment`). Approved reports' expenses are locked. |
 | `core.expense.sync_result` | Records how sending an expense report (`report_id`) to accounting went: `ok`, and the bill's `remote_id`, `remote_number` and `remote_url`, or `error`. |
 
@@ -614,11 +616,11 @@ These need the [Service desk](servicedesk.md) module.
 
 | Type | Settings and output |
 |---|---|
-| `ai.prompt` | Asks the organization's [AI provider](ai.md): `prompt`, optional `system` (instructions) and `model`. Output: `{text, model}`. |
-| `ai.classify` | Has AI pick one of `labels` for some `text`. Output: `{label, model}`. |
+| `ai.prompt` | Asks an [AI provider](ai.md): `prompt`, optional `system` (instructions). Output: `{text, model, integration}`. |
+| `ai.classify` | Has AI pick one of `labels` for some `text`. Output: `{label, model, integration}`. |
 | `ai.extract` | Has AI pull data out of `text`, shaped as a JSON `schema` describes. |
 
-AI steps refuse input carrying secrets, and their failures have `kind: ai`. See [AI providers and steps](ai.md) for every setting and for acting on AI output safely.
+Every AI step takes optional `integration` (an AI provider's key), `connection` and `model`; without them it uses the `ai_model` variable. AI steps refuse input carrying secrets, and their failures have `kind: ai`. See [AI providers and steps](ai.md) for every setting and for acting on AI output safely.
 
 ### Settings every step has
 

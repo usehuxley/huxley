@@ -67,6 +67,8 @@ export interface EditorContext {
 	}[];
 	/** Vault items (with a secret) to fill those slots with. */
 	vaultItems?: { id: string; name: string; orgName: string }[];
+	/** The workflow's organization (for AI provider and model pickers). */
+	orgId?: string;
 	/** MCP servers the workflow can call (Call an MCP tool). */
 	mcpServers?: McpServerChoice[];
 	/** A server's tools (as last listed, or listed now with `refresh`), if offered. */

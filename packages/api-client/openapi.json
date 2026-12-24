@@ -8279,6 +8279,74 @@
 				}
 			}
 		},
+		"/api/v1/ai/budgets": {
+			"get": {
+				"tags": ["ai"],
+				"summary": "The connections to AI providers that belong to an organization, with\ntheir budgets and this month's use.",
+				"operationId": "list_ai_budgets",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AiBudget"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["ai"],
+				"summary": "Sets (or removes) a connection's monthly token budget. Needs `ai:manage`\nat the connection's organization.",
+				"operationId": "set_ai_budget",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetAiBudgetRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/ai/calls": {
 			"get": {
 				"tags": ["ai"],
@@ -8311,11 +8379,11 @@
 				}
 			}
 		},
-		"/api/v1/ai/provider": {
+		"/api/v1/ai/settings": {
 			"get": {
 				"tags": ["ai"],
-				"summary": "An organization's AI provider, or its embeddings provider (never its\nkey), and the one it uses.",
-				"operationId": "get_ai_provider",
+				"summary": "Settings → AI at an organization: its own and the effective choices for\nchat and embeddings, and the workflow default.",
+				"operationId": "get_ai_settings",
 				"parameters": [
 					{
 						"name": "orgId",
@@ -8325,22 +8393,6 @@
 							"type": "string",
 							"format": "uuid"
 						}
-					},
-					{
-						"name": "use",
-						"in": "query",
-						"description": "Which provider: `chat` (the default) or `embeddings`.",
-						"required": false,
-						"schema": {
-							"oneOf": [
-								{
-									"$ref": "#/components/schemas/AiProviderUse"
-								},
-								{
-									"type": "null"
-								}
-							]
-						}
 					}
 				],
 				"responses": {
@@ -8348,7 +8400,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/AiProviderState"
+									"$ref": "#/components/schemas/AiSettings"
 								}
 							}
 						}
@@ -8357,13 +8409,13 @@
 			},
 			"put": {
 				"tags": ["ai"],
-				"summary": "Sets an organization's AI provider; organizations below without their\nown use it too. The key is stored encrypted and never shown again.",
-				"operationId": "set_ai_provider",
+				"summary": "Sets an organization's choice for chat or embeddings (for it and those\nbelow without their own), once it's checked.",
+				"operationId": "set_ai_setting",
 				"requestBody": {
 					"content": {
 						"application/json": {
 							"schema": {
-								"$ref": "#/components/schemas/SetAiProviderRequest"
+								"$ref": "#/components/schemas/SetAiSettingRequest"
 							}
 						}
 					},
@@ -8374,7 +8426,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/AiProviderState"
+									"$ref": "#/components/schemas/AiSettings"
 								}
 							}
 						}
@@ -8392,8 +8444,8 @@
 			},
 			"delete": {
 				"tags": ["ai"],
-				"summary": "Removes an organization's own AI provider (or embeddings provider).",
-				"operationId": "remove_ai_provider",
+				"summary": "Removes an organization's own choice for chat or embeddings: it uses\nthe one above again.",
+				"operationId": "remove_ai_setting",
 				"parameters": [
 					{
 						"name": "orgId",
@@ -8407,17 +8459,10 @@
 					{
 						"name": "use",
 						"in": "query",
-						"description": "Which provider: `chat` (the default) or `embeddings`.",
-						"required": false,
+						"description": "`chat` or `embeddings`.",
+						"required": true,
 						"schema": {
-							"oneOf": [
-								{
-									"$ref": "#/components/schemas/AiProviderUse"
-								},
-								{
-									"type": "null"
-								}
-							]
+							"$ref": "#/components/schemas/AiUse"
 						}
 					}
 				],
@@ -8435,38 +8480,21 @@
 				}
 			}
 		},
-		"/api/v1/ai/provider/test": {
+		"/api/v1/ai/test": {
 			"post": {
 				"tags": ["ai"],
-				"summary": "Sends a tiny request through the provider the organization uses (it's\nlogged and counts toward the budget). For embeddings, one word is\nembedded and its dimensions reported.",
-				"operationId": "test_ai_provider",
-				"parameters": [
-					{
-						"name": "orgId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"format": "uuid"
+				"summary": "Sends a tiny request through an AI model choice, as `orgId` would use\nit (logged, and counted toward the connection's budget). For\nembeddings, one word is embedded and its dimensions reported. Needs\n`ai:manage` there.",
+				"operationId": "test_ai_choice",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AiTestRequest"
+							}
 						}
 					},
-					{
-						"name": "use",
-						"in": "query",
-						"description": "Which provider: `chat` (the default) or `embeddings`.",
-						"required": false,
-						"schema": {
-							"oneOf": [
-								{
-									"$ref": "#/components/schemas/AiProviderUse"
-								},
-								{
-									"type": "null"
-								}
-							]
-						}
-					}
-				],
+					"required": true
+				},
 				"responses": {
 					"200": {
 						"content": {
@@ -23425,6 +23453,169 @@
 									"type": "array",
 									"items": {
 										"$ref": "#/components/schemas/ActionOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/ai": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Adds an AI provider as an integration, and its first connection when a\nkey (or a connection) is given. Needs `integration:manage`, and\n`connection:manage` for the connection.",
+				"operationId": "create_ai_provider",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AiProviderRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AiProviderCreated"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/ai/models": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The models offered through the connection an organization would use:\nthe integration's own list and the provider's (as last fetched, or\nfetched now with `refresh`, or the first time for those who may).\nFetching calls the provider with the connection's key, so it needs\n`workflow:write` or `ai:manage` there.",
+				"operationId": "list_ai_models",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization that would use them.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "integration",
+						"in": "query",
+						"description": "The AI provider's integration key.",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "connection",
+						"in": "query",
+						"description": "A connection key; default the nearest the organization can use.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "refresh",
+						"in": "query",
+						"description": "Ask the provider now (needs `workflow:write` or `ai:manage`).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "cachedOnly",
+						"in": "query",
+						"description": "Never ask the provider: only what was last listed.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AiModelList"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/ai/providers": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The AI providers an organization can use (the nearest integration with\neach key, when it's an AI provider), with their connections. For\npickers: needs `workflow:read` or `ai:manage` there.",
+				"operationId": "list_ai_providers",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization that would use them.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "use",
+						"in": "query",
+						"description": "Only those that can do this: `chat` or `embeddings`.",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/AiUse"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AiProviderOption"
 									}
 								}
 							}
@@ -50021,6 +50212,55 @@
 					}
 				}
 			},
+			"AiBudget": {
+				"type": "object",
+				"description": "A connection to an AI provider, its budget and this month's use.",
+				"required": [
+					"connectionId",
+					"connection",
+					"connectionName",
+					"orgId",
+					"integration",
+					"integrationName",
+					"shared",
+					"usedThisMonth"
+				],
+				"properties": {
+					"connection": {
+						"type": "string"
+					},
+					"connectionId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"connectionName": {
+						"type": "string"
+					},
+					"integration": {
+						"type": "string"
+					},
+					"integrationName": {
+						"type": "string"
+					},
+					"monthlyTokenBudget": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Tokens (in and out) a calendar month may use; none: no limit."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"usedThisMonth": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Tokens used this month, by every organization calling through it."
+					}
+				}
+			},
 			"AiCall": {
 				"type": "object",
 				"description": "A logged call.",
@@ -50035,6 +50275,9 @@
 					"createdAt"
 				],
 				"properties": {
+					"connection": {
+						"type": ["string", "null"]
+					},
 					"createdAt": {
 						"type": "string",
 						"format": "date-time"
@@ -50052,6 +50295,10 @@
 					"inputTokens": {
 						"type": "integer",
 						"format": "int64"
+					},
+					"integration": {
+						"type": ["string", "null"],
+						"description": "The AI provider's integration key and the connection's, when they\nstill exist."
 					},
 					"model": {
 						"type": "string"
@@ -50073,67 +50320,273 @@
 					}
 				}
 			},
-			"AiProviderInput": {
+			"AiChoiceSource": {
+				"type": "string",
+				"description": "Where a choice in effect comes from.",
+				"enum": ["settings", "variable"]
+			},
+			"AiConnectionOption": {
 				"type": "object",
-				"description": "Settings for an organization's provider.",
-				"required": ["kind"],
+				"required": ["id", "key", "name", "orgId", "shared", "status"],
 				"properties": {
-					"apiKey": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ConnectionStatus"
+					}
+				}
+			},
+			"AiModel": {
+				"type": "object",
+				"description": "A model an AI provider offers.",
+				"required": ["id", "use"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "What a step's `model` says."
+					},
+					"label": {
+						"type": ["string", "null"]
+					},
+					"use": {
+						"$ref": "#/components/schemas/AiUse"
+					}
+				}
+			},
+			"AiModelChoice": {
+				"type": "object",
+				"description": "Which AI provider, connection and model to use (ADR-140): what an\n`ai_model` variable holds, what Settings → AI keeps, and what a step\nwith `integration` means.",
+				"required": ["integration"],
+				"properties": {
+					"connection": {
 						"type": ["string", "null"],
-						"description": "The API key. Required when first set; omit to keep the current one."
+						"description": "A connection key. Default: the nearest connection to the\nintegration the organization may use (its own, then shared ones\nabove it)."
 					},
-					"baseUrl": {
-						"type": ["string", "null"]
-					},
-					"deployment": {
-						"type": ["string", "null"]
-					},
-					"kind": {
-						"$ref": "#/components/schemas/ProviderKind"
+					"integration": {
+						"type": "string",
+						"description": "An AI provider integration's key (the nearest with it, at or above\nthe organization using the choice)."
 					},
 					"model": {
 						"type": ["string", "null"],
-						"description": "Default: the provider's default model, where it has one."
-					},
-					"monthlyTokenBudget": {
-						"type": ["integer", "null"],
-						"format": "int64"
+						"description": "Default: the integration's default model."
 					}
 				},
 				"additionalProperties": false
 			},
-			"AiProviderState": {
+			"AiModelList": {
 				"type": "object",
-				"required": ["usedThisMonth"],
+				"description": "A model, as offered for a connection.",
+				"required": ["integration", "connectionId", "connection", "models"],
 				"properties": {
-					"effective": {
-						"oneOf": [
-							{
-								"$ref": "#/components/schemas/AiProviderView",
-								"description": "The one it uses: its own, or the nearest above it."
-							},
-							{
-								"type": "null"
-							}
-						]
+					"connection": {
+						"type": "string"
 					},
-					"own": {
-						"oneOf": [
-							{
-								"$ref": "#/components/schemas/AiProviderView",
-								"description": "This organization's own provider."
-							},
-							{
-								"type": "null"
-							}
-						]
+					"connectionId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The connection the list is for."
 					},
-					"usedThisMonth": {
-						"type": "integer",
-						"format": "int64",
-						"description": "Tokens the effective provider has used this month, across every\norganization using it."
+					"error": {
+						"type": ["string", "null"],
+						"description": "Why fetching it failed just now, if it did."
+					},
+					"fetchedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When the provider's list was last fetched (none: never, or the\nprovider has no list)."
+					},
+					"integration": {
+						"type": "string"
+					},
+					"models": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AiModel"
+						},
+						"description": "The provider's list (as last fetched) and the document's, together."
 					}
 				}
+			},
+			"AiProfile": {
+				"type": "object",
+				"description": "What an AI provider integration is (`Definition::ai`).",
+				"required": ["provider"],
+				"properties": {
+					"defaultEmbeddingModel": {
+						"type": ["string", "null"]
+					},
+					"defaultModel": {
+						"type": ["string", "null"]
+					},
+					"models": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AiModel"
+						},
+						"description": "Models the document lists (the only list for Azure and Voyage)."
+					},
+					"provider": {
+						"$ref": "#/components/schemas/AiProviderKind"
+					}
+				}
+			},
+			"AiProviderCreated": {
+				"type": "object",
+				"required": ["integration"],
+				"properties": {
+					"connection": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConnectionView"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"integration": {
+						"$ref": "#/components/schemas/IntegrationDetail"
+					}
+				}
+			},
+			"AiProviderDocument": {
+				"type": "object",
+				"description": "What Add AI Provider asks for.",
+				"required": ["provider"],
+				"properties": {
+					"defaultEmbeddingModel": {
+						"type": ["string", "null"]
+					},
+					"defaultModel": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"models": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AiModel"
+						}
+					},
+					"provider": {
+						"$ref": "#/components/schemas/AiProviderKind"
+					},
+					"title": {
+						"type": ["string", "null"],
+						"description": "Default: the provider's name."
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "The API's base URL. Required for Azure OpenAI\n(`https://<resource>.openai.azure.com`) and compatible servers\n(e.g. `http://localhost:11434/v1`)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"AiProviderFirstConnection": {
+				"type": "object",
+				"properties": {
+					"key": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"shared": {
+						"type": ["boolean", "null"],
+						"description": "Usable by the organizations below (default yes)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"AiProviderKind": {
+				"type": "string",
+				"description": "Which API an AI provider speaks.",
+				"enum": ["anthropic", "openai", "azure_openai", "gemini", "voyage", "openai_compatible"]
+			},
+			"AiProviderOption": {
+				"type": "object",
+				"description": "An AI provider some organization can use: for pickers.",
+				"required": ["id", "orgId", "key", "name", "profile", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AiConnectionOption"
+						},
+						"description": "The connections the organization can use: its own, then shared\nones above it. The first is what a choice without `connection` uses.\n(The profile's default models are filled in from the provider's.)"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "What a choice's `integration` says."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"profile": {
+						"$ref": "#/components/schemas/AiProfile"
+					}
+				}
+			},
+			"AiProviderRequest": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/AiProviderDocument"
+					},
+					{
+						"type": "object",
+						"required": ["orgId"],
+						"properties": {
+							"apiKey": {
+								"type": ["string", "null"],
+								"description": "The API key for a first connection, shared with the organizations\nbelow. Leave it out to add connections later. (OpenAI-compatible\nservers without a key: send `connection` without a key.)"
+							},
+							"connection": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/AiProviderFirstConnection",
+										"description": "The first connection's settings (default: named after the\nprovider, shared)."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"key": {
+								"type": ["string", "null"],
+								"description": "The integration's key. Default: the provider's (`anthropic`,\n`openai`, …), or one made from the title."
+							},
+							"orgId": {
+								"type": "string",
+								"format": "uuid"
+							}
+						}
+					}
+				],
+				"description": "A new AI provider: its document and, optionally, its first connection."
 			},
 			"AiProviderTest": {
 				"type": "object",
@@ -50151,43 +50604,114 @@
 					}
 				}
 			},
-			"AiProviderUse": {
-				"type": "string",
-				"description": "What a provider is for: answering (chat, structured output, tools) or\nembeddings. An organization may set one of each.",
-				"enum": ["chat", "embeddings"]
-			},
-			"AiProviderView": {
+			"AiSetting": {
 				"type": "object",
-				"description": "A provider as shown (never with its key).",
-				"required": ["id", "orgId", "kind", "model", "updatedAt"],
+				"description": "A choice and where it's set.",
+				"required": ["choice", "source", "orgId", "orgName"],
 				"properties": {
-					"baseUrl": {
-						"type": ["string", "null"]
-					},
-					"deployment": {
-						"type": ["string", "null"]
-					},
-					"id": {
-						"type": "string",
-						"format": "uuid"
-					},
-					"kind": {
-						"$ref": "#/components/schemas/ProviderKind"
-					},
-					"model": {
-						"type": "string"
-					},
-					"monthlyTokenBudget": {
-						"type": ["integer", "null"],
-						"format": "int64"
+					"choice": {
+						"$ref": "#/components/schemas/AiModelChoice"
 					},
 					"orgId": {
 						"type": "string",
-						"format": "uuid"
+						"format": "uuid",
+						"description": "The organization it's set at."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"source": {
+						"$ref": "#/components/schemas/AiChoiceSource"
 					},
 					"updatedAt": {
-						"type": "string",
+						"type": ["string", "null"],
 						"format": "date-time"
+					}
+				}
+			},
+			"AiSettings": {
+				"type": "object",
+				"description": "Settings → AI at an organization.",
+				"required": ["chat", "embeddings"],
+				"properties": {
+					"chat": {
+						"$ref": "#/components/schemas/AiUseSettings",
+						"description": "What the assistant, Explain with AI and other platform features use."
+					},
+					"embeddings": {
+						"$ref": "#/components/schemas/AiUseSettings",
+						"description": "What search by meaning and similar tickets use."
+					},
+					"workflowDefault": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiSetting",
+								"description": "The `ai_model` variable in effect: what workflow AI steps use when\nthey don't name a model."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"AiTestRequest": {
+				"type": "object",
+				"description": "A test of an AI model choice.",
+				"required": ["orgId", "choice"],
+				"properties": {
+					"choice": {
+						"$ref": "#/components/schemas/AiModelChoice"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization the choice is used from."
+					},
+					"use": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiUse",
+								"description": "`chat` (the default) or `embeddings`."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"AiUse": {
+				"type": "string",
+				"description": "What a model (or a choice) is for.",
+				"enum": ["chat", "embeddings"]
+			},
+			"AiUseSettings": {
+				"type": "object",
+				"description": "One use's choice at an organization.",
+				"properties": {
+					"effective": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiSetting",
+								"description": "The choice in effect: its own, the nearest above, or (chat) the\n`ai_model` variable."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"own": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiSetting",
+								"description": "This organization's own choice in Settings → AI."
+							},
+							{
+								"type": "null"
+							}
+						]
 					}
 				}
 			},
@@ -58659,6 +59183,17 @@
 							"$ref": "#/components/schemas/Action"
 						}
 					},
+					"ai": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiProfile",
+								"description": "For an AI provider (`source_format: ai`, ADR-140): which provider\nit is and its models."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"authSchemes": {
 						"type": "array",
 						"items": {
@@ -64650,7 +65185,7 @@
 							},
 							"kind": {
 								"type": "string",
-								"description": "`api` (from an OpenAPI spec) or `mcp` (an MCP server, ADR-137)."
+								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137) or\n`ai` (an AI provider, ADR-140)."
 							}
 						}
 					}
@@ -74506,10 +75041,6 @@
 					}
 				}
 			},
-			"ProviderKind": {
-				"type": "string",
-				"enum": ["anthropic", "openai", "azure_openai", "openai_compatible", "voyage"]
-			},
 			"PublicForm": {
 				"type": "object",
 				"description": "What someone with the link sees.",
@@ -76377,6 +76908,7 @@
 					"maxPerSource",
 					"idleTimeoutSecs",
 					"activeConnections",
+					"listening",
 					"acceptedConnections",
 					"refusedConnections",
 					"agents",
@@ -76387,7 +76919,7 @@
 					"acceptedConnections": {
 						"type": "integer",
 						"format": "int64",
-						"description": "Since the relay's network process started."
+						"description": "Since the relay process started."
 					},
 					"activeConnections": {
 						"type": "integer",
@@ -76433,6 +76965,10 @@
 					},
 					"listen": {
 						"type": "string"
+					},
+					"listening": {
+						"type": "boolean",
+						"description": "Whether its relay process (sc-251) was running and listening at the\nlast check-in."
 					},
 					"maxConnections": {
 						"type": "integer",
@@ -81729,27 +82265,35 @@
 					}
 				]
 			},
-			"SetAiProviderRequest": {
+			"SetAiBudgetRequest": {
 				"type": "object",
-				"required": ["orgId", "provider"],
+				"required": ["connectionId"],
 				"properties": {
+					"connectionId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"monthlyTokenBudget": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Tokens (in and out) per calendar month; none removes the limit."
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetAiSettingRequest": {
+				"type": "object",
+				"required": ["orgId", "use", "choice"],
+				"properties": {
+					"choice": {
+						"$ref": "#/components/schemas/AiModelChoice"
+					},
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
 					},
-					"provider": {
-						"$ref": "#/components/schemas/AiProviderInput"
-					},
 					"use": {
-						"oneOf": [
-							{
-								"$ref": "#/components/schemas/AiProviderUse",
-								"description": "Which provider: `chat` (the default) or `embeddings`."
-							},
-							{
-								"type": "null"
-							}
-						]
+						"$ref": "#/components/schemas/AiUse"
 					}
 				},
 				"additionalProperties": false
@@ -87741,7 +88285,7 @@
 			},
 			"VariableType": {
 				"type": "string",
-				"enum": ["string", "number", "bool", "json", "secret"]
+				"enum": ["string", "number", "bool", "json", "secret", "ai_model"]
 			},
 			"VariableUsage": {
 				"type": "object",

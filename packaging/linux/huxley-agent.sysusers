@@ -1,2 +1,3 @@
-# The network process's user (systemd-sysusers).
+# The network process's user, and the relay process's (systemd-sysusers).
 u huxley-agent - "Huxley agent (network)" /var/empty /usr/sbin/nologin
+u huxley-agent-relay - "Huxley agent (relay)" /var/empty /usr/sbin/nologin

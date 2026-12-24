@@ -13,6 +13,7 @@
 	} from './catalog.ts';
 	import type { EditorContext } from './context.ts';
 	import ActionPicker from './ActionPicker.svelte';
+	import AiModelFields from './AiModelFields.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
@@ -309,6 +310,9 @@
 		<McpCallFields {editor} {step} {names} {set} check={checkField} preview={editor.preview} />
 	{:else if isStep(step) && ['mcpConnection', 'mcpTool', 'mcpArguments'].includes(field.kind)}
 		<!-- Shown with the server, above. -->
+	{:else if isStep(step) && field.kind === 'aiModel'}
+		<!-- Provider, connection and model, together. -->
+		<AiModelFields {editor} {step} {set} />
 	{:else if isStep(step)}
 		{@const value = getField(step, field.path)}
 		<div class="flex flex-col gap-1">

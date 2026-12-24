@@ -112,9 +112,12 @@ message RelayStatus {
   uint32 max_per_source = 3;
   uint32 idle_timeout_secs = 4;
   uint32 active_connections = 5;
-  // Since the network process started.
+  // Since the relay process started.
   uint64 accepted_connections = 6;
   uint64 refused_connections = 7;
+  // Whether the relay process (its own service, sc-251) is running and
+  // listening: false when the network process hasn't heard from it.
+  bool listening = 8;
 }
 
 message HeartbeatResponse {

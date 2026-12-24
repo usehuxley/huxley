@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
@@ -93,19 +93,13 @@ test.describe('presales scoping', () => {
 					}
 				})
 			);
-			await ok(
-				api.put('/api/v1/ai/provider', {
-					data: {
-						orgId: client.id,
-						use: 'chat',
-						provider: {
-							kind: 'anthropic',
-							baseUrl: `http://127.0.0.1:${ai.port}`,
-							apiKey: 'sk-e2e'
-						}
-					}
-				})
-			);
+			await useAi(api, {
+				orgId: client.id,
+				provider: 'anthropic',
+				url: `http://127.0.0.1:${ai.port}`,
+				apiKey: 'sk-e2e',
+				uses: ['chat', 'workflows']
+			});
 			const pack = await ok<{ uploadId: string; version: string }>(
 				api.post(`/api/v1/packs/builtin/huxley/presales-scoping?orgId=${client.id}`)
 			);

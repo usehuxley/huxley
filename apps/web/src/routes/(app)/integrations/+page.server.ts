@@ -64,7 +64,49 @@ function mcpAuth(form: FormData) {
 	}
 }
 
+const AI_PROVIDERS = [
+	'anthropic',
+	'openai',
+	'azure_openai',
+	'gemini',
+	'voyage',
+	'openai_compatible'
+] as const;
+type AiProviderKind = (typeof AI_PROVIDERS)[number];
+
 export const actions: Actions = {
+	addAi: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const kind = formString(form, 'provider');
+		if (!orgId || !(AI_PROVIDERS as readonly string[]).includes(kind)) {
+			return fail(400, { aiMessage: 'Choose an organization and a provider.' });
+		}
+		const optional = (name: string) => formString(form, name).trim() || null;
+		const apiKey = optional('apiKey');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/integrations/ai', {
+			body: {
+				orgId,
+				provider: kind as AiProviderKind,
+				title: optional('title'),
+				url: optional('url'),
+				key: optional('key'),
+				apiKey,
+				// A server without a key still gets a connection.
+				connection: apiKey ? null : {}
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				aiMessage: problemMessage(problem, 'Could not add the AI provider.')
+			});
+		}
+		redirect(303, `/integrations/${data.integration.id}`);
+	},
 	addMcp: async (event) => {
 		const form = await event.request.formData();
 		const orgId = formString(form, 'orgId');

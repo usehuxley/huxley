@@ -5,6 +5,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
+	import AiModels from '#lib/integrations/AiModels.svelte';
 	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
 	import { describeAuth, fieldsFor } from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
@@ -119,9 +120,11 @@
 			{#if definition.version}· API {definition.version}{/if}
 			· {definition.sourceFormat === 'mcp'
 				? 'MCP server'
-				: definition.sourceFormat === '2.0'
-					? 'from Swagger 2.0'
-					: `from OpenAPI ${definition.sourceFormat}`}
+				: definition.ai
+					? 'AI provider'
+					: definition.sourceFormat === '2.0'
+						? 'from Swagger 2.0'
+						: `from OpenAPI ${definition.sourceFormat}`}
 		</p>
 		{#if definition.description}
 			<p class="mt-2 text-sm text-fg">{definition.description}</p>
@@ -199,6 +202,12 @@
 				{/if}
 			</form>
 		</Card>
+	{:else if definition.ai}
+		<AiModels
+			orgId={integration.orgId}
+			integration={integration.key}
+			list={form && 'models' in form && form.models ? form.models : data.ai}
+		/>
 	{:else}
 		<Card
 			title="Actions"

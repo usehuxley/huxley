@@ -629,7 +629,7 @@ They talk over a local channel with ACLs (named pipe / Unix socket, peer credent
 
 - **Outbound only.** The endpoint has no listening ports.
 - A gRPC stream (HTTP/2 over TLS 1.3) to the agent gateway, with mTLS. The gateway CA is pinned at install. Key exchange is X25519MLKEM768 only (§6.10.3.8). Long-poll fallback for proxies that break HTTP/2.
-- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). Today the agent supports a plain `CONNECT` proxy set in its config (`proxy`); system settings, PAC and authenticated proxies are still to do.
+- System and authenticated proxies (WinHTTP/PAC, macOS system proxy, `HTTPS_PROXY`). Built 2026-12-23 (sc-248): after the relays, the configured `proxy` (optionally with HTTP Basic credentials, sent only to it), then `HTTPS_PROXY`/`NO_PROXY`, then the OS settings: WinHTTP and Internet Settings on Windows, including PAC and opt-in WPAD evaluated by WinHTTP; the HTTPS proxy and exceptions on macOS. Not yet: PAC on macOS and Linux, Negotiate/NTLM proxy authentication.
 - **Relays** (ADR-138, 2026-12-23) for devices that can't reach the internet: an enrolled agent with `[relay]` in its local config also accepts `CONNECT` tunnels on the LAN, only to its own configured gateway, and forwards them without terminating TLS. Agents list relays in their config (`relays`), tried in order before the proxy and a direct connection, and report the relay they came through in heartbeats. Huxley shows relays under Settings → Huxley Agent and can switch one off, never on.
 - Jittered reconnect with backoff, so a gateway restart doesn't cause a thundering herd.
 
@@ -1313,7 +1313,8 @@ Datasets let users pull data from integrations into Huxley so it can be queried,
 ### 10.1 AI provider layer
 
 - A `huxley-ai` crate with a `ModelProvider` trait covering chat, tool calls, structured output, embeddings, and streaming. Implementations: Anthropic, OpenAI, Azure OpenAI, and generic OpenAI-compatible.
-- Keys are stored as encrypted connections and inherited down the org tree. Model selection is set per feature.
+- Providers are integrations (`source_format: ai`, ADR-140): Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI and OpenAI-compatible servers. Keys are stored as encrypted connections and shared down the org tree.
+- Model selection: AI steps name an integration and model, or a variable of type AI model; by default they use the `ai_model` variable. Platform features without a workflow (assistant, Explain with AI, embeddings) use Settings → AI's chat and embeddings choices.
 
 ### 10.2 MCP server
 

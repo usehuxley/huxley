@@ -1382,6 +1382,19 @@ const fn is_true(value: &bool) -> bool {
 }
 
 impl Step {
+    /// For steps that call an AI provider (ADR-140): the `integration` and
+    /// `connection` they name, if any. `None` for other steps.
+    pub fn ai_target(&self) -> Option<(Option<&str>, Option<&str>)> {
+        let (integration, connection) = match self {
+            Self::AiPrompt(s) => (&s.ai.integration, &s.ai.connection),
+            Self::AiClassify(s) => (&s.ai.integration, &s.ai.connection),
+            Self::AiExtract(s) => (&s.ai.integration, &s.ai.connection),
+            Self::ExpenseReadReceipt(s) => (&s.read.integration, &s.read.connection),
+            _ => return None,
+        };
+        Some((integration.as_deref(), connection.as_deref()))
+    }
+
     /// The fields every step has.
     #[allow(clippy::too_many_lines)] // one line per kind of step
     pub fn common(&self) -> Common<'_> {
@@ -2472,8 +2485,9 @@ pub struct InvoiceStatus {
 }
 
 /// An expense whose receipt to read (`core.expense.read_receipt`):
-/// `expense_id` (from `expense.receipt_added`), and optionally a `model`.
-/// The organization's AI provider reads the receipt (a photo or PDF) for
+/// `expense_id` (from `expense.receipt_added`), and optionally the
+/// `integration`, `connection` and `model` (as for `ai.prompt`; default
+/// the `ai_model` variable). The AI provider reads the receipt (a photo or PDF) for
 /// the amount, tax, currency, date, vendor and what was bought; what it
 /// read is kept beside the entry for the person to confirm, never applied
 /// by itself. Output: the reading (anything unread is null).
@@ -2481,6 +2495,16 @@ pub struct InvoiceStatus {
 #[serde(deny_unknown_fields)]
 pub struct ExpenseReadReceipt {
     pub expense_id: Value,
+    /// An AI provider integration's key (ADR-140), e.g. `openai`: this
+    /// organization's or the nearest above. Default: the `ai_model`
+    /// variable's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The model, or an AI model variable (as for `ai.prompt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Value>,
 }
@@ -3021,7 +3045,19 @@ pub struct AiPrompt {
     /// Instructions for the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<String>,
-    /// Another model than the provider's (e.g. a faster one).
+    /// An AI provider integration's key (ADR-140), e.g. `openai`: this
+    /// organization's or the nearest above. Default: the `ai_model`
+    /// variable's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The model, e.g. `claude-haiku-5-5`, or an AI model variable
+    /// (`{{ vars.ai_fast }}`) for the integration, connection and model
+    /// together. Default: the integration's default model, or the
+    /// `ai_model` variable's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3039,6 +3075,16 @@ pub struct AiClassify {
     /// What the labels mean, or how to choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    /// An AI provider integration's key (ADR-140), e.g. `openai`: this
+    /// organization's or the nearest above. Default: the `ai_model`
+    /// variable's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The model, or an AI model variable (as for `ai.prompt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }
@@ -3053,6 +3099,16 @@ pub struct AiExtract {
     pub schema: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    /// An AI provider integration's key (ADR-140), e.g. `openai`: this
+    /// organization's or the nearest above. Default: the `ai_model`
+    /// variable's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A connection key. Default: the nearest connection to the
+    /// integration the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The model, or an AI model variable (as for `ai.prompt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The macOS installer: the agent, and an optional choice (off unless
+     picked) that lets a relay's connections through the application
+     firewall (sc-252). build-pkg.sh fills in the version. -->
+<installer-gui-script minSpecVersion="2">
+    <title>Huxley Agent</title>
+    <options customize="allow" require-scripts="true" rootVolumeOnly="true" hostArchitectures="x86_64,arm64" />
+    <domains enable_localSystem="true" />
+    <choices-outline>
+        <line choice="agent" />
+        <line choice="relay-firewall" />
+    </choices-outline>
+    <choice id="agent" title="Huxley Agent" enabled="false" selected="true"
+            description="The agent and its four daemons.">
+        <pkg-ref id="com.usehuxley.agent" />
+    </choice>
+    <choice id="relay-firewall" title="Let Relay Connections Through the Firewall" start_selected="false"
+            description="Only for a device that's a relay ([relay] in agent.toml): allows incoming connections to the agent in the macOS application firewall.">
+        <pkg-ref id="com.usehuxley.agent.relay-firewall" />
+    </choice>
+    <pkg-ref id="com.usehuxley.agent" version="@VERSION@">agent.pkg</pkg-ref>
+    <pkg-ref id="com.usehuxley.agent.relay-firewall" version="@VERSION@">relay-firewall.pkg</pkg-ref>
+</installer-gui-script>
