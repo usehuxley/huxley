@@ -32,8 +32,8 @@
 			<a href={resolve('/(app)/projects')} class="text-sm text-accent hover:underline">Projects</a>
 			<h1 class="mt-1 text-2xl font-semibold text-fg">Capacity</h1>
 			<p class="text-fg-muted">
-				Hours each person works a week (their schedule, less time off) against appointments and
-				their project tasks’ remaining estimates, spread over the tasks’ dates.
+				Hours each person works a week (their schedule, less time off) against appointments, sales
+				meetings and their project tasks’ remaining estimates, spread over the tasks’ dates.
 			</p>
 		</div>
 		<form method="GET" action={base} class="flex items-end gap-2">
@@ -103,7 +103,8 @@
 											></span>
 										</span>
 										<span class="mt-0.5 block text-xs text-fg-muted">
-											{w.projectHours} project · {w.appointmentHours} appts
+											{w.projectHours} project · {w.appointmentHours} appts{#if w.meetingHours > 0}
+												· {w.meetingHours} meetings{/if}
 										</span>
 									</td>
 								{/each}

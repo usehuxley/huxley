@@ -337,3 +337,88 @@ async fn email_to_a_sales_mailbox_is_logged_not_ticketed() {
     assert_eq!(e["subject"], "Your backup quote");
     assert_eq!(e["contactName"], "Pat Lee");
 }
+
+/// sc-278: a sales meeting takes its owner's time, so a ticket appointment
+/// can't be booked over it, and it counts in capacity.
+#[tokio::test]
+async fn meetings_block_appointments_and_count_in_capacity() {
+    let Some(s) = setup().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "projects", true, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (rep_id, _) = user(&s.pools, Some(("sales", s.provider))).await;
+    let opp = s.opportunity().await;
+    let (status, meeting) = s
+        .activity(
+            &s.owner,
+            json!({ "kind": "meeting", "subject": "Secret pricing talk", "opportunityId": opp,
+                "ownerId": rep_id, "startsAt": "2099-03-04T09:00:00Z", "endsAt": "2099-03-04T10:00:00Z" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{meeting}");
+    let (status, ticket) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/tickets",
+            Some(json!({ "orgId": s.acme, "title": "Onsite: router" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{ticket}");
+    let book = format!(
+        "/api/v1/tickets/{}/appointments",
+        ticket["id"].as_str().unwrap()
+    );
+    let slot = |from: &str, to: &str| json!({ "userId": rep_id, "startsAt": from, "endsAt": to });
+    let (status, problem) = s
+        .call(
+            &s.owner,
+            "POST",
+            &book,
+            Some(slot("2099-03-04T09:30:00Z", "2099-03-04T10:30:00Z")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "/startsAt");
+    let message = problem["errors"][0]["message"].as_str().unwrap();
+    assert!(message.contains("in a sales meeting"), "{message}");
+    assert!(!message.contains("Secret"), "what it's about isn't said");
+    // Back to back is fine.
+    let (status, booked) = s
+        .call(
+            &s.owner,
+            "POST",
+            &book,
+            Some(slot("2099-03-04T10:00:00Z", "2099-03-04T11:00:00Z")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{booked}");
+
+    let (status, plan) = s
+        .call(
+            &s.owner,
+            "GET",
+            "/api/v1/projects/capacity?from=2099-03-02&weeks=1",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let rep = plan["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["userId"] == json!(rep_id))
+        .expect("someone with a meeting has a row");
+    let week = &rep["weeks"][0];
+    assert_eq!(
+        (
+            &week["meetingHours"],
+            &week["appointmentHours"],
+            &week["bookedHours"]
+        ),
+        (&json!(1.0), &json!(1.0), &json!(2.0))
+    );
+}

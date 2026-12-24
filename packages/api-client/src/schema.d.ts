@@ -27702,6 +27702,11 @@ export interface components {
 			 * @description Hours they work that week (schedule, less approved time off).
 			 */
 			capacityHours: number;
+			/**
+			 * Format: double
+			 * @description Their sales meetings that week (with the sales module).
+			 */
+			meetingHours: number;
 			/** @description Booked beyond capacity. */
 			over: boolean;
 			/**
