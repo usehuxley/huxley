@@ -90,7 +90,7 @@ test.describe('marketing campaigns', () => {
 		const addMembers = page.getByRole('dialog', { name: 'Add Members' });
 		await addMembers
 			.getByLabel('Everyone on a list')
-			.selectOption({ label: `Newsletter ${stamp}` });
+			.selectOption({ label: `Newsletter ${stamp} (1)` });
 		await addMembers.getByRole('button', { name: 'Add List' }).click();
 		const members = page.getByRole('table', { name: 'Members' });
 		await expect(members).toContainText(person);
