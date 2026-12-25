@@ -370,8 +370,7 @@ fn azure(
             if !source.is_empty() {
                 let path = source
                     .split_once("/devstoreaccount1/")
-                    .map(|(_, p)| p.split('?').next().unwrap_or_default())
-                    .unwrap_or_default();
+                    .map_or_default(|(_, p)| p.split('?').next().unwrap_or_default());
                 let Some(object) = s.objects.get(&format!("az/{}", decode(path))).cloned() else {
                     return (
                         StatusCode::NOT_FOUND,

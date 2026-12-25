@@ -38,7 +38,7 @@ huxley-email.workspace = true
 huxley-db = { workspace = true, features = ["testing"] }
 passkey = { version = "0.6", features = ["rust-crypto"] }
 async-trait = "0.1"
-public-suffix = "0.1"
+public-suffix = "0.2"
 huxley-testkit.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

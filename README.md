@@ -48,7 +48,7 @@ The documentation covers the rest:
 ## Development
 
 **Prerequisites:**
-- Rust 1.99, installed automatically from `rust-toolchain.toml`
+- Rust 1.100, installed automatically from `rust-toolchain.toml`
 - Node 24 or later, and pnpm 12
 - Docker
 - [just](https://just.systems)

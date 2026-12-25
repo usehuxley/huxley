@@ -445,10 +445,10 @@ pub async fn runs(
                     .map_or_else(|| "ad-hoc".to_owned(), |v| v.to_string()),
                 r.approvers.join("; "),
                 r.status.clone(),
-                r.exit_code.map(|c| c.to_string()).unwrap_or_default(),
+                r.exit_code.map_or_default(|c| c.to_string()),
                 r.reason.clone().unwrap_or_default(),
                 r.created_at.to_string(),
-                r.finished_at.map(|f| f.to_string()).unwrap_or_default(),
+                r.finished_at.map_or_default(|f| f.to_string()),
             ];
             out.push_str(
                 &row.iter()
@@ -1017,7 +1017,7 @@ pub async fn list_bindings(
     }
     let can_approve = authed.principal.can(Perm::AgentsApprove);
     let client = authed.principal.org_id;
-    let rp_id = portal_rp(&state).map(|(rp, _)| rp).unwrap_or_default();
+    let rp_id = portal_rp(&state).map_or_default(|(rp, _)| rp);
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;

@@ -691,9 +691,7 @@ impl Engine {
                 format!(
                     "connection {:?} needs someone to sign it in{}",
                     view.key,
-                    view.status_message
-                        .map(|m| format!(" ({m})"))
-                        .unwrap_or_default()
+                    view.status_message.map_or_default(|m| format!(" ({m})"))
                 ),
             )));
         }

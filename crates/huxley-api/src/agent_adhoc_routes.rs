@@ -198,7 +198,7 @@ pub async fn get_run(
     }
     tx.commit().await.map_err(db_err)?;
     let cli_only = rules.as_ref().is_some_and(|r| r.cli_only_adhoc);
-    let quorum = rules.map(|r| r.quorum).unwrap_or_default();
+    let quorum = rules.map_or_default(|r| r.quorum);
     Ok(Json(RunState {
         cli_only,
         run,

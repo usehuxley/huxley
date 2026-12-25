@@ -193,7 +193,7 @@ impl RelayState {
     }
 
     fn upstream(&self) -> Upstream {
-        self.upstream.lock().map(|u| u.clone()).unwrap_or_default()
+        self.upstream.lock().map_or_default(|u| u.clone())
     }
 
     pub fn settings(&self) -> &RelaySettings {
@@ -411,8 +411,7 @@ async fn handle(
     let _ = stream.set_nodelay(true);
     let name = state
         .device()
-        .map(|id| format!("Huxley-Relay: {id}\r\n"))
-        .unwrap_or_default();
+        .map_or_default(|id| format!("Huxley-Relay: {id}\r\n"));
     if stream
         .write_all(format!("HTTP/1.1 200 Connection Established\r\n{name}\r\n").as_bytes())
         .await
@@ -637,7 +636,7 @@ impl RelayLink {
     }
 
     fn state(&self) -> RelayResponse {
-        let upstream = self.upstream.lock().map(|u| u.clone()).unwrap_or_default();
+        let upstream = self.upstream.lock().map_or_default(|u| u.clone());
         RelayResponse::State {
             settings: self.settings.clone(),
             gateway: self.gateway.clone(),
@@ -758,10 +757,7 @@ async fn talk(
 ) -> anyhow::Result<()> {
     let mut bind_tried: Option<Instant> = None;
     loop {
-        let counters = listening
-            .as_ref()
-            .map(|l| l.state.counters())
-            .unwrap_or_default();
+        let counters = listening.as_ref().map_or_default(|l| l.state.counters());
         write_frame(stream, &RelayRequest::Poll { counters }).await?;
         let RelayResponse::State {
             settings,

@@ -350,7 +350,7 @@ pub async fn script_approvals(
     let cli_only = rules
         .as_ref()
         .is_some_and(|r| r.cli_only_scripts.contains(&script_id));
-    let quorum = rules.map(|r| r.quorum).unwrap_or_default();
+    let quorum = rules.map_or_default(|r| r.quorum);
     Ok(Json(ScriptApprovalState {
         cli_only,
         statement_bytes: b64(&target.bytes),

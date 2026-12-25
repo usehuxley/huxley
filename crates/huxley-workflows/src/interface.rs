@@ -52,8 +52,7 @@ pub fn inputs(document: &Json) -> BTreeMap<String, Input> {
     let schema = &document["spec"]["inputs"];
     let required: BTreeSet<&str> = schema["required"]
         .as_array()
-        .map(|r| r.iter().filter_map(Json::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|r| r.iter().filter_map(Json::as_str).collect());
     let Some(properties) = schema["properties"].as_object() else {
         return BTreeMap::new();
     };
@@ -94,8 +93,7 @@ pub fn outputs(document: &Json) -> BTreeSet<String> {
     }
     let mut out: BTreeSet<String> = document["spec"]["outputs"]
         .as_object()
-        .map(|o| o.keys().cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|o| o.keys().cloned().collect());
     if let Ok(workflow) = serde_json::from_value::<Workflow>(document.clone()) {
         for (_, steps) in workflow.spec.blocks() {
             visit(steps, &mut out);
@@ -128,14 +126,12 @@ fn list(types: &BTreeSet<String>) -> String {
 fn values_change(name: &str, old: Option<&Vec<Json>>, new: Option<&Vec<Json>>) -> Option<Change> {
     match (old, new) {
         (old, Some(new)) if old != Some(new) => {
-            let dropped: Vec<String> = old
-                .map(|o| {
-                    o.iter()
-                        .filter(|v| !new.contains(v))
-                        .map(Json::to_string)
-                        .collect()
-                })
-                .unwrap_or_default();
+            let dropped: Vec<String> = old.map_or_default(|o| {
+                o.iter()
+                    .filter(|v| !new.contains(v))
+                    .map(Json::to_string)
+                    .collect()
+            });
             let message = if old.is_none() {
                 format!("Input `{name}` is now limited to set values")
             } else if dropped.is_empty() {

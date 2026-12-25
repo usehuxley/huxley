@@ -623,8 +623,7 @@ pub async fn sign(
             .values
             .iter()
             .find(|v| v.field_id == f.id)
-            .map(|v| v.value.trim().to_owned())
-            .unwrap_or_default();
+            .map_or_default(|v| v.value.trim().to_owned());
         let value = match f.kind {
             FieldKind::Signature => "signed".to_owned(),
             FieldKind::Initials => "initialled".to_owned(),

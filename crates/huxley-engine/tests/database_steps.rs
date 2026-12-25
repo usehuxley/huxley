@@ -91,7 +91,7 @@ struct Login {
 fn login(raw: &str, scheme: &str) -> Login {
     let parsed = url::Url::parse(raw).expect("a database URL");
     let host = parsed.host_str().unwrap();
-    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let port = parsed.port().map_or_default(|p| format!(":{p}"));
     Login {
         url: format!("{scheme}://{host}{port}{}", parsed.path()),
         username: parsed.username().to_owned(),

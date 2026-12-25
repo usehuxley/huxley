@@ -37,8 +37,7 @@ fn words(s: &str) -> Vec<String> {
 fn capitalized(w: &str) -> String {
     let mut c = w.chars();
     c.next()
-        .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
-        .unwrap_or_default()
+        .map_or_default(|f| f.to_ascii_uppercase().to_string() + c.as_str())
 }
 
 /// `list_users` → `ListUsers`.
@@ -56,8 +55,7 @@ pub fn camel(s: &str) -> String {
     let p = pascal(s);
     let mut c = p.chars();
     c.next()
-        .map(|f| f.to_ascii_lowercase().to_string() + c.as_str())
-        .unwrap_or_default()
+        .map_or_default(|f| f.to_ascii_lowercase().to_string() + c.as_str())
 }
 
 fn is_ident(s: &str) -> bool {
@@ -175,8 +173,7 @@ fn object(schema: &Json, inputs: bool, depth: usize) -> String {
     let required: Vec<&str> = schema
         .get("required")
         .and_then(Json::as_array)
-        .map(|r| r.iter().filter_map(Json::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|r| r.iter().filter_map(Json::as_str).collect());
     let indent = "\t".repeat(depth + 1);
     let mut out = String::from("{\n");
     // Required first (as listed), then the rest by name: the same whatever

@@ -641,8 +641,7 @@ async fn changes(conn: &mut PgConnection, i: &Invoice) -> BillingResult<Option<C
     let lines = |doc: &Json| -> BTreeMap<String, Json> {
         doc["lines"]
             .as_array()
-            .map(|ls| ls.iter().map(|l| (text_of(&l["id"]), l.clone())).collect())
-            .unwrap_or_default()
+            .map_or_default(|ls| ls.iter().map(|l| (text_of(&l["id"]), l.clone())).collect())
     };
     let (old, new) = (lines(&before), lines(&now));
     let mut out = Changes {
