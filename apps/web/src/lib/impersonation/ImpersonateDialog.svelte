@@ -98,7 +98,7 @@
 			</a>. The link works once, for 2 minutes.
 		</p>
 	{:else}
-		<form id="impersonate-form" onsubmit={start} class="flex flex-col gap-3">
+		<form id="impersonate-form" onsubmit={start} novalidate class="flex flex-col gap-3">
 			<Field
 				label="Reason"
 				for="impersonate-reason"
