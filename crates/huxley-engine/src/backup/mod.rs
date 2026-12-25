@@ -647,7 +647,7 @@ pub async fn write_archive(
         partitions: Vec::new(),
         sequences: Vec::new(),
         files: storage.is_some(),
-        storage: storage.map(|s| s.describe().to_owned()).unwrap_or_default(),
+        storage: storage.map_or_default(|s| s.describe().to_owned()),
     };
     let produced = async {
         let (manifest, mut summary) = dump::export(owner, &piece_tx, manifest).await?;
