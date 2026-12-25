@@ -1,0 +1,181 @@
+# ADR-143: External databases: SQL, NoSQL and Redis as integrations, with parameterized steps
+
+- **Status:** Accepted
+- **Date:** 2026-12-24
+
+## Context
+
+The product owner asked (sc-305) for the engine to connect to external databases and act on them:
+
+- **SQL:** Microsoft SQL Server (and Azure SQL), PostgreSQL, MySQL and MariaDB, and their AWS variants (RDS, Aurora).
+- **NoSQL:** MongoDB, Azure Cosmos DB, the AWS variants (DynamoDB, DocumentDB) and Azure Table storage.
+- **Caching:** Redis and Valkey.
+
+Today a workflow reaches other systems over HTTP only: `http.request`, `graphql.request`, `integration.action` (an imported API through a **connection**), `mcp.call` (ADR-137) and the AI steps (ADR-140). A database needs what a connection gives (a place for credentials sealed with the organization's data key, per-client or shared credentials, pack bindings, the Integrations page) but speaks its own wire protocol, so it can't go through the egress HTTP client.
+
+Many MSP databases sit on client networks, reachable only from inside. This ADR covers connections made **from the Huxley server**, under the egress policy. Routing through an agent at the client's site is described at the end as a follow-up.
+
+## Decision
+
+### 1. A database is an integration (`source_format: database`)
+
+As for MCP servers and AI providers, a database is an **integration** whose source document is a database document. Its versions carry `source_format: database`, and its `Definition` gains one optional field, `database` (the engine and its options). It has one server (the database's URL, without credentials), one auth scheme chosen by the engine, and **no actions**.
+
+```yaml
+database:
+  engine: postgres                       # see the table below
+  title: Acme ERP
+  description: The ERP's reporting replica
+  url: postgres://{host}:5432/erp        # no credentials; {variables} as for API servers
+  variables: { host: { default: erp.acme.example } }
+  tls: { mode: verify, ca: "-----BEGIN CERTIFICATE-----…" }   # optional
+  read_only: true                        # optional, default false
+  limits: { max_rows: 1000, statement_timeout: 30s }          # optional
+```
+
+Everything built for integrations then applies unchanged: **connections** hold the user name and password (or keys), sealed and never shown again, shareable with the organizations below or set per client; **versions** (changing the URL or TLS is a new version, with preview and rollback); **packs and Git sync** carry the document (never the credentials); the **Integrations page** lists it with kind **Database**.
+
+A connection may override the document's URL (`baseUrl`, a URL with the engine's scheme) or fill its `{variables}` (directly, or from organization variables, as for API servers), so one "Client ERP" integration can have a connection per client pointing at that client's server. A database connection also takes two optional settings beside its credentials: `tls_mode` and `tls_ca`, overriding the document's, for clients whose servers use their own CA.
+
+| `engine` | Covers | Default port | URL scheme | Credentials (the connection) | Driver |
+|---|---|---|---|---|---|
+| `postgres` | PostgreSQL, Amazon RDS and Aurora PostgreSQL, Azure Database for PostgreSQL, CockroachDB, Supabase, Neon | 5432 | `postgres://` | user name and password | `sqlx` (already in the tree) |
+| `mysql` | MySQL, MariaDB, Amazon RDS and Aurora MySQL/MariaDB, Azure Database for MySQL, PlanetScale | 3306 | `mysql://` | user name and password | `sqlx` (its `mysql` feature) |
+| `mssql` | SQL Server, Azure SQL Database and Managed Instance, Amazon RDS for SQL Server | 1433 | `mssql://` | SQL login and password | `tiberius` (MIT/Apache-2.0, rustls) |
+| `mongodb` | MongoDB, MongoDB Atlas, Amazon DocumentDB, Azure Cosmos DB for MongoDB | 27017 | `mongodb://`, `mongodb+srv://` | user name and password | `mongodb` (Apache-2.0) |
+| `cosmos` | Azure Cosmos DB for NoSQL | 443 | `https://<account>.documents.azure.com` | account key | REST, signed (HMAC-SHA256) |
+| `dynamodb` | Amazon DynamoDB (and DynamoDB Local) | 443 | `https://dynamodb.<region>.amazonaws.com` | AWS access key ID and secret access key | REST, signed (SigV4, `aws-sigv4`) |
+| `azure_tables` | Azure Table storage, Cosmos DB for Table | 443 | `https://<account>.table.core.windows.net` | account name and key | REST, signed (SharedKey) |
+| `redis` | Redis, Valkey, Amazon ElastiCache and MemoryDB, Azure Cache for Redis | 6379 | `redis://` (`rediss://` for TLS) | user name (`default` for password-only) and password | Huxley's own RESP client (below) |
+
+- **AWS variants are the same engines.** RDS and Aurora speak PostgreSQL or MySQL; DocumentDB speaks MongoDB; ElastiCache and MemoryDB speak Redis. Their CA bundles go in `tls.ca`. IAM database authentication (short-lived tokens instead of a password) is a follow-up.
+- **Windows (integrated) authentication** for SQL Server and named instances (SQL Browser) aren't offered: use a SQL login and the instance's port.
+- The REST engines (`cosmos`, `dynamodb`, `azure_tables`) go through the engine's egress **HTTP** client, like any HTTP step. The others make TCP connections, under the rules below.
+
+**Add Database** on the Integrations page asks for the engine, a name, the host, port and database (or the URL), TLS, **Read Only** (on by default) and optionally the first connection's credentials; it writes the document, creates the integration (`POST /api/v1/integrations/databases`, `integration:manage`) and the connection (shared with the organizations below by default, `connection:manage`). A database's page shows its engine, URL, TLS and limits where an API's shows actions, and **Test Connection** per connection (`POST /api/v1/integrations/databases/test`), which connects and runs the engine's ping.
+
+`GET /api/v1/integrations/databases?orgId=&family=` lists the databases an organization's workflows can use (the nearest integration with each key, as for actions), with their engine and usable connections, for the editor's pickers.
+
+### 2. Connecting: egress, TLS, timeouts, limits, pools
+
+**Egress.** Every TCP connection goes through the engine's egress policy (`[engine.egress]`), the same as HTTP steps: the host is resolved by Huxley, every address it resolves to is checked (public only unless `allow_private` or `private_hosts` allows it; link-local and metadata addresses never), and the driver connects **to a checked address** while TLS still verifies the host name: `sqlx`'s `hostaddr` (PostgreSQL) and `tls_sni_servername` (MySQL), a socket Huxley opens itself for SQL Server (`tiberius` takes any stream, with `hostname_in_certificate`) and Redis. DNS rebinding therefore can't move a connection after the check. The MongoDB driver resolves and connects itself (seed list, SRV records, and replica-set members a server announces), so Huxley checks the seed hosts before connecting and every server the driver discovers before each operation (it watches the driver's topology events), and refuses the operation, dropping the client, when one isn't allowed. That leaves a short window in which the driver's monitor may open a connection (it sends only `hello`, no credentials or data) to an address the policy refuses; this is documented. Since most databases are on private networks, an MSP will typically add them to `private_hosts` (preferred) or turn on `allow_private`.
+
+**TLS.** `tls.mode` is `verify` (the default: certificate chain and host name checked, against the public roots or `tls.ca` when given), `require` (encrypted, certificate not checked) or `disable` (plain). `rediss://` and `mongodb+srv://` imply TLS. A custom CA is a PEM bundle in the document or the connection's `tls_ca`. Client certificates are a follow-up.
+
+**Timeouts and limits.** Connecting times out after 10 seconds. A statement or operation times out after the document's `limits.statement_timeout` (default 30 s, at most 10 minutes) or the step's `timeout`, whichever is shorter; on PostgreSQL the server enforces it too (`SET LOCAL statement_timeout`), on MySQL `max_execution_time` for reads, and the client drops the connection on time-out everywhere. Results are capped by rows (`max_rows` on the step, default and maximum the document's `limits.max_rows`, default 1000, at most 10000) and by bytes (the egress `max_response_bytes`, 1 MiB by default): what's left out is reported as `truncated: true`, never an error, so a run can't exhaust memory.
+
+**Pools.** Connections are kept for reuse in a pool inside the engine, keyed by the connection's id, the run's organization, the resolved URL and a fingerprint of the credentials and TLS settings. A pooled connection is therefore only reused by the same connection, for the same organization, with the same credentials and target: it can never carry one client's session to another. At most 4 idle connections per key, 64 in all, each dropped after 60 seconds idle or after any error.
+
+**Read only.** A database (or a connection, by `read_only` in the document) marked read only refuses write steps (`sql.execute`, `nosql.insert/update/delete`, Redis write commands) before connecting, and runs queries where the server can enforce it: in a `READ ONLY` transaction on PostgreSQL and MySQL. SQL Server has no read-only transaction: there `sql.query` runs inside a transaction that is always rolled back, which stops ordinary writes but isn't a security boundary (a batch can commit). The ADR and the docs say plainly that **a read-only login is the real guarantee**, and the Add Database form says so too.
+
+**Secrets and logs.** Credentials are only in the sealed connection and in memory while connecting. Nothing is logged with a password, a connection string with credentials, query parameters or result rows; tracing records the engine, the connection key, durations and row counts. The step's input (the SQL and its parameter values) and output (the rows) are in the run's journal like any step's, under the usual retention and redaction.
+
+### 3. Steps
+
+All database steps name the database and optionally the connection, both **fixed** (not expressions), as for `integration.action` and `mcp.call`, so publishing can check them and the editor can offer pickers:
+
+```yaml
+database: acme-erp     # the integration's key (this organization's or the nearest above)
+connection: acme       # optional: a connection key (or a pack's alias); default the nearest usable
+```
+
+#### SQL: `sql.query` and `sql.execute`
+
+```yaml
+- id: overdue
+  type: sql.query
+  database: acme-erp
+  sql: SELECT id, number, total FROM invoices WHERE due_at < $1 AND status = $2
+  params: ["{{ trigger.date }}", open]
+  max_rows: 500
+- id: close
+  type: sql.execute
+  database: acme-erp
+  sql: UPDATE invoices SET status = 'closed' WHERE id = $1
+  params: ["{{ steps.overdue.output.rows[0].id }}"]
+```
+
+- **Values are parameters, never text.** `sql` is fixed text: validation refuses expressions in it (`{{`, `{%`), so a value can't be spliced into the statement. Values go in `params`, a list whose items may be expressions, bound with the database's own placeholders: `$1, $2…` on PostgreSQL, `?` on MySQL, `@P1, @P2…` on SQL Server. Each value is bound with the type its JSON has (null, boolean, integer, number, string; objects and lists as JSON); on PostgreSQL the statement is prepared first and each value converted to the parameter's declared type (so a string can fill a `uuid`, `timestamptz`, `numeric` or `date` parameter). Table and column names can't be parameters; a workflow that needs to pick one chooses between fixed statements with `switch`.
+- **One statement per step** on PostgreSQL and MySQL (prepared statements allow only one); SQL Server runs the batch it's given.
+- `sql.query` returns `{ rows, columns, row_count, truncated }`: `rows` a list of objects by column name (a repeated name gets a suffix, `name_2`), `columns` the names and database types in order. Values come back as JSON: numbers, booleans, strings, `null`; `numeric`/`decimal` as numbers when exact and strings otherwise; dates and times as RFC 3339 strings; `json` as JSON; binary as base64; PostgreSQL arrays as lists. Types it doesn't know come back as `null`, with the column listed in `unsupported` (cast them in the SQL, e.g. `::text`).
+- `sql.execute` returns `{ rows_affected }`, for `INSERT`, `UPDATE`, `DELETE` and DDL. It's refused on a read-only database.
+
+#### NoSQL: `nosql.find`, `nosql.get`, `nosql.insert`, `nosql.update`, `nosql.delete`
+
+Each names the `collection` (a MongoDB collection, a Cosmos container, a DynamoDB table, an Azure table) and takes the operation's fields in `with` (values may be expressions). Filters are **data, not text**: a MongoDB filter document, DynamoDB key conditions with their values as expression attribute values, Cosmos SQL with `@name` parameters (sent as Cosmos parameters), Azure Tables OData filters with `@name` placeholders that Huxley fills with correctly quoted literals.
+
+| Step | MongoDB | Cosmos DB | DynamoDB | Azure Tables |
+|---|---|---|---|---|
+| `nosql.find` | `filter`, `projection`, `sort`, `limit` | `query`, `params`, `partition_key` | `key_condition` + `values` (Query) or none (Scan), `filter`, `index`, `limit` | `filter` + `params`, `select`, `limit` |
+| `nosql.get` | `filter` (or `id`) → one document | `id`, `partition_key` | `key` | `partition_key`, `row_key` |
+| `nosql.insert` | `document` or `documents` | `document` (upsert with `upsert: true`) | `item` (PutItem) | `entity` (upsert with `upsert: true`) |
+| `nosql.update` | `filter`, `update` (operators), `many`, `upsert` | `id`, `partition_key`, `document` (replace) or `patch` | `key`, `update` + `values` | `partition_key`, `row_key`, `entity` (merge) |
+| `nosql.delete` | `filter`, `many` | `id`, `partition_key` | `key` | `partition_key`, `row_key` |
+
+Outputs are JSON: `{ documents, count, truncated }` for `find`, `{ document }` (or `null`) for `get`, and counts or ids for writes. DynamoDB's typed attribute values (`{"S": …}`) are converted to and from plain JSON; MongoDB's BSON as relaxed Extended JSON (`ObjectId` as `{"$oid": …}`, dates as `{"$date": …}`), and the same is accepted in filters and documents.
+
+#### Redis and Valkey: `redis.command`
+
+```yaml
+- id: seen
+  type: redis.command
+  database: cache
+  command: SET
+  args: ["ticket:{{ trigger.ticket.id }}", "1", EX, 3600, NX]
+```
+
+`command` is fixed (any case) and must be on an allowlist of everyday commands, `huxley_hwf::REDIS_COMMANDS`: strings (`GET`, `MGET`, `STRLEN`, `GETRANGE`, `SET`, `MSET`, `SETNX`, `GETDEL`, `GETEX`, `INCR`, `INCRBY`, `INCRBYFLOAT`, `DECR`, `DECRBY`, `APPEND`), keys (`EXISTS`, `TTL`, `PTTL`, `TYPE`, `SCAN` with `COUNT` at most 1000, `DEL`, `UNLINK`, `EXPIRE`, `PEXPIRE`, `EXPIREAT`, `PERSIST`, `RENAME`), hashes (`HGET`, `HMGET`, `HGETALL`, `HKEYS`, `HVALS`, `HLEN`, `HEXISTS`, `HSCAN`, `HSET`, `HSETNX`, `HDEL`, `HINCRBY`, `HINCRBYFLOAT`), lists (`LRANGE`, `LLEN`, `LINDEX`, `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LREM`, `LSET`, `LTRIM`), sets (`SMEMBERS`, `SISMEMBER`, `SMISMEMBER`, `SCARD`, `SSCAN`, `SADD`, `SREM`, `SPOP`), sorted sets (`ZRANGE`, `ZSCORE`, `ZMSCORE`, `ZRANK`, `ZCARD`, `ZCOUNT`, `ZSCAN`, `ZADD`, `ZREM`, `ZINCRBY`), streams (`XRANGE`, `XLEN`, `XADD`), `PUBLISH` and `PING`. Administrative, blocking and unbounded commands, and those that change the connection's state (`KEYS`, `FLUSHALL`, `CONFIG`, `EVAL`, `MULTI`, `SELECT`, `CLIENT`, `SUBSCRIBE`, `BLPOP`, `SORT`, …) aren't, so a pooled connection is always as it was opened. `args` are the arguments, sent as one array of bulk strings (strings as they are, numbers and booleans as text, objects and lists as JSON; `null` is refused), so a value can never become a second command. On a read-only database only the read commands run. The output is `{ result }`: the reply as JSON (bulk strings as strings, or `{"base64": …}` when they aren't UTF-8; integers and doubles as numbers, nil as `null`, arrays as lists, maps and `HGETALL` as objects). A reply larger than the egress `max_response_bytes` fails the step with `kind: too_large` (and the connection is dropped).
+
+The client is Huxley's own, small RESP2/RESP3 implementation (`HELLO 3` falling back to RESP2, `AUTH`, `SELECT`): it sends only allowlisted commands, opens its own socket (so the egress rules above apply exactly) and its own TLS (rustls), and limits reply size. The `redis` crate was considered; it needs a newer Rust than Huxley's minimum and brings cluster, pub/sub and script support that the allowlist excludes anyway. Redis Cluster and Sentinel are follow-ups (a single endpoint, including the cluster-mode-disabled ElastiCache endpoint, works).
+
+#### Failures
+
+Each is an error `kind`, so `retry.on` and `try`/`catch` can match:
+
+| Kind | When |
+|---|---|
+| `database` | The server refused the statement or operation: the database's error code (SQLSTATE, SQL Server error number, MongoDB code, HTTP status for REST engines) and message. |
+| `read_only` | A write on a read-only database. |
+| `auth` | The server refused the credentials. |
+| `connection` | No connection the run's organization can use; or connecting failed (refused, TLS). |
+| `egress` | The host isn't allowed by the egress policy. |
+| `timeout` | Connecting or the statement took too long. |
+| `too_large` | A Redis reply larger than the response size limit (SQL and NoSQL results are truncated instead). |
+| `definition` | `database` isn't a database here or above, or is the wrong family for the step (a Redis database in `sql.query`). |
+
+### 4. Permissions, packs, audit, tests
+
+- No new permissions. Adding a database is `integration:manage`; its connections are `connection:manage`; a workflow that uses it is published like any other (`workflow:publish`). A run uses only connections its organization may use, and each use updates the connection's "last used".
+- Database steps act on what they're given: under the `trust_ai` rules (ADR-095) they need an approval (or `trust_ai`) when their inputs come from `ai.prompt` or `ai.extract`. That includes `sql.query`, which can write on a connection that isn't read only.
+- Publishing checks that each step's `database` is a database at or above the workflow's organization, of the step's family (SQL, NoSQL, Redis). The dependency graph, "used by" and pack reviews list the databases a workflow uses; pack installs bind their connections like any integration's (sc-196).
+- Test runs mock database steps like any step (`mocks`).
+
+### 5. Code and size
+
+- `huxley-integrations::database`: the document, the importer, the connection fields, pickers and publish checks.
+- `huxley-engine::database`: resolution (the step's database and connection, pinned per run like actions), the egress-checked connect, the pool, and one module per family (`sql`, `nosql`, `redis`).
+- New dependencies: `tiberius` (SQL Server, rustls only, no native TLS or Windows auth), `mongodb` (rustls), and `sqlx`'s `mysql` feature. All permissively licensed (MIT, Apache-2.0) and within `deny.toml`. The REST engines and Redis add no dependencies. The MongoDB driver is the largest; if its build cost is a problem it can go behind a cargo feature that release builds turn on.
+
+### 6. Follow-up: databases on client networks, through an agent
+
+Most client databases aren't reachable from the Huxley server, and opening them to it isn't something MSPs should do. A follow-up can route a connection through a **Huxley Agent at the client's site**, reusing what relays (ADR-138) built:
+
+- A connection gets **Route: Via an agent** and picks an enrolled device (or a site, using its relay-capable devices in order).
+- The engine asks the gateway for a **TCP tunnel** to `host:port`; the gateway sends the agent a signed tunnel request (like a task envelope, signed by a dispatch key, naming the run, the connection and the exact target), and the agent's network process opens the TCP connection on its LAN and carries the bytes over a new bidirectional gRPC stream on its existing gateway connection.
+- The agent only connects to targets its **local config allows** (`[tunnels] allow = ["10.1.2.3:1433", "sql.acme.local:5432"]`), the same opt-in-by-local-config rule as relays, so Huxley can't turn a device into a way into the client's network on its own.
+- TLS stays end to end between the engine and the database (the agent sees only ciphertext when TLS is on), the engine's driver code is unchanged (it gets a stream instead of a socket: exactly the seam the egress connect uses), and the egress policy is replaced by the agent's allowlist for such connections.
+- Runners (ADR-007, ADR-025) are the other option for scripts that need a client's network: a runner installed at the client site can already run a script with a database client. They suit custom logic; the agent tunnel suits these steps.
+
+This is not built here.
+
+## Consequences
+
+- Workflows can read and write the common databases MSPs meet, with the credentials, sharing, per-client overrides, packs and Git sync integrations already have, and with values always bound as parameters.
+- `Definition` gains one optional field; database integrations have no actions, so code that walks actions sees none.
+- The engine holds long-lived TCP connections (pooled, bounded) for the first time; the pool's caps bound the file descriptors and memory they use.
+- Read only is enforced by the server where it can be (PostgreSQL, MySQL), by refusal for writes everywhere, and is best effort for SQL Server queries: a read-only login remains the real guarantee.
+- Follow-ups: agent tunnels (above); IAM authentication for RDS and Aurora; Entra ID authentication for Azure SQL and Cosmos; client certificates; Redis Cluster and Sentinel; schema browsing (tables and columns) for the editor's autocomplete; a database Poll trigger (new rows since the last run).
+
+## Implementation
+
+Stacked PRs: this ADR, the database integration, the connection framework (egress connect, TLS, pool, limits) and the SQL engines with `sql.query`/`sql.execute`, Add Database, the editor and the docs; then Redis; then the NoSQL engines.

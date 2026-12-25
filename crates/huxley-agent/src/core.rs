@@ -364,12 +364,9 @@ impl Core {
                         .proxy_credentials
                         .as_ref()
                         .map(|c| crate::proxy::basic(&c.username, &c.password)),
-                    // Only SSPI can use them for Negotiate and NTLM.
-                    proxy_credentials: if cfg!(windows) {
-                        self.config.proxy_credentials.clone()
-                    } else {
-                        None
-                    },
+                    // For Negotiate and NTLM: SSPI on Windows, the
+                    // agent's own NTLMv2 elsewhere (sc-300).
+                    proxy_credentials: self.config.proxy_credentials.clone(),
                     proxy_negotiate: self.config.proxy_negotiate,
                     system_proxy: self.config.system_proxy,
                     proxy_pac: self.config.proxy_pac.clone(),

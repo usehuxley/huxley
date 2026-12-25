@@ -132,6 +132,8 @@ semver = "1"
 # Data
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "time", "json", "migrate", "macros", "rust_decimal"] }
 # Money: numeric(18,4) in Postgres (design doc §8.11), as decimal strings in JSON.
+# SQL Server (ADR-143): rustls only, no native TLS or Windows auth.
+tiberius = { version = "0.13", default-features = false, features = ["tds80", "rustls", "rustls-webpki-roots", "time", "rust_decimal"] }
 rust_decimal = { version = "1", default-features = false, features = ["std", "serde-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -167,6 +169,10 @@ minijinja-contrib = { version = "3.1", features = ["pycompat", "datetime", "time
 argon2 = { version = "0.6", features = ["zeroize"] }
 sha1 = "0.11"
 sha2 = "0.11"
+# NTLMv2 for the agent's proxy authentication on Linux and macOS (sc-300).
+md4 = "0.11"
+md-5 = "0.11"
+hmac = "0.13"
 getrandom = "0.4"
 subtle = "2.6"
 ring = "0.17"

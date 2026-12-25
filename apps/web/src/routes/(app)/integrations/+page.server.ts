@@ -3,8 +3,11 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { specFrom } from '#lib/integrations/spec.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { DATABASE_ENGINES, type DatabaseEngine } from '#lib/integrations/databases.ts';
 import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
+
+const DATABASE_ENGINE_KEYS = DATABASE_ENGINES.map((e) => e.value);
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
@@ -167,6 +170,48 @@ export const actions: Actions = {
 		if (!data) {
 			return fail(response.status, {
 				storageMessage: problemMessage(problem, 'Could not add the storage.')
+			});
+		}
+		redirect(303, `/integrations/${data.integration.id}`);
+	},
+	addDatabase: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const engine = formString(form, 'engine');
+		const host = formString(form, 'host').trim();
+		if (!orgId || !(DATABASE_ENGINE_KEYS as readonly string[]).includes(engine) || !host) {
+			return fail(400, { databaseMessage: 'Choose an organization, an engine and the host.' });
+		}
+		const optional = (name: string) => formString(form, name).trim() || null;
+		const port = Number(formString(form, 'port'));
+		const tls = formString(form, 'tls');
+		const username = optional('username');
+		const password = formString(form, 'password') || null;
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/integrations/databases', {
+			body: {
+				orgId,
+				engine: engine as DatabaseEngine,
+				title: optional('title'),
+				key: optional('key'),
+				host,
+				port: Number.isInteger(port) && port > 0 ? port : null,
+				database: optional('database'),
+				tls: tls === 'require' || tls === 'disable' ? tls : 'verify',
+				tlsCa: tls === 'verify' ? optional('tlsCa') : null,
+				readOnly: form.get('readOnly') === 'on',
+				username,
+				password,
+				// A Redis server without a password still gets a connection.
+				connection: engine === 'redis' && form.get('noPassword') === 'on' ? {} : null
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				databaseMessage: problemMessage(problem, 'Could not add the database.')
 			});
 		}
 		redirect(303, `/integrations/${data.integration.id}`);

@@ -8,8 +8,15 @@
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
 	import AiModels from '#lib/integrations/AiModels.svelte';
+	import DatabaseInfo from '#lib/integrations/DatabaseInfo.svelte';
+	import { engineLabel } from '#lib/integrations/databases.ts';
 	import { Badge, Button, Card, CodeEditor, Field, Input, Select } from '@usehuxley/ui';
-	import { describeAuth, describeNoAuth, fieldsFor } from '#lib/integrations/connections.ts';
+	import {
+		describeAuth,
+		describeNoAuth,
+		fieldsFor,
+		profileOf
+	} from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
 	import { describePagination } from '#lib/integrations/pagination.ts';
 	import type { PageProps } from './$types';
@@ -34,14 +41,14 @@
 	let schemeOptions = $derived([
 		...definition.authSchemes.map((s) => ({
 			value: s.key,
-			label: `${describeAuth(s, definition.ai ?? definition.storage)} (${s.key})`
+			label: `${describeAuth(s, profileOf(definition))} (${s.key})`
 		})),
 		{ value: '', label: describeNoAuth(definition.ai) }
 	]);
 	let schemeFields = $derived(
 		fieldsFor(
 			definition.authSchemes.find((s) => s.key === schemeKey),
-			definition.ai ?? definition.storage
+			profileOf(definition)
 		)
 	);
 	let serverVariables = $derived(definition.servers[0]?.variables ?? []);
@@ -130,11 +137,13 @@
 				? 'MCP server'
 				: definition.ai
 					? 'AI provider'
-					: definition.storage
-						? 'storage'
-						: definition.sourceFormat === '2.0'
-							? 'from Swagger 2.0'
-							: `from OpenAPI ${definition.sourceFormat}`}
+					: definition.database
+						? `${engineLabel(definition.database.engine)} database`
+						: definition.storage
+							? 'storage'
+							: definition.sourceFormat === '2.0'
+								? 'from Swagger 2.0'
+								: `from OpenAPI ${definition.sourceFormat}`}
 		</p>
 		{#if definition.description}
 			<p class="mt-2 text-sm text-fg">{definition.description}</p>
@@ -212,6 +221,13 @@
 				{/if}
 			</form>
 		</Card>
+	{:else if definition.database}
+		<DatabaseInfo
+			profile={definition.database}
+			url={definition.servers[0]?.url ?? null}
+			connections={data.connections.map((c) => ({ key: c.key, name: c.name }))}
+			result={form && 'databaseTest' in form ? form.databaseTest : null}
+		/>
 	{:else if definition.storage}
 		{@const storage = definition.storage}
 		<Card
@@ -396,9 +412,7 @@
 				<ul class="flex flex-col gap-2 text-sm">
 					{#each definition.authSchemes as scheme (scheme.key)}
 						<li>
-							<span class="text-fg">
-								{describeAuth(scheme, definition.ai ?? definition.storage)}
-							</span>
+							<span class="text-fg">{describeAuth(scheme, profileOf(definition))}</span>
 							<span class="font-mono text-xs text-fg-muted">{scheme.key}</span>
 						</li>
 					{/each}

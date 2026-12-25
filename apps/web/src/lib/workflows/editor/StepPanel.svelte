@@ -14,6 +14,7 @@
 	import type { EditorContext } from './context.ts';
 	import ActionPicker from './ActionPicker.svelte';
 	import AiModelFields from './AiModelFields.svelte';
+	import DatabaseFields from './DatabaseFields.svelte';
 	import StorageFields from './StorageFields.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import McpCallFields from './McpCallFields.svelte';
@@ -312,6 +313,11 @@
 		<McpCallFields {editor} {step} {names} {set} check={checkField} preview={editor.preview} />
 	{:else if isStep(step) && ['mcpConnection', 'mcpTool', 'mcpArguments'].includes(field.kind)}
 		<!-- Shown with the server, above. -->
+	{:else if isStep(step) && field.kind === 'database'}
+		<!-- Database and connection, together. -->
+		<DatabaseFields {editor} {step} {set} />
+	{:else if isStep(step) && field.kind === 'databaseConnection'}
+		<!-- Shown with the database, above. -->
 	{:else if isStep(step) && field.kind === 'storage'}
 		<!-- Storage and connection, together. -->
 		<StorageFields {editor} {step} {set} />
@@ -397,6 +403,15 @@
 					{#if jsonErrors[field.path]}
 						<p class="text-xs text-danger" role="alert">{jsonErrors[field.path]}</p>
 					{/if}
+				{:else if field.kind === 'sql'}
+					<textarea
+						id={fieldId(field)}
+						rows="6"
+						spellcheck="false"
+						class="rounded-control border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+						value={text(value)}
+						readonly={editor.readonly}
+						onchange={(e) => set(field.path, e.currentTarget.value)}></textarea>
 				{:else if field.kind === 'number'}
 					<input
 						id={fieldId(field)}
