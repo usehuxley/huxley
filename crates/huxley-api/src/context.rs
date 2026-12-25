@@ -44,6 +44,7 @@ fn extract(parts: &Parts, config: &crate::ApiConfig) -> RequestContext {
         ip: forwarded.or(peer),
         user_agent: header(parts, "user-agent").map(str::to_owned),
         request_id: header(parts, "x-request-id").map(str::to_owned),
+        impersonation: None,
     }
 }
 

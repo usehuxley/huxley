@@ -8,6 +8,6 @@ pub mod context;
 pub mod id;
 pub mod pagination;
 
-pub use context::{Actor, RequestContext, Via};
+pub use context::{Actor, Impersonation, RequestContext, Via};
 pub use id::new_id;
 pub use pagination::{Cursor, CursorError, Page, PageRequest};

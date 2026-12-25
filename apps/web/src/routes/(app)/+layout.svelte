@@ -38,6 +38,7 @@
 		type Command,
 		type Space,
 		type SpaceMenuItem,
+		toast,
 		tray
 	} from '@usehuxley/ui';
 	import { hasUnsaved, writeUnsaved } from '#lib/library/unsaved.svelte.ts';
@@ -505,6 +506,15 @@
 			if (item.unsaved && !hasUnsaved(item.key)) tray.update(item.key, { unsaved: false });
 		}
 	});
+	// Back from impersonating someone whose impersonation ran out.
+	onMount(() => {
+		if (page.url.searchParams.get('impersonation') === 'ended') {
+			toast.push({
+				title: 'The impersonation ended',
+				description: 'You’re back in your own session.'
+			});
+		}
+	});
 	// Closing or reloading the browser tab with unsaved edits asks first.
 	function beforeUnload(event: BeforeUnloadEvent) {
 		if (tray.items.some((i) => i.unsaved)) event.preventDefault();
@@ -603,6 +613,26 @@
 	{/snippet}
 	{@render children()}
 </Workbench>
+
+{#if data.user.impersonation}
+	<!-- Always in view while impersonating (ADR-144). -->
+	<div
+		class="fixed bottom-20 left-1/2 z-50 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-full bg-warning py-1.5 pr-1.5 pl-4 text-sm font-medium text-white shadow-overlay md:bottom-4"
+		role="status"
+		data-testid="impersonation-banner"
+		title="Started by {data.user.impersonation.adminName}: {data.user.impersonation.reason}"
+	>
+		<span class="truncate">Viewing as {data.user.displayName}</span>
+		<form method="POST" action="/impersonation/end">
+			<button
+				type="submit"
+				class="rounded-full bg-white/20 px-3 py-1 font-semibold hover:bg-white/30"
+			>
+				End
+			</button>
+		</form>
+	</div>
+{/if}
 
 <CommandPalette
 	{commands}
