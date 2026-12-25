@@ -6,9 +6,21 @@ import type { components } from '@usehuxley/api-client';
 
 type AuthScheme = components['schemas']['AuthScheme'];
 
-/** What an AI provider or storage integration says it is
- * (`definition.ai ?? definition.storage`), if it is one. */
-type AiProfile = { provider?: string } | null | undefined;
+/**
+ * What a special integration says it is: an AI provider's `definition.ai`
+ * (ADR-140), a storage integration's `definition.storage` (ADR-142) or a
+ * database's `definition.database` (ADR-143).
+ */
+type AiProfile = { provider?: string; engine?: string } | null | undefined;
+
+/** The profile of a definition, for the functions below. */
+export function profileOf(definition: {
+	ai?: { provider?: string } | null;
+	storage?: { provider?: string } | null;
+	database?: { engine?: string } | null;
+}): AiProfile {
+	return definition.ai ?? definition.storage ?? definition.database ?? null;
+}
 
 /**
  * Amazon Bedrock connections hold an AWS access key in basic auth's fields,
@@ -20,6 +32,25 @@ const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock';
 const s3Keys = (ai: AiProfile) => ai?.provider === 's3';
 /** Azure Blob Storage: an account key, a SAS token or an Entra ID app (ADR-142). */
 const azureBlob = (ai: AiProfile) => ai?.provider === 'azure_blob';
+
+/** A database's connections hold its login, and may override its TLS. */
+const isDatabase = (profile: AiProfile) => Boolean(profile?.engine);
+
+/** Database connection settings beside the login (ADR-143). */
+export const DATABASE_TLS_FIELDS: ConnectionField[] = [
+	{
+		name: 'tls_mode',
+		label: 'TLS',
+		secret: false,
+		hint: 'Optional: verify, require or disable; overrides the database'
+	},
+	{
+		name: 'tls_ca',
+		label: 'CA certificate',
+		secret: false,
+		hint: 'Optional PEM, for a server with its own CA'
+	}
+];
 
 /** The settings a Bedrock connection may add: a role to assume. */
 const ROLE_FIELDS: ConnectionField[] = [
@@ -46,6 +77,7 @@ export function describeNoAuth(ai?: AiProfile): string {
 export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
 	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
 	if (scheme.type === 'bearer' && awsKeys(ai)) return 'Amazon Bedrock API key';
+	if (scheme.type === 'basic' && isDatabase(ai)) return 'Database login (user name and password)';
 	if (scheme.type === 'basic' && s3Keys(ai)) return 'AWS access key (Signature Version 4)';
 	if (azureBlob(ai)) {
 		if (scheme.type === 'apiKey') return 'Account key (Shared Key)';
@@ -129,6 +161,13 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 		if (scheme.type === 'bearer') return [{ name: 'token', label: 'API Key', secret: true }];
 	}
 	if (!scheme) return [];
+	if (scheme.type === 'basic' && isDatabase(ai)) {
+		return [
+			{ name: 'username', label: 'User name', secret: false },
+			{ name: 'password', label: 'Password', secret: true },
+			...DATABASE_TLS_FIELDS
+		];
+	}
 	if (scheme.type === 'basic' && s3Keys(ai)) {
 		return [
 			{ name: 'username', label: 'Access Key ID', secret: false },
@@ -197,7 +236,7 @@ export interface ConnectionBody {
 export function connectionFromForm(
 	form: FormData,
 	scheme: SchemeShape | undefined,
-	ai?: AiProfile
+	profile?: AiProfile
 ): ConnectionBody {
 	const text = (name: string) => {
 		const value = form.get(name);
@@ -211,7 +250,7 @@ export function connectionFromForm(
 	}
 	const settings: Record<string, string | string[]> = {};
 	const secrets: Record<string, string> = {};
-	for (const field of fieldsFor(scheme, ai)) {
+	for (const field of fieldsFor(scheme, profile)) {
 		const value = text(`field.${field.name}`);
 		if (!value) continue;
 		if (field.secret) secrets[field.name] = value;

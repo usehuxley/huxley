@@ -1,0 +1,487 @@
+//! External databases (ADR-143): which database and connection a step
+//! means, connecting under the egress policy, and pooled connections.
+//!
+//! - **Which database:** an integration of kind database (`source_format:
+//!   database`) with the step's `database` key, nearest the run's
+//!   organization and pinned for the run like an action's; the connection
+//!   as for `integration.action` (named, a pack's alias, or the nearest
+//!   usable one). The connection's URL (or the document's, with its
+//!   variables filled) says where.
+//! - **Egress:** the host is resolved here and every address checked
+//!   against `[engine.egress]`; drivers connect to a checked address while
+//!   TLS still verifies the host name.
+//! - **Pools:** a connection is only reused for the same connection, the
+//!   same organization, the same target and the same credentials; see
+//!   [`Pool`].
+//! - **Logs** never carry credentials, parameters or rows.
+
+pub(crate) mod redis;
+pub(crate) mod sql;
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_hwf::DatabaseFamily;
+use huxley_integrations::connections::{self, ResolvedAuth};
+use huxley_integrations::database::{self as db, Profile, TlsMode};
+use serde_json::{Value as Json, json};
+use sha2::{Digest, Sha256};
+use tokio::net::TcpStream;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::walk::error;
+use crate::{Engine, EngineResult};
+
+/// How long connecting may take.
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long an unused connection is kept.
+const IDLE: Duration = Duration::from_secs(60);
+/// Idle connections kept per key, and in all.
+const PER_KEY: usize = 4;
+const IN_ALL: usize = 64;
+
+/// Where and how to connect, with the connection's credentials.
+pub(crate) struct Target {
+    pub(crate) connection_id: Uuid,
+    pub(crate) connection_key: String,
+    /// The organization the step runs for: pooled connections are never
+    /// shared between organizations, even through a shared connection.
+    pub(crate) for_org: Uuid,
+    /// The document's settings, with the connection's TLS overrides.
+    pub(crate) profile: Profile,
+    pub(crate) url: String,
+    pub(crate) at: db::Target,
+    pub(crate) username: String,
+    pub(crate) password: Zeroizing<String>,
+}
+
+impl std::fmt::Debug for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Target")
+            .field("connection", &self.connection_key)
+            .field("engine", &self.profile.engine)
+            .field("host", &self.at.host)
+            .field("port", &self.at.port)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Target {
+    /// What a pooled connection for this target belongs to.
+    pub(crate) fn pool_key(&self) -> PoolKey {
+        let mut hash = Sha256::new();
+        for part in [
+            self.url.as_bytes(),
+            self.username.as_bytes(),
+            self.password.as_bytes(),
+            format!("{:?}", self.profile.tls).as_bytes(),
+            self.profile
+                .tls_ca
+                .as_deref()
+                .unwrap_or_default()
+                .as_bytes(),
+        ] {
+            hash.update((part.len() as u64).to_le_bytes());
+            hash.update(part);
+        }
+        PoolKey {
+            connection_id: self.connection_id,
+            for_org: self.for_org,
+            fingerprint: hash.finalize().into(),
+        }
+    }
+}
+
+/// What a pooled connection belongs to. Two steps share a connection
+/// only when all of this is the same.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct PoolKey {
+    connection_id: Uuid,
+    for_org: Uuid,
+    /// SHA-256 of the URL, credentials and TLS settings.
+    fingerprint: [u8; 32],
+}
+
+/// Idle connections by key, with when each was put back.
+type Idle<T> = HashMap<PoolKey, Vec<(T, Instant)>>;
+
+/// Idle database connections, shared by the engine's clones.
+pub(crate) struct Pool<T> {
+    idle: Arc<Mutex<Idle<T>>>,
+}
+
+impl<T> Clone for Pool<T> {
+    fn clone(&self) -> Self {
+        Self {
+            idle: self.idle.clone(),
+        }
+    }
+}
+
+impl<T> Default for Pool<T> {
+    fn default() -> Self {
+        Self {
+            idle: Arc::default(),
+        }
+    }
+}
+
+impl<T> std::fmt::Debug for Pool<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pool").field("idle", &self.len()).finish()
+    }
+}
+
+impl<T> Pool<T> {
+    /// The most recently used idle connection for `key`, if one is still
+    /// fresh; drops the stale ones.
+    pub(crate) fn take(&self, key: &PoolKey) -> Option<T> {
+        let mut idle = self.idle.lock().ok()?;
+        for list in idle.values_mut() {
+            list.retain(|(_, since)| since.elapsed() < IDLE);
+        }
+        idle.retain(|_, list| !list.is_empty());
+        let found = idle.get_mut(key).and_then(Vec::pop).map(|(c, _)| c);
+        if idle.get(key).is_some_and(Vec::is_empty) {
+            idle.remove(key);
+        }
+        found
+    }
+
+    /// Keeps a connection for the next step, within the limits (the
+    /// oldest go first).
+    pub(crate) fn put(&self, key: PoolKey, conn: T) {
+        let Ok(mut idle) = self.idle.lock() else {
+            return;
+        };
+        let list = idle.entry(key).or_default();
+        list.push((conn, Instant::now()));
+        if list.len() > PER_KEY {
+            list.remove(0);
+        }
+        let mut count: usize = idle.values().map(Vec::len).sum();
+        while count > IN_ALL {
+            let oldest = idle
+                .iter()
+                .filter_map(|(k, list)| list.first().map(|(_, since)| (k.clone(), *since)))
+                .min_by_key(|(_, since)| *since)
+                .map(|(k, _)| k);
+            let Some(k) = oldest else { break };
+            if let Some(list) = idle.get_mut(&k) {
+                list.remove(0);
+                if list.is_empty() {
+                    idle.remove(&k);
+                }
+            }
+            count -= 1;
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.idle
+            .lock()
+            .map(|idle| idle.values().map(Vec::len).sum())
+            .unwrap_or_default()
+    }
+}
+
+/// The engine's database pools.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Pools {
+    pub(crate) sql: Pool<sql::SqlConn>,
+    pub(crate) redis: Pool<redis::RedisConn>,
+}
+
+/// The addresses a connection to the target may use, under the egress
+/// policy; `Err` is the step's failure.
+pub(crate) async fn checked_addrs(
+    engine: &Engine,
+    at: &db::Target,
+) -> Result<Vec<SocketAddr>, Json> {
+    crate::egress::allowed_addrs(engine.egress.config(), &at.host, at.port)
+        .await
+        .map_err(|blocked| error("egress", blocked.0))
+}
+
+/// Opens a TCP connection to the first checked address that answers.
+pub(crate) async fn connect_tcp(addrs: &[SocketAddr]) -> Result<TcpStream, Json> {
+    let mut last = None;
+    for addr in addrs {
+        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => {
+                let _ = stream.set_nodelay(true);
+                return Ok(stream);
+            }
+            Ok(Err(e)) => last = Some(error("connection", format!("can't connect to {addr}: {e}"))),
+            Err(_) => last = Some(error("timeout", format!("connecting to {addr} timed out"))),
+        }
+    }
+    Err(last.unwrap_or_else(|| error("connection", "no address to connect to")))
+}
+
+/// How long a statement may take: the database's limit, or the step's
+/// `timeout` when shorter.
+pub(crate) fn statement_timeout(profile: &Profile, input: &Json) -> Duration {
+    let limit = Duration::from_secs(u64::from(profile.statement_timeout));
+    input["timeout"]
+        .as_str()
+        .and_then(huxley_hwf::duration::parse)
+        .map_or(limit, |d| d.min(limit))
+}
+
+impl Engine {
+    /// The database `database` (an integration key) and `connection` mean
+    /// from `org_id`, for a run (its pinned version) or not; `family` is
+    /// what the step needs.
+    #[allow(clippy::too_many_lines)] // resolution, step by step
+    pub(crate) async fn database_target(
+        &self,
+        run_id: Option<Uuid>,
+        org_id: Uuid,
+        family: DatabaseFamily,
+        database: &str,
+        connection: Option<&str>,
+    ) -> EngineResult<Result<Target, Json>> {
+        let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
+        let found = match run_id {
+            Some(run_id) => crate::action::pinned(&mut tx, run_id, org_id, database).await?,
+            None => crate::action::find_integration(&mut tx, org_id, database).await?,
+        };
+        let Some((integration_id, version)) = found else {
+            tx.commit().await?;
+            return Ok(Err(error(
+                "definition",
+                format!("no database {database:?} here or above"),
+            )));
+        };
+        let (source_format, definition): (String, Json) = sqlx::query_as(
+            "SELECT source_format, definition FROM integration_versions \
+              WHERE integration_id = $1 AND version = $2",
+        )
+        .bind(integration_id)
+        .bind(version)
+        .fetch_one(&mut *tx)
+        .await?;
+        let profile = (source_format == db::SOURCE_FORMAT)
+            .then(|| serde_json::from_value::<Profile>(definition["database"].clone()).ok())
+            .flatten();
+        let Some(mut profile) = profile else {
+            tx.commit().await?;
+            return Ok(Err(error(
+                "definition",
+                format!("{database:?} isn't a database"),
+            )));
+        };
+        if profile.engine.family() != family {
+            tx.commit().await?;
+            return Ok(Err(error(
+                "definition",
+                format!(
+                    "{database:?} is a {} database, not a {}",
+                    profile.engine.label(),
+                    family.label()
+                ),
+            )));
+        }
+        let workflow_id = crate::action::workflow_of(&mut tx, run_id, &Json::Null).await?;
+        let connection_id = match crate::action::named_connection(
+            &mut tx,
+            org_id,
+            workflow_id,
+            database,
+            integration_id,
+            connection,
+        )
+        .await?
+        {
+            Ok(id) => id,
+            Err(failure) => {
+                tx.commit().await?;
+                return Ok(Err(failure));
+            }
+        };
+        let view = connections::get(&mut tx, connection_id)
+            .await
+            .map_err(|e| crate::EngineError::Document(e.to_string()))?;
+        let resolved = match connections::resolve_for(
+            &mut tx,
+            &self.crypto,
+            connection_id,
+            Some(org_id),
+        )
+        .await
+        {
+            Ok(resolved) => resolved,
+            Err(e) => {
+                tx.commit().await?;
+                return Ok(Err(error("connection", e.to_string())));
+            }
+        };
+        connections::touch_used(&mut tx, connection_id)
+            .await
+            .map_err(|e| crate::EngineError::Document(e.to_string()))?;
+        tx.commit().await?;
+        // The connection's TLS settings win over the document's.
+        if let Some(mode) = view.settings[db::TLS_MODE_SETTING]
+            .as_str()
+            .and_then(TlsMode::parse)
+        {
+            profile.tls = mode;
+        }
+        if let Some(ca) = view.settings[db::TLS_CA_SETTING]
+            .as_str()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
+            profile.tls_ca = Some(ca.to_owned());
+        }
+        let (username, password) = match resolved.auth {
+            ResolvedAuth::Basic { username, password } => (username, Zeroizing::new(password)),
+            ResolvedAuth::None => (String::new(), Zeroizing::new(String::new())),
+            _ => {
+                return Ok(Err(error(
+                    "connection",
+                    format!(
+                        "connection {:?} doesn't hold a user name and password",
+                        view.key
+                    ),
+                )));
+            }
+        };
+        let at = match db::parse_url(profile.engine, &resolved.base_url) {
+            Ok(at) => at,
+            Err(message) => return Ok(Err(error("connection", message))),
+        };
+        Ok(Ok(Target {
+            connection_id,
+            connection_key: view.key,
+            for_org: org_id,
+            profile,
+            url: resolved.base_url,
+            at,
+            username,
+            password,
+        }))
+    }
+
+    /// Connects to `database` through `connection` as a workflow in
+    /// `org_id` would, and checks it answers (Test Connection).
+    pub async fn test_database(
+        &self,
+        org_id: Uuid,
+        database: &str,
+        connection: Option<&str>,
+    ) -> EngineResult<Result<Json, Json>> {
+        let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
+        let found = crate::action::find_integration(&mut tx, org_id, database).await?;
+        let format: Option<Json> = match found {
+            Some((id, version)) => {
+                sqlx::query_scalar(
+                    "SELECT definition FROM integration_versions \
+                  WHERE integration_id = $1 AND version = $2",
+                )
+                .bind(id)
+                .bind(version)
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+            None => None,
+        };
+        tx.commit().await?;
+        let family = format
+            .and_then(|d| serde_json::from_value::<Profile>(d["database"].clone()).ok())
+            .map_or(DatabaseFamily::Sql, |p| p.engine.family());
+        let target = match self
+            .database_target(None, org_id, family, database, connection)
+            .await?
+        {
+            Ok(target) => target,
+            Err(failure) => return Ok(Err(failure)),
+        };
+        let started = Instant::now();
+        let result = match family {
+            DatabaseFamily::Sql => sql::ping(self, &target).await,
+            DatabaseFamily::Redis => Box::pin(redis::ping(self, &target)).await,
+        };
+        Ok(result.map(|server| {
+            json!({
+                "engine": target.profile.engine,
+                "server": server,
+                "millis": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            })
+        }))
+    }
+}
+
+/// A short form of a driver's error, for a step's failure: never the
+/// connection string or credentials (drivers don't put them in errors,
+/// but the password is scrubbed in case).
+pub(crate) fn scrub(message: &str, target: &Target) -> String {
+    let mut text: String = message.chars().take(2000).collect();
+    if !target.password.is_empty() {
+        text = text.replace(target.password.as_str(), "********");
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use huxley_integrations::database::Engine as DbEngine;
+
+    fn key(n: u8) -> PoolKey {
+        PoolKey {
+            connection_id: Uuid::nil(),
+            for_org: Uuid::nil(),
+            fingerprint: [n; 32],
+        }
+    }
+
+    #[test]
+    fn pools_keep_a_few_per_key_and_never_mix_keys() {
+        let pool: Pool<u32> = Pool::default();
+        for i in 0..6 {
+            pool.put(key(1), i);
+        }
+        assert_eq!(pool.len(), PER_KEY);
+        assert_eq!(pool.take(&key(2)), None);
+        assert_eq!(pool.take(&key(1)), Some(5));
+        let other_org = PoolKey {
+            for_org: Uuid::from_u128(1),
+            ..key(1)
+        };
+        assert_eq!(pool.take(&other_org), None);
+        for n in 0..100u8 {
+            pool.put(key(n.wrapping_add(10)), u32::from(n));
+        }
+        assert_eq!(pool.len(), IN_ALL);
+    }
+
+    #[test]
+    fn statement_timeouts_take_the_shorter() {
+        let profile = Profile {
+            engine: DbEngine::Postgres,
+            tls: TlsMode::Verify,
+            tls_ca: None,
+            read_only: false,
+            max_rows: 10,
+            statement_timeout: 30,
+        };
+        assert_eq!(
+            statement_timeout(&profile, &json!({})),
+            Duration::from_secs(30)
+        );
+        assert_eq!(
+            statement_timeout(&profile, &json!({ "timeout": "5s" })),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            statement_timeout(&profile, &json!({ "timeout": "5m" })),
+            Duration::from_secs(30)
+        );
+    }
+}

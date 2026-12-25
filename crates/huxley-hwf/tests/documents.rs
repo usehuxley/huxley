@@ -545,3 +545,49 @@ fn mcp_calls_read_resources_and_get_prompts() {
         assert!(found.contains(expected), "{expected} not in {found}");
     }
 }
+
+#[test]
+fn sql_steps_take_fixed_sql_and_parameters() {
+    let ok = with_steps(
+        "    - { id: a, type: sql.query, database: erp, sql: \"SELECT * FROM t WHERE id = $1\", params: [\"{{ trigger.id }}\"], max_rows: 50 }\n    - { id: b, type: sql.execute, database: erp, connection: acme-erp, sql: \"DELETE FROM t WHERE id = ?\", params: [1] }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    assert_eq!(workflow.spec.steps[0].type_name(), "sql.query");
+    assert_eq!(workflow.spec.steps[1].type_name(), "sql.execute");
+    let target = workflow.spec.steps[1].database_target().unwrap();
+    assert_eq!((target.1, target.2), ("erp", Some("acme-erp")));
+    let bad = with_steps(
+        "    - { id: a, type: sql.query, database: \"{{ x }}\", connection: Bad, sql: \"SELECT '{{ trigger.name }}'\", max_rows: 0 }\n    - { id: b, type: sql.execute, database: erp, sql: \" \" }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in [
+        "steps[0].database",
+        "steps[0].connection",
+        "steps[0].sql: SQL can't contain expressions",
+        "steps[0].max_rows",
+        "steps[1].sql",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+    // sql.execute has no rows to cap.
+    let extra = with_steps(
+        "    - { id: c, type: sql.execute, database: erp, sql: \"DELETE FROM t\", max_rows: 5 }\n",
+    );
+    assert!(parse_yaml(&extra).is_err());
+}
+
+#[test]
+fn redis_steps_take_an_allowlisted_command() {
+    let ok = with_steps(
+        "    - { id: a, type: redis.command, database: cache, command: SET, args: [\"t:{{ trigger.id }}\", 1, EX, 60] }\n    - { id: b, type: redis.command, database: cache, connection: acme, command: hgetall, args: [h] }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    assert_eq!(workflow.spec.steps[0].type_name(), "redis.command");
+    let bad = with_steps(
+        "    - { id: a, type: redis.command, database: \"{{ x }}\", command: FLUSHALL }\n    - { id: b, type: redis.command, database: cache, command: \"{{ trigger.command }}\" }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in ["steps[0].database", "steps[0].command", "steps[1].command"] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}

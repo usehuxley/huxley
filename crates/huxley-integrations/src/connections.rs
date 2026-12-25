@@ -235,6 +235,57 @@ fn check(
     if input.name.trim().is_empty() || input.name.chars().count() > 200 {
         return Err(invalid("name", "a name of 1 to 200 characters"));
     }
+    // A database's connections (ADR-143): a URL of its engine, and TLS
+    // settings beside the scheme's fields.
+    if let Some(profile) = definition
+        .database
+        .as_ref()
+        .filter(|_| crate::database::is_database(definition))
+    {
+        if let Some(url) = &input.base_url {
+            crate::database::parse_url(profile.engine, url).map_err(|m| invalid("baseUrl", m))?;
+        } else if definition.servers.is_empty() {
+            return Err(invalid("baseUrl", "give the database's URL"));
+        }
+        if let Some(mode) = input.settings.get(crate::database::TLS_MODE_SETTING)
+            && !mode.is_null()
+            && mode
+                .as_str()
+                .is_none_or(|m| !m.is_empty() && crate::database::TlsMode::parse(m).is_none())
+        {
+            return Err(invalid(
+                &format!("settings.{}", crate::database::TLS_MODE_SETTING),
+                "disable, require or verify",
+            ));
+        }
+        if let Some(ca) = input.settings.get(crate::database::TLS_CA_SETTING)
+            && !ca.is_null()
+        {
+            let pem = ca.as_str().unwrap_or_default().trim();
+            if !pem.is_empty() {
+                crate::database::check_ca(pem).map_err(|m| {
+                    invalid(&format!("settings.{}", crate::database::TLS_CA_SETTING), m)
+                })?;
+            }
+        }
+        let mut rest = input.clone();
+        rest.base_url = None;
+        rest.settings.remove(crate::database::TLS_MODE_SETTING);
+        rest.settings.remove(crate::database::TLS_CA_SETTING);
+        if definition.servers.is_empty() {
+            rest.base_url = Some("https://placeholder.invalid".into());
+        }
+        return check_scheme(definition, &rest, stored_secrets);
+    }
+    check_scheme(definition, input, stored_secrets)
+}
+
+/// [`check`] past the name and a database's own fields.
+fn check_scheme(
+    definition: &Definition,
+    input: &ConnectionInput,
+    stored_secrets: &[String],
+) -> ConnectionResult<()> {
     if let Some(url) = &input.base_url {
         let parsed = url::Url::parse(url).map_err(|_| invalid("baseUrl", "not a URL"))?;
         if !matches!(parsed.scheme(), "https" | "http") {

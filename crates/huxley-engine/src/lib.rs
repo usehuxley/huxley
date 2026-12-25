@@ -23,6 +23,7 @@ mod callback;
 mod cmdb;
 mod crm;
 mod csat;
+mod database;
 mod dataset;
 mod desk;
 mod dispatch;
@@ -136,6 +137,8 @@ pub struct Engine {
     files: Option<huxley_storage::Storage>,
     /// Open MCP sessions not in use (ADR-141), shared by clones.
     mcp_sessions: mcp::SessionPool,
+    /// Idle connections to external databases (ADR-143), shared by clones.
+    databases: database::Pools,
     /// AWS credentials for Bedrock AI calls (`engine.ai.aws`).
     ai_aws: Arc<huxley_ai::AwsConfig>,
 }
@@ -161,6 +164,7 @@ impl Engine {
             scanner: None,
             files: None,
             mcp_sessions: mcp::SessionPool::default(),
+            databases: database::Pools::default(),
             ai_aws: Arc::new(config.ai.aws.clone()),
         }
     }

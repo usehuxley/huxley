@@ -419,7 +419,7 @@ async fn appointments_are_written_to_calendars_and_kept_in_step() {
     }
 
     cancelled(&engine, &pools, &state, root, booked.id).await;
-    conflicts(&engine, &pools, root, ada, &ticket).await;
+    Box::pin(conflicts(&engine, &pools, root, ada, &ticket)).await;
 }
 
 /// Cancelled: removed from the calendar, and forgotten.

@@ -479,6 +479,18 @@ pub enum Step {
     /// server) through a connection (ADR-137).
     #[serde(rename = "mcp.call")]
     McpCall(McpCallStep),
+    /// Run a SQL query on an external database (an integration of kind
+    /// database) and get its rows (ADR-143).
+    #[serde(rename = "sql.query")]
+    SqlQuery(SqlQueryStep),
+    /// Run a SQL statement that changes data (`INSERT`, `UPDATE`,
+    /// `DELETE`, DDL) and get the number of rows it affected (ADR-143).
+    #[serde(rename = "sql.execute")]
+    SqlExecute(SqlExecuteStep),
+    /// Run one allowlisted command on a Redis or Valkey database (an
+    /// integration of kind database) and get its reply (ADR-143).
+    #[serde(rename = "redis.command")]
+    RedisCommand(RedisCommandStep),
     /// List objects in a bucket or container. (a storage integration: S3, S3-compatible or Azure Blob;
     /// ADR-142).
     #[serde(rename = "storage.list")]
@@ -1050,6 +1062,59 @@ step!(StoragePresignStep {
     pub object: StoragePresign,
 });
 
+step!(SqlQueryStep {
+    /// The database's integration key, e.g. `acme-erp` (this
+    /// organization's or the nearest one above that has it).
+    pub database: String,
+    /// A connection key. Default: the nearest connection to the database
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// One SQL statement, fixed (not an expression): values go in
+    /// `params`, with the database's placeholders (`$1` on PostgreSQL,
+    /// `?` on MySQL, `@P1` on SQL Server).
+    pub sql: String,
+    /// The statement's parameter values, in order (may be expressions).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<Value>,
+    /// The most rows returned (default and at most the database's limit,
+    /// 1000 unless it says otherwise); the rest are left out and the
+    /// output says `truncated`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rows: Option<u32>,
+});
+
+step!(SqlExecuteStep {
+    /// The database's integration key, e.g. `acme-erp`.
+    pub database: String,
+    /// A connection key. Default: the nearest connection to the database
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The SQL statement, fixed (not an expression): values go in
+    /// `params`.
+    pub sql: String,
+    /// The statement's parameter values, in order (may be expressions).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<Value>,
+});
+
+step!(RedisCommandStep {
+    /// The database's integration key, e.g. `cache`.
+    pub database: String,
+    /// A connection key. Default: the nearest connection to the database
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The command, fixed (not an expression), from the allowlist:
+    /// `GET`, `SET`, `DEL`, `EXPIRE`, `INCR`, `HGET`, `HSET`, `LPUSH`, …
+    pub command: String,
+    /// The command's arguments, in order (may be expressions), each sent
+    /// as one bulk string.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<Value>,
+});
+
 step!(WaitForCallbackStep {
     /// How long the URL works, e.g. `2h` (default `24h`). After that the
     /// step fails with `kind: timeout`.
@@ -1527,6 +1592,25 @@ const fn is_true(value: &bool) -> bool {
     *value
 }
 
+/// The kinds of external database steps use (ADR-143).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DatabaseFamily {
+    /// PostgreSQL, MySQL and MariaDB, SQL Server: `sql.*` steps.
+    Sql,
+    /// Redis and Valkey: `redis.command`.
+    Redis,
+}
+
+impl DatabaseFamily {
+    /// How the family is named in messages.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sql => "SQL database",
+            Self::Redis => "Redis database",
+        }
+    }
+}
+
 impl Step {
     /// For steps that call an AI provider (ADR-140): the `integration` and
     /// `connection` they name, if any. `None` for other steps.
@@ -1557,6 +1641,30 @@ impl Step {
         Some((storage.as_str(), connection.as_deref()))
     }
 
+    /// For steps that use an external database (ADR-143): the family of
+    /// database they need, its `database` key and the `connection` they
+    /// name, if any. `None` for other steps.
+    pub fn database_target(&self) -> Option<(DatabaseFamily, &str, Option<&str>)> {
+        match self {
+            Self::SqlQuery(s) => Some((
+                DatabaseFamily::Sql,
+                s.database.as_str(),
+                s.connection.as_deref(),
+            )),
+            Self::SqlExecute(s) => Some((
+                DatabaseFamily::Sql,
+                s.database.as_str(),
+                s.connection.as_deref(),
+            )),
+            Self::RedisCommand(s) => Some((
+                DatabaseFamily::Redis,
+                s.database.as_str(),
+                s.connection.as_deref(),
+            )),
+            _ => None,
+        }
+    }
+
     /// The fields every step has.
     #[allow(clippy::too_many_lines)] // one line per kind of step
     pub fn common(&self) -> Common<'_> {
@@ -1582,6 +1690,9 @@ impl Step {
             FeedRead,
             IntegrationAction,
             McpCall,
+            SqlQuery,
+            SqlExecute,
+            RedisCommand,
             StorageList,
             StorageGet,
             StoragePut,
@@ -1700,6 +1811,9 @@ impl Step {
             Self::StorageDelete(_) => "storage.delete",
             Self::StorageCopy(_) => "storage.copy",
             Self::StoragePresign(_) => "storage.presign",
+            Self::SqlQuery(_) => "sql.query",
+            Self::SqlExecute(_) => "sql.execute",
+            Self::RedisCommand(_) => "redis.command",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
             Self::Foreach(_) => "foreach",

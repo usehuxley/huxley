@@ -145,3 +145,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [140](0140-ai-provider-integrations.md) | AI providers are integrations; models chosen per step, by variable, or in Settings | Accepted |
 | [141](0141-mcp-client-oauth-sessions-resources.md) | MCP servers: OAuth discovery and client registration, reused sessions, resources and prompts | Accepted |
 | [142](0142-storage-integrations.md) | Storage buckets and blobs: storage integrations and `storage.*` steps | Accepted |
+| [143](0143-external-databases.md) | External databases (SQL, NoSQL, Redis) are integrations; steps bind values as parameters | Accepted |
