@@ -57352,7 +57352,7 @@
 					},
 					"skipReason": {
 						"type": ["string", "null"],
-						"description": "Why it wasn't sent: no_address, suppressed, opted_out, not_opted_in, cancelled."
+						"description": "Why it wasn't sent: `no_address`, `suppressed`, `opted_out`,\n`not_opted_in` or `cancelled`."
 					},
 					"status": {
 						"$ref": "#/components/schemas/CampaignEmailSendStatus"

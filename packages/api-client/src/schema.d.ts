@@ -21695,7 +21695,10 @@ export interface components {
 			orgName: string;
 			/** Format: date-time */
 			sentAt?: string | null;
-			/** @description Why it wasn't sent: no_address, suppressed, opted_out, not_opted_in, cancelled. */
+			/**
+			 * @description Why it wasn't sent: `no_address`, `suppressed`, `opted_out`,
+			 *     `not_opted_in` or `cancelled`.
+			 */
 			skipReason?: string | null;
 			status: components['schemas']['CampaignEmailSendStatus'];
 		};
