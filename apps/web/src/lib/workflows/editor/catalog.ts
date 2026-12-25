@@ -2043,7 +2043,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'storage.put',
 		label: 'Put Object',
-		description: 'Upload text, base64 or JSON as an object.',
+		description: 'Upload text, base64, JSON or a download as an object.',
 		group: 'Actions',
 		template: { storage: '', with: { key: '', text: '' } },
 		fields: [
@@ -2054,10 +2054,22 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.base64', label: 'Base64 (instead of text)', kind: 'expression' },
 			{ path: 'with.json', label: 'JSON (instead of text)', kind: 'json' },
 			{
+				path: 'with.from_url',
+				label: 'From URL (instead of text)',
+				kind: 'expression',
+				hint: 'Download it from here, in parts, for large files (e.g. another storage’s download link)'
+			},
+			{
+				path: 'with.headers',
+				label: 'Download headers',
+				kind: 'json',
+				hint: 'For From URL: an object of text values'
+			},
+			{
 				path: 'with.content_type',
 				label: 'Content type',
 				kind: 'expression',
-				hint: 'Default text/plain, application/octet-stream or application/json'
+				hint: 'Default text/plain, application/octet-stream, application/json, or the download’s'
 			},
 			{ path: 'with.metadata', label: 'Metadata', kind: 'json', hint: 'An object of text values' },
 			{

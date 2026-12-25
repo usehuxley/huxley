@@ -934,6 +934,44 @@ async fn the_client_map_shows_located_sites_the_caller_can_read() {
         .unwrap();
     assert_eq!(acme["latitude"], 53.8);
     assert_eq!(acme["orgId"], json!(s.acme));
+    assert_eq!(acme["directionsUrl"], Value::Null);
+
+    // A client's own directions link comes with its sites (sc-308); it's
+    // checked like the one in Settings → Maps.
+    let company = format!("/api/v1/orgs/{}/company", s.acme);
+    let (_, details) = s.call(&s.owner, "GET", &company, None).await;
+    let link = "https://maps.apple.com/?daddr={lat},{lon}";
+    let body = |url: &str| {
+        json!({ "relationship": "client", "status": "active", "directionsUrl": url,
+                "version": details["version"] })
+    };
+    let (status, problem) = s
+        .call(
+            &s.owner,
+            "PUT",
+            &company,
+            Some(body("https://maps.example.com/?q={lat}")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "/directionsUrl");
+    let (status, saved) = s.call(&s.owner, "PUT", &company, Some(body(link))).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["directionsUrl"], link);
+    let (_, all) = s
+        .call(&s.owner, "GET", "/api/v1/companies/sites", None)
+        .await;
+    let link_of = |id: &Value| {
+        all["sites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| &x["id"] == id)
+            .unwrap()["directionsUrl"]
+            .clone()
+    };
+    assert_eq!(link_of(&ids[0]), json!(link));
+    assert_eq!(link_of(&ids[2]), Value::Null);
 
     // A technician at Acme sees only Acme's.
     let (_, tech) = user(&s.pools, Some(("technician", s.acme))).await;

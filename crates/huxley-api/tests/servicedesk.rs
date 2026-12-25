@@ -2215,6 +2215,28 @@ async fn appointments_book_people_once_and_show_on_the_board() {
         (status, field(&problem)),
         (StatusCode::UNPROCESSABLE_ENTITY, "/startsAt".into())
     );
+    // The other ticket isn't named: the booker may not be able to read it
+    // (sc-309). On the same ticket, it says so.
+    let said = problem.to_string();
+    assert!(
+        said.contains("has another ticket appointment then"),
+        "{said}"
+    );
+    assert!(!said.contains(a["reference"].as_str().unwrap()), "{said}");
+    let (_, problem) = s
+        .call(
+            &s.owner,
+            "POST",
+            &book(&a),
+            Some(slot("2099-03-02T10:00:00Z", "2099-03-02T12:00:00Z")),
+        )
+        .await;
+    assert!(
+        problem
+            .to_string()
+            .contains("is already booked on this ticket then"),
+        "{problem}"
+    );
     s.ok(
         &s.owner,
         "POST",

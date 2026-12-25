@@ -9109,12 +9109,18 @@
     },
     "StoragePut": {
       "additionalProperties": false,
-      "description": "An object to write (`storage.put`): one of `text`, `base64` (decoded\nbefore upload) or `json` (any value, sent as JSON), at most 25 MiB.\n`metadata` is an object of text values. With `overwrite: false` the\nstep fails (`kind: exists`) if the object is already there. Output:\n`{ key, size, etag }`.",
+      "description": "An object to write (`storage.put`): one of `text`, `base64` (decoded\nbefore upload) or `json` (any value, sent as JSON), at most 25 MiB; or\n`from_url`, a download streamed into the object in parts (multipart or\nblock uploads), up to the server's `max_transfer_bytes` (5 GiB by\ndefault), with `headers` for the download. `metadata` is an object of\ntext values. With `overwrite: false` the step fails (`kind: exists`) if\nthe object is already there. Output: `{ key, size, etag }` (and `parts`\nwith `from_url`).",
       "properties": {
         "base64": true,
         "bucket": true,
         "content_type": {
-          "description": "Default: `text/plain; charset=utf-8` for text, `application/json`\nfor JSON, `application/octet-stream` for base64."
+          "description": "Default: `text/plain; charset=utf-8` for text, `application/json`\nfor JSON, `application/octet-stream` for base64, the download's own\nfor `from_url`."
+        },
+        "from_url": {
+          "description": "An http(s) URL to download the object from (e.g. another storage's\npresigned URL), instead of `text`, `base64` or `json`."
+        },
+        "headers": {
+          "description": "Headers for the `from_url` download: an object of text values."
         },
         "json": true,
         "key": true,

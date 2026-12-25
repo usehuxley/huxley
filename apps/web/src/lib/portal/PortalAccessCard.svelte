@@ -2,12 +2,22 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Badge, Button, Card, Field, Select, toast } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
+	import ImpersonateDialog from '#lib/impersonation/ImpersonateDialog.svelte';
 
 	type Account = components['schemas']['PortalAccount'];
 	type Role = components['schemas']['PortalRole'];
 
-	type Props = { account: Account | null; hasEmail: boolean; canManage: boolean };
-	let { account, hasEmail, canManage }: Props = $props();
+	type Props = {
+		account: Account | null;
+		hasEmail: boolean;
+		canManage: boolean;
+		/** Holds `portal:impersonate` somewhere: the API decides for this company. */
+		canImpersonate?: boolean;
+		/** The contact's name, for "Open the Portal as …". */
+		name?: string;
+	};
+	let { account, hasEmail, canManage, canImpersonate = false, name = '' }: Props = $props();
+	let impersonating = $state(false);
 
 	const ROLES: { value: Role; label: string }[] = [
 		{ value: 'client_user', label: 'Client user: their own tickets' },
@@ -44,6 +54,11 @@
 	description="Whether this contact can sign in to the client portal, and what they see there."
 >
 	{#snippet actions()}
+		{#if account && canImpersonate && account.status === 'active'}
+			<Button size="sm" variant="ghost" onclick={() => (impersonating = true)}>
+				Open Portal As Them
+			</Button>
+		{/if}
 		{#if account}
 			<Badge tone={STATUS[account.status]?.tone ?? 'neutral'}>
 				{STATUS[account.status]?.label ?? account.status}
@@ -115,3 +130,11 @@
 		{/if}
 	{/if}
 </Card>
+
+{#if account && canImpersonate}
+	<ImpersonateDialog
+		bind:open={impersonating}
+		target={{ portalAccountId: account.id }}
+		name={name || account.email}
+	/>
+{/if}

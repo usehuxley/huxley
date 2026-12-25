@@ -4144,10 +4144,13 @@ export interface StorageGet {
 }
 /**
  * An object to write (`storage.put`): one of `text`, `base64` (decoded
- * before upload) or `json` (any value, sent as JSON), at most 25 MiB.
- * `metadata` is an object of text values. With `overwrite: false` the
- * step fails (`kind: exists`) if the object is already there. Output:
- * `{ key, size, etag }`.
+ * before upload) or `json` (any value, sent as JSON), at most 25 MiB; or
+ * `from_url`, a download streamed into the object in parts (multipart or
+ * block uploads), up to the server's `max_transfer_bytes` (5 GiB by
+ * default), with `headers` for the download. `metadata` is an object of
+ * text values. With `overwrite: false` the step fails (`kind: exists`) if
+ * the object is already there. Output: `{ key, size, etag }` (and `parts`
+ * with `from_url`).
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "StoragePut".
@@ -4157,9 +4160,19 @@ export interface StoragePut {
 	bucket?: unknown;
 	/**
 	 * Default: `text/plain; charset=utf-8` for text, `application/json`
-	 * for JSON, `application/octet-stream` for base64.
+	 * for JSON, `application/octet-stream` for base64, the download's own
+	 * for `from_url`.
 	 */
 	content_type?: unknown;
+	/**
+	 * An http(s) URL to download the object from (e.g. another storage's
+	 * presigned URL), instead of `text`, `base64` or `json`.
+	 */
+	from_url?: unknown;
+	/**
+	 * Headers for the `from_url` download: an object of text values.
+	 */
+	headers?: unknown;
 	json?: unknown;
 	key: unknown;
 	metadata?: unknown;

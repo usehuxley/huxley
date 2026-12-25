@@ -700,6 +700,7 @@ impl AuthService {
                     user,
                     session_mfa: false,
                     session_local: false,
+                    impersonation: None,
                     token: Some(TokenGrant {
                         id: grant_id,
                         scopes,

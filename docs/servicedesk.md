@@ -192,7 +192,7 @@ An appointment books someone for a ticket at a set time: an onsite visit, or a r
 2. Set the day, the start time and how long (for example `1h`). Add notes if you like.
 3. Click **Book**.
 
-A booking can last up to 24 hours, and nobody can be booked twice at the same time, even for different clients. Nor can someone be booked over one of their [sales meetings](sales.md#meetings-in-calendars): the error says they're in a sales meeting, but not what it's about. Click the **×** next to an appointment to cancel it. Appointments show on the [dispatch board](#use-the-dispatch-board).
+A booking can last up to 24 hours, and nobody can be booked twice at the same time, even for different clients. The error says they have another ticket appointment then, but not which ticket (it may be one you can't see), unless it's on this ticket. Nor can someone be booked over one of their [sales meetings](sales.md#meetings-in-calendars): the error says they're in a sales meeting, but not what it's about. Click the **×** next to an appointment to cancel it. Appointments show on the [dispatch board](#use-the-dispatch-board).
 
 ### Link related tickets
 

@@ -3,6 +3,7 @@ export { default as SitesMap } from './SitesMap.svelte';
 export {
 	addTiles,
 	attributionHtml,
+	clusterIcon,
 	directionsHref,
 	loadLeaflet,
 	located,
