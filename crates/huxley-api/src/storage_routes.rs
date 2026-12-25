@@ -22,6 +22,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/storage", post(create))
         .route("/storage/available", get(available))
+        .route("/storage/buckets", get(buckets))
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {
@@ -216,4 +217,60 @@ pub async fn available(
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(list))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct BucketsQuery {
+    /// The organization whose workflow would use them.
+    pub org_id: Uuid,
+    /// The storage integration's key.
+    pub storage: String,
+    /// A connection key; default: the nearest usable one.
+    #[serde(default)]
+    pub connection: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageBuckets {
+    /// Bucket (S3) or container (Azure) names, sorted; at most 1000.
+    pub buckets: Vec<String>,
+}
+
+/// The buckets or containers a storage integration's connection can see
+/// from an organization, for the workflow editor's picker (sc-306). Asks
+/// the service with the connection's credentials, so it needs
+/// `workflow:write` there. A refusal (a SAS token for one container, say)
+/// is a 422 with the service's reason.
+#[utoipa::path(get, path = "/api/v1/integrations/storage/buckets", operation_id = "list_storage_buckets", tag = "integrations",
+    params(BucketsQuery),
+    responses((status = 200, body = StorageBuckets), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn buckets(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<BucketsQuery>,
+) -> ApiResult<Json<StorageBuckets>> {
+    authed
+        .require_at(&state, permissions::WORKFLOW_WRITE, query.org_id)
+        .await?;
+    let found = state
+        .engine
+        .storage_buckets(
+            query.org_id,
+            &query.storage,
+            query.connection.as_deref().filter(|c| !c.is_empty()),
+        )
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    match found {
+        Ok(buckets) => Ok(Json(StorageBuckets { buckets })),
+        Err(failure) => Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "storage-unavailable",
+            "Couldn't list them",
+        )
+        .with_detail(failure["message"].as_str().unwrap_or("the service refused"))),
+    }
 }
