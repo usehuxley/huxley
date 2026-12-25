@@ -37,6 +37,7 @@
 		"@usehuxley/e2e": "workspace:*",
 		"@usehuxley/eslint-plugin": "workspace:*",
 		"@usehuxley/ui": "workspace:*",
+		"@usehuxley/maps": "workspace:*",
 		"@usehuxley/widgets": "workspace:*",
 		"@vitest/browser-playwright": "^5.1.0",
 		"eslint": "^10.15.0",

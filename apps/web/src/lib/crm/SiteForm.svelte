@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Field, Input } from '@usehuxley/ui';
 	import HoursFields from './HoursFields.svelte';
-	import SiteMap from '#lib/maps/SiteMap.svelte';
+	import { SiteMap } from '@usehuxley/maps';
 	import type { MapView } from '#lib/maps/map.ts';
 
 	/** A site to edit, or none for a new one. */

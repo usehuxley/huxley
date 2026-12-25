@@ -498,8 +498,12 @@
     },
     "ContactUpsert": {
       "additionalProperties": false,
-      "description": "A contact to create or update (`core.contact.upsert`). It's matched by\n`match` (`email`, the default, or an external id's system, e.g.\n`entra`) among the contacts of `org_id` (default: the run's\norganization); a match is updated with the fields given, otherwise a\ncontact is created there. Output: `{ contact, created }`.",
+      "description": "A contact to create or update (`core.contact.upsert`). It's matched by\n`match` (`email`, the default, or an external id's system, e.g.\n`entra`) among the contacts of `org_id` (default: the run's\norganization); a match is updated with the fields given, otherwise a\ncontact is created there. A field that's `null` keeps its value unless\n`clear_nulls` is true. Output: `{ contact, created }`.",
       "properties": {
+        "clear_nulls": {
+          "description": "`true`: a field given as `null` (or an expression that comes out\n`null`) clears `email`, `phone`, `mobile` or `job_title`, so the\ncontact mirrors its source. By default `null` keeps the value, so a\nsync that maps a missing field to `null` doesn't wipe it. Names are\nnever cleared.",
+          "type": "boolean"
+        },
         "email": true,
         "external_ids": {
           "description": "Identities elsewhere, merged into the contact's: `{ entra: \"…\" }`."
@@ -2283,177 +2287,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Run a SQL statement that changes data (`INSERT`, `UPDATE`,\n`DELETE`, DDL) and get the number of rows it affected (ADR-143).",
-          "properties": {
-            "connection": {
-              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "continue_on_error": {
-              "description": "Record the error as the step's output and carry on.",
-              "type": "boolean"
-            },
-            "database": {
-              "description": "The database's integration key, e.g. `acme-erp`.",
-              "type": "string"
-            },
-            "description": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "id": {
-              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
-              "type": "string"
-            },
-            "if": {
-              "description": "Skip the step unless this expression is true.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "name": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "params": {
-              "description": "The statement's parameter values, in order (may be expressions).",
-              "items": true,
-              "type": "array"
-            },
-            "retry": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/RetryPolicy"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "sql": {
-              "description": "The SQL statement, fixed (not an expression): values go in\n`params`.",
-              "type": "string"
-            },
-            "timeout": {
-              "description": "Fail the attempt after this long, e.g. `30s`.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "trust_ai": {
-              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
-              "type": "boolean"
-            },
-            "type": {
-              "const": "sql.execute",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "id",
-            "database",
-            "sql"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Run one allowlisted command on a Redis or Valkey database (an\nintegration of kind database) and get its reply (ADR-143).",
-          "properties": {
-            "args": {
-              "description": "The command's arguments, in order (may be expressions), each sent\nas one bulk string.",
-              "items": true,
-              "type": "array"
-            },
-            "command": {
-              "description": "The command, fixed (not an expression), from the allowlist:\n`GET`, `SET`, `DEL`, `EXPIRE`, `INCR`, `HGET`, `HSET`, `LPUSH`, …",
-              "type": "string"
-            },
-            "connection": {
-              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "continue_on_error": {
-              "description": "Record the error as the step's output and carry on.",
-              "type": "boolean"
-            },
-            "database": {
-              "description": "The database's integration key, e.g. `cache`.",
-              "type": "string"
-            },
-            "description": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "id": {
-              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
-              "type": "string"
-            },
-            "if": {
-              "description": "Skip the step unless this expression is true.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "name": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "retry": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/RetryPolicy"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "timeout": {
-              "description": "Fail the attempt after this long, e.g. `30s`.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "trust_ai": {
-              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
-              "type": "boolean"
-            },
-            "type": {
-              "const": "redis.command",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "id",
-            "database",
-            "command"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Find documents in a `NoSQL` database's collection (ADR-143).",
+          "description": "Run a SQL statement that changes data (`INSERT`, `UPDATE`,\n`DELETE`, DDL) and get the number of rows it affected (ADR-143).\nFind documents in a `NoSQL` database's collection (ADR-143).",
           "properties": {
             "collection": {
               "description": "The collection, fixed (not an expression).",
@@ -2863,6 +2697,728 @@
             "id",
             "database",
             "collection"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `acme-erp`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "params": {
+              "description": "The statement's parameter values, in order (may be expressions).",
+              "items": true,
+              "type": "array"
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sql": {
+              "description": "The SQL statement, fixed (not an expression): values go in\n`params`.",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "sql.execute",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "sql"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Run one allowlisted command on a Redis or Valkey database (an\nintegration of kind database) and get its reply (ADR-143).",
+          "properties": {
+            "args": {
+              "description": "The command's arguments, in order (may be expressions), each sent\nas one bulk string.",
+              "items": true,
+              "type": "array"
+            },
+            "command": {
+              "description": "The command, fixed (not an expression), from the allowlist:\n`GET`, `SET`, `DEL`, `EXPIRE`, `INCR`, `HGET`, `HSET`, `LPUSH`, …",
+              "type": "string"
+            },
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `cache`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "redis.command",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "command"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "List objects in a bucket or container. (a storage integration: S3, S3-compatible or Azure Blob;\nADR-142).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the\nintegration that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storage": {
+              "description": "The storage integration's key, e.g. `client-backups` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "storage.list",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StorageList",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "storage"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read an object. (a storage integration: S3, S3-compatible or Azure Blob;\nADR-142).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the\nintegration that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storage": {
+              "description": "The storage integration's key, e.g. `client-backups` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "storage.get",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StorageGet"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "storage",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Write an object. (a storage integration: S3, S3-compatible or Azure Blob;\nADR-142).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the\nintegration that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storage": {
+              "description": "The storage integration's key, e.g. `client-backups` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "storage.put",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StoragePut"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "storage",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read an object's size and metadata (or that it isn't there). (a storage integration: S3, S3-compatible or Azure Blob;\nADR-142).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the\nintegration that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storage": {
+              "description": "The storage integration's key, e.g. `client-backups` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "storage.head",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StorageHead"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "storage",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Delete an object. (a storage integration: S3, S3-compatible or Azure Blob;\nADR-142).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the\nintegration that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storage": {
+              "description": "The storage integration's key, e.g. `client-backups` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "storage.delete",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StorageDelete"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "storage",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Copy an object within a storage connection. (a storage integration: S3, S3-compatible or Azure Blob;\nADR-142).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the\nintegration that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storage": {
+              "description": "The storage integration's key, e.g. `client-backups` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "storage.copy",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StorageCopy"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "storage",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Make a time-limited URL to download or upload an object. (a storage integration: S3, S3-compatible or Azure Blob;\nADR-142).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the\nintegration that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storage": {
+              "description": "The storage integration's key, e.g. `client-backups` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "storage.presign",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StoragePresign"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "storage",
+            "with"
           ],
           "type": "object"
         },
@@ -8797,6 +9353,108 @@
         }
       ]
     },
+    "StorageCopy": {
+      "additionalProperties": false,
+      "description": "An object to copy (`storage.copy`) to `to_key` in `to_bucket`\n(default: the same bucket), through the same connection. Output:\n`{ bucket, key, etag, status }`.",
+      "properties": {
+        "bucket": true,
+        "key": true,
+        "to_bucket": true,
+        "to_key": true
+      },
+      "required": [
+        "key",
+        "to_key"
+      ],
+      "type": "object"
+    },
+    "StorageDelete": {
+      "additionalProperties": false,
+      "description": "An object to delete (`storage.delete`). Output: `{ key, deleted }`\n(`deleted: false` when it wasn't there, where the service says so).",
+      "properties": {
+        "bucket": true,
+        "key": true
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
+    "StorageGet": {
+      "additionalProperties": false,
+      "description": "An object to read (`storage.get`). `as`: `auto` (the default: UTF-8\nas text, anything else as base64), `text`, `base64` or `json`. At most\n`max_bytes` (default 5 MiB, at most 25 MiB). Output: `{ key, size,\ncontent_type, etag, modified, metadata, encoding, content }`.",
+      "properties": {
+        "as": true,
+        "bucket": true,
+        "key": true,
+        "max_bytes": true
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
+    "StorageHead": {
+      "additionalProperties": false,
+      "description": "An object to look at (`storage.head`). Output: `{ exists, key, size,\ncontent_type, etag, modified, metadata }`; a missing object is\n`exists: false`, not a failure.",
+      "properties": {
+        "bucket": true,
+        "key": true
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
+    "StorageList": {
+      "additionalProperties": false,
+      "description": "What a storage step lists (`storage.list`, ADR-142): objects in\n`bucket` (default: the integration's) whose keys start with `prefix`.\nWith a `delimiter` (usually `/`), keys below it are folded into\n`prefixes` (folders). At most `limit` objects (default 1000, at most\n10000); `cursor` is the previous output's, for the next page. Output:\n`{ objects: [{key, size, modified, etag}], prefixes, cursor, truncated }`.",
+      "properties": {
+        "bucket": true,
+        "cursor": true,
+        "delimiter": true,
+        "limit": true,
+        "prefix": true
+      },
+      "type": "object"
+    },
+    "StoragePresign": {
+      "additionalProperties": false,
+      "description": "A time-limited URL for an object (`storage.presign`): `method` `get`\n(the default) or `put`, valid for `expires` (default `1h`, at most\n`7d`). Azure needs a Shared Key connection. Output: `{ url, method,\nexpires_at }`.",
+      "properties": {
+        "bucket": true,
+        "content_type": {
+          "description": "For `put`: the content type the upload must send."
+        },
+        "expires": true,
+        "key": true,
+        "method": true
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
+    "StoragePut": {
+      "additionalProperties": false,
+      "description": "An object to write (`storage.put`): one of `text`, `base64` (decoded\nbefore upload) or `json` (any value, sent as JSON), at most 25 MiB.\n`metadata` is an object of text values. With `overwrite: false` the\nstep fails (`kind: exists`) if the object is already there. Output:\n`{ key, size, etag }`.",
+      "properties": {
+        "base64": true,
+        "bucket": true,
+        "content_type": {
+          "description": "Default: `text/plain; charset=utf-8` for text, `application/json`\nfor JSON, `application/octet-stream` for base64."
+        },
+        "json": true,
+        "key": true,
+        "metadata": true,
+        "overwrite": true,
+        "text": true
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
     "SwitchCase": {
       "additionalProperties": false,
       "properties": {
@@ -9228,6 +9886,13 @@
                 "string",
                 "null"
               ]
+            },
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Headers to send with a feed's request, e.g. `Authorization: \"Bearer\n{{ secrets.feed_token }}\"`. Values are expressions over `vars`,\n`secrets` and `org`: keep tokens in secret variables, not in the\ndocument. Only for a feed.",
+              "type": "object"
             },
             "id": {
               "type": [

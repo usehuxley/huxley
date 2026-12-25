@@ -118,6 +118,11 @@ pub enum McpAuth {
         /// discovered: connections then need no client ID (ADR-141).
         #[serde(default)]
         registration_url: Option<String>,
+        /// The authorization server accepts a client ID metadata document
+        /// (MCP 2025-11-25), as discovered: Huxley's client ID is then the
+        /// URL of its own metadata (ADR-141).
+        #[serde(default)]
+        client_id_metadata_document: bool,
     },
 }
 
@@ -134,6 +139,7 @@ pub fn document(url: &str, title: &str, description: Option<&str>, auth: &McpAut
             token_url,
             scopes,
             registration_url,
+            client_id_metadata_document,
         } => {
             let scopes: Map<String, Json> = scopes
                 .iter()
@@ -150,6 +156,9 @@ pub fn document(url: &str, title: &str, description: Option<&str>, auth: &McpAut
                 .filter(|u| !u.is_empty())
             {
                 flow["x-huxley-registration-url"] = json!(url);
+            }
+            if *client_id_metadata_document {
+                flow["x-huxley-client-id-metadata-document"] = json!(true);
             }
             json!({ "oauth": { "type": "oauth2", "flows": { "authorizationCode": flow } } })
         }
@@ -354,12 +363,14 @@ mod tests {
                 token_url: "https://auth.example/token".into(),
                 scopes: vec!["read".into()],
                 registration_url: Some("https://auth.example/register".into()),
+                client_id_metadata_document: true,
             },
         ))
         .unwrap();
         let AuthKind::OAuth2AuthorizationCode {
             scopes,
             registration_url,
+            client_id_metadata_document,
             ..
         } = &oauth.definition.auth_schemes[0].kind
         else {
@@ -370,6 +381,7 @@ mod tests {
             registration_url.as_deref(),
             Some("https://auth.example/register")
         );
+        assert!(client_id_metadata_document);
         // Registration makes the client ID and secret optional.
         let fields = crate::connections::fields(&oauth.definition.auth_schemes[0].kind);
         assert_eq!(fields.optional, ["client_id", "client_secret"]);

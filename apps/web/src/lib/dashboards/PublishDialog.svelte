@@ -1,6 +1,6 @@
 <!-- Submit a personal dashboard for publishing: who should see it. -->
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button, Dialog, Field } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 

@@ -492,6 +492,7 @@ What each step takes (under `with`, unless noted) and what it returns as `steps.
 | `graphql.request` | Sends a GraphQL query or mutation: `url`, `query`, optionally `variables` (an object), `operation_name` and `headers` (e.g. `Authorization: "Bearer {{ secrets.github_token }}"`). Same address rules and size limit as `http.request`. Output: `{data, errors, extensions, status, headers}`. A response with `errors` fails the step (`kind: graphql`) unless `allow_errors`. With `paginate` it follows the pages, such as relay `pageInfo`. |
 | `integration.action` | Calls an action of an imported integration: `action: <integration>/<action>` (on the step), inputs under `with` (parameters by name, the request body as `body`), and optionally `connection: <key>`. Output: the response body. `all_pages: true` or `each_page` follows its pages (see [Paging](#paging)). See [Integrations](integrations.md). |
 | `mcp.call` | Calls a tool on an [MCP server](integrations.md#add-an-mcp-server): `server: <key>` and `tool: <name>` (on the step, not expressions), the tool's arguments under `with`, and optionally `connection: <key>`. Output: `{content, structured, text}`: the result's content blocks, its structured content (or `null`), and its text blocks joined with newlines. A result marked as an error fails the step with `kind: tool` (its `content` and `text` kept); the server refusing the call (an unknown tool, bad arguments) fails with `kind: mcp` and the JSON-RPC `code`. Instead of `tool`, give `resource: <uri>` (may be an expression; no `with`) to read a resource, output `{contents, text}`, or `prompt: <name>` (on the step, with its arguments under `with`, sent as text) to get a prompt, output `{description, messages, text}`. Exactly one of the three. Same address rules and size limit as `http.request`. In a test run, mock it like any step. |
+| `storage.list` … `storage.presign` | Work with objects in a [storage integration](integrations.md#add-storage-s3-or-azure-blob) (S3, S3-compatible or Azure Blob): see [Storage](#storage). |
 | `sql.query` | Runs a query against a [database](integrations.md#add-a-database): `database: <key>` and optionally `connection: <key>` (on the step), `sql` (fixed text: `{{ }}` isn't allowed in it), `params` (a list of values or expressions, bound to the placeholders `$1`/`?`/`@P1` in order, never put into the SQL) and `max_rows` (1 to 10000; the database's own limit applies too). Output: `{rows, columns, row_count, truncated}`: rows as objects by column name, and `columns` with each one's `name` and `type`. Fails with `kind: database` (with the server's `code`), `read_only`, `auth`, `connection`, `egress` or `timeout`. See [Querying databases](integrations.md#querying-databases). |
 | `sql.execute` | Runs a statement that changes data: the same settings as `sql.query` but `max_rows`. Output: `{rows_affected}`. A read-only database refuses it (`kind: read_only`) before connecting. |
 | `redis.command` | Runs one Redis command on a [Redis or Valkey database](integrations.md#running-redis-commands): `database: <key>`, optionally `connection: <key>`, `command` (fixed, from the allowlist: `GET`, `SET`, `DEL`, `EXPIRE`, `INCR`, `HGETALL`, `LPUSH`, `SCAN`, …) and `args` (a list of values or expressions, each sent as one argument). Output: `{result}`, the reply as JSON. Fails with `kind: database` (with the error's `code`, e.g. `WRONGTYPE`), `read_only` (a write on a read-only database), `auth`, `connection`, `egress`, `timeout` or `too_large`. |
@@ -551,7 +552,7 @@ These need the [Service desk](servicedesk.md) module.
 | Type | Settings and output |
 |---|---|
 | `core.contact.find` | Finds contacts by `email` and/or `external_id` (`{ entra: "<object id>" }`) among the run's organization and below. Output: `{ contacts, total }`. Needs [Clients and contacts](crm.md). |
-| `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id`, or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values. Output: `{ contact, created }`. |
+| `core.contact.upsert` | Updates the contact matched by `match` (`email`, the default, or an external id's system such as `entra`) at `org_id`, or adds one: `first_name`, `last_name`, `email`, `phone`, `mobile`, `job_title`, `external_ids` (merged). Fields left out keep their values, and so do fields given as `null`, so a sync that maps a missing source field to `null` doesn't wipe it. With `clear_nulls: true`, `null` clears `email`, `phone`, `mobile` or `job_title` instead (names are never cleared). Output: `{ contact, created }`. |
 | `core.company.get` | An organization's company details, sites and account team (`org_id`, default the run's). Output: `{ company, sites }`. |
 | `core.company.update` | Changes `status`, `relationship`, `website`, `phone` or `notes`; the rest stays, and `null` clears `website`, `phone` or `notes`. Output: `{ company }`. |
 | `core.csat.survey` | Asks a resolved ticket's requester (`ticket`) how it went, unless their company opted out or sampling leaves it out (see [Satisfaction and NPS](csat.md)). Output: `{sent, skipped, survey, emailed}`. |
@@ -719,9 +720,11 @@ steps:
 - **New items** are told apart by their `id`. `feed.read` makes that stable even when a feed has no ids, so undated items work too. `item_id` picks another field, and `on: new_or_changed` also starts runs for items whose content changed.
 - **The first check** only records what's there, as for any poll; so does the first after the trigger changes.
 - **Unchanged feeds** aren't downloaded again: the feed's `etag` and `last_modified` are kept between checks and sent back, and a `304 Not Modified` ends the check.
-- **Limits:** a check reads up to 500 items. The feed is fetched with the same address rules and size limit as `http.request`. A feed that needs headers (such as a token) needs the pattern below.
+- **Headers:** `headers` are sent with each request. Their values are expressions over `vars`, `secrets` and `org`, so a token stays in a [secret variable](#variables-and-secrets) rather than in the document: `headers: { Authorization: "Bearer {{ secrets.feed_token }}" }`. A header that looks like a credential (`Authorization`, `Cookie`, or a name with `token`, `key`, `secret`, `password` or `auth`) must be an expression. Secret values are masked in the trigger's error and in each run's `trigger`.
+- **Limits:** a check reads up to 500 items. The feed is fetched with the same address rules and size limit as `http.request`.
+- **What's remembered:** an item that's dropped out of the feed (or the action's list) is forgotten after 30 days, and a trigger remembers at most 5,000 items, forgetting the longest unseen first. An item still in the latest check is never forgotten, so it doesn't start a second run. One that comes back after it's forgotten counts as new.
 
-To read a feed in a step instead (for example to send a digest, or with headers), run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
+To read a feed in a step instead (for example to send a digest), run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
 
 ```yaml
 triggers:
@@ -758,6 +761,41 @@ steps:
 The first run, with nothing stored, takes every item (up to `limit`). For a feed whose items have no dates, keep the ids you've seen instead: write each item to a dataset keyed by `id`, and skip those `lookup()` already finds.
 
 Feed text you already have, such as an `http.request` body, reads the same way with the `parse_feed` filter: `{{ steps.get.output.body | parse_feed }}` gives `{feed, items}` (see [Expressions](expressions.md)).
+
+### Storage
+
+In the editor they're under **Actions** (**List Objects**, **Get Object**, **Put Object**, **Get Object Details**, **Delete Object**, **Copy Object**, **Make a Download or Upload Link**); pick the **Storage** and, optionally, the **Connection** from the lists. The storage steps work with objects in a [storage integration](integrations.md#add-storage-s3-or-azure-blob): an S3 bucket (Amazon S3, MinIO, Wasabi, Cloudflare R2, Backblaze B2, …) or an Azure Blob container. Each names the integration by its key in `storage` and, optionally, a `connection` (both on the step, not expressions; the nearest connection the run's organization can use otherwise). Their settings go under `with`, where expressions are fine. `bucket` (a container, for Azure) defaults to the integration's.
+
+```yaml
+steps:
+  - id: export
+    type: storage.put
+    storage: client-backups
+    with:
+      key: "exports/{{ run.id }}.csv"
+      text: "{{ steps.report.output.csv }}"
+      content_type: text/csv
+      metadata: { run: "{{ run.id }}" }
+  - id: share
+    type: storage.presign
+    storage: client-backups
+    with: { key: "{{ steps.export.output.key }}", expires: 24h }
+```
+
+| Type | `with` | Output |
+|---|---|---|
+| `storage.list` | `bucket`, `prefix`, `delimiter` (`/` folds deeper keys into `prefixes`, like folders), `limit` (default 1000, at most 10000), `cursor` (the previous output's, for the next page) | `{bucket, objects: [{key, size, modified, etag}], prefixes, truncated, cursor}` |
+| `storage.get` | `bucket`, `key`, `as` (`auto`: text if it's UTF-8, else base64; `text`; `base64`; `json`), `max_bytes` (default 5 MiB, at most 25 MiB) | `{key, size, content_type, etag, modified, metadata, encoding, content}` |
+| `storage.put` | `bucket`, `key`, one of `text`, `base64` or `json`; `content_type` (default from which one), `metadata` (text values), `overwrite` (default `true`) | `{bucket, key, size, etag}` |
+| `storage.head` | `bucket`, `key` | `{exists, key, size, content_type, etag, modified, metadata}`; a missing object is `exists: false` |
+| `storage.delete` | `bucket`, `key` | `{key, deleted}` (`false` when Azure says it wasn't there; S3 doesn't say) |
+| `storage.copy` | `bucket`, `key`, `to_bucket` (default the same), `to_key` | `{bucket, key, etag, status}` (`pending` while Azure copies a large blob) |
+| `storage.presign` | `bucket`, `key`, `method` (`get` or `put`), `expires` (default `1h`, at most `7d`), `content_type` (for `put`) | `{url, method, headers, expires_at}`; whoever uses the URL sends `headers` with it |
+
+- Objects up to 25 MiB go in and out of a step. For bigger files, hand a presigned URL to whatever moves them.
+- A presigned URL lets anyone who has it read (or write) that object until it expires, and it's kept in the run's history like any output: keep `expires` short. On Azure it needs an account key connection.
+- Failures have a `kind`: `not_found` (404), `exists` (`overwrite: false` and the object is there), `denied` (the credentials were refused), `storage` (anything else the service refused, with its `status` and `code`), `limit`, and as for `http.request`, `egress`, `network` and `timeout`. Retries can match the `status` (`retry: { on: [5xx, 429] }`).
+- `storage.put`, `storage.delete`, `storage.copy` and `storage.presign` act on what they're given, so they need an approval after AI output they use, as other acting steps do. `storage.list`, `storage.get` and `storage.head` don't.
 
 ### Variables and secrets
 

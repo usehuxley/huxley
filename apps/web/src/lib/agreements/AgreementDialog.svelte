@@ -2,6 +2,7 @@
 	// The form to add or change an agreement, shared by an organization's
 	// Agreements tab and the Agreements list (which picks the organization).
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { page } from '$app/state';
 	import { Plus, Trash2 } from '@lucide/svelte';
 	import { Button, Dialog, Field, Input, Select, toast, CurrencySelect } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
@@ -40,13 +41,27 @@
 	// The catalog's recurring products can be added as lines (a one-time
 	// product goes on a quote or an invoice, not a recurring fee).
 	let productById = $derived(new Map(products.map((p) => [p.id, p])));
+	// Lines' costs are for those who may see costs (cost:read), as on the
+	// catalog; the API ignores a cost from anyone without it there.
+	let seesCosts = $derived(
+		(
+			(page.data.user as { grantedPermissions?: string[] } | undefined)?.grantedPermissions ?? []
+		).includes('cost:read')
+	);
 	let recurring = $derived(products.filter((p) => p.billing !== 'one_time'));
 	const billingOf = (p: Product): LineBilling => (p.billing === 'one_time' ? 'monthly' : p.billing);
 	/** A line for `p`, at its price (the line follows the catalog's) and billing. */
 	function addProduct(p: Product) {
 		lines = [
 			...lines,
-			{ productId: p.id, description: p.name, quantity: '1', unitPrice: '', billing: billingOf(p) }
+			{
+				productId: p.id,
+				description: p.name,
+				quantity: '1',
+				unitPrice: '',
+				unitCost: '',
+				billing: billingOf(p)
+			}
 		];
 	}
 	/** A line's product changed: its name and billing, unless already set. */
@@ -56,16 +71,21 @@
 		if (!p || !l) return;
 		if (!l.description.trim()) l.description = p.name;
 		l.billing = billingOf(p);
+		// Another product: its own cost, unless one is typed again.
+		l.unitCost = '';
 	}
 	/**
-	 * The line's cost and margin, for those who see costs: the cost it was
-	 * saved with (sc-281) while its product stays the same, else the
-	 * product's cost today (what it'll be saved with).
+	 * The line's cost and margin, for those who see costs: the cost typed
+	 * in (sc-297), else the cost it was saved with (sc-281) while its
+	 * product stays the same, else the product's cost today (what it'll be
+	 * saved with).
 	 */
 	function costOf(l: (typeof lines)[number]): string | null {
 		const p = l.productId ? productById.get(l.productId) : undefined;
 		const saved = l.savedCost && l.productId === l.savedProductId ? l.savedCost : null;
-		const unitCost = saved ?? p?.cost;
+		const typed =
+			l.unitCost.trim() && Number.isFinite(Number(l.unitCost)) ? l.unitCost.trim() : null;
+		const unitCost = typed ?? saved ?? p?.cost;
 		if (!unitCost) return null;
 		const price = Number(l.unitPrice.trim() || p?.price || NaN);
 		const cost = Number(unitCost);
@@ -99,7 +119,8 @@
 	let defaultRate = $state('');
 	let rates: { workTypeId: string; hourlyRate: string }[] = $state([]);
 	// `id`, `savedProductId` and `savedCost`: the saved line it came from,
-	// which keeps its cost while its product stays the same.
+	// which keeps its cost while its product stays the same. `unitCost`:
+	// the cost field (for those who see costs), starting at the saved cost.
 	let lines: {
 		id?: string;
 		savedProductId?: string;
@@ -108,6 +129,7 @@
 		description: string;
 		quantity: string;
 		unitPrice: string;
+		unitCost: string;
 		billing: LineBilling;
 	}[] = $state([]);
 
@@ -144,6 +166,7 @@
 			description: l.description,
 			quantity: l.quantity,
 			unitPrice: l.unitPrice ?? '',
+			unitCost: l.unitCost ?? '',
 			billing: l.billing
 		}));
 		open = true;
@@ -183,6 +206,16 @@
 					description: l.description.trim() || null,
 					quantity: l.quantity,
 					unitPrice: l.unitPrice.trim() || null,
+					// Empty: the product's cost today. Sent only by those who
+					// see costs; for others the line keeps its saved cost.
+					...(seesCosts
+						? {
+								unitCost:
+									l.unitCost.trim() ||
+									(l.productId ? productById.get(l.productId)?.cost : null) ||
+									null
+							}
+						: {}),
 					billing: l.billing
 				})),
 			...(editing ? { version: editing.version } : {})
@@ -402,6 +435,21 @@
 					<Field label="Billed" for="line-billing-{i}">
 						<Select id="line-billing-{i}" bind:value={l.billing} options={BILLING} />
 					</Field>
+					{#if seesCosts}
+						<Field
+							label="Unit cost"
+							for="line-cost-{i}"
+							hint={l.productId ? "Empty: the product's cost" : undefined}
+							error={errors[`lines/${i}/unitCost`]}
+						>
+							<Input
+								id="line-cost-{i}"
+								bind:value={l.unitCost}
+								inputmode="decimal"
+								placeholder={productById.get(l.productId)?.cost ?? '0.00'}
+							/>
+						</Field>
+					{/if}
 					<div class="flex items-end justify-between gap-2">
 						<span class="pb-2 text-[12.5px] text-fg-subtle">{costOf(l) ?? ''}</span>
 						<Button
@@ -424,7 +472,14 @@
 					onclick={() =>
 						(lines = [
 							...lines,
-							{ productId: '', description: '', quantity: '1', unitPrice: '', billing: 'monthly' }
+							{
+								productId: '',
+								description: '',
+								quantity: '1',
+								unitPrice: '',
+								unitCost: '',
+								billing: 'monthly'
+							}
 						])}
 				>
 					<Plus size={14} /> Add a Line

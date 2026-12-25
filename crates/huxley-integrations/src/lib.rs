@@ -23,6 +23,7 @@ pub mod mcp;
 pub mod oauth;
 pub mod overlay;
 mod refs;
+pub mod storage;
 pub mod store;
 mod swagger;
 pub mod usage;
@@ -57,6 +58,8 @@ pub enum ImportError {
     NotMcp(String),
     #[error("not a valid database document: {0}")]
     NotDatabase(String),
+    #[error("not a valid storage document: {0}")]
+    NotStorage(String),
 }
 
 /// An API, as Huxley uses it.
@@ -89,6 +92,10 @@ pub struct Definition {
     /// engine, TLS and limits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database: Option<database::Profile>,
+    /// For a storage integration (`source_format: storage`, ADR-142): S3
+    /// or Azure Blob, and how to reach it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<storage::Profile>,
 }
 
 /// How a connection's tenant is chosen (`x-huxley-tenant`): a read-only
@@ -174,6 +181,12 @@ pub enum AuthKind {
         /// ADR-141). Connections then need no client ID of their own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         registration_url: Option<String>,
+        /// The provider accepts a client ID metadata document (MCP
+        /// 2025-11-25): Huxley's client ID is the URL of its own client
+        /// metadata, so nothing is registered
+        /// (`x-huxley-client-id-metadata-document` on the flow, ADR-141).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        client_id_metadata_document: bool,
     },
     #[serde(rename_all = "camelCase")]
     OpenIdConnect {

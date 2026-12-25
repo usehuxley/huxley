@@ -373,6 +373,8 @@ pub async fn run(
     while !stop.is_cancelled() {
         let session = async {
             let mut stream = crate::transport::connect(&socket).await?;
+            // A squatter on the exec pipe would choose what runs as SYSTEM.
+            crate::transport::check_server_is_core(&stream)?;
             loop {
                 let job = match call(&mut stream, &ExecRequest::NextRun).await? {
                     ExecResponse::Run { job } => job,

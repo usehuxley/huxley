@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { page } from '$app/state';
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { RefreshCw, Trash2 } from '@lucide/svelte';

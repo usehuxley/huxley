@@ -5,7 +5,8 @@
 	Dashboards picks the dashboard; a dashboard's page picks the organization).
 -->
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { Button, Field, Input, Select } from '@usehuxley/ui';
 	import PersonSearchField from '#lib/people/PersonSearchField.svelte';
 

@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/sign-in", post(begin_sign_in))
         .route("/sign-in/complete", post(complete_sign_in))
         .route("/oauth-redirect", get(oauth_redirect))
+        .route("/oauth-client", get(oauth_client))
         .route("/{id}/tenants", get(tenants))
         .route("/{id}/tenant", axum::routing::put(set_tenant))
         // Their integration events (ADR-129).
@@ -219,10 +220,19 @@ pub async fn remove(
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
+    // The client Huxley registered for it, to delete at the provider too.
+    let registered = huxley_integrations::client_registration::get(&mut tx, &state.crypto, id)
+        .await
+        .map_err(map_err)?;
     connections::delete(&mut tx, &authed.user.ctx, id)
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
+    // Best effort (RFC 7592), after the connection is gone: a provider
+    // that's down or refuses doesn't keep it.
+    if let Some(registered) = registered {
+        state.engine.delete_registered_client(id, &registered).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -258,11 +268,12 @@ pub async fn begin_sign_in(
         ));
     };
     let redirect_uri = format!("{}{CALLBACK_PATH}", public_url.trim_end_matches('/'));
-    // Providers that allow it get a client of the connection's own first
-    // (dynamic client registration, ADR-141).
+    // Providers that allow it get a client first: Huxley's client ID
+    // metadata document, or one registered for the connection (ADR-141).
+    let metadata_url = huxley_integrations::client_registration::metadata_document_url(public_url);
     state
         .engine
-        .register_connection_client(&authed.user.ctx, id, &redirect_uri)
+        .register_connection_client(&authed.user.ctx, id, &redirect_uri, metadata_url.as_deref())
         .await
         .map_err(|e| match e {
             huxley_engine::oauth::TokenError::Connection(e) => map_err(e),
@@ -358,6 +369,30 @@ pub async fn oauth_redirect(State(state): State<AppState>, _authed: Authed) -> J
             .as_deref()
             .map(|url| format!("{}{CALLBACK_PATH}", url.trim_end_matches('/'))),
     })
+}
+
+/// Huxley's client ID metadata document (MCP 2025-11-25): providers that
+/// accept these fetch it, at this URL, which is Huxley's client ID with
+/// them. Public, since the provider fetches it without credentials. 404
+/// until `auth.public_url` is an https address.
+#[utoipa::path(get, path = "/api/v1/connections/oauth-client", operation_id = "connection_oauth_client_metadata", tag = "integrations",
+    responses((status = 200, body = Object, content_type = "application/json"), (status = 404)))]
+pub async fn oauth_client(State(state): State<AppState>) -> ApiResult<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let public_url = state.auth.config().public_url.as_deref();
+    let Some((document_url, public_url)) = public_url.and_then(|p| {
+        huxley_integrations::client_registration::metadata_document_url(p).map(|d| (d, p))
+    }) else {
+        return Err(ApiError::not_found());
+    };
+    let redirect_uri = format!("{}{CALLBACK_PATH}", public_url.trim_end_matches('/'));
+    let document =
+        huxley_integrations::client_registration::metadata_document(&document_url, &redirect_uri);
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "public, max-age=300")],
+        Json(document),
+    )
+        .into_response())
 }
 
 /// A tenant a connection's sign-in reaches.

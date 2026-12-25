@@ -5,9 +5,11 @@
 //!   uid checked on every connection.
 //! - **Windows:** a named pipe whose access list admits only SYSTEM (the
 //!   core) and the network service's own SID, and refuses network logons,
-//!   so nothing else on the machine (or off it) can open it. The relay
-//!   process also checks that the relay pipe's server is the network
-//!   service's process, against pipe squatting (sc-288).
+//!   so nothing else on the machine (or off it) can open it. The clients
+//!   also check who the server is, against pipe squatting: the network and
+//!   exec processes that the core's pipes are the core's (sc-300), the
+//!   relay process that the relay pipe is the network service's (sc-288).
+//!   See [`check_server_is_core`].
 
 use std::path::Path;
 
@@ -147,6 +149,25 @@ mod imp {
             .is_ok_and(|cred| cred.uid() == me || uid.is_some_and(|u| cred.uid() == u))
     }
 
+    /// For the network and exec processes, whether the core's socket is
+    /// the core's (sc-300): its peer runs as root or as us (tests,
+    /// development). The run directory is the core's own, so nobody else
+    /// can bind there first; this is the same check from the client's side.
+    pub fn check_server_is_core(stream: &Stream) -> std::io::Result<()> {
+        let me = rustix::process::geteuid().as_raw();
+        match stream.peer_cred() {
+            Ok(cred) if cred.uid() == 0 || cred.uid() == me => Ok(()),
+            Ok(cred) => Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "the core's socket is served by uid {}, not root: not using it",
+                    cred.uid()
+                ),
+            )),
+            Err(e) => Err(e),
+        }
+    }
+
     impl Listener {
         /// The next connection, and whether its peer may talk to the core.
         pub async fn accept(&mut self) -> std::io::Result<(Stream, bool)> {
@@ -230,18 +251,74 @@ mod imp {
         Ok(Listener { inner })
     }
 
+    /// SYSTEM, and the Administrators group: owners a standard account
+    /// can't give a pipe it creates. The core runs as SYSTEM; a pipe made by
+    /// SYSTEM (or an elevated administrator) is owned by one of these.
+    const CORE_OWNERS: [&str; 2] = ["S-1-5-18", "S-1-5-32-544"];
+
     /// For the relay process, whether the relay pipe's server is the
     /// network service (sc-288). The pipe's access list keeps other
     /// accounts from opening the network process's pipe, but not from
-    /// creating one by the same name first (pipe squatting). So the server's
-    /// process ID, from the pipe, must be the one the service manager has
-    /// for `HuxleyAgentNet`, or this process's own (tests, development).
-    /// `_uid` has no meaning on Windows.
+    /// creating one by the same name first (pipe squatting). So the server
+    /// must be the process the service manager has for `HuxleyAgentNet`,
+    /// or one whose pipe is owned by the network service's SID (which only
+    /// that service can make the owner), or this process (tests,
+    /// development). `_uid` has no meaning on Windows.
     pub fn peer_is(stream: &Stream, _uid: Option<u32>) -> bool {
-        let Ok(server) = stream.server_process_id() else {
-            return false;
-        };
-        server == std::process::id() || service_pid(super::NET_SERVICE) == Some(server)
+        let owners = [super::service_sid(super::NET_SERVICE)];
+        server_is(stream, super::NET_SERVICE, &owners, true).is_ok()
+    }
+
+    /// For the network and exec processes, whether the core's pipe (or the
+    /// exec pipe) is the core's (sc-300), against pipe squatting: a local
+    /// process that creates `\\.\pipe\huxley-agent-core` before the core
+    /// does could otherwise pose as the core, and on the exec pipe hand the
+    /// exec process (SYSTEM) something to run.
+    ///
+    /// The server passes if it's the process the service manager has for
+    /// `HuxleyAgentCore`, or this process (tests). Otherwise, when the core
+    /// runs outside the service manager (a console, a test harness, a
+    /// restart the service manager hasn't caught up with), the pipe's owner
+    /// decides: it must be SYSTEM or Administrators, which a standard
+    /// account can't set. The client reads the owner from its own end of
+    /// the pipe; it couldn't open a SYSTEM process to ask its token.
+    pub fn check_server_is_core(stream: &Stream) -> std::io::Result<()> {
+        server_is(stream, super::CORE_SERVICE, &CORE_OWNERS, true)
+            .map_err(|why| std::io::Error::new(std::io::ErrorKind::PermissionDenied, why))
+    }
+
+    /// Whether the pipe's server is `service`'s process, ours (when
+    /// `allow_self`), or owns the pipe as one of `owners`. Fails closed:
+    /// anything it can't find out refuses.
+    pub(super) fn server_is<S: AsRef<str>>(
+        stream: &Stream,
+        service: &str,
+        owners: &[S],
+        allow_self: bool,
+    ) -> Result<(), String> {
+        use std::os::windows::io::AsHandle as _;
+        let server = stream
+            .server_process_id()
+            .map_err(|e| format!("couldn't ask the pipe for its server: {e}"))?;
+        if allow_self && server == std::process::id() {
+            return Ok(());
+        }
+        if service_pid(service) == Some(server) {
+            return Ok(());
+        }
+        let owner = huxley_agent_tpm_win::pipe::owner_sid(stream.as_handle()).map_err(|e| {
+            format!("couldn't read the pipe's owner (server process {server}): {e}")
+        })?;
+        if owners
+            .iter()
+            .any(|o| o.as_ref().eq_ignore_ascii_case(&owner))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "the pipe's server (process {server}, owner {owner}) isn't {service}: not using it"
+            ))
+        }
     }
 
     /// The process ID of the running service `name`, if it runs.
@@ -274,8 +351,8 @@ mod imp {
 }
 
 pub use imp::{
-    BlockingStream, Listener, Stream, bind, bind_exec, bind_relay, connect, connect_blocking,
-    peer_is,
+    BlockingStream, Listener, Stream, bind, bind_exec, bind_relay, check_server_is_core, connect,
+    connect_blocking, peer_is,
 };
 
 #[cfg(test)]
@@ -315,6 +392,20 @@ mod tests {
         assert_eq!(mode, 0o600);
     }
 
+    /// The network process's check of the core's socket (sc-300): a peer
+    /// running as us passes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_cores_socket_is_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("core.sock");
+        let mut listener = bind(&path, None, None).unwrap();
+        let accept = tokio::spawn(async move { listener.accept().await.map(drop) });
+        let stream = connect(&path).await.unwrap();
+        check_server_is_core(&stream).unwrap();
+        accept.await.unwrap().unwrap();
+    }
+
     /// The relay process's check of the relay pipe's server (sc-288): the
     /// pipe tells the server's process ID. Here the server is this process.
     /// (A pipe from another process that isn't the network service, as a
@@ -334,6 +425,91 @@ mod tests {
         let accept = tokio::spawn(async move { listener.accept().await.map(drop) });
         let stream = connect(&path).await.unwrap();
         assert!(peer_is(&stream, None));
+        check_server_is_core(&stream).unwrap();
         accept.await.unwrap().unwrap();
+    }
+
+    /// This process's user SID, from `whoami`.
+    #[cfg(windows)]
+    fn my_sid() -> String {
+        let out = std::process::Command::new("whoami")
+            .args(["/user", "/fo", "csv", "/nh"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let sid = text.trim().rsplit(',').next().unwrap().trim_matches('"');
+        assert!(sid.starts_with("S-1-5-"), "{text}");
+        sid.to_owned()
+    }
+
+    /// A pipe owned by `owner` (`None`: the default), open to everyone,
+    /// and a client's end of it. `None` if this account can't make that
+    /// owner.
+    #[cfg(windows)]
+    async fn pipe_owned_by(owner: Option<&str>) -> Option<Stream> {
+        use interprocess::os::windows::named_pipe::{PipeListenerOptions, pipe_mode};
+        use interprocess::os::windows::security_descriptor::SecurityDescriptor;
+        let path = std::path::PathBuf::from(format!(
+            r"\\.\pipe\huxley-agent-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let mut options = PipeListenerOptions::new().path(path.as_path());
+        if let Some(owner) = owner {
+            let sddl = format!("O:{owner}D:(A;;GA;;;WD)");
+            let wide = widestring::U16CString::from_str(&sddl).unwrap();
+            options.security_descriptor = Some(SecurityDescriptor::deserialize(&wide).unwrap());
+        }
+        let listener = match options.create_tokio_duplex::<pipe_mode::Bytes>() {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("can't create a pipe owned by {owner:?}: {e}");
+                return None;
+            }
+        };
+        tokio::spawn(async move {
+            let _held = listener.accept().await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
+        Some(connect(&path).await.unwrap())
+    }
+
+    /// The core's pipe check without its this-process shortcut, as the
+    /// network process sees a pipe from another process (sc-300): owned by
+    /// an ordinary account (a squatter's), refused; owned by
+    /// Administrators or SYSTEM, accepted. The runner is an elevated
+    /// administrator, so it can make Administrators the owner but not
+    /// SYSTEM.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_pipe_owned_by_an_ordinary_account_isnt_the_cores() {
+        let core_owners = ["S-1-5-18", "S-1-5-32-544"];
+        let me = my_sid();
+        let squatter = pipe_owned_by(Some(&me)).await.unwrap();
+        assert_eq!(
+            huxley_agent_tpm_win::pipe::owner_sid({
+                use std::os::windows::io::AsHandle as _;
+                squatter.as_handle()
+            })
+            .unwrap(),
+            me
+        );
+        let why = imp::server_is(&squatter, CORE_SERVICE, &core_owners, false).unwrap_err();
+        assert!(why.contains(&me), "{why}");
+        // The relay's check: not the network service's SID either.
+        let net = [service_sid(NET_SERVICE)];
+        assert!(imp::server_is(&squatter, NET_SERVICE, &net, false).is_err());
+        // Its own process still passes, as in tests.
+        assert!(imp::server_is(&squatter, CORE_SERVICE, &core_owners, true).is_ok());
+
+        match pipe_owned_by(Some("BA")).await {
+            Some(admins) => {
+                assert!(imp::server_is(&admins, CORE_SERVICE, &core_owners, false).is_ok());
+                assert!(imp::server_is(&admins, NET_SERVICE, &net, false).is_err());
+            }
+            None => eprintln!("not elevated: skipped the Administrators-owned pipe"),
+        }
+        // SYSTEM can't be made the owner without SeRestorePrivilege, so a
+        // squatter can't claim it.
+        assert!(pipe_owned_by(Some("SY")).await.is_none());
     }
 }

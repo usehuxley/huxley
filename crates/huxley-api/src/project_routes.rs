@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_servicedesk::DeskError;
+use huxley_servicedesk::capacity;
 use huxley_servicedesk::project_scope::{self, ScopeChange, ScopeChangeInput};
 use huxley_servicedesk::project_templates::{self, Template, TemplateInput};
 use huxley_servicedesk::projects::{
@@ -709,16 +710,17 @@ pub struct CapacityParams {
     pub team_id: Option<Uuid>,
 }
 
-/// Each person's hours a week against what's booked: appointments and the
-/// remaining estimates of their project tasks, spread over the tasks'
-/// dates. Over-booked weeks are flagged.
+/// Each person's hours a week against what's booked: appointments, sales
+/// meetings and the remaining estimates of their project tasks, spread over
+/// the tasks' dates. Bookings at organizations outside your scope count as
+/// other hours, without details. Over-booked weeks are flagged.
 #[utoipa::path(get, path = "/api/v1/projects/capacity", operation_id = "project_capacity", tag = "projects",
-    params(CapacityParams), responses((status = 200, body = huxley_servicedesk::capacity::Capacity)))]
+    params(CapacityParams), responses((status = 200, body = capacity::Capacity)))]
 pub async fn capacity(
     State(state): State<AppState>,
     authed: Authed,
     Query(p): Query<CapacityParams>,
-) -> ApiResult<Json<huxley_servicedesk::capacity::Capacity>> {
+) -> ApiResult<Json<capacity::Capacity>> {
     let scope = authed
         .permission_scope(&state, permissions::PROJECT_READ, Some(MODULE))
         .await?;
@@ -726,10 +728,37 @@ pub async fn capacity(
         Some(d) => projects::parse_date(d, "from").map_err(map)?,
         None => time::OffsetDateTime::now_utc().date(),
     };
-    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
-    let plan = huxley_servicedesk::capacity::plan(&mut tx, from, p.weeks.unwrap_or(6), p.team_id)
+    let weeks = p.weeks.unwrap_or(6);
+    // In system scope: whether meetings count, and for a scoped viewer
+    // everyone's bookings, so time taken elsewhere still shows, as hours
+    // only (sc-297).
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
-        .map_err(map)?;
+        .map_err(db_err)?;
+    let meetings = capacity::counts_meetings(&mut tx).await.map_err(map)?;
+    let everything = match &scope {
+        OrgScope::System => None,
+        OrgScope::Orgs(_) => {
+            let (start, end) = capacity::window(from, weeks);
+            Some(
+                capacity::bookings(&mut tx, start, end, meetings)
+                    .await
+                    .map_err(map)?,
+            )
+        }
+    };
+    tx.commit().await.map_err(db_err)?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let plan = capacity::plan(
+        &mut tx,
+        from,
+        weeks,
+        p.team_id,
+        meetings,
+        everything.as_deref(),
+    )
+    .await
+    .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(plan))
 }

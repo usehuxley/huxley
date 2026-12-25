@@ -461,6 +461,7 @@
 					vaultItems={data.vaultItems}
 					orgId={workflow.orgId}
 					mcpServers={data.mcpServers}
+					storages={data.storages}
 					mcpTools={canWrite ? listMcpTools : undefined}
 					modules={data.user.activeModules}
 					{overview}

@@ -73,11 +73,11 @@ An MCP server offers tools that AI clients and workflows can call. Many vendors 
 3. Fill in:
    - **Name**, and optionally a **Key** (made from the name otherwise). Workflows refer to the server by its key.
    - **Server URL:** the server's MCP endpoint, such as `https://mcp.example.com/mcp`.
-   - **Authentication:** **None**, **Bearer token**, **API key in a header** (give the **Header name**), or **OAuth sign-in**. For OAuth sign-in, click **Find Sign-In Settings**: Huxley asks the server how it signs in and fills in the **Authorization URL**, **Token URL**, **Scopes** and, if the server lets Huxley register itself, the **Registration URL**. You can also type them in.
+   - **Authentication:** **None**, **Bearer token**, **API key in a header** (give the **Header name**), or **OAuth sign-in**. For OAuth sign-in, click **Find Sign-In Settings**: Huxley asks the server how it signs in and fills in the **Authorization URL**, **Token URL**, **Scopes** and, if the server lets Huxley register itself, the **Registration URL**. It also ticks **Accepts Huxley's client ID metadata document** when the server's sign-in takes one. You can also type them in.
 4. Click **Add MCP Server**. Its page opens: [add a connection](#connect-an-integration) with the token, key, or client ID and secret.
 5. Under **Tools**, click **List Tools** to see what the server offers. **Refresh Tools** lists them again after the vendor changes them.
 
-For OAuth sign-in with a **Registration URL**, leave the connection's **Client ID** and **Client secret** empty: when you click **Sign In**, Huxley registers itself with the server as a client for that connection, then signs in. Each connection gets a client of its own. Without a registration URL, register Huxley as an app with the vendor first, as for any API, and give the connection its client ID and secret. Either way, Huxley tells the server which resource the sign-in is for.
+For OAuth sign-in with a **Registration URL**, leave the connection's **Client ID** and **Client secret** empty: when you click **Sign In**, Huxley registers itself with the server as a client for that connection, then signs in. Each connection gets a client of its own. When the connection registers again (Huxley's address changed, or the client's secret expired) or is deleted, Huxley asks the server to delete the client it replaces, where the server allows that (RFC 7592); if it can't, the old client is simply left unused. A server that **accepts Huxley's client ID metadata document** needs no registration: Huxley's client ID there is the address of its own client metadata, `<your Huxley address>/api/v1/connections/oauth-client`, which the server reads. That needs `auth.public_url` to be an https address the server can reach; Huxley prefers it over registering when both are offered. Without either, register Huxley as an app with the vendor first, as for any API, and give the connection its client ID and secret. Either way, Huxley tells the server which resource the sign-in is for.
 
 Huxley only uses what it finds if it checks out: the server's metadata must be about the server's own address, the sign-in server's metadata must be from the sign-in server it names, and every address must use `https` (or be on the Huxley server itself). Otherwise **Find Sign-In Settings** says what's wrong, and you can type the settings in.
 
@@ -92,7 +92,7 @@ mcp:
     token: { type: http, scheme: bearer }
 ```
 
-`auth` takes the same security schemes an OpenAPI spec does: `{ type: http, scheme: bearer }` for a token, `{ type: apiKey, in: header, name: X-API-Key }` for a key in a header, or `oauth2` with an `authorizationCode` flow for OAuth sign-in (add `x-huxley-registration-url` to the flow to let connections register themselves). Leave it out for a server that needs no credentials. Then [connect it](#connect-an-integration) as you would an API.
+`auth` takes the same security schemes an OpenAPI spec does: `{ type: http, scheme: bearer }` for a token, `{ type: apiKey, in: header, name: X-API-Key }` for a key in a header, or `oauth2` with an `authorizationCode` flow for OAuth sign-in (add `x-huxley-registration-url` to the flow to let connections register themselves, or `x-huxley-client-id-metadata-document: true` when the server takes Huxley's client ID metadata document). Leave it out for a server that needs no credentials. Then [connect it](#connect-an-integration) as you would an API.
 
 ### Use an MCP server in a workflow
 
@@ -184,6 +184,47 @@ A find gives `output.documents` (and `count`, `truncated`), a get `output.docume
 ## Add an AI provider
 
 AI providers (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, or an OpenAI-compatible server) are integrations too. Click **Add Integration**, then **Add** under **Add an AI Provider**, pick the provider and paste its API key. The key goes in a connection, like any other integration's credentials; add more connections for clients with keys of their own. An AI provider has no actions: AI steps and the features in **Settings → AI** use it. See [Add an AI provider](ai.md#add-an-ai-provider).
+
+## Add storage (S3 or Azure Blob)
+
+Buckets in Amazon S3 or a service that speaks its API (MinIO, Wasabi, Cloudflare R2, Backblaze B2, DigitalOcean Spaces, …) and containers in Azure Blob Storage are integrations too. Workflows list, read, write, copy and delete their objects, and make time-limited links to them, with the **Storage** steps (`storage.list`, `storage.get`, `storage.put`, `storage.head`, `storage.delete`, `storage.copy`, `storage.presign`; see [Storage steps](workflows.md#storage)). The keys go in connections, like any other integration's credentials, and can be shared with the organizations below or set per client.
+
+1. On **Integrations**, click **Add Integration**, then **Add** under **Add Storage**.
+2. Pick the **Provider**: **Amazon S3 or S3-compatible**, or **Azure Blob Storage**.
+3. For S3, leave **Endpoint URL** empty for AWS and give the **Region**; for another service, give its S3 endpoint (the region defaults to `us-east-1`; R2 uses `auto`). Tick **Bucket in the path** for services that need path-style requests, such as MinIO. For Azure, give the **Storage Account**, and a **Blob Endpoint** only for another cloud, a private endpoint or Azurite.
+4. Optionally give a **Default Bucket** (container), used by steps that don't name one.
+5. Under **Credentials**, paste the keys (or choose **Later** and add a connection on its page, which is also where Entra ID apps go), then click **Add Storage**.
+
+The integration's page shows its provider, endpoint and default bucket, and its connections. The same integration can come from a short document, imported like a spec (**Import an API**) or kept in git:
+
+```yaml
+storage:
+  provider: s3                 # s3 or azure_blob
+  title: Client Backups
+  url: https://s3.eu-central-1.wasabisys.com   # S3: the endpoint; leave it out for AWS
+  region: eu-central-1         # S3: the region (required for AWS; default us-east-1 otherwise)
+  path_style: true             # S3: bucket in the path (default with a url) or the host name
+  bucket: acme-backups         # optional: the bucket steps use when they don't name one
+```
+
+```yaml
+storage:
+  provider: azure_blob
+  account: contosoreports      # the storage account; the URL is https://<account>.blob.core.windows.net
+  url: https://contosoreports.blob.core.usgovcloudapi.net   # optional: another cloud, a private endpoint, Azurite
+  bucket: reports              # optional: the default container
+```
+
+Its connections ([add more](#connect-an-integration) for clients with keys of their own):
+
+| Provider | Authentication | Fields |
+|---|---|---|
+| S3 | **Access key** | **Access Key ID** and **Secret Access Key** of an IAM user (or the service's equivalent). Requests are signed (Signature Version 4); the secret is never sent. |
+| Azure | **Account key** | The storage account's **Key** (Shared Key). Needed for presigned links. |
+| Azure | **SAS token** | A SAS token for the account or container (the query string, starting `sv=`). |
+| Azure | **Entra ID app** | An app registration's **Client ID** and **Client secret**, and the directory's **tenant**. Give the app a *Storage Blob Data* role on the account. |
+
+A storage service on your own network (a MinIO server, Azurite) is only reachable if the operator allows private addresses for workflows (`HUXLEY_ENGINE__EGRESS__ALLOW_PRIVATE` or `PRIVATE_HOSTS`; see [Configuration](configuration.md)).
 
 ## Connect an integration
 
@@ -421,7 +462,17 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 
 ### Calling MCP servers
 
-An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. A new session starts with `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`) and `notifications/initialized`. When the server gives the session an id, Huxley keeps it open and reuses it for later calls (ADR-141), so a call is one request instead of four. A session is only reused for the same connection, the same organization (a shared connection still gets one per organization) and the same credentials, by one call at a time. Unused sessions are ended after five minutes; if the server has forgotten one, Huxley opens a new one and sends the call again. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). **Find Sign-In Settings** reads the server's protected resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and a connection without a client ID registers one (RFC 7591) on its first sign-in; the registered client's secret is sealed like the connection's other secrets (ADR-141). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
+An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. A new session starts with `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`) and `notifications/initialized`. When the server gives the session an id, Huxley keeps it open and reuses it for later calls (ADR-141), so a call is one request instead of four. A session is only reused for the same connection, the same organization (a shared connection still gets one per organization) and the same credentials, by one call at a time. Unused sessions are ended after five minutes; if the server has forgotten one, Huxley opens a new one and sends the call again. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). **Find Sign-In Settings** reads the server's protected resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and a connection without a client ID uses Huxley's client ID metadata document where the server accepts one, else registers a client (RFC 7591) on its first sign-in; the registered client's secret and registration access token are sealed like the connection's other secrets, and a replaced or deleted connection's client is deleted at the server where it allows that (RFC 7592), best effort (ADR-141). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
+
+### Calling storage
+
+A storage integration's versions have the source format `storage` and no actions. Its definition says which provider it is (`storage.provider`), its region and path style (S3), its account (Azure) and its default bucket. The `storage.*` steps call it over the services' REST APIs (S3 `ListObjectsV2`, `GetObject`, `PutObject`, `HeadObject`, `DeleteObject`, `CopyObject`; Azure List Blobs, Get Blob, Put Blob, Get Blob Properties, Delete Blob, Copy Blob, version `2023-11-03`), through the same address rules and redirect checks as `http.request`.
+
+- **S3** requests are signed with AWS Signature Version 4 for the document's region and the `s3` service, with the payload's SHA-256. Presigned links are signed in the query string.
+- **Azure** requests are signed with Shared Key (account key connections), carry the SAS token in the URL (SAS connections), or send an Entra ID token for `https://storage.azure.com/.default` fetched with the client credentials (and reused until a minute before it expires). Presigned links are service SAS URLs signed with the account key, so they need an account key connection.
+- Keys are percent-encoded per segment; `.` and `..` segments are refused.
+- Objects are read and written whole, at most 25 MiB a step (reads 5 MiB unless the step says `max_bytes`).
+- Failures carry `status` and the service's error `code`, never the request's URL or headers (a SAS token is in the URL). See [Storage steps](workflows.md#storage) for the kinds.
 
 ### Querying databases
 
@@ -506,10 +557,13 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `POST /api/v1/integrations` | Import a spec (`{ "orgId", "key"?, "spec" }`) |
 | `PUT /api/v1/integrations/{id}/overlay` | Save the overlay (names, groups, hidden, pagination, rate limit, events) |
 | `POST /api/v1/integrations/{id}/actions/{key}/detect-pagination` | Guess an action's paging |
-| `POST /api/v1/integrations/mcp` | Add an MCP server (`{ "orgId", "key"?, "name", "description"?, "url", "auth" }`, `auth` being `{ "type": "none" }`, `bearer`, `header` with `name`, or `oauth2` with `authorizationUrl`, `tokenUrl`, `scopes` and an optional `registrationUrl`) |
-| `POST /api/v1/integrations/mcp/discover` | How an MCP server signs in (`{ "orgId", "url" }`): authorization, token and registration URLs and scopes, from its metadata (needs `integration:manage`) |
+| `POST /api/v1/integrations/mcp` | Add an MCP server (`{ "orgId", "key"?, "name", "description"?, "url", "auth" }`, `auth` being `{ "type": "none" }`, `bearer`, `header` with `name`, or `oauth2` with `authorizationUrl`, `tokenUrl`, `scopes`, an optional `registrationUrl` and `clientIdMetadataDocument`) |
+| `POST /api/v1/integrations/mcp/discover` | How an MCP server signs in (`{ "orgId", "url" }`): authorization, token and registration URLs, whether it takes a client ID metadata document, and scopes, from its metadata (needs `integration:manage`) |
+| `GET /api/v1/connections/oauth-client` | Huxley's client ID metadata document, for servers that accept one (public; 404 until `auth.public_url` is https) |
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
+| `POST /api/v1/integrations/storage` | Add a storage integration (`{ "orgId", "key"?, "provider", "title"?, "description"?, "url"?, "region"?, "pathStyle"?, "account"?, "bucket"?, "credentials"?, "connectionName"?, "shared"? }`); `credentials` makes its first connection: `{ "type": "keys", "accessKeyId", "secretAccessKey" }` (S3), `{ "type": "shared_key", "accountKey" }` or `{ "type": "sas", "token" }` (Azure). Needs `integration:manage`, and `connection:manage` with credentials |
+| `GET /api/v1/integrations/storage/available?orgId=` | The storage integrations an organization's workflows can use, with the connections they'd use (needs `workflow:read` there) |
 | `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql`, `redis` or `mongodb`; `{ "orgId", "engine", "host", "port"?, "database"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
 | `GET /api/v1/integrations/databases?orgId=&family=` | The databases an organization's workflows can use (`family`: `sql`, `redis` or `nosql`), with the connections they'd use |
 | `POST /api/v1/integrations/databases/test` | Sign in to a database through a connection (`{ "orgId", "database", "connection"? }`) and report the server's version, or the failure's `kind` and message (needs `workflow:write` or `connection:manage`) |

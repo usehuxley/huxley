@@ -8,20 +8,30 @@ type AuthScheme = components['schemas']['AuthScheme'];
 
 /**
  * What a special integration says it is: an AI provider's `definition.ai`
- * (ADR-140) or a database's `definition.database` (ADR-143).
+ * (ADR-140), a storage integration's `definition.storage` (ADR-142) or a
+ * database's `definition.database` (ADR-143).
  */
 type AiProfile = { provider?: string; engine?: string } | null | undefined;
 
 /** The profile of a definition, for the functions below. */
 export function profileOf(definition: {
 	ai?: { provider?: string } | null;
+	storage?: { provider?: string } | null;
 	database?: { engine?: string } | null;
 }): AiProfile {
-	return definition.ai ?? definition.database ?? null;
+	return definition.ai ?? definition.storage ?? definition.database ?? null;
 }
 
-/** Amazon Bedrock connections hold an AWS access key in basic auth's fields. */
+/**
+ * Amazon Bedrock connections hold an AWS access key in basic auth's fields,
+ * or a Bedrock API key as a bearer token, or nothing (the server's own AWS
+ * role); with any of the first and last, a role to assume.
+ */
 const awsKeys = (ai: AiProfile) => ai?.provider === 'bedrock';
+/** S3 storage connections hold an AWS access key in basic auth's fields (ADR-142). */
+const s3Keys = (ai: AiProfile) => ai?.provider === 's3';
+/** Azure Blob Storage: an account key, a SAS token or an Entra ID app (ADR-142). */
+const azureBlob = (ai: AiProfile) => ai?.provider === 'azure_blob';
 
 /** A database's connections hold its login, and may override its TLS. */
 const isDatabase = (profile: AiProfile) => Boolean(profile?.engine);
@@ -42,10 +52,38 @@ export const DATABASE_TLS_FIELDS: ConnectionField[] = [
 	}
 ];
 
+/** The settings a Bedrock connection may add: a role to assume. */
+const ROLE_FIELDS: ConnectionField[] = [
+	{
+		name: 'role_arn',
+		label: 'Role ARN',
+		secret: false,
+		hint: 'Optional; an IAM role to assume (STS AssumeRole)'
+	},
+	{
+		name: 'external_id',
+		label: 'External ID',
+		secret: false,
+		hint: "Optional; if the role's trust policy asks for one"
+	}
+];
+
+/** What "no authentication" means for an integration. */
+export function describeNoAuth(ai?: AiProfile): string {
+	return awsKeys(ai) ? "This server's AWS role" : 'No authentication';
+}
+
 /** How an auth scheme reads to a person. */
 export function describeAuth(scheme: AuthScheme, ai?: AiProfile): string {
 	if (scheme.type === 'basic' && awsKeys(ai)) return 'AWS access key (Signature Version 4)';
+	if (scheme.type === 'bearer' && awsKeys(ai)) return 'Amazon Bedrock API key';
 	if (scheme.type === 'basic' && isDatabase(ai)) return 'Database login (user name and password)';
+	if (scheme.type === 'basic' && s3Keys(ai)) return 'AWS access key (Signature Version 4)';
+	if (azureBlob(ai)) {
+		if (scheme.type === 'apiKey') return 'Account key (Shared Key)';
+		if (scheme.type === 'bearer') return 'SAS token';
+		if (scheme.type === 'oAuth2ClientCredentials') return 'Entra ID app (client credentials)';
+	}
 	switch (scheme.type) {
 		case 'apiKey':
 			return `API key in ${scheme.location} ${scheme.name}`;
@@ -97,6 +135,9 @@ export interface SchemeShape {
 	/** Where Huxley registers itself as a client (ADR-141): then the
 	 * client ID and secret are optional. */
 	registrationUrl?: string | null;
+	/** The provider takes Huxley's client ID metadata document (ADR-141):
+	 * the client ID and secret are optional too. */
+	clientIdMetadataDocument?: boolean;
 }
 
 /** A field's label from its name: `client_id` → `Client ID`. */
@@ -108,18 +149,37 @@ export function fieldLabel(name: string): string {
 
 /** The fields for an auth scheme: its kind's, then its extra headers' settings. */
 export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): ConnectionField[] {
-	if (!scheme) return [];
-	if (scheme.type === 'basic' && awsKeys(ai)) {
-		return [
-			{ name: 'username', label: 'Access Key ID', secret: false },
-			{ name: 'password', label: 'Secret Access Key', secret: true }
-		];
+	if (awsKeys(ai)) {
+		if (!scheme) return [...ROLE_FIELDS];
+		if (scheme.type === 'basic') {
+			return [
+				{ name: 'username', label: 'Access Key ID', secret: false },
+				{ name: 'password', label: 'Secret Access Key', secret: true },
+				...ROLE_FIELDS
+			];
+		}
+		if (scheme.type === 'bearer') return [{ name: 'token', label: 'API Key', secret: true }];
 	}
+	if (!scheme) return [];
 	if (scheme.type === 'basic' && isDatabase(ai)) {
 		return [
 			{ name: 'username', label: 'User name', secret: false },
 			{ name: 'password', label: 'Password', secret: true },
 			...DATABASE_TLS_FIELDS
+		];
+	}
+	if (scheme.type === 'basic' && s3Keys(ai)) {
+		return [
+			{ name: 'username', label: 'Access Key ID', secret: false },
+			{ name: 'password', label: 'Secret Access Key', secret: true }
+		];
+	}
+	if (azureBlob(ai) && scheme.type === 'apiKey') {
+		return [{ name: 'key', label: 'Account Key', secret: true, hint: 'Base64, as Azure shows it' }];
+	}
+	if (azureBlob(ai) && scheme.type === 'bearer') {
+		return [
+			{ name: 'token', label: 'SAS Token', secret: true, hint: 'The query string, starting sv=' }
 		];
 	}
 	const fields = kindFields(scheme);
@@ -145,8 +205,13 @@ function kindFields(scheme: SchemeShape): ConnectionField[] {
 			hint: (scheme.optional ?? []).includes(name) ? 'Optional' : undefined
 		}));
 	}
-	if (scheme.type === 'oAuth2AuthorizationCode' && scheme.registrationUrl) {
-		const hint = 'Optional; Huxley registers itself when you sign in';
+	if (
+		scheme.type === 'oAuth2AuthorizationCode' &&
+		(scheme.registrationUrl || scheme.clientIdMetadataDocument)
+	) {
+		const hint = scheme.registrationUrl
+			? 'Optional; Huxley registers itself when you sign in'
+			: 'Optional; Huxley signs in with its own client ID';
 		return FIELDS.oauth.map((f) => (f.name === 'scopes' ? f : { ...f, hint }));
 	}
 	return [...FIELDS.oauth];

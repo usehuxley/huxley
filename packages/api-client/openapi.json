@@ -3348,6 +3348,29 @@
 				"security": []
 			}
 		},
+		"/api/portal/v1/sites": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Your company's sites, the primary one first, and how to draw their map.",
+				"operationId": "portal_sites",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalSites"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/surveys/{token}": {
 			"get": {
 				"tags": ["portal"],
@@ -3962,7 +3985,7 @@
 			},
 			"post": {
 				"tags": ["sales"],
-				"summary": "Adds a task, call, meeting or note to a lead, opportunity, quote or\ncontact. A task given to someone else tells them.",
+				"summary": "Adds a task, call, meeting or note to a lead, opportunity, quote or\ncontact. A task given to someone else tells them. A meeting can't be\nbooked over its owner's ticket appointment.",
 				"operationId": "create_activity",
 				"requestBody": {
 					"content": {
@@ -13132,6 +13155,24 @@
 				}
 			}
 		},
+		"/api/v1/companies/sites": {
+			"get": {
+				"tags": ["crm"],
+				"summary": "Every client's sites on one map (sc-295): those with a location, in\nthe organizations where you hold `crm:read` (with the module on), at\nmost 5000, and how many have no location yet.",
+				"operationId": "client_site_map",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SiteMap"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/connections": {
 			"get": {
 				"tags": ["integrations"],
@@ -13207,6 +13248,26 @@
 						}
 					}
 				}
+			}
+		},
+		"/api/v1/connections/oauth-client": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "Huxley's client ID metadata document (MCP 2025-11-25): providers that\naccept these fetch it, at this URL, which is Huxley's client ID with\nthem. Public, since the provider fetches it without credentials. 404\nuntil `auth.public_url` is an https address.",
+				"operationId": "connection_oauth_client_metadata",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object"
+								}
+							}
+						}
+					},
+					"404": {}
+				},
+				"security": []
 			}
 		},
 		"/api/v1/connections/oauth-redirect": {
@@ -24391,6 +24452,85 @@
 				}
 			}
 		},
+		"/api/v1/integrations/storage": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Adds S3 (or S3-compatible) or Azure Blob storage as an integration,\nand its first connection when credentials are given. Needs\n`integration:manage`, and `connection:manage` for the connection.",
+				"operationId": "create_storage_integration",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorageRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorageCreated"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/storage/available": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The storage integrations an organization's workflows can use (the\nnearest integration with each key, when it's a storage integration),\nwith their usable connections. For pickers: needs `workflow:read`\nthere.",
+				"operationId": "list_storage_integrations",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization whose workflows would use them.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorageOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/integrations/{id}": {
 			"get": {
 				"tags": ["integrations"],
@@ -31964,7 +32104,7 @@
 		"/api/v1/projects/capacity": {
 			"get": {
 				"tags": ["projects"],
-				"summary": "Each person's hours a week against what's booked: appointments and the\nremaining estimates of their project tasks, spread over the tasks'\ndates. Over-booked weeks are flagged.",
+				"summary": "Each person's hours a week against what's booked: appointments, sales\nmeetings and the remaining estimates of their project tasks, spread over\nthe tasks' dates. Bookings at organizations outside your scope count as\nother hours, without details. Over-booked weeks are flagged.",
 				"operationId": "project_capacity",
 				"parameters": [
 					{
@@ -44825,6 +44965,142 @@
 				}
 			}
 		},
+		"/api/v1/users/{id}/passkey-grants": {
+			"get": {
+				"tags": ["users"],
+				"summary": "The person's passkey grants, and whether they can have one.",
+				"operationId": "list_passkey_grants",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "User id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PasskeyGrants"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["users"],
+				"summary": "Lets a person who signs in only with single sign-on add one passkey\nwithout \"Sign In Again\", for an identity provider that never sends\n`auth_time` (ADR-124). It lasts 30 minutes, works only from a sign-in\nafter it's issued, and is used up by the passkey it adds. It signs\nnobody in. Issuing one revokes any other still waiting; the person is\ntold. Only an owner can give one to an owner.",
+				"operationId": "issue_passkey_grant",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "User id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PasskeyGrantView"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "They have a password, no single sign-on identity, or aren't an active person",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/users/{id}/passkey-grants/{grant_id}": {
+			"delete": {
+				"tags": ["users"],
+				"summary": "Revokes a passkey grant that hasn't been used.",
+				"operationId": "revoke_passkey_grant",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "User id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "grant_id",
+						"in": "path",
+						"description": "Grant id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/users/{id}/password-reset": {
 			"post": {
 				"tags": ["users"],
@@ -51301,6 +51577,17 @@
 								"type": ["string", "null"],
 								"description": "The API key for a first connection, shared with the organizations\nbelow. Leave it out to add connections later. (OpenAI-compatible\nservers without a key: send `connection` without a key.)"
 							},
+							"awsCredentials": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/BedrockCredentials",
+										"description": "Amazon Bedrock: how the first connection signs in (default an\naccess key). `apiKey` is then the Bedrock API key, or nothing for\nthe server's own role."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"connection": {
 								"oneOf": [
 									{
@@ -51312,6 +51599,9 @@
 									}
 								]
 							},
+							"externalId": {
+								"type": ["string", "null"]
+							},
 							"key": {
 								"type": ["string", "null"],
 								"description": "The integration's key. Default: the provider's (`anthropic`,\n`openai`, …), or one made from the title."
@@ -51319,6 +51609,10 @@
 							"orgId": {
 								"type": "string",
 								"format": "uuid"
+							},
+							"roleArn": {
+								"type": ["string", "null"],
+								"description": "Amazon Bedrock: an IAM role to assume with the credentials (STS\n`AssumeRole`), and the external ID its trust policy asks for."
 							}
 						}
 					}
@@ -54243,6 +54537,10 @@
 							"authorizationUrl": {
 								"type": "string"
 							},
+							"clientIdMetadataDocument": {
+								"type": "boolean",
+								"description": "The provider accepts a client ID metadata document (MCP\n2025-11-25): Huxley's client ID is the URL of its own client\nmetadata, so nothing is registered\n(`x-huxley-client-id-metadata-document` on the flow, ADR-141)."
+							},
 							"refreshUrl": {
 								"type": ["string", "null"]
 							},
@@ -54428,6 +54726,11 @@
 				"propertyNames": {
 					"type": "string"
 				}
+			},
+			"BedrockCredentials": {
+				"type": "string",
+				"description": "How an Amazon Bedrock connection signs in (ADR-140).",
+				"enum": ["access_key", "api_key", "server_role"]
 			},
 			"BillableLine": {
 				"type": "object",
@@ -60260,6 +60563,17 @@
 					"sourceFormat": {
 						"type": "string",
 						"description": "Which format it came from: `3.1.0`, `3.0.3`, `2.0`, …"
+					},
+					"storage": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/StorageProfile",
+								"description": "For a storage integration (`source_format: storage`, ADR-142): S3\nor Azure Blob, and how to reach it."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"tenant": {
 						"oneOf": [
@@ -66409,7 +66723,7 @@
 							},
 							"kind": {
 								"type": "string",
-								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),\n`ai` (an AI provider, ADR-140) or `database` (ADR-143)."
+								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),\n`ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,\nADR-142) or `database` (ADR-143)."
 							}
 						}
 					}
@@ -69488,6 +69802,10 @@
 						"type": ["string", "null"],
 						"description": "Where the attribution links to."
 					},
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "A site's directions link: a URL with `{lat}` and `{lon}`, e.g.\n`https://www.google.com/maps/dir/?api=1&destination={lat},{lon}`.\n`null`: no link."
+					},
 					"enabled": {
 						"type": "boolean",
 						"description": "Off: no maps anywhere, and nothing is looked up."
@@ -69524,6 +69842,10 @@
 					},
 					"attributionUrl": {
 						"type": ["string", "null"]
+					},
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "Left out or empty: no directions link."
 					},
 					"enabled": {
 						"type": "boolean"
@@ -69585,6 +69907,10 @@
 					"attributionUrl": {
 						"type": ["string", "null"]
 					},
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "A site's directions link, with `{lat}` and `{lon}` to fill in\n(`null`: none)."
+					},
 					"enabled": {
 						"type": "boolean"
 					},
@@ -69614,6 +69940,53 @@
 					},
 					"ref": {
 						"type": "string"
+					}
+				}
+			},
+			"MappedSite": {
+				"type": "object",
+				"description": "A located site on the all-clients map (sc-295).",
+				"required": ["id", "orgId", "orgName", "name", "isPrimary", "latitude", "longitude"],
+				"properties": {
+					"addressLine1": {
+						"type": ["string", "null"]
+					},
+					"city": {
+						"type": ["string", "null"]
+					},
+					"country": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"isPrimary": {
+						"type": "boolean"
+					},
+					"latitude": {
+						"type": "number",
+						"format": "double"
+					},
+					"longitude": {
+						"type": "number",
+						"format": "double"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"postalCode": {
+						"type": ["string", "null"]
+					},
+					"region": {
+						"type": ["string", "null"]
 					}
 				}
 			},
@@ -69728,6 +70101,10 @@
 							"authorizationUrl": {
 								"type": "string"
 							},
+							"clientIdMetadataDocument": {
+								"type": "boolean",
+								"description": "The authorization server accepts a client ID metadata document\n(MCP 2025-11-25), as discovered: Huxley's client ID is then the\nURL of its own metadata (ADR-141)."
+							},
 							"registrationUrl": {
 								"type": ["string", "null"],
 								"description": "Where Huxley registers itself as a client (RFC 7591), as\ndiscovered: connections then need no client ID (ADR-141)."
@@ -69753,10 +70130,22 @@
 			"McpAuthDiscovery": {
 				"type": "object",
 				"description": "What discovery found: enough to fill in Add MCP Server's OAuth fields.",
-				"required": ["resource", "issuer", "authorizationUrl", "tokenUrl", "scopes", "notes"],
+				"required": [
+					"resource",
+					"issuer",
+					"authorizationUrl",
+					"tokenUrl",
+					"clientIdMetadataDocument",
+					"scopes",
+					"notes"
+				],
 				"properties": {
 					"authorizationUrl": {
 						"type": "string"
+					},
+					"clientIdMetadataDocument": {
+						"type": "boolean",
+						"description": "The authorization server accepts a client ID metadata document\n(`client_id_metadata_document_supported`): Huxley's client ID is\nthen the URL of its own metadata, and nothing is registered."
 					},
 					"issuer": {
 						"type": "string",
@@ -72107,6 +72496,59 @@
 					}
 				}
 			},
+			"PasskeyGrantView": {
+				"type": "object",
+				"description": "A one-time passkey grant (sc-299): it lets a person who signs in only\nwith single sign-on add one passkey without \"Sign In Again\".",
+				"required": ["id", "createdAt", "expiresAt", "active"],
+				"properties": {
+					"active": {
+						"type": "boolean",
+						"description": "Not used, revoked or expired."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"issuedByName": {
+						"type": ["string", "null"],
+						"description": "Who issued it."
+					},
+					"revokedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"usedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When it added a passkey."
+					}
+				}
+			},
+			"PasskeyGrants": {
+				"type": "object",
+				"required": ["grants"],
+				"properties": {
+					"grants": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PasskeyGrantView"
+						},
+						"description": "The latest, newest first."
+					},
+					"ineligible": {
+						"type": ["string", "null"],
+						"description": "Why this person can't be given one (they have a password, say), or\nnone if they can."
+					}
+				}
+			},
 			"PasskeyView": {
 				"type": "object",
 				"required": ["id", "name", "createdAt"],
@@ -72383,6 +72825,7 @@
 					"appointmentHours",
 					"meetingHours",
 					"projectHours",
+					"otherHours",
 					"bookedHours",
 					"over"
 				],
@@ -72404,6 +72847,11 @@
 						"type": "number",
 						"format": "double",
 						"description": "Their sales meetings that week (with the sales module)."
+					},
+					"otherHours": {
+						"type": "number",
+						"format": "double",
+						"description": "Appointments and meetings that week you can't see (at organizations\noutside your scope): only their hours."
 					},
 					"over": {
 						"type": "boolean",
@@ -75223,6 +75671,52 @@
 				},
 				"additionalProperties": false
 			},
+			"PortalSite": {
+				"type": "object",
+				"description": "A site as the portal shows it: no custom fields or bookkeeping.",
+				"required": ["id", "name", "isPrimary"],
+				"properties": {
+					"addressLine1": {
+						"type": ["string", "null"]
+					},
+					"addressLine2": {
+						"type": ["string", "null"]
+					},
+					"city": {
+						"type": ["string", "null"]
+					},
+					"country": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"isPrimary": {
+						"type": "boolean"
+					},
+					"latitude": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"longitude": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"name": {
+						"type": "string"
+					},
+					"phone": {
+						"type": ["string", "null"]
+					},
+					"postalCode": {
+						"type": ["string", "null"]
+					},
+					"region": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"PortalSiteRelayList": {
 				"type": "object",
 				"description": "A site's relay list, read-only.",
@@ -75240,6 +75734,29 @@
 					},
 					"siteName": {
 						"type": "string"
+					}
+				}
+			},
+			"PortalSites": {
+				"type": "object",
+				"required": ["sites"],
+				"properties": {
+					"map": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MapView",
+								"description": "How to draw maps; `null` when maps are off."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"sites": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalSite"
+						}
 					}
 				}
 			},
@@ -76503,6 +77020,22 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"signInAgainAuthTime": {
+						"type": ["boolean", "null"],
+						"description": "Whether its latest \"Sign In Again\" sent `auth_time`, which that needs\n(ADR-124). None before the first."
+					},
+					"signInAgainAuthTimeAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"signInAuthTime": {
+						"type": ["boolean", "null"],
+						"description": "Whether its latest ordinary sign-in sent `auth_time` (sc-299). None\nbefore the first."
+					},
+					"signInAuthTimeAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
 					},
 					"trustEmail": {
 						"type": "boolean"
@@ -85557,6 +86090,28 @@
 				},
 				"additionalProperties": false
 			},
+			"SiteMap": {
+				"type": "object",
+				"description": "The clients' sites with a place on the map, and how many have none yet.",
+				"required": ["sites", "unlocated", "truncated"],
+				"properties": {
+					"sites": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MappedSite"
+						}
+					},
+					"truncated": {
+						"type": "boolean",
+						"description": "More than [`MAP_LIMIT`] are located: the rest aren't listed."
+					},
+					"unlocated": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Active sites with no location yet."
+					}
+				}
+			},
 			"SiteRelayListView": {
 				"type": "object",
 				"description": "A site's relay list (sc-288): for the devices at that site (through\ntheir CRM asset), in place of their organization's list.",
@@ -86656,6 +87211,246 @@
 			"StepStatus": {
 				"type": "string",
 				"enum": ["running", "waiting", "succeeded", "failed", "skipped", "cancelled"]
+			},
+			"StorageConnectionOption": {
+				"type": "object",
+				"required": ["id", "key", "name", "orgId", "shared", "status"],
+				"properties": {
+					"authScheme": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ConnectionStatus"
+					}
+				}
+			},
+			"StorageCreated": {
+				"type": "object",
+				"required": ["integration"],
+				"properties": {
+					"connection": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConnectionView"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"integration": {
+						"$ref": "#/components/schemas/IntegrationDetail"
+					}
+				}
+			},
+			"StorageCredentials": {
+				"oneOf": [
+					{
+						"type": "object",
+						"description": "S3: an access key ID and secret access key.",
+						"required": ["accessKeyId", "secretAccessKey", "type"],
+						"properties": {
+							"accessKeyId": {
+								"type": "string"
+							},
+							"secretAccessKey": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["keys"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "Azure: the account's access key.",
+						"required": ["accountKey", "type"],
+						"properties": {
+							"accountKey": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["shared_key"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "Azure: a SAS token.",
+						"required": ["token", "type"],
+						"properties": {
+							"token": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["sas"]
+							}
+						}
+					}
+				],
+				"description": "A connection's settings and secrets for the first connection Add\nStorage makes: S3 keys, or an Azure account key or SAS token."
+			},
+			"StorageDocument": {
+				"type": "object",
+				"description": "What Add Storage asks for.",
+				"required": ["provider"],
+				"properties": {
+					"account": {
+						"type": ["string", "null"],
+						"description": "Azure: the storage account (required unless `url` names it)."
+					},
+					"bucket": {
+						"type": ["string", "null"],
+						"description": "The default bucket or container."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"pathStyle": {
+						"type": ["boolean", "null"],
+						"description": "S3: the bucket in the path (default: on with `url`, off for AWS)."
+					},
+					"provider": {
+						"$ref": "#/components/schemas/StorageProviderKind"
+					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "S3: the signing region (required without `url`)."
+					},
+					"title": {
+						"type": ["string", "null"],
+						"description": "Default: the provider's name."
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "S3: the endpoint (default: AWS for the region). Azure: the blob\nendpoint (default `https://<account>.blob.core.windows.net`)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorageOption": {
+				"type": "object",
+				"description": "A storage integration some organization can use: for pickers.",
+				"required": ["id", "orgId", "key", "name", "profile", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorageConnectionOption"
+						},
+						"description": "The connections the organization can use: its own, then shared\nones above it. The first is what a step without `connection` uses."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "What a step's `storage` says."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"profile": {
+						"$ref": "#/components/schemas/StorageProfile"
+					}
+				}
+			},
+			"StorageProfile": {
+				"type": "object",
+				"description": "How to talk to a storage integration (`Definition::storage`).",
+				"required": ["provider"],
+				"properties": {
+					"account": {
+						"type": ["string", "null"],
+						"description": "Azure: the storage account's name."
+					},
+					"bucket": {
+						"type": ["string", "null"],
+						"description": "The bucket (container) steps use when they don't name one."
+					},
+					"pathStyle": {
+						"type": "boolean",
+						"description": "S3: put the bucket in the path (`https://host/bucket/key`) rather\nthan the host name (`https://bucket.host/key`)."
+					},
+					"provider": {
+						"$ref": "#/components/schemas/StorageProviderKind"
+					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "S3: the region requests are signed for."
+					}
+				}
+			},
+			"StorageProviderKind": {
+				"type": "string",
+				"description": "Which API a storage integration speaks.",
+				"enum": ["s3", "azure_blob"]
+			},
+			"StorageRequest": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/StorageDocument"
+					},
+					{
+						"type": "object",
+						"required": ["orgId"],
+						"properties": {
+							"connectionName": {
+								"type": ["string", "null"],
+								"description": "The first connection's name (default: the integration's)."
+							},
+							"credentials": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/StorageCredentials",
+										"description": "Credentials for a first connection, shared with the organizations\nbelow. Leave them out to add connections later (Entra ID\nconnections are added on the integration's page)."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"key": {
+								"type": ["string", "null"],
+								"description": "The integration's key. Default: one made from the title, or the\nprovider's (`s3`, `azure-blob`)."
+							},
+							"orgId": {
+								"type": "string",
+								"format": "uuid"
+							},
+							"shared": {
+								"type": ["boolean", "null"],
+								"description": "Whether the organizations below may use it (default yes)."
+							}
+						}
+					}
+				],
+				"description": "A new storage integration: its document and, optionally, its first\nconnection's credentials."
 			},
 			"StoryType": {
 				"type": "string",

@@ -2,7 +2,7 @@
 //! ranges, unreachable steps. Expressions are checked by the expression
 //! engine, which adds its own diagnostics.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -242,6 +242,9 @@ fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
             if !fixed {
                 c.error(format!("{path}.action"), "<integration key>/<action key>");
             }
+            if !p.headers.is_empty() {
+                c.error(format!("{path}.headers"), "only for a feed, not an action");
+            }
         }
         (None, Some(feed)) => {
             let feed = feed.trim();
@@ -265,6 +268,7 @@ fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
                     c.error(format!("{path}.{field}"), "only for an action, not a feed");
                 }
             }
+            feed_headers(c, path, &p.headers);
         }
     }
     if p.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
@@ -280,6 +284,37 @@ fn poll_trigger(c: &mut Checker, path: &str, p: &crate::PollTrigger) {
         }
         Some(_) => {}
     }
+}
+
+/// A feed poll's headers: valid names, and credentials only from
+/// expressions (a secret variable), never written into the document.
+fn feed_headers(c: &mut Checker, path: &str, headers: &BTreeMap<String, String>) {
+    for (name, value) in headers {
+        let here = format!("{path}.headers.{name}");
+        let token = !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+        if !token {
+            c.error(&here, "a header name (letters, digits and - only)");
+            continue;
+        }
+        if is_credential_header(name) && !value.contains("{{") {
+            c.error(
+                &here,
+                "keep credentials in a secret variable: \"{{ secrets.<name> }}\"",
+            );
+        }
+    }
+}
+
+/// Whether a header usually carries a credential.
+fn is_credential_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "cookie"
+        || ["token", "key", "secret", "password", "auth"]
+            .iter()
+            .any(|w| name.contains(w))
 }
 
 fn block(c: &mut Checker, path: &str, steps: &[Step]) {
@@ -371,6 +406,122 @@ fn integration_action(c: &mut Checker, path: &str, s: &crate::IntegrationActionS
             format!("{path}.connection"),
             "a connection key (not an expression)",
         );
+    }
+}
+
+/// Most objects a `storage.list` step returns.
+pub const STORAGE_MAX_LIST: u64 = 10_000;
+
+/// Largest object a storage step reads or writes, in bytes.
+pub const STORAGE_MAX_BYTES: u64 = 25 * 1024 * 1024;
+
+/// A storage step: its target, and the literal settings it can check.
+fn storage(c: &mut Checker, path: &str, step: &Step) {
+    storage_target(c, path, step);
+    match step {
+        Step::StoragePut(s) => {
+            storage_put(c, path, &s.object);
+        }
+        Step::StorageList(s) => {
+            storage_number(
+                c,
+                &format!("{path}.with.limit"),
+                s.object.limit.as_ref(),
+                1,
+                STORAGE_MAX_LIST,
+            );
+        }
+        Step::StorageGet(s) => {
+            storage_choice(
+                c,
+                &format!("{path}.with.as"),
+                s.object.read_as.as_ref(),
+                &["auto", "text", "base64", "json"],
+            );
+            storage_number(
+                c,
+                &format!("{path}.with.max_bytes"),
+                s.object.max_bytes.as_ref(),
+                1,
+                STORAGE_MAX_BYTES,
+            );
+        }
+        Step::StoragePresign(s) => {
+            storage_choice(
+                c,
+                &format!("{path}.with.method"),
+                s.object.method.as_ref(),
+                &["get", "put"],
+            );
+            if let Some(Value::String(expires)) = &s.object.expires
+                && !expires.contains("{{")
+            {
+                match duration::parse(expires) {
+                    Some(d) if d.as_secs() <= 7 * 86_400 => {}
+                    _ => c.error(
+                        format!("{path}.with.expires"),
+                        "a duration up to 7d, e.g. 1h",
+                    ),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `storage` and `connection` are fixed, so publishing can check the
+/// integration and pack installs can bind the connection (ADR-142).
+fn storage_target(c: &mut Checker, path: &str, step: &Step) {
+    let Some((storage, connection)) = step.storage_target() else {
+        return;
+    };
+    if !is_valid_key(storage) {
+        c.error(
+            format!("{path}.storage"),
+            "a storage integration's key, e.g. client-backups (not an expression)",
+        );
+    }
+    if connection.is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.connection"),
+            "a connection key (not an expression)",
+        );
+    }
+}
+
+/// Exactly one of `text`, `base64` and `json`.
+fn storage_put(c: &mut Checker, path: &str, put: &crate::StoragePut) {
+    let given = [&put.text, &put.base64, &put.json]
+        .iter()
+        .filter(|f| f.is_some())
+        .count();
+    if given != 1 {
+        c.error(
+            format!("{path}.with"),
+            "exactly one of text, base64 or json: what to write",
+        );
+    }
+}
+
+/// A literal (not an expression) must be one of `allowed`.
+fn storage_choice(c: &mut Checker, path: &str, value: Option<&Value>, allowed: &[&str]) {
+    match value {
+        None | Some(Value::Null) => {}
+        Some(Value::String(s)) if s.contains("{{") || allowed.contains(&s.as_str()) => {}
+        Some(_) => c.error(path.to_owned(), format!("one of {}", allowed.join(", "))),
+    }
+}
+
+/// A literal number must be a whole number from `min` to `max`.
+fn storage_number(c: &mut Checker, path: &str, value: Option<&Value>, min: u64, max: u64) {
+    match value {
+        None | Some(Value::Null) => {}
+        Some(Value::String(s)) if s.contains("{{") => {}
+        Some(Value::Number(n)) if n.as_u64().is_some_and(|n| (min..=max).contains(&n)) => {}
+        Some(_) => c.error(
+            path.to_owned(),
+            format!("a whole number from {min} to {max}"),
+        ),
     }
 }
 
@@ -822,6 +973,13 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
         | Step::NosqlInsert(s)
         | Step::NosqlUpdate(s)
         | Step::NosqlDelete(s) => nosql_step(c, path, step.type_name(), s),
+        Step::StorageList(_)
+        | Step::StorageGet(_)
+        | Step::StoragePut(_)
+        | Step::StorageHead(_)
+        | Step::StorageDelete(_)
+        | Step::StorageCopy(_)
+        | Step::StoragePresign(_) => storage(c, path, step),
         Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),

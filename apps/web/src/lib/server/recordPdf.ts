@@ -3,8 +3,49 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 
-/** A record kind whose PDF template settings show (sc-253, sc-254). */
-export type PdfRecord = 'invoice' | 'quote';
+/** A record kind whose PDF template settings show (sc-253, sc-254, sc-302). */
+export type PdfRecord =
+	'invoice' | 'quote' | 'purchase_order' | 'ticket' | 'agreement' | 'policy' | 'business_review';
+
+/**
+ * Each record kind's card: its title, the noun for its records, where its
+ * PDFs go (shown on invoices and quotes), and the module it belongs to (a
+ * client's page shows the kinds whose module is on).
+ */
+export const PDF_RECORDS: Record<
+	PdfRecord,
+	{ label: string; noun: string; plural: string; goesTo?: string; module: string }
+> = {
+	invoice: {
+		label: 'Invoice',
+		noun: 'invoice',
+		plural: 'invoices',
+		goesTo: 'downloads, the portal and emailed invoices',
+		module: 'billing'
+	},
+	quote: {
+		label: 'Quote',
+		noun: 'quote',
+		plural: 'quotes',
+		goesTo: 'downloads, the portal and emailed quotes',
+		module: 'sales'
+	},
+	purchase_order: {
+		label: 'Purchase Order',
+		noun: 'purchase order',
+		plural: 'purchase orders',
+		module: 'inventory'
+	},
+	ticket: { label: 'Ticket', noun: 'ticket', plural: 'tickets', module: 'servicedesk' },
+	agreement: { label: 'Agreement', noun: 'agreement', plural: 'agreements', module: 'contracts' },
+	policy: { label: 'Policy', noun: 'policy', plural: 'policies', module: 'grc' },
+	business_review: {
+		label: 'Business Review',
+		noun: 'business review',
+		plural: 'business reviews',
+		module: 'advisory'
+	}
+};
 
 interface Org {
 	id: string;
@@ -28,6 +69,17 @@ export async function loadRecordPdf(
 	granted: string[],
 	only?: string
 ) {
+	return (await loadRecordPdfs(event, [record], orgs, granted, only))?.[0] ?? null;
+}
+
+/** {@link loadRecordPdf} for several record kinds, asking the API once for all of them. */
+export async function loadRecordPdfs(
+	event: RequestEvent,
+	records: PdfRecord[],
+	orgs: Org[],
+	granted: string[],
+	only?: string
+) {
 	if (!granted.includes('report:read')) return null;
 	const client = api(event);
 	const providers = only
@@ -45,30 +97,32 @@ export async function loadRecordPdf(
 		for (let o = byId.get(id); o; o = o.parentId ? byId.get(o.parentId) : undefined) ids.add(o.id);
 		return ids;
 	};
-	const published = (reports.data ?? []).filter(
-		(r) => r.record === record && r.currentVersion && !r.archived
-	);
-	return {
-		record,
-		label: record === 'invoice' ? 'Invoice' : 'Quote',
-		canManage: granted.includes('report:manage'),
-		client: !!only,
-		orgs: providers.map((o, i) => {
-			const d = defaults[i]?.data?.find((r) => r.record === record);
-			const mine = above(o.id);
-			return {
-				orgId: o.id,
-				name: o.name,
-				canManage: d?.canManage ?? false,
-				chosen: d?.chosen ?? null,
-				here: d?.here ?? false,
-				from: d?.chosen && !d.here ? (byId.get(d.chosen.orgId)?.name ?? null) : null,
-				options: published
-					.filter((r) => mine.has(r.orgId))
-					.map((r) => ({ value: r.id, label: `${r.name} (${r.key})` }))
-			};
-		})
-	};
+	return records.map((record) => {
+		const published = (reports.data ?? []).filter(
+			(r) => r.record === record && r.currentVersion && !r.archived
+		);
+		return {
+			record,
+			...PDF_RECORDS[record],
+			canManage: granted.includes('report:manage'),
+			client: !!only,
+			orgs: providers.map((o, i) => {
+				const d = defaults[i]?.data?.find((r) => r.record === record);
+				const mine = above(o.id);
+				return {
+					orgId: o.id,
+					name: o.name,
+					canManage: d?.canManage ?? false,
+					chosen: d?.chosen ?? null,
+					here: d?.here ?? false,
+					from: d?.chosen && !d.here ? (byId.get(d.chosen.orgId)?.name ?? null) : null,
+					options: published
+						.filter((r) => mine.has(r.orgId))
+						.map((r) => ({ value: r.id, label: `${r.name} (${r.key})` }))
+				};
+			})
+		};
+	});
 }
 
 export type RecordPdf = NonNullable<Awaited<ReturnType<typeof loadRecordPdf>>>;

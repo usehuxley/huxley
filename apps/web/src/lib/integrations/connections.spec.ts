@@ -16,15 +16,30 @@ describe('connections', () => {
 		expect(fields.find((f) => f.name === 'client_id')?.hint).toMatch(/registers itself/);
 		expect(fields.find((f) => f.name === 'scopes')?.hint).toBe('Separated by spaces');
 		expect(fieldsFor({ type: 'oAuth2AuthorizationCode' })[0].hint).toBeUndefined();
+		const documents = { type: 'oAuth2AuthorizationCode', clientIdMetadataDocument: true };
+		expect(fieldsFor(documents).find((f) => f.name === 'client_id')?.hint).toMatch(/own client ID/);
 	});
 
 	it('asks Amazon Bedrock for an AWS access key', () => {
 		const bedrock = { provider: 'bedrock' };
-		expect(fieldsFor({ type: 'basic' }, bedrock)).toEqual([
-			{ name: 'username', label: 'Access Key ID', secret: false },
-			{ name: 'password', label: 'Secret Access Key', secret: true }
+		expect(fieldsFor({ type: 'basic' }, bedrock).map((f) => [f.name, f.label])).toEqual([
+			['username', 'Access Key ID'],
+			['password', 'Secret Access Key'],
+			['role_arn', 'Role ARN'],
+			['external_id', 'External ID']
 		]);
 		expect(fieldsFor({ type: 'basic' }, { provider: 'openai' })[0].label).toBe('Username');
+		// A Bedrock API key, or the server's own role (with a role to assume).
+		expect(fieldsFor({ type: 'bearer' }, bedrock)).toEqual([
+			{ name: 'token', label: 'API Key', secret: true }
+		]);
+		expect(fieldsFor(undefined, bedrock).map((f) => f.name)).toEqual(['role_arn', 'external_id']);
+		const form = new FormData();
+		form.set('name', 'AWS');
+		form.set('field.role_arn', 'arn:aws:iam::123456789012:role/r');
+		expect(connectionFromForm(form, undefined, bedrock).settings).toEqual({
+			role_arn: 'arn:aws:iam::123456789012:role/r'
+		});
 	});
 
 	it('adds the settings a scheme sends as headers', () => {

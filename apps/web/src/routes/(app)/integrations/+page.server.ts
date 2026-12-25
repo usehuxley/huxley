@@ -4,6 +4,7 @@ import { api } from '#lib/server/api.ts';
 import { specFrom } from '#lib/integrations/spec.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { DATABASE_ENGINES, type DatabaseEngine } from '#lib/integrations/databases.ts';
+import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
 
 const DATABASE_ENGINE_KEYS = DATABASE_ENGINES.map((e) => e.value);
@@ -61,7 +62,8 @@ function mcpAuth(form: FormData) {
 				scopes: formString(form, 'scopes')
 					.split(/[\s,]+/)
 					.filter(Boolean),
-				registrationUrl: formString(form, 'registrationUrl').trim() || null
+				registrationUrl: formString(form, 'registrationUrl').trim() || null,
+				clientIdMetadataDocument: form.get('clientIdMetadataDocument') === 'on'
 			};
 		default:
 			return { type: 'none' as const };
@@ -78,6 +80,7 @@ const AI_PROVIDERS = [
 	'openai_compatible'
 ] as const;
 type AiProviderKind = (typeof AI_PROVIDERS)[number];
+type BedrockCredentials = components['schemas']['BedrockCredentials'];
 
 export const actions: Actions = {
 	addAi: async (event) => {
@@ -88,7 +91,11 @@ export const actions: Actions = {
 			return fail(400, { aiMessage: 'Choose an organization and a provider.' });
 		}
 		const optional = (name: string) => formString(form, name).trim() || null;
-		const apiKey = optional('apiKey');
+		const bedrock = kind === 'bedrock';
+		const awsCredentials = bedrock
+			? ((optional('awsCredentials') ?? 'access_key') as BedrockCredentials)
+			: null;
+		const apiKey = awsCredentials === 'server_role' ? null : optional('apiKey');
 		const {
 			data,
 			error: problem,
@@ -102,7 +109,10 @@ export const actions: Actions = {
 				region: kind === 'bedrock' ? optional('region') : null,
 				key: optional('key'),
 				apiKey,
-				accessKeyId: kind === 'bedrock' ? optional('accessKeyId') : null,
+				accessKeyId: awsCredentials === 'access_key' ? optional('accessKeyId') : null,
+				awsCredentials,
+				roleArn: bedrock && awsCredentials !== 'api_key' ? optional('roleArn') : null,
+				externalId: bedrock && awsCredentials !== 'api_key' ? optional('externalId') : null,
 				// A server without a key still gets a connection.
 				connection: apiKey ? null : {}
 			}
@@ -110,6 +120,56 @@ export const actions: Actions = {
 		if (!data) {
 			return fail(response.status, {
 				aiMessage: problemMessage(problem, 'Could not add the AI provider.')
+			});
+		}
+		redirect(303, `/integrations/${data.integration.id}`);
+	},
+	addStorage: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const provider = formString(form, 'provider');
+		if (!orgId || (provider !== 's3' && provider !== 'azure_blob')) {
+			return fail(400, { storageMessage: 'Choose an organization and a provider.' });
+		}
+		const optional = (name: string) => formString(form, name).trim() || null;
+		const secret = optional('secret');
+		const auth = formString(form, 'auth');
+		const credentials =
+			secret === null
+				? null
+				: auth === 'keys'
+					? {
+							type: 'keys' as const,
+							accessKeyId: formString(form, 'accessKeyId').trim(),
+							secretAccessKey: secret
+						}
+					: auth === 'sas'
+						? { type: 'sas' as const, token: secret }
+						: auth === 'shared_key'
+							? { type: 'shared_key' as const, accountKey: secret }
+							: null;
+		const s3 = provider === 's3';
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/integrations/storage', {
+			body: {
+				orgId,
+				provider,
+				key: optional('key'),
+				title: optional('title'),
+				url: optional('url'),
+				region: s3 ? optional('region') : null,
+				pathStyle: s3 ? form.get('pathStyle') === 'on' : null,
+				account: s3 ? null : optional('account'),
+				bucket: optional('bucket'),
+				credentials
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				storageMessage: problemMessage(problem, 'Could not add the storage.')
 			});
 		}
 		redirect(303, `/integrations/${data.integration.id}`);

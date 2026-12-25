@@ -3,7 +3,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { type SubmitFunction } from '$app/forms';
+	import { act, enhance } from '#lib/enhance.ts';
 	import { Badge, Button, Card, Dialog, Field, Select, toast } from '@usehuxley/ui';
 	import AssignForm from '#lib/home/AssignForm.svelte';
 	import PersonSearchField from '#lib/people/PersonSearchField.svelte';
@@ -76,15 +77,6 @@
 				: 'Not allowed'
 			: null
 	);
-
-	// A form action that keeps the organization and person picked (a bare
-	// `?/name` would drop them).
-	function act(name: string) {
-		const kept = new URLSearchParams(
-			[...page.url.searchParams].filter(([k]) => !k.startsWith('/'))
-		).toString();
-		return `?${kept ? `${kept}&` : ''}/${name}`;
-	}
 
 	function pickOrg(value: string) {
 		const url = new URL(page.url.href);

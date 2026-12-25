@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { enhance } from '#lib/lists/enhance.ts';
+	import { act, enhance } from '#lib/enhance.ts';
 	import { Bookmark, Plus, Search, Sparkles, Users } from '@lucide/svelte';
 	import { Badge, Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
 	import { VIEWS, ago, categoryTone, priorityOf } from '#lib/tickets/labels.ts';
@@ -319,7 +319,7 @@
 			<Button variant="ghost" onclick={() => (selected = [])}>Clear</Button>
 		</form>
 	{:else if canWrite}
-		<form id="bulk" method="POST" action="?/bulk" hidden></form>
+		<form id="bulk" method="POST" action={act('bulk')} hidden></form>
 	{/if}
 
 	{#if data.tickets.length === 0}
