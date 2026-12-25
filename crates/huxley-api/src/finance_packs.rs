@@ -228,12 +228,11 @@ pub async fn status(conn: &mut PgConnection, module: &str) -> sqlx::Result<Vec<F
         let ids: Vec<Uuid> = items
             .as_ref()
             .and_then(|i| i["workflows"].as_object())
-            .map(|m| {
+            .map_or_default(|m| {
                 m.values()
                     .filter_map(|v| v.as_str()?.parse().ok())
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let active = !ids.is_empty() && live_with_trigger(&mut *conn, &ids).await?;
         out.push(FinancePack {
             key: (*key).to_owned(),

@@ -178,6 +178,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/assistant", assistant_routes::routes())
         .nest("/security", security_routes::routes())
         .merge(user_routes::routes())
+        .merge(crate::impersonation_routes::routes())
         .merge(entity_routes::routes())
         .merge(module_routes::org_routes().merge(setup_routes::routes()))
         .merge(variable_routes::routes())

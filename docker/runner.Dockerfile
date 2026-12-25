@@ -7,7 +7,7 @@
 #   --device /dev/fuse --security-opt label=disable
 # Never mount a Docker or Podman socket into it.
 
-FROM rust:1.99-slim-trixie AS build
+FROM rust:1.100-slim-trixie AS build
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \

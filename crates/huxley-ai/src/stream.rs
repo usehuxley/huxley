@@ -345,8 +345,7 @@ impl BedrockStream {
                 let text = self
                     .partial_json
                     .get(index)
-                    .map(|t| t.trim().to_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|t| t.trim().to_owned());
                 if let Some(block) = self.blocks.get_mut(index)
                     && block.get("toolUse").is_some()
                     && !text.is_empty()

@@ -85,6 +85,50 @@ pub async fn ineligible(
     })
 }
 
+/// Someone who signs in only with single sign-on, at one provider (sc-309).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SsoOnlyPerson {
+    pub id: Uuid,
+    pub display_name: String,
+    pub email: String,
+    /// When the grant they're waiting on expires, if one is.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub grant_expires_at: Option<OffsetDateTime>,
+}
+
+/// The most people [`sso_only_at`] lists.
+pub const SSO_ONLY_LIMIT: i64 = 100;
+
+/// The active people with an identity at `provider_id` and no password
+/// (those a grant is for), by name: at most [`SSO_ONLY_LIMIT`], and how
+/// many there are.
+pub async fn sso_only_at(
+    conn: &mut PgConnection,
+    provider_id: Uuid,
+) -> AuthResult<(Vec<SsoOnlyPerson>, i64)> {
+    const WHERE: &str = "FROM users u \
+        WHERE u.status = 'active' AND u.kind = 'human' \
+          AND EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id AND i.provider_id = $1) \
+          AND NOT EXISTS (SELECT 1 FROM user_passwords p WHERE p.user_id = u.id)";
+    let people: Vec<SsoOnlyPerson> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT u.id, u.display_name, u.email, \
+                (SELECT max(g.expires_at) FROM passkey_grants g \
+                  WHERE g.user_id = u.id AND g.used_at IS NULL AND g.revoked_at IS NULL \
+                    AND g.expires_at > now()) AS grant_expires_at \
+           {WHERE} ORDER BY lower(u.display_name), u.id LIMIT $2"
+    )))
+    .bind(provider_id)
+    .bind(SSO_ONLY_LIMIT)
+    .fetch_all(&mut *conn)
+    .await?;
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {WHERE}")))
+        .bind(provider_id)
+        .fetch_one(conn)
+        .await?;
+    Ok((people, total))
+}
+
 /// Lets `user_id` add one passkey without signing in again, for
 /// [`GRANT_TTL`]. Revokes any other grant still waiting for them.
 pub async fn issue(

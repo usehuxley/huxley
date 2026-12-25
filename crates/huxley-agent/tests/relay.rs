@@ -383,8 +383,7 @@ async fn an_agent_enrols_and_checks_in_through_a_relay() {
         huxley_agent::state::Store::open(&dir.join("state"))
             .ok()
             .and_then(|s| s.load().ok())
-            .map(|s| s.pushed_relays)
-            .unwrap_or_default()
+            .map_or_default(|s| s.pushed_relays)
     };
     wait_for("the agent to keep the pushed relays", || async {
         (kept(agent_dir.path()) == pushed).then_some(())

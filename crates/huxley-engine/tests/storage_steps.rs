@@ -53,6 +53,11 @@ struct Server {
     objects: BTreeMap<String, Object>,
     /// Every request: method, path and query as sent.
     seen: Vec<String>,
+    /// Multipart uploads (S3) and uncommitted blocks (Azure) under way:
+    /// the object's settings and its parts, by part number or block id.
+    pending: BTreeMap<String, (Object, BTreeMap<String, Vec<u8>>)>,
+    /// Uploads given up (`AbortMultipartUpload`).
+    aborted: Vec<String>,
 }
 
 type Shared = Arc<Mutex<Server>>;
@@ -156,6 +161,13 @@ fn s3(server: &Shared, method: &Method, uri: &Uri, headers: &HeaderMap, body: &B
         None => (decode(path), None),
     };
     let mut s = server.lock().unwrap();
+    if bucket.is_empty() {
+        // ListBuckets.
+        return xml(
+            StatusCode::OK,
+            "<ListAllMyBucketsResult><Buckets><Bucket><Name>zeta</Name></Bucket><Bucket><Name>acme</Name></Bucket></Buckets></ListAllMyBucketsResult>".into(),
+        );
+    }
     let Some(key) = key else {
         // ListObjectsV2.
         let q = query(uri);
@@ -204,6 +216,61 @@ fn s3(server: &Shared, method: &Method, uri: &Uri, headers: &HeaderMap, body: &B
                 .into(),
         )
     };
+    let q = query(uri);
+    // Multipart uploads: one id per object.
+    if *method == Method::POST && q.contains_key("uploads") {
+        s.pending.insert(
+            id.clone(),
+            (
+                Object {
+                    body: Vec::new(),
+                    content_type: header("content-type"),
+                    metadata: meta(headers, "x-amz-meta-"),
+                },
+                BTreeMap::new(),
+            ),
+        );
+        return xml(
+            StatusCode::OK,
+            "<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>".into(),
+        );
+    }
+    if let Some(upload) = q.get("uploadId") {
+        assert_eq!(upload, "up-1");
+        match *method {
+            Method::PUT => {
+                let number: usize = q["partNumber"].parse().unwrap();
+                let (_, parts) = s.pending.get_mut(&id).expect("an upload");
+                parts.insert(format!("{number:05}"), body.to_vec());
+                return (StatusCode::OK, [("etag", format!("\"p{number}\""))]).into_response();
+            }
+            Method::POST => {
+                let listed = String::from_utf8_lossy(body).to_string();
+                let (mut object, parts) = s.pending.remove(&id).expect("an upload");
+                for (i, (_, part)) in parts.iter().enumerate() {
+                    let n = i + 1;
+                    assert!(
+                        listed.contains(&format!(
+                            "<PartNumber>{n}</PartNumber><ETag>\"p{n}\"</ETag>"
+                        )),
+                        "{listed}"
+                    );
+                    object.body.extend_from_slice(part);
+                }
+                s.objects.insert(id, object);
+                return xml(
+                    StatusCode::OK,
+                    "<CompleteMultipartUploadResult><ETag>&quot;multi-2&quot;</ETag></CompleteMultipartUploadResult>".into(),
+                );
+            }
+            Method::DELETE => {
+                s.pending.remove(&id);
+                s.aborted.push(id);
+                return StatusCode::NO_CONTENT.into_response();
+            }
+            _ => return StatusCode::METHOD_NOT_ALLOWED.into_response(),
+        }
+    }
     match *method {
         Method::PUT => {
             let source = header("x-amz-copy-source");
@@ -323,6 +390,14 @@ fn azure(
         None => (decode(path), None),
     };
     let mut s = server.lock().unwrap();
+    if container.is_empty() {
+        // List Containers.
+        assert_eq!(q.get("comp").map(String::as_str), Some("list"));
+        return xml(
+            StatusCode::OK,
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Containers><Container><Name>reports</Name></Container><Container><Name>logs</Name></Container></Containers><NextMarker /></EnumerationResults>".into(),
+        );
+    }
     let Some(blob) = blob else {
         assert_eq!(q.get("comp").map(String::as_str), Some("list"));
         let all = listing(
@@ -364,14 +439,45 @@ fn azure(
         )
             .into_response()
     };
+    match (method.clone(), q.get("comp").map(String::as_str)) {
+        (Method::PUT, Some("block")) => {
+            let entry = s.pending.entry(id).or_insert_with(|| {
+                (
+                    Object {
+                        body: Vec::new(),
+                        content_type: String::new(),
+                        metadata: Vec::new(),
+                    },
+                    BTreeMap::new(),
+                )
+            });
+            entry.1.insert(q["blockid"].clone(), body.to_vec());
+            return StatusCode::CREATED.into_response();
+        }
+        (Method::PUT, Some("blocklist")) => {
+            let listed = String::from_utf8_lossy(body).to_string();
+            let (_, blocks) = s.pending.remove(&id).expect("blocks");
+            let mut object = Object {
+                body: Vec::new(),
+                content_type: header("x-ms-blob-content-type"),
+                metadata: meta(headers, "x-ms-meta-"),
+            };
+            for latest in listed.split("<Latest>").skip(1) {
+                let block = latest.split("</Latest>").next().unwrap();
+                object.body.extend_from_slice(&blocks[block]);
+            }
+            s.objects.insert(id, object);
+            return (StatusCode::CREATED, [("etag", "\"0x8DB\"")]).into_response();
+        }
+        _ => {}
+    }
     match *method {
         Method::PUT => {
             let source = header("x-ms-copy-source");
             if !source.is_empty() {
                 let path = source
                     .split_once("/devstoreaccount1/")
-                    .map(|(_, p)| p.split('?').next().unwrap_or_default())
-                    .unwrap_or_default();
+                    .map_or_default(|(_, p)| p.split('?').next().unwrap_or_default());
                 let Some(object) = s.objects.get(&format!("az/{}", decode(path))).cloned() else {
                     return (
                         StatusCode::NOT_FOUND,
@@ -424,6 +530,29 @@ fn azure(
     }
 }
 
+/// The byte at `i` of a download.
+fn byte(i: usize) -> u8 {
+    u8::try_from(i % 251).unwrap()
+}
+
+/// `size` bytes, sent with a length or (`stream`) without one, in 1 MiB
+/// chunks.
+fn download(size: usize, stream: bool) -> Response {
+    let body: Vec<u8> = (0..size).map(byte).collect();
+    if !stream {
+        return ([("content-type", "application/zip")], body).into_response();
+    }
+    let chunks: Vec<Result<Bytes, std::io::Error>> = body
+        .chunks(1024 * 1024)
+        .map(|c| Ok(Bytes::copy_from_slice(c)))
+        .collect();
+    (
+        [("content-type", "application/zip")],
+        axum::body::Body::from_stream(futures_util::stream::iter(chunks)),
+    )
+        .into_response()
+}
+
 struct Harness {
     _db: IsolatedDb,
     pools: TestPools,
@@ -459,19 +588,25 @@ async fn harness() -> Option<Harness> {
 
     let server: Shared = Arc::default();
     let shared = server.clone();
-    let app = axum::Router::new().fallback(
-        move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
-            let s = shared.clone();
-            async move {
-                s.lock().unwrap().seen.push(format!("{method} {uri}"));
-                if uri.path().starts_with("/s3/") {
-                    s3(&s, &method, &uri, &headers, &body)
-                } else {
-                    azure(&s, &method, &uri, &headers, &body)
+    let app = axum::Router::new()
+        .fallback(
+            move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
+                let s = shared.clone();
+                async move {
+                    if let Some(size) = uri.path().strip_prefix("/download/") {
+                        return download(size.parse().unwrap(), uri.query() == Some("stream"));
+                    }
+                    s.lock().unwrap().seen.push(format!("{method} {uri}"));
+                    if uri.path().starts_with("/s3/") {
+                        s3(&s, &method, &uri, &headers, &body)
+                    } else {
+                        azure(&s, &method, &uri, &headers, &body)
+                    }
                 }
-            }
-        },
-    );
+            },
+        )
+        // Parts are 8 MiB, past axum's default limit.
+        .layer(axum::extract::DefaultBodyLimit::disable());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -993,6 +1128,178 @@ async fn real_azurite() {
     h.run(
         h.client,
         "    - { id: a, type: storage.delete, storage: files, with: { key: \"in/a b.txt\" } }\n    - { id: b, type: storage.delete, storage: files, with: { key: in/deep/x.bin } }\n    - { id: c, type: storage.delete, storage: files, with: { key: up/p.csv } }\n",
+    )
+    .await;
+}
+
+const MIB: usize = 1024 * 1024;
+
+/// A storage step's engine with downloads capped at `cap` bytes.
+fn capped(h: &Harness, cap: u64) -> Engine {
+    Engine::with_config(
+        h.pools.app.clone(),
+        h.crypto.clone(),
+        &EngineConfig {
+            egress: EgressConfig {
+                private_hosts: vec!["localhost".into()],
+                max_transfer_bytes: cap,
+                ..EgressConfig::default()
+            },
+            ..EngineConfig::default()
+        },
+    )
+}
+
+/// Large uploads (sc-306): a download beyond one part goes up in parts,
+/// small ones in one request; past the cap, the upload is given up.
+async fn large_uploads(h: Harness, prefix: &str, id: &str) {
+    let port = h.port;
+    let steps = format!(
+        r#"    - id: big
+      type: storage.put
+      storage: files
+      with:
+        key: big.zip
+        from_url: "http://localhost:{port}/download/{big}"
+        headers: {{ x-token: abc }}
+        metadata: {{ source: huxley }}
+    - id: small
+      type: storage.put
+      storage: files
+      with: {{ key: small.zip, from_url: "http://localhost:{port}/download/1000", content_type: application/x-small }}
+"#,
+        big = 17 * MIB + 5
+    );
+    let (run_id, run) = h.run(h.client, &steps).await;
+    let r = h.results(run_id).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?} {r:#?}");
+    assert_eq!(r["big"]["output"]["parts"], 3, "{r:#?}");
+    assert_eq!(r["big"]["output"]["size"], 17 * MIB + 5);
+    assert_eq!(r["small"]["output"]["parts"], 1);
+    {
+        let s = h.server.lock().unwrap();
+        let big = &s.objects[&format!("{prefix}/big.zip")];
+        assert_eq!(big.body.len(), 17 * MIB + 5);
+        assert!(big.body.iter().enumerate().all(|(i, b)| *b == byte(i)));
+        assert_eq!(big.content_type, "application/zip");
+        assert_eq!(big.metadata, [("source".to_owned(), "huxley".to_owned())]);
+        let small = &s.objects[&format!("{prefix}/small.zip")];
+        assert_eq!(small.body.len(), 1000);
+        assert_eq!(small.content_type, "application/x-small");
+        assert!(s.pending.is_empty());
+    }
+
+    // Past the cap: refused up front when the download says its length,
+    // given up part way when it doesn't.
+    let h = Harness {
+        engine: capped(&h, 10 * MIB as u64),
+        ..h
+    };
+    let steps = format!(
+        r#"    - {{ id: known, type: storage.put, storage: files, continue_on_error: true, with: {{ key: k.zip, from_url: "http://localhost:{port}/download/{big}" }} }}
+    - {{ id: streamed, type: storage.put, storage: files, continue_on_error: true, with: {{ key: s.zip, from_url: "http://localhost:{port}/download/{big}?stream" }} }}
+"#,
+        big = 17 * MIB
+    );
+    let (run_id, run) = h.run(h.client, &steps).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    let r = h.results(run_id).await;
+    assert_eq!(output(&r["known"])["kind"], "limit", "{r:#?}");
+    assert_eq!(output(&r["streamed"])["kind"], "limit", "{r:#?}");
+    let s = h.server.lock().unwrap();
+    assert!(!s.objects.contains_key(&format!("{prefix}/k.zip")));
+    assert!(!s.objects.contains_key(&format!("{prefix}/s.zip")));
+    if id == "s3" {
+        assert_eq!(s.aborted, [format!("{prefix}/s.zip")]);
+    }
+}
+
+#[tokio::test]
+async fn s3_large_uploads_go_in_parts() {
+    let Some(h) = harness().await else { return };
+    h.add_s3(
+        "files",
+        &format!("http://localhost:{}/s3", h.port),
+        SECRET_KEY,
+    )
+    .await;
+    Box::pin(large_uploads(h, "s3/acme", "s3")).await;
+}
+
+#[tokio::test]
+async fn azure_large_uploads_go_in_blocks() {
+    let Some(h) = harness().await else { return };
+    h.add_azure(
+        "files",
+        &format!("http://localhost:{}/devstoreaccount1", h.port),
+    )
+    .await;
+    Box::pin(large_uploads(h, "az/reports", "azure")).await;
+}
+
+/// The editor's bucket picker (sc-306) lists what the connection sees.
+#[tokio::test]
+async fn buckets_are_listed_for_the_picker() {
+    let Some(h) = harness().await else { return };
+    h.add_s3(
+        "files",
+        &format!("http://localhost:{}/s3", h.port),
+        SECRET_KEY,
+    )
+    .await;
+    h.add_azure(
+        "blobs",
+        &format!("http://localhost:{}/devstoreaccount1", h.port),
+    )
+    .await;
+    let s3 = h
+        .engine
+        .storage_buckets(h.client, "files", None)
+        .await
+        .unwrap();
+    assert_eq!(s3.unwrap(), ["acme", "zeta"]);
+    let az = h
+        .engine
+        .storage_buckets(h.client, "blobs", None)
+        .await
+        .unwrap();
+    assert_eq!(az.unwrap(), ["logs", "reports"]);
+    let missing = h
+        .engine
+        .storage_buckets(h.client, "nope", None)
+        .await
+        .unwrap();
+    assert_eq!(missing.unwrap_err()["kind"], "definition");
+}
+
+/// Google Cloud Storage through the S3 provider with HMAC keys
+/// (`HUXLEY_TEST_GCS_KEY`/`_SECRET`, bucket `HUXLEY_TEST_GCS_BUCKET`).
+#[tokio::test]
+async fn real_gcs() {
+    let (Ok(key), Ok(secret), Ok(bucket)) = (
+        std::env::var("HUXLEY_TEST_GCS_KEY"),
+        std::env::var("HUXLEY_TEST_GCS_SECRET"),
+        std::env::var("HUXLEY_TEST_GCS_BUCKET"),
+    ) else {
+        return;
+    };
+    let Some(h) = harness().await else { return };
+    h.add(
+        "files",
+        json!({ "storage": { "provider": "s3", "url": "https://storage.googleapis.com",
+                             "region": "auto", "path_style": true, "bucket": bucket } }),
+        "keys",
+        json!({ "username": key }),
+        &[("password", &secret)],
+    )
+    .await;
+    let (id, run) = h.run(h.client, ROUND_TRIP).await;
+    let results = h.results(id).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?} {results:#?}");
+    check_round_trip(&results, false);
+    h.run(
+        h.client,
+        "    - { id: a, type: storage.delete, storage: files, with: { key: \"in/a b.txt\" } }\n    - { id: b, type: storage.delete, storage: files, with: { key: in/deep/x.bin } }\n",
     )
     .await;
 }

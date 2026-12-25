@@ -64,9 +64,20 @@ pub async fn list_sites(
         .map_err(db_err)?;
     let found = sites::list(&mut tx, org, false).await.map_err(db_err)?;
     let settings = maps::settings(&mut tx).await.map_err(db_err)?;
+    // The company's own directions link, if it has one (sc-308).
+    let own = huxley_crm::companies::get(&mut tx, org)
+        .await
+        .map_err(db_err)?
+        .directions_url;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(PortalSites {
-        map: settings.enabled.then(|| MapView::from(settings)),
+        map: settings.enabled.then(|| {
+            let mut view = MapView::from(settings);
+            if own.is_some() {
+                view.directions_url = own;
+            }
+            view
+        }),
         sites: found
             .into_iter()
             .map(|s| PortalSite {

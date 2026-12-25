@@ -7,6 +7,7 @@
 
 pub mod api_tokens;
 pub mod email_flows;
+pub mod impersonation;
 pub mod mfa;
 pub mod oauth;
 pub mod passkey;
@@ -49,6 +50,12 @@ pub struct AuthConfig {
     /// `https://huxley.example.com`. Passkeys are bound to its host name and
     /// are unavailable while this is unset.
     pub public_url: Option<String>,
+    /// How long an impersonation lasts (ADR-144), 5 to 240 minutes. It
+    /// isn't extended by activity.
+    pub impersonation_minutes: i64,
+    /// Tell staff members when someone impersonates them (a security
+    /// notice in the app and by email).
+    pub impersonation_notify: bool,
 }
 
 impl Default for AuthConfig {
@@ -60,6 +67,8 @@ impl Default for AuthConfig {
             lockout_base_seconds: 60,
             lockout_max_seconds: 3600,
             public_url: None,
+            impersonation_minutes: 30,
+            impersonation_notify: true,
         }
     }
 }
@@ -152,6 +161,9 @@ pub struct Authenticated {
     /// Set when the request authenticated with an API token rather than a
     /// session; `session_id` is then the token's id.
     pub token: Option<api_tokens::TokenGrant>,
+    /// Set while an administrator impersonates this user (ADR-144):
+    /// `session_id` is then the administrator's session.
+    pub impersonation: Option<impersonation::Active>,
 }
 
 /// The result of a correct password.
@@ -216,6 +228,9 @@ pub enum AuthError {
     NotSsoOnly(&'static str),
     #[error("passkey grant not found")]
     PasskeyGrantNotFound,
+    /// An impersonation's reason is missing, too short or too long.
+    #[error("enter a reason of 5 to 500 characters")]
+    InvalidReason,
     /// Unknown, expired, used up, or the account can no longer sign in.
     #[error("the sign-in attempt has expired; start again")]
     InvalidMfaChallenge,
@@ -860,6 +875,7 @@ impl AuthService {
                 session_mfa,
                 session_local,
                 token: None,
+                impersonation: None,
             }))
     }
 

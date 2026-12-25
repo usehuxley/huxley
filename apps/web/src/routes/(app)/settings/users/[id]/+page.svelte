@@ -1,9 +1,10 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ImpersonateDialog from '#lib/impersonation/ImpersonateDialog.svelte';
 	import { type SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft, Pencil } from '@lucide/svelte';
+	import { ArrowLeft, Pencil, VenetianMask } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select, toast } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
@@ -16,6 +17,15 @@
 	let isSelf = $derived(data.person.id === data.user.id);
 	let canEdit = $derived(data.user.grantedPermissions.includes('user:update'));
 	let canAssign = $derived(data.user.grantedPermissions.includes('role_assignment:manage'));
+	// The API decides whether this person is within reach (ADR-144).
+	let canImpersonate = $derived(
+		data.user.grantedPermissions.includes('user:impersonate') &&
+			!isSelf &&
+			!data.user.impersonation &&
+			data.person.kind === 'human' &&
+			data.person.status === 'active'
+	);
+	let impersonating = $state(false);
 
 	const notify: SubmitFunction = () => {
 		return async ({ result, update }) => {
@@ -48,6 +58,11 @@
 			{#if canEdit}
 				<Button size="sm" variant="ghost" onclick={() => (renaming = true)}>
 					<Pencil size={14} /> Edit Name
+				</Button>
+			{/if}
+			{#if canImpersonate}
+				<Button size="sm" variant="ghost" onclick={() => (impersonating = true)}>
+					<VenetianMask size={14} /> Impersonate
 				</Button>
 			{/if}
 			{#if data.person.kind === 'service'}
@@ -345,3 +360,11 @@
 		</div>
 	</form>
 </Dialog>
+
+{#if canImpersonate}
+	<ImpersonateDialog
+		bind:open={impersonating}
+		target={{ userId: data.person.id }}
+		name={data.person.displayName}
+	/>
+{/if}

@@ -216,7 +216,7 @@ pub async fn description(conn: &mut PgConnection, user_id: Uuid) -> AuthResult<S
         .bind(user_id)
         .fetch_optional(conn)
         .await?;
-    Ok(row.map(|(d,)| d).unwrap_or_default())
+    Ok(row.map_or_default(|(d,)| d))
 }
 
 impl AuthService {
@@ -263,6 +263,7 @@ impl AuthService {
                 user,
                 session_mfa: false,
                 session_local: false,
+                impersonation: None,
                 token: Some(TokenGrant {
                     id: token_id,
                     scopes,

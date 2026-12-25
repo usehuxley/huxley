@@ -211,22 +211,12 @@ async fn owned_by_provider(conn: &mut PgConnection, connection_id: Uuid) -> sqlx
 
 /// A connection's monthly token budget, if it has one.
 pub async fn budget(conn: &mut PgConnection, connection_id: Uuid) -> sqlx::Result<Option<i64>> {
-    sqlx::query_scalar("SELECT monthly_token_budget FROM ai_budgets WHERE connection_id = $1")
-        .bind(connection_id)
-        .fetch_optional(conn)
-        .await
+    Ok(crate::budget::get(conn, connection_id)
+        .await?
+        .map(|b| b.monthly_token_budget))
 }
 
-/// Tokens calls through a connection have used this calendar month (UTC).
-pub async fn used_this_month(conn: &mut PgConnection, connection_id: Uuid) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
-        "SELECT coalesce(sum(input_tokens + output_tokens), 0)::bigint FROM ai_calls \
-          WHERE connection_id = $1 AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
-    )
-    .bind(connection_id)
-    .fetch_one(conn)
-    .await
-}
+pub use crate::budget::used_this_month;
 
 /// A model, as offered for a connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -339,9 +329,12 @@ impl Ai {
                 ));
             }
         };
-        let limit = budget(&mut tx, resolved.connection_id)
+        // Only a budget that stops calls is checked before one (sc-312).
+        let limit = crate::budget::get(&mut tx, resolved.connection_id)
             .await
-            .map_err(|e| internal(&e))?;
+            .map_err(|e| internal(&e))?
+            .filter(|b| b.stop_at_budget)
+            .map(|b| b.monthly_token_budget);
         let used = match limit {
             Some(_) => used_this_month(&mut tx, resolved.connection_id)
                 .await

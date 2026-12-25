@@ -125,8 +125,7 @@ impl std::fmt::Debug for SessionPool {
         let count: usize = self
             .idle
             .lock()
-            .map(|idle| idle.values().map(Vec::len).sum())
-            .unwrap_or_default();
+            .map_or_default(|idle| idle.values().map(Vec::len).sum());
         f.debug_struct("SessionPool").field("idle", &count).finish()
     }
 }
@@ -191,8 +190,7 @@ impl SessionPool {
     fn len(&self) -> usize {
         self.idle
             .lock()
-            .map(|idle| idle.values().map(Vec::len).sum())
-            .unwrap_or_default()
+            .map_or_default(|idle| idle.values().map(Vec::len).sum())
     }
 }
 
@@ -1071,9 +1069,7 @@ impl Engine {
                 format!(
                     "connection {:?} needs someone to sign it in{}",
                     view.key,
-                    view.status_message
-                        .map(|m| format!(" ({m})"))
-                        .unwrap_or_default()
+                    view.status_message.map_or_default(|m| format!(" ({m})"))
                 ),
             )));
         }

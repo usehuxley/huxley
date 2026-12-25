@@ -58,6 +58,16 @@ export function pinIcon(L: Leaflet) {
 	});
 }
 
+/** A cluster of `count` pins (sc-308): a disc with the number, bigger for more. */
+export function clusterIcon(L: Leaflet, count: number) {
+	const size = count < 10 ? 34 : count < 100 ? 40 : count < 1000 ? 46 : 52;
+	return L.divIcon({
+		className: 'hx-map-cluster',
+		html: `<span>${count < 10000 ? count : `${Math.floor(count / 1000)}k`}</span>`,
+		iconSize: [size, size]
+	});
+}
+
 /** A pin on a map of many sites. */
 export type Pin = {
 	id: string;

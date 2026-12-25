@@ -76,6 +76,9 @@
 			account={data.portal.account}
 			hasEmail={!!data.contact.email}
 			canManage={data.portal.canManage}
+			canImpersonate={data.user.grantedPermissions.includes('portal:impersonate') &&
+				!data.user.impersonation}
+			name={contact.name}
 		/>
 	{/if}
 

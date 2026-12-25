@@ -29,10 +29,11 @@ fn url(
 ) -> Result<reqwest::Url, Json> {
     let mut url = target.base.clone();
     let base_path = url.path().trim_end_matches('/').to_owned();
-    let key_path = key
-        .map(|k| format!("/{}", encode(k, true)))
-        .unwrap_or_default();
-    if target.profile.path_style {
+    let key_path = key.map_or_default(|k| format!("/{}", encode(k, true)));
+    if bucket.is_empty() {
+        // The service itself (ListBuckets).
+        url.set_path(&format!("{base_path}/"));
+    } else if target.profile.path_style {
         url.set_path(&format!("{base_path}/{}{key_path}", encode(bucket, false)));
     } else {
         let host = url.host_str().unwrap_or_default().to_owned();
@@ -152,6 +153,15 @@ pub(crate) fn list_call<'a>(
         query,
         ..Call::new(Method::GET, bucket, None)
     }
+}
+
+/// The bucket names in a `ListAllMyBucketsResult` (`ListBuckets`).
+pub(crate) fn read_buckets(doc: &Element) -> Vec<String> {
+    doc.child("Buckets").map_or_else(Vec::new, |b| {
+        b.all("Bucket")
+            .filter_map(|x| x.child_text("Name"))
+            .collect()
+    })
 }
 
 /// A `ListBucketResult` page into `objects` and `prefixes`: the next
@@ -352,6 +362,20 @@ mod tests {
             ),
             "{auth}"
         );
+    }
+
+    #[test]
+    fn buckets_are_listed_from_the_service() {
+        let t = target("https://s3.us-east-1.amazonaws.com", false);
+        assert_eq!(
+            url(&t, "", None, &[]).unwrap().as_str(),
+            "https://s3.us-east-1.amazonaws.com/"
+        );
+        let doc = super::super::xml::parse(
+            "<ListAllMyBucketsResult><Buckets><Bucket><Name>b</Name></Bucket><Bucket><Name>a</Name></Bucket></Buckets></ListAllMyBucketsResult>",
+        )
+        .unwrap();
+        assert_eq!(read_buckets(&doc), ["b", "a"]);
     }
 
     #[test]

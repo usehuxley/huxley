@@ -230,18 +230,15 @@ async fn payload(
         Json::Object(_) => input["with"].clone(),
         _ => return Ok(Err(error("input", "`with` must be an object"))),
     };
-    let env = input["env"]
-        .as_object()
-        .map(|env| {
-            env.iter()
-                .filter(|(_, v)| !v.is_null())
-                .map(|(k, v)| {
-                    let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-                    (k.clone(), text)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let env = input["env"].as_object().map_or_default(|env| {
+        env.iter()
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| {
+                let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                (k.clone(), text)
+            })
+            .collect()
+    });
     let mut connections = BTreeMap::new();
     if let Some(wanted) = input["connections"].as_object() {
         for (name, target) in wanted {

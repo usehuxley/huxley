@@ -131,8 +131,7 @@ impl Setup {
         let kind = res
             .headers()
             .get("content-type")
-            .map(|v| v.to_str().unwrap().to_owned())
-            .unwrap_or_default();
+            .map_or_default(|v| v.to_str().unwrap().to_owned());
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         (status, kind, bytes.to_vec())
     }

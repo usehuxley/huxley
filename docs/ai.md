@@ -91,8 +91,13 @@ Search by meaning also needs the **Service desk search by meaning** and **Knowle
 
 ### Budgets and usage
 
-- **Budgets**, in **Settings → AI**, lists the AI provider connections the organization owns, the tokens each used this month (by every organization calling through it), and its **Monthly Tokens** budget. Leave the budget empty for no limit.
-- When a connection's budget runs out, further calls through it fail straight away, without reaching the vendor, until the month ends or you raise the budget. Workflow AI steps fail, and the assistant can't answer.
+- **Budgets**, in **Settings → AI**, lists the AI provider connections the organization owns, the tokens each used this calendar month (UTC, by every organization calling through it), and its **Monthly Tokens** budget. Leave the budget empty for no budget.
+- **Alerts.** Each budget tells the people who hold `ai:manage` at the connection's organization (owners included) when its use reaches each level in **Alert At (%)** (50, 80 and 100 unless you change them; up to ten levels from 1 to 100), and, with **Alert When Exceeded**, when it goes over the budget. Alerts arrive as notifications of the kind **AI budget alert** (in the app and by email; each person can turn them off in their notification settings).
+  - Each level alerts **once a month** per connection. If one call jumps past several levels, you get one alert, for the highest.
+  - Changing the budget's size starts the month's alerts over: levels the new budget has already reached alert again with the next call.
+  - The budget's row shows the percentage used and the levels alerted this month.
+  - Each alert also emits the event `ai.budget_alert` (on the connection, in its organization), so a workflow with an `event` trigger can post it to Teams or Slack or open a ticket. Its payload has `connectionId`, `integration`, `connection`, `level` (the highest level reached, such as `80` or `exceeded`), `levels` (every level newly reached), `used`, `budget`, `percentUsed`, `stopAtBudget` and `periodStart`.
+- **Stop at Budget.** With it on, once a connection's budget is used up, further calls through it fail straight away, without reaching the vendor, until the month ends or you raise the budget: workflow AI steps fail, and the assistant can't answer. With it off (the default for new budgets), the budget only alerts and calls go on. Budgets set before alerts existed have it on, as they always stopped calls.
 - **Recent AI Calls**, at the bottom of **Settings → AI**, lists the latest calls: whether each worked (**ok**, **refused** or an error), the feature that made it (such as `assistant` or a workflow step), the provider, the model, the tokens and when. A call made by a workflow run has a **View Run** link to that run.
 
 ### Good to know
@@ -294,7 +299,7 @@ Paste one under **Import an API** to make the same thing as **Add an AI Provider
 | `DELETE /api/v1/ai/settings?orgId=&use=` | Remove the organization's own choice |
 | `POST /api/v1/ai/test` | Send a test request through a choice: `{ orgId, use?, choice }` |
 | `GET /api/v1/ai/budgets?orgId=` | The organization's AI provider connections, budgets and use this month |
-| `PUT /api/v1/ai/budgets` | Set a connection's budget: `{ connectionId, monthlyTokenBudget }` (none: no limit) |
+| `PUT /api/v1/ai/budgets` | Set a connection's budget: `{ connectionId, monthlyTokenBudget, alertPercents, alertExceeded, stopAtBudget }` (budget none: no budget; defaults: alerts at 50, 80 and 100, alert when exceeded, don't stop) |
 | `GET /api/v1/ai/calls?orgId=` | The AI call log: organization, feature, run, provider, connection, model, tokens and outcome |
 
 `/api/v1/ai/*` needs `ai:manage` at the organization. The workflow default is the `ai_model` variable: set it like any other variable (see [Workflows](workflows.md#use-variables-and-secrets)).

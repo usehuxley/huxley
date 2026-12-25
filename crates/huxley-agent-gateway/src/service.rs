@@ -344,7 +344,7 @@ impl AgentGateway for Gateway {
             .map_err(status)?;
         tx.commit().await.map_err(db_status)?;
         Ok(Response::new(NextTaskResponse {
-            task_json: task.map(String::into_bytes).unwrap_or_default(),
+            task_json: task.map_or_default(String::into_bytes),
         }))
     }
 

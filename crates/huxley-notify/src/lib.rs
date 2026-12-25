@@ -55,6 +55,7 @@ pub mod kinds {
     pub const MFA_CHANGED: &str = "security.mfa_changed";
     pub const API_TOKEN_CREATED: &str = "security.api_token_created";
     pub const OAUTH_APP_CONNECTED: &str = "security.oauth_app_connected";
+    pub const IMPERSONATED: &str = "security.impersonated";
     pub const ROLE_GRANTED: &str = "access.role_granted";
     pub const TEAM_JOINED: &str = "access.team_joined";
     pub const WORKFLOW: &str = "workflow.notification";
@@ -72,6 +73,7 @@ pub mod kinds {
     pub const SALES_TASK: &str = "sales.task";
     pub const DEV_MENTIONED: &str = "dev.mentioned";
     pub const UPDATE_AVAILABLE: &str = "system.update_available";
+    pub const AI_BUDGET: &str = "ai.budget_alert";
     pub const ANNOUNCEMENT: &str = "announcement.message";
     pub const ENVELOPE_FINISHED: &str = "envelope.finished";
     pub const ENVELOPE_TO_SIGN: &str = "envelope.to_sign";
@@ -110,6 +112,14 @@ pub mod kinds {
             module: None,
         },
         Kind {
+            key: IMPERSONATED,
+            description: "An administrator signed in as you (impersonated you) to see what you see",
+            in_app: true,
+            email: true,
+            mandatory: true,
+            module: None,
+        },
+        Kind {
             key: ROLE_GRANTED,
             description: "You were given a role (directly or through a team)",
             in_app: true,
@@ -128,6 +138,14 @@ pub mod kinds {
         Kind {
             key: UPDATE_AVAILABLE,
             description: "A new version of Huxley is available (owners only)",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: None,
+        },
+        Kind {
+            key: AI_BUDGET,
+            description: "An AI connection's token use reached an alert level of its budget, or went over it (people who manage AI there)",
             in_app: true,
             email: true,
             mandatory: false,

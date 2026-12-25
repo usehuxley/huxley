@@ -72,6 +72,7 @@ pub mod health;
 mod home_routes;
 mod hook_routes;
 pub mod idempotency;
+pub mod impersonation_routes;
 mod integration_event_routes;
 mod integration_routes;
 pub mod inventory_routes;

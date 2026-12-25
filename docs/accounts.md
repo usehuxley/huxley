@@ -125,6 +125,23 @@ On the user's page:
 
 You can't do these to yourself: change your own details from your profile. Only an owner can do them to another owner.
 
+### Impersonate someone
+
+To see Huxley as a staff member sees it (to check why they can't see a queue, say), click **Impersonate** on their page. You need `user:impersonate` (owners have it; give it to others with a custom role). Enter a reason (it goes in the audit log), click **Continue With Passkey**, and confirm with your passkey: a password or code doesn't do. Huxley then works as them, with their access, until you click **End** on the banner at the bottom of the screen, sign out, or 30 minutes pass (by default). You're then back in your own session.
+
+You can only impersonate someone when:
+
+- all their roles are at organizations where you hold `user:impersonate`, and
+- they hold nothing you don't, wherever they hold it. So impersonating them never lets you do more than you already can.
+
+Owners, service accounts, disabled people and yourself can't be impersonated. If their roles change so that you no longer could, the impersonation ends.
+
+While impersonating, you can't change their password, passkeys, sessions, email or API tokens, manage people, roles or security settings, use the credential vault, see or change other secrets and tokens (such as webhook secrets and runner enrollment tokens), make approvals, decisions or signatures for them, use the Huxley Agent, or start another impersonation.
+
+Everything you do is in the audit log as **yours, on their behalf**: the start (with your reason), each change you make, and the end. They get a security notice (in Huxley and by email) that you signed in as them.
+
+To see the client portal as one of a client's contacts, use **Open Portal As Them** on the contact's page (see [the portal's docs](portal.md#see-the-portal-as-a-contact)).
+
 ## Teams
 
 **Settings → Teams** groups people (and service accounts). Members get the team's roles on top of their own, straight away, and lose them when they leave the team.
@@ -233,7 +250,7 @@ Then in Huxley:
 
 **Sign In Again needs `auth_time`.** Huxley asks the provider for a fresh sign-in (`prompt=login` and `max_age=0`) and checks the sign-in token's `auth_time` claim says it happened in the last 5 minutes. A provider that sends no `auth_time` can't show that, so Sign In Again always fails with it, and the person sees a message naming the provider. There's no setting to skip the check: without it, someone at a signed-in computer could add their own passkey to the account. Set the provider to send `auth_time` instead: most do already, and others have an option to include the authentication time in ID tokens. Failed attempts appear in the audit log as `auth.login_failed` with reason `no_auth_time`.
 
-Huxley notes whether the provider sent `auth_time` at each sign-in, and the provider's page under **Settings → Single Sign-On** shows a warning when it didn't: a firm one after a refused **Sign In Again**, and a softer one when only an ordinary sign-in lacked it (some providers send it only when asked for a fresh sign-in). Until the provider is fixed, an administrator can give someone a [one-time passkey grant](#change-or-disable-a-user) from their page under **Settings → Users**.
+Huxley notes whether the provider sent `auth_time` at each sign-in, and the provider's page under **Settings → Single Sign-On** shows a warning when it didn't: a firm one after a refused **Sign In Again**, and a softer one when only an ordinary sign-in lacked it (some providers send it only when asked for a fresh sign-in). Until the provider is fixed, an administrator can give someone a [one-time passkey grant](#change-or-disable-a-user). The warning lists the people who sign in only with that provider, each with **Give a Passkey Grant** (or when the grant they're waiting on expires); it's also on each person's page under **Settings → Users**.
 
 To give roles based on the provider's groups or app roles, open the provider and, under **Role Mappings**, enter a **Claim value** (a group id or app role), choose the **Role** and where it applies (**At**, with **And below**), and click **Add Mapping**. Mappings apply each time someone signs in.
 
@@ -364,6 +381,8 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `user:read` | View users | Whole instance |
 | `user:create` | Create users | Whole instance |
 | `user:update` | Edit users and enable or disable them | Whole instance |
+| `user:impersonate` | Sign in as a staff member to see what they see, with your passkey and a reason (recorded in the audit log). Only people whose roles are all where you hold this, and who hold nothing you don't | Per organization |
+| `portal:impersonate` | Open the client portal as one of a client's contacts, read-only, with your passkey and a reason (recorded in the audit log) | Per organization |
 | `role:read` | View roles | Whole instance |
 | `role:manage` | Create, edit, and delete custom roles | Whole instance |
 | `role_assignment:manage` | Grant and remove roles at an organization | Per organization |

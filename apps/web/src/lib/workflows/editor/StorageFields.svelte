@@ -4,6 +4,7 @@
 	expressions); the rest of the step's settings are ordinary fields.
 -->
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import type { Step } from './catalog.ts';
 	import type { EditorContext } from './context.ts';
 
@@ -27,7 +28,41 @@
 	function chooseStorage(key: string) {
 		set('storage', key);
 		set('connection', undefined);
+		buckets = null;
 	}
+
+	// The buckets (or containers) the connection can see (sc-306): asked
+	// for on demand, since it calls the service.
+	let word = $derived(chosen?.provider === 's3' ? 'bucket' : 'container');
+	let bucket = $derived(
+		text((step.with as Record<string, unknown> | undefined)?.bucket ?? undefined)
+	);
+	let buckets = $state<string[] | null>(null);
+	let bucketsFor = $state('');
+	let listing = $state(false);
+	let listError = $state('');
+	async function listBuckets() {
+		if (!editor.orgId || !storageKey) return;
+		listing = true;
+		listError = '';
+		const query = new URLSearchParams({
+			orgId: editor.orgId,
+			storage: storageKey,
+			...(connectionKey ? { connection: connectionKey } : {})
+		}).toString();
+		try {
+			const r = await fetch(`${resolve('/(app)/integrations/storage/buckets')}?${query}`);
+			const found = (await r.json()) as { buckets: string[]; message: string | null };
+			buckets = found.buckets;
+			bucketsFor = `${storageKey}/${connectionKey}`;
+			listError = found.message ?? (found.buckets.length === 0 ? `No ${word}s here.` : '');
+		} catch {
+			listError = `Couldn't list the ${word}s.`;
+		} finally {
+			listing = false;
+		}
+	}
+	let shownBuckets = $derived(bucketsFor === `${storageKey}/${connectionKey}` ? buckets : null);
 </script>
 
 <div class="flex flex-col gap-1">
@@ -86,4 +121,43 @@
 			</p>
 		{/if}
 	</div>
+
+	{#if !editor.readonly && chosen.connections.length > 0}
+		<div class="flex flex-col gap-1">
+			<span class="text-sm font-medium text-fg">
+				Choose a {word === 'bucket' ? 'Bucket' : 'Container'}
+			</span>
+			<div class="flex items-center gap-2">
+				{#if shownBuckets && shownBuckets.length > 0}
+					<select
+						id="step-field-bucket-pick"
+						aria-label={`Choose a ${word}`}
+						class="{control} min-w-0 flex-1"
+						value={shownBuckets.includes(bucket) ? bucket : ''}
+						onchange={(e) => set('with.bucket', e.currentTarget.value || undefined)}
+					>
+						<option value="">{chosen.bucket ? `The default (${chosen.bucket})` : `Choose…`}</option>
+						{#each shownBuckets as name (name)}
+							<option value={name}>{name}</option>
+						{/each}
+					</select>
+				{/if}
+				<button
+					type="button"
+					class="rounded-control border border-border bg-surface px-2 py-1 text-xs text-fg-muted hover:text-fg"
+					disabled={listing}
+					onclick={listBuckets}
+				>
+					{listing
+						? 'Listing…'
+						: shownBuckets
+							? 'Refresh'
+							: `List ${word === 'bucket' ? 'Buckets' : 'Containers'}`}
+				</button>
+			</div>
+			{#if listError}
+				<p class="text-xs text-fg-muted" role="status">{listError} You can still type one below.</p>
+			{/if}
+		</div>
+	{/if}
 {/if}

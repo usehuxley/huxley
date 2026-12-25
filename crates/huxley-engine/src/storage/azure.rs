@@ -25,9 +25,7 @@ const SAS_VERSION: &str = "2022-11-02";
 fn url(target: &Target, container: &str, blob: Option<&str>) -> reqwest::Url {
     let mut url = target.base.clone();
     let base_path = url.path().trim_end_matches('/').to_owned();
-    let blob_path = blob
-        .map(|b| format!("/{}", encode(b, true)))
-        .unwrap_or_default();
+    let blob_path = blob.map_or_default(|b| format!("/{}", encode(b, true)));
     url.set_path(&format!(
         "{base_path}/{}{blob_path}",
         encode(container, false)
@@ -269,8 +267,85 @@ pub(crate) fn source_url(target: &Target, container: &str, blob: &str) -> String
     url.to_string()
 }
 
-/// A service SAS URL for one blob, signed with the account key: `sp=r`
-/// to read, `sp=cw` to write. The headers the request must send.
+/// A user delegation key (Get User Delegation Key), for signing SAS URLs
+/// with an Entra ID connection (sc-306). `value` is the decoded key.
+#[derive(Clone)]
+pub(crate) struct DelegationKey {
+    pub(crate) oid: String,
+    pub(crate) tid: String,
+    pub(crate) start: String,
+    pub(crate) expiry: String,
+    pub(crate) service: String,
+    pub(crate) version: String,
+    pub(crate) value: Vec<u8>,
+}
+
+impl std::fmt::Debug for DelegationKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DelegationKey")
+    }
+}
+
+/// Get User Delegation Key, valid from `start` until `expiry` (at most 7
+/// days ahead). Only an Entra ID token may ask.
+pub(crate) fn delegation_key_call<'a>(start: OffsetDateTime, expiry: OffsetDateTime) -> Call<'a> {
+    let body = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><KeyInfo><Start>{}</Start><Expiry>{}</Expiry></KeyInfo>",
+        iso_seconds(start),
+        iso_seconds(expiry)
+    );
+    Call {
+        query: vec![
+            ("restype".into(), "service".into()),
+            ("comp".into(), "userdelegationkey".into()),
+        ],
+        headers: vec![("content-type".into(), "application/xml".into())],
+        body: body.into_bytes(),
+        ..Call::new(Method::POST, "", None)
+    }
+}
+
+/// A `UserDelegationKey` answer.
+pub(crate) fn read_delegation_key(doc: &Element) -> Option<DelegationKey> {
+    let value = STANDARD.decode(doc.child_text("Value")?.trim()).ok()?;
+    Some(DelegationKey {
+        oid: doc.child_text("SignedOid")?,
+        tid: doc.child_text("SignedTid")?,
+        start: doc.child_text("SignedStart")?,
+        expiry: doc.child_text("SignedExpiry")?,
+        service: doc
+            .child_text("SignedService")
+            .unwrap_or_else(|| "b".into()),
+        version: doc.child_text("SignedVersion")?,
+        value,
+    })
+}
+
+/// List Containers: one page of at most 5000 names.
+pub(crate) fn containers_call<'a>() -> Call<'a> {
+    Call {
+        query: vec![
+            ("comp".into(), "list".into()),
+            ("maxresults".into(), "5000".into()),
+        ],
+        ..Call::new(Method::GET, "", None)
+    }
+}
+
+/// The container names in an `EnumerationResults` answer.
+pub(crate) fn read_containers(doc: &Element) -> Vec<String> {
+    doc.child("Containers").map_or_else(Vec::new, |c| {
+        c.all("Container")
+            .filter_map(|x| x.child_text("Name"))
+            .collect()
+    })
+}
+
+/// A SAS URL for one blob: `sp=r` to read, `sp=cw` to write. A service SAS
+/// signed with the account key, or a user delegation SAS signed with
+/// `delegation` for an Entra ID connection (sc-306). The headers the
+/// request must send.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn presign(
     target: &Target,
     container: &str,
@@ -279,44 +354,91 @@ pub(crate) fn presign(
     expires: Duration,
     content_type: Option<&str>,
     now: OffsetDateTime,
+    delegation: Option<&DelegationKey>,
 ) -> Result<(String, Json), Json> {
-    let Auth::AzureKey { key } = &target.auth else {
-        return Err(error(
-            "unsupported",
-            "presigned URLs on Azure need a Shared Key connection (the account key)",
-        ));
-    };
     let permissions = if method == "put" { "cw" } else { "r" };
     let expiry = iso_seconds(now + expires);
     let mut url = url(target, container, Some(blob));
     let protocol = if url.scheme() == "https" { "https" } else { "" };
     let resource = format!("/blob/{}/{container}/{blob}", target.account());
-    let text = [
-        permissions,
-        "", // start
-        &expiry,
-        &resource,
-        "", // identifier
-        "", // IP
-        protocol,
-        SAS_VERSION,
-        "b",
-        "", // snapshot time
-        "", // encryption scope
-        "", // rscc
-        "", // rscd
-        "", // rsce
-        "", // rscl
-        "", // rsct
-    ]
-    .join("\n");
-    let signature = hmac_base64(key, &text);
     let mut pairs = vec![
         ("sv".to_owned(), SAS_VERSION.to_owned()),
-        ("se".to_owned(), expiry),
+        ("se".to_owned(), expiry.clone()),
         ("sr".to_owned(), "b".to_owned()),
         ("sp".to_owned(), permissions.to_owned()),
     ];
+    let signature = match (&target.auth, delegation) {
+        (Auth::AzureKey { key }, _) => {
+            let text = [
+                permissions,
+                "", // start
+                &expiry,
+                &resource,
+                "", // identifier
+                "", // IP
+                protocol,
+                SAS_VERSION,
+                "b",
+                "", // snapshot time
+                "", // encryption scope
+                "", // rscc
+                "", // rscd
+                "", // rsce
+                "", // rscl
+                "", // rsct
+            ]
+            .join("\n");
+            hmac_base64(key, &text)
+        }
+        (Auth::Bearer { .. }, Some(k)) => {
+            // The 2020-12-06 and later string to sign for a user
+            // delegation SAS on a blob.
+            let text = [
+                permissions,
+                "", // start
+                &expiry,
+                &resource,
+                &k.oid,
+                &k.tid,
+                &k.start,
+                &k.expiry,
+                &k.service,
+                &k.version,
+                "", // authorized user object id
+                "", // unauthorized user object id
+                "", // correlation id
+                "", // IP
+                protocol,
+                SAS_VERSION,
+                "b",
+                "", // snapshot time
+                "", // encryption scope
+                "", // rscc
+                "", // rscd
+                "", // rsce
+                "", // rscl
+                "", // rsct
+            ]
+            .join("\n");
+            for (name, value) in [
+                ("skoid", &k.oid),
+                ("sktid", &k.tid),
+                ("skt", &k.start),
+                ("ske", &k.expiry),
+                ("sks", &k.service),
+                ("skv", &k.version),
+            ] {
+                pairs.push((name.into(), value.clone()));
+            }
+            hmac_base64(&k.value, &text)
+        }
+        _ => {
+            return Err(error(
+                "unsupported",
+                "presigned URLs on Azure need a Shared Key (account key) or Entra ID connection",
+            ));
+        }
+    };
     if !protocol.is_empty() {
         pairs.push(("spr".into(), protocol.into()));
     }
@@ -330,6 +452,38 @@ pub(crate) fn presign(
         }
     }
     Ok((url.to_string(), Json::Object(headers)))
+}
+
+/// Put Block: one block of a large upload. Block ids are the same length
+/// (base64 of the zero-padded part number).
+pub(crate) fn block_call<'a>(
+    container: &'a str,
+    blob: &'a str,
+    part: usize,
+    body: Vec<u8>,
+) -> Call<'a> {
+    Call {
+        query: vec![
+            ("comp".into(), "block".into()),
+            ("blockid".into(), block_id(part)),
+        ],
+        body,
+        ..Call::new(Method::PUT, container, Some(blob))
+    }
+}
+
+pub(crate) fn block_id(part: usize) -> String {
+    STANDARD.encode(format!("{part:06}"))
+}
+
+/// Put Block List: commits `parts` blocks, in order, as the blob.
+pub(crate) fn block_list_body(parts: usize) -> Vec<u8> {
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>");
+    for part in 1..=parts {
+        let _ = write!(xml, "<Latest>{}</Latest>", block_id(part));
+    }
+    xml.push_str("</BlockList>");
+    xml.into_bytes()
 }
 
 #[cfg(test)]
@@ -406,7 +560,19 @@ mod tests {
             "https://contoso.blob.core.windows.net/c?sv=2022-11-02&sig=abc%2B&restype=container&comp=list&maxresults=5&marker=m1"
         );
         assert!(!headers.iter().any(|(n, _)| n == "authorization"));
-        assert!(presign(&t, "c", "b", "get", Duration::from_secs(60), None, now).is_err());
+        assert!(
+            presign(
+                &t,
+                "c",
+                "b",
+                "get",
+                Duration::from_secs(60),
+                None,
+                now,
+                None
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -421,6 +587,7 @@ mod tests {
             Duration::from_hours(1),
             Some("text/csv"),
             now,
+            None,
         )
         .unwrap();
         assert!(url.starts_with(
@@ -430,6 +597,79 @@ mod tests {
             headers,
             json!({ "x-ms-blob-type": "BlockBlob", "Content-Type": "text/csv" })
         );
+    }
+
+    #[test]
+    fn user_delegation_sas_is_signed_with_the_key() {
+        let t = target(
+            "https://contoso.blob.core.windows.net",
+            Auth::Bearer { token: "t".into() },
+        );
+        let now = OffsetDateTime::from_unix_timestamp(1_798_128_000).unwrap();
+        let doc = super::super::xml::parse(
+            "<UserDelegationKey><SignedOid>oid-1</SignedOid><SignedTid>tid-1</SignedTid>\
+             <SignedStart>2026-12-24T15:59:00Z</SignedStart><SignedExpiry>2026-12-24T17:00:00Z</SignedExpiry>\
+             <SignedService>b</SignedService><SignedVersion>2023-11-03</SignedVersion>\
+             <Value>a2V5LWJ5dGVz</Value></UserDelegationKey>",
+        )
+        .unwrap();
+        let key = read_delegation_key(&doc).unwrap();
+        assert_eq!(key.value, b"key-bytes");
+        // Without a key, an Entra connection can't presign.
+        assert!(
+            presign(
+                &t,
+                "c",
+                "b",
+                "get",
+                Duration::from_hours(1),
+                None,
+                now,
+                None
+            )
+            .is_err()
+        );
+        let (url, _) = presign(
+            &t,
+            "c",
+            "a b.txt",
+            "get",
+            Duration::from_hours(1),
+            None,
+            now,
+            Some(&key),
+        )
+        .unwrap();
+        let expected = hmac_base64(
+            b"key-bytes",
+            "r\n\n2026-12-24T17:00:00Z\n/blob/devstoreaccount1/c/a b.txt\noid-1\ntid-1\n\
+             2026-12-24T15:59:00Z\n2026-12-24T17:00:00Z\nb\n2023-11-03\n\n\n\n\nhttps\n2022-11-02\nb\n\n\n\n\n\n\n",
+        );
+        assert!(
+            url.starts_with(
+                "https://contoso.blob.core.windows.net/c/a%20b.txt?sv=2022-11-02&se=2026-12-24T17%3A00%3A00Z&sr=b&sp=r&skoid=oid-1&sktid=tid-1&skt=2026-12-24T15%3A59%3A00Z&ske=2026-12-24T17%3A00%3A00Z&sks=b&skv=2023-11-03&spr=https&sig="
+            ),
+            "{url}"
+        );
+        assert!(url.ends_with(&encode(&expected, false)), "{url}");
+        let call = delegation_key_call(now, now + Duration::from_hours(1));
+        assert_eq!(call.method, Method::POST);
+        assert!(
+            String::from_utf8(call.body)
+                .unwrap()
+                .contains("<Expiry>2026-12-24T17:00:00Z</Expiry>")
+        );
+    }
+
+    #[test]
+    fn block_lists_name_every_block() {
+        assert_eq!(block_id(1), STANDARD.encode("000001"));
+        let xml = String::from_utf8(block_list_body(2)).unwrap();
+        assert!(xml.ends_with(&format!(
+            "<BlockList><Latest>{}</Latest><Latest>{}</Latest></BlockList>",
+            block_id(1),
+            block_id(2)
+        )));
     }
 
     #[test]

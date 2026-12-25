@@ -457,11 +457,7 @@ fn shape(answer: &Answer, viz: Viz, colors: &[String]) -> Chart {
         ChartKind::Area => {}
         ChartKind::Pie => {
             // Slices biggest first, past eight the rest as "Other".
-            let values = c
-                .series
-                .first()
-                .map(|s| s.values.clone())
-                .unwrap_or_default();
+            let values = c.series.first().map_or_default(|s| s.values.clone());
             let mut slices: Vec<(String, f64)> = labels
                 .iter()
                 .zip(values)

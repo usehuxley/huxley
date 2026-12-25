@@ -447,11 +447,17 @@ test.describe('single sign-on', () => {
 						await expect(admin.getByRole('status', { name: 'auth_time' })).toContainText(
 							`Sign In Again doesn’t work with Again ${suffix}`
 						);
-						// They give Kai a one-time passkey grant.
+						// They give Kai a one-time passkey grant from there (sc-309):
+						// the warning lists who signs in only with it.
 						const kai = sql(`SELECT id FROM users WHERE email = '${email}'`).trim();
-						await admin.goto(`/settings/users/${kai}`);
+						const people = admin.getByRole('list', {
+							name: `People who sign in only with Again ${suffix}`
+						});
+						const row = people.getByRole('listitem').filter({ hasText: email });
 						admin.once('dialog', (d) => void d.accept());
-						await admin.getByRole('button', { name: 'Give a Passkey Grant' }).click();
+						await row.getByRole('button', { name: /^Give .+ a Passkey Grant$/ }).click();
+						await expect(row).toContainText('Grant waiting until');
+						await admin.goto(`/settings/users/${kai}`);
 						await expect(admin.getByTestId('grant-waiting')).toContainText('Waiting until');
 						await admin.context().close();
 

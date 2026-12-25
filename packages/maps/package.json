@@ -24,7 +24,8 @@
 		"test:unit": "vitest"
 	},
 	"dependencies": {
-		"leaflet": "1.9.4"
+		"leaflet": "1.9.4",
+		"leaflet.markercluster": "2.0.0"
 	},
 	"peerDependencies": {
 		"svelte": "^5.50.0"

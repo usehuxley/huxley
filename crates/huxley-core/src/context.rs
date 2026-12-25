@@ -59,6 +59,22 @@ impl Via {
     }
 }
 
+/// An administrator acting as someone else (ADR-144). The request's
+/// [`Actor`] is the person being impersonated, so "mine" means theirs; the
+/// audit log records the administrator as the actor and names whom they
+/// acted for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Impersonation {
+    /// The impersonation (its row in `impersonations`).
+    pub id: Uuid,
+    /// The administrator.
+    pub by: Uuid,
+    /// Whom they act for: `user` or `portal_account`.
+    pub subject_type: &'static str,
+    pub subject_id: Uuid,
+}
+
 /// Request metadata attached to audit records.
 #[derive(Debug, Clone)]
 pub struct RequestContext {
@@ -67,6 +83,8 @@ pub struct RequestContext {
     pub ip: Option<IpAddr>,
     pub user_agent: Option<String>,
     pub request_id: Option<String>,
+    /// Set while an administrator impersonates someone (ADR-144).
+    pub impersonation: Option<Impersonation>,
 }
 
 /// User agents longer than this are truncated before storage.
@@ -81,6 +99,7 @@ impl RequestContext {
             ip: None,
             user_agent: None,
             request_id: None,
+            impersonation: None,
         }
     }
 

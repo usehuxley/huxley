@@ -26,8 +26,7 @@ fn sysctl(name: &str) -> Option<String> {
 /// The platform serial number and UUID.
 pub fn platform() -> (Option<String>, Option<String>) {
     run("/usr/sbin/ioreg", &["-rd1", "-c", "IOPlatformExpertDevice"])
-        .map(|t| macos_parse::ioreg_platform(&t))
-        .unwrap_or_default()
+        .map_or_default(|t| macos_parse::ioreg_platform(&t))
 }
 
 /// e.g. "macOS 15.1".
@@ -47,9 +46,7 @@ pub fn collect(hostname: &str) -> Inventory {
     let uptime = sysctl("kern.boottime")
         .and_then(|t| macos_parse::boottime_secs(&t))
         .and_then(|boot| u64::try_from(now - boot).ok());
-    let mut disks = run("/bin/df", &["-k", "-P", "-l"])
-        .map(|t| macos_parse::df(&t))
-        .unwrap_or_default();
+    let mut disks = run("/bin/df", &["-k", "-P", "-l"]).map_or_default(|t| macos_parse::df(&t));
     // FileVault covers the system volume.
     let filevault = run("/usr/bin/fdesetup", &["isactive"]).map(|t| t == "true");
     for d in &mut disks {
@@ -85,21 +82,17 @@ pub fn collect(hostname: &str) -> Inventory {
             virtual_machine: sysctl("kern.hv_vmm_present").map(|v| v == "1"),
         },
         disks,
-        network: run("/sbin/ifconfig", &[])
-            .map(|t| macos_parse::ifconfig(&t))
-            .unwrap_or_default(),
+        network: run("/sbin/ifconfig", &[]).map_or_default(|t| macos_parse::ifconfig(&t)),
         software: run(
             "/usr/sbin/system_profiler",
             &["SPApplicationsDataType", "-json", "-detailLevel", "mini"],
         )
-        .map(|t| macos_parse::applications(&t))
-        .unwrap_or_default(),
+        .map_or_default(|t| macos_parse::applications(&t)),
         local_admins: run(
             "/usr/bin/dscl",
             &[".", "-read", "/Groups/admin", "GroupMembership"],
         )
-        .map(|t| macos_parse::admins(&t))
-        .unwrap_or_default(),
+        .map_or_default(|t| macos_parse::admins(&t)),
         uptime_seconds: uptime,
         pending_reboot: None,
         last_user: None,

@@ -138,15 +138,12 @@ const APPROVER_COLS: &str = "id, org_id, user_id, client_org_id, name, key, fing
 
 /// The approvers' fingerprints in the newest uploaded policy.
 async fn policy_fingerprints(conn: &mut PgConnection, org_id: Uuid) -> RegistryResult<Vec<String>> {
-    Ok(current_policy(conn, org_id)
-        .await?
-        .map(|p| {
-            p.approvers
-                .iter()
-                .map(|a| a.key.fingerprint().to_string())
-                .collect()
-        })
-        .unwrap_or_default())
+    Ok(current_policy(conn, org_id).await?.map_or_default(|p| {
+        p.approvers
+            .iter()
+            .map(|a| a.key.fingerprint().to_string())
+            .collect()
+    }))
 }
 
 /// The newest uploaded policy (verified when it was uploaded).
@@ -536,15 +533,12 @@ pub async fn script_version(
             &serde_json::to_vec(&parameters).map_err(|e| invalid(e.to_string()))?,
         ),
         // The slots' names: approving the version approves exactly these.
-        secrets: secrets
-            .as_array()
-            .map(|slots| {
-                slots
-                    .iter()
-                    .filter_map(|s| s["name"].as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        secrets: secrets.as_array().map_or_default(|slots| {
+            slots
+                .iter()
+                .filter_map(|s| s["name"].as_str().map(str::to_owned))
+                .collect()
+        }),
         // Where a slot is limited to some vault items, exactly those.
         secret_items: secret_items(&secrets),
         // Slots each client's approvers fill with a signed binding.

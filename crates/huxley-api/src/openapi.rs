@@ -606,6 +606,7 @@ use crate::workforce_routes;
         crate::portal_routes::redeem_link,
         crate::portal_routes::password_sign_in,
         crate::portal_routes::sign_out,
+        crate::portal_routes::redeem_impersonation,
         crate::portal_routes::me,
         crate::portal_routes::branding,
         crate::portal_routes::set_password,
@@ -956,6 +957,9 @@ use crate::workforce_routes;
         crate::user_routes::list_passkey_grants,
         crate::user_routes::issue_passkey_grant,
         crate::user_routes::revoke_passkey_grant,
+        crate::impersonation_routes::options,
+        crate::impersonation_routes::start,
+        crate::impersonation_routes::end,
         crate::retention_routes::get_retention,
         crate::retention_routes::put_retention,
         crate::retention_routes::sweep,
@@ -1134,6 +1138,7 @@ use crate::workforce_routes;
         sso_routes::update_provider,
         sso_routes::delete_provider,
         sso_routes::set_role_mappings,
+        sso_routes::sso_only_users,
         crate::template_routes::list,
         crate::template_routes::use_template,
         crate::template_routes::delete_template,
@@ -1160,6 +1165,7 @@ use crate::workforce_routes;
         crate::database_routes::test,
         crate::storage_routes::create,
         crate::storage_routes::available,
+        crate::storage_routes::buckets,
         crate::dataset_routes::list,
         crate::dataset_routes::create,
         crate::dataset_routes::detail,
@@ -1912,6 +1918,7 @@ use crate::workforce_routes;
         huxley_integrations::storage::StorageConnectionOption,
         crate::storage_routes::CreateRequest,
         crate::storage_routes::Created,
+        crate::storage_routes::StorageBuckets,
         huxley_datasets::Dataset,
         huxley_datasets::DatasetInput,
         huxley_datasets::Column,
@@ -2154,6 +2161,7 @@ const PUBLIC: &[&str] = &[
     "login_passkey",
     "login_passkey_options",
     "logout",
+    "end_impersonation",
     "list_buttons",
     "start",
     "callback",
@@ -2168,6 +2176,7 @@ const PUBLIC: &[&str] = &[
     "portal_branding",
     "portal_request_link",
     "portal_redeem_link",
+    "portal_redeem_impersonation",
     "portal_password_sign_in",
     "portal_complete_mfa",
     "portal_mfa_passkey_options",
@@ -2316,8 +2325,7 @@ mod tests {
             };
             s["properties"]
                 .as_object()
-                .map(|p| p.keys().cloned().collect())
-                .unwrap_or_default()
+                .map_or_default(|p| p.keys().cloned().collect())
         };
         let mut clashes = Vec::new();
         for (name, schema) in schemas {
