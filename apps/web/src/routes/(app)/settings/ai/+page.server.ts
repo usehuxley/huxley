@@ -105,10 +105,20 @@ export const actions: Actions = {
 	budget: async (event) => {
 		const form = await event.request.formData();
 		const raw = formString(form, 'budget').trim();
+		const levels = formString(form, 'alertPercents')
+			.split(/[\s,%]+/)
+			.filter(Boolean)
+			.map(Number);
+		if (levels.some((n) => !Number.isInteger(n))) {
+			return fail(400, { message: 'Alert levels are whole percentages, such as 50, 80, 100.' });
+		}
 		const { error: problem, response } = await api(event).PUT('/api/v1/ai/budgets', {
 			body: {
 				connectionId: formString(form, 'connectionId'),
-				monthlyTokenBudget: raw ? Number(raw) : null
+				monthlyTokenBudget: raw ? Number(raw) : null,
+				alertPercents: levels,
+				alertExceeded: form.has('alertExceeded'),
+				stopAtBudget: form.has('stopAtBudget')
 			}
 		});
 		if (!response.ok) {

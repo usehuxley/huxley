@@ -319,14 +319,21 @@ test.describe('AI settings and the assistant', () => {
 			const budgets = page.getByRole('list', { name: 'AI budgets' });
 			const row = budgets.getByRole('listitem').filter({ hasText: name });
 			await row.getByLabel('Monthly Tokens').fill('250000');
+			// sc-312: alert levels, and whether the budget stops calls.
+			await expect(row.getByLabel('Alert At (%)')).toHaveValue('50, 80, 100');
+			await expect(row.getByLabel('Stop at Budget')).not.toBeChecked();
+			await row.getByLabel('Alert At (%)').fill('90, 75');
+			await row.getByLabel('Stop at Budget').check();
 			await row.getByRole('button', { name: 'Save' }).click();
 			await expect(page.getByText('Budget saved.')).toBeVisible();
-			await expect(
-				page
-					.getByRole('list', { name: 'AI budgets' })
-					.getByRole('listitem')
-					.filter({ hasText: name })
-			).toContainText('of 250,000');
+			const saved = page
+				.getByRole('list', { name: 'AI budgets' })
+				.getByRole('listitem')
+				.filter({ hasText: name });
+			await expect(saved).toContainText('of 250,000 (0%)');
+			await expect(saved.getByLabel('Alert At (%)')).toHaveValue('75, 90');
+			await expect(saved.getByLabel('Alert When Exceeded')).toBeChecked();
+			await expect(saved.getByLabel('Stop at Budget')).toBeChecked();
 		} finally {
 			await api.delete(`/api/v1/orgs/${orgId}/variables/ai_model`);
 			await api.dispose();

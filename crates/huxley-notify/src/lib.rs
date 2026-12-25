@@ -74,6 +74,7 @@ pub mod kinds {
     pub const DEV_MENTIONED: &str = "dev.mentioned";
     pub const UPDATE_AVAILABLE: &str = "system.update_available";
     pub const BACKUP_FAILED: &str = "system.backup_failed";
+    pub const AI_BUDGET: &str = "ai.budget_alert";
     pub const ANNOUNCEMENT: &str = "announcement.message";
     pub const ENVELOPE_FINISHED: &str = "envelope.finished";
     pub const ENVELOPE_TO_SIGN: &str = "envelope.to_sign";
@@ -146,6 +147,14 @@ pub mod kinds {
         Kind {
             key: BACKUP_FAILED,
             description: "A system backup failed (people who manage backups)",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: None,
+        },
+        Kind {
+            key: AI_BUDGET,
+            description: "An AI connection's token use reached an alert level of its budget, or went over it (people who manage AI there)",
             in_app: true,
             email: true,
             mandatory: false,
