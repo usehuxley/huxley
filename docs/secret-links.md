@@ -103,6 +103,10 @@ When a link is used up, expired or ten passphrases were wrong, its ciphertext is
 
 The portal page and its API answer with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and ask search engines not to index it. Each client address may load link pages 30 times a minute and open links 10 times a minute.
 
+### While impersonating
+
+Someone impersonating a staff member can see their links but not make, expire or delete them. Someone viewing the portal as a contact can't open a link either: that would use up a view on the contact's behalf. See [ADR-144](adr/0144-impersonation.md).
+
 ### Audit
 
 `secret_link.created`, `secret_link.opened` (with the IP address and browser), `secret_link.expired` (with why: `views`, `time`, `manual` or `passphrase`), `secret_link.deleted` and `secret_link.settings_changed` are in the audit log. The secret is never in it.

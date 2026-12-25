@@ -57,7 +57,7 @@ A link ends when its views are used, its time is up (default 24 hours, at most t
 | `secret_link:manage` | Organization | See, expire and delete everyone's links there. |
 | `secret_link:configure` | Instance | Settings → Secret Links. |
 
-A link made from a vault item also needs `vault:reveal` there (the reveal itself is recorded as usual). The feature is turned on and off as the `secret_links` module.
+While impersonating (ADR-144), links can be listed and viewed but not made, expired or deleted, and a portal session viewing as a contact can't open one. A link made from a vault item also needs `vault:reveal` there (the reveal itself is recorded as usual). The feature is turned on and off as the `secret_links` module.
 
 ### Settings
 
