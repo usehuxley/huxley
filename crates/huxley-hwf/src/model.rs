@@ -728,6 +728,9 @@ pub enum Step {
     /// An envelope's status and recipients (the `signing` module).
     #[serde(rename = "core.sign.get")]
     SignGet(SignGetStep),
+    /// Make a one-time secret link for a password (the `secret_links` module).
+    #[serde(rename = "core.secret_link.create")]
+    SecretLinkCreate(SecretLinkCreateStep),
     /// Gather a scope's discovery for drafting (the `sales` module).
     #[serde(rename = "core.scope.context")]
     ScopeContext(ScopeContextStep),
@@ -1483,6 +1486,11 @@ step!(SignGetStep {
     pub get: SignGet,
 });
 
+step!(SecretLinkCreateStep {
+    #[serde(rename = "with")]
+    pub create: SecretLinkCreate,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1760,6 +1768,7 @@ impl Step {
             SignSend,
             SignVoid,
             SignGet,
+            SecretLinkCreate,
             ScopeContext,
             ScopeWrite,
             ScopeEstimateContext,
@@ -1874,6 +1883,7 @@ impl Step {
             Self::SignSend(_) => "core.sign.send",
             Self::SignVoid(_) => "core.sign.void",
             Self::SignGet(_) => "core.sign.get",
+            Self::SecretLinkCreate(_) => "core.secret_link.create",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
             Self::ScopeEstimateContext(_) => "core.scope.estimate_context",
@@ -3144,6 +3154,37 @@ pub struct SignSend {
 pub struct SignVoid {
     pub envelope_id: Value,
     pub reason: Value,
+}
+
+/// A one-time secret link (`core.secret_link.create`, ADR-148) for `text`
+/// (a password, say), at the run's organization or `org_id` below it.
+/// The text is encrypted with a new key that's only in the link; the step's
+/// input and output are sealed in the run's history, and steps that use the
+/// output (`url`) are too. Optional: `label` (for staff), `views` and
+/// `expires_in` (e.g. `24h`; defaults and limits from Settings → Secret
+/// Links), `passphrase`, `contact_id` (only that contact, signed in to the
+/// portal, may open it), `retrieval_step` (ask for a click first; default
+/// from the settings), `ticket_id`. Output: `{ id, url, expires_at, views }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretLinkCreate {
+    pub text: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub views: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passphrase: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retrieval_step: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_id: Option<Value>,
 }
 
 /// An envelope (`core.sign.get`) in the run's organization or below:

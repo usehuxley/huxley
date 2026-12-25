@@ -117,6 +117,13 @@ export const load: PageServerLoad = async (event) => {
 				]).then(([options, of]) => ({ ...options, current: of[event.params.id] ?? [] }))
 			: null
 	]);
+	// Secret links (sc-319): made from the reply box with secret_link:create.
+	const secretLinks =
+		user.activeModules.includes('secret_links') &&
+		user.grantedPermissions.includes('secret_link:create') &&
+		user.grantedPermissions.includes('ticket:write')
+			? ((await client.GET('/api/v1/secret-links/settings')).data ?? null)
+			: null;
 	// The project it's about (sc-245): shown to those who read projects.
 	const projects =
 		user.activeModules.includes('projects') &&
@@ -156,6 +163,7 @@ export const load: PageServerLoad = async (event) => {
 		...people,
 		contacts: contacts.data?.items ?? [],
 		responses: responses.data ?? [],
+		secretLinks,
 		links: links.data ?? [],
 		time: time.data ?? [],
 		workTypes: (workTypes.data ?? []).filter((w) => w.onTickets),

@@ -1193,6 +1193,56 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.envelope_id', label: 'Envelope', kind: 'expression' }]
 	},
 	{
+		type: 'core.secret_link.create',
+		label: 'Make a secret link',
+		description:
+			'A one-time link for a password, opened in the client portal. Its URL is sealed in the run’s history; send it with an email or ticket step.',
+		group: 'Actions',
+		module: 'secret_links',
+		template: { with: { text: '' } },
+		fields: [
+			{
+				path: 'with.text',
+				label: 'Secret',
+				kind: 'expression',
+				hint: 'e.g. {{ secrets.new_password }}'
+			},
+			{
+				path: 'with.label',
+				label: 'Label',
+				kind: 'expression',
+				hint: 'For staff; never shown on the link'
+			},
+			{
+				path: 'with.views',
+				label: 'Views',
+				kind: 'expression',
+				hint: 'Default from Settings → Secret Links'
+			},
+			{
+				path: 'with.expires_in',
+				label: 'Expires after',
+				kind: 'expression',
+				hint: 'e.g. 24h or 7d'
+			},
+			{ path: 'with.passphrase', label: 'Passphrase', kind: 'expression' },
+			{
+				path: 'with.contact_id',
+				label: 'Only this contact',
+				kind: 'expression',
+				hint: 'Signed in to the portal'
+			},
+			{ path: 'with.retrieval_step', label: 'Ask for a click first', kind: 'boolean' },
+			{ path: 'with.ticket_id', label: 'Ticket', kind: 'expression' },
+			{
+				path: 'with.org_id',
+				label: 'For organization',
+				kind: 'expression',
+				hint: 'Default: the run’s'
+			}
+		]
+	},
+	{
 		type: 'core.scope.context',
 		label: 'Read a scope to draft',
 		description:

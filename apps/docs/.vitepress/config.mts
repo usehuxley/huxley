@@ -74,6 +74,7 @@ export default defineConfig({
 					{ text: 'Assets', link: '/assets' },
 					{ text: 'Knowledge base', link: '/knowledge' },
 					{ text: 'Credential vault', link: '/vault' },
+					{ text: 'Secret links', link: '/secret-links' },
 					{ text: 'Projects', link: '/projects' },
 					{ text: 'Changes and problems', link: '/changes' },
 					{ text: 'Satisfaction and NPS', link: '/csat' },

@@ -1,0 +1,77 @@
+# ADR-148: Secret links: one-time links for passwords, encrypted in the browser
+
+- **Status:** Accepted
+- **Date:** 2026-12-24
+- **Related:** [ADR-018](0018-envelope-encryption-with-config-kek-and-per-provider-deks.md) (envelope encryption), [ADR-136](0136-document-signing.md) (portal pages opened by a link)
+
+## Context
+
+Technicians send clients passwords: a new Microsoft 365 account, a Wi-Fi key, a recovery code. Put in an email or a ticket reply, the password stays in mailboxes, ticket history, backups and search indexes for years. Tools like Password Pusher solve this with a link that shows the secret once (or a few times) and then deletes it. MSPs use them alongside their PSA, which means another tool, another place secrets pass through, and nothing in the ticket's audit trail (sc-319).
+
+## Decision
+
+Huxley makes **secret links** itself: the `secret_links` module (on in the Service Desk preset), a `secret_link:*` set of permissions, the **Secret Links** page under Desk, a **Secret Link** button in a ticket's reply box, **Send** on vault items, and the `core.secret_link.create` workflow step.
+
+### Encryption: the key lives only in the link
+
+A secret is encrypted **in the creator's browser** (Web Crypto) with a new random 256-bit AES-GCM key. The server gets the ciphertext and the link's options, never the key. The link is
+
+```
+https://<portal>/s/<token>#<key>
+```
+
+The `#fragment` isn't sent to servers by browsers, so the portal and API see only the token. The payload is `base64(nonce ‖ ciphertext ‖ tag)` of the JSON `{ v: 1, text?, file?: { name, type, data } }`; the key is base64url without padding. The format is in one place for each language: `packages/ui/src/secret-links.ts` (web and portal) and `huxley_secret_links::seal_payload` / `open_payload` (Rust, with a test opening a payload Web Crypto made).
+
+At rest the ciphertext is **sealed again** with the organization's data key (ADR-018, purpose `secret_link_payload`, bound to the link's id), so a database dump alone doesn't hold even the ciphertext.
+
+The **workflow step** has no browser: it does the browser's part on the server, encrypting with a fresh key it puts in the URL and then drops. The step's input (the secret) and output (the URL with its key) are sealed in the run's history (as for step inputs that use `secrets.*`, shown as `«redacted»`), and steps that use the output are tainted, so neither appears in run views, logs or exports.
+
+### Tokens
+
+A token is `hxl_` and 32 random bytes in base64url (256 bits). Only its SHA-256 is stored (`token_hash`, unique), so the database can't be turned back into links. Looking up a token is by hash; shape-checked first, so junk never touches the database.
+
+### Opening a link
+
+The portal page `/s/{token}` is in the portal's sign-in-free group (like signing links, ADR-136). It loads only the link's state: who sent it (the provider's name), whether it needs a passphrase or a particular contact, views left, the expiry. No other portal data, no navigation. Responses carry `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and the page is `noindex`.
+
+1. **Retrieval step** (default on, from the settings): the secret is revealed only after a click on **Show the Secret**, so link checkers in mail filters (which fetch links, but don't run scripts or submit forms) don't use up a view. With it off and no passphrase, the page opens the link itself.
+2. **Passphrase** (optional, 4–200 characters): hashed with Argon2id. Checked by the server before the ciphertext is released, so a wrong guess gets nothing to work on offline. Ten wrong passphrases expire the link.
+3. **Contact** (optional): only that CRM contact, signed in to the portal, may open it. Signed-out visitors are sent to sign in and come back (the key waits in the tab's `sessionStorage`); someone signed in as another contact is told to sign out.
+4. **Opening** (`POST /api/portal/v1/secret-links/{token}/open`) locks the row, checks the above, counts a view and returns the ciphertext; the browser decrypts it with the fragment's key. The last view **burns** the link in the same transaction.
+
+The page's two endpoints are rate-limited per client address (30 page loads and 10 opens a minute).
+
+### Expiry deletes the secret
+
+A link ends when its views are used, its time is up (default 24 hours, at most the settings' maximum, 30 days by default and 90 at most), ten passphrases were wrong, or someone **expires** it. Then `payload_sealed` is set to `NULL`: the secret is deleted, not flagged. A check constraint keeps "expired" and "has a payload" mutually exclusive. A sweeper (every minute, in the server's worker role) expires links whose time is up. **Delete** removes the link and its history.
+
+### Audit
+
+`secret_link.created`, `secret_link.opened` (with the client address and user agent), `secret_link.expired` (with why: views, time, manual, passphrase), `secret_link.deleted` and `secret_link.settings_changed` go to the audit log. Every try at opening a link (opened, wrong passphrase, not signed in, wrong contact) is also kept with the link (`secret_link_views`) and shown on its page.
+
+### Who may do what
+
+| Permission | Scope | Allows |
+| --- | --- | --- |
+| `secret_link:create` | Organization | Make links for an organization; see, expire and delete your own. Technicians have it. |
+| `secret_link:manage` | Organization | See, expire and delete everyone's links there. |
+| `secret_link:configure` | Instance | Settings → Secret Links. |
+
+A link made from a vault item also needs `vault:reveal` there (the reveal itself is recorded as usual). The feature is turned on and off as the `secret_links` module.
+
+### Settings
+
+Settings → Secret Links: views by default (1) and at most (10, up to 100), hours by default (24), days at most (30, up to 90), whether links may carry a file and how large (1 MiB, up to 10 MiB), and whether the retrieval step is on by default. Links keep the settings they were made with.
+
+## Consequences
+
+- Secrets sent from Huxley don't stay in mailboxes or ticket history; the ticket keeps only a link that stops working.
+- The server can't read a secret made in the browser even while it's live. A server-made one (the workflow step) is in the server's memory while the step runs, and nowhere after.
+- A link without its fragment (cut off by a mail client, say) can't be opened; the page says so. Huxley can't show a link again, since it never had the key.
+- The portal must have an address (`http.portal_public_url`, or the organization's portal domain): links can't be made without one.
+- A mail filter that runs scripts and clicks buttons could still use a view with the retrieval step on; a passphrase or a contact restriction closes that.
+
+## Follow-ups
+
+- **Request a secret**: the reverse flow, where a client is sent a link to a form that encrypts what they type for a technician. Left out of this first version.
+- Files from a run's storage for the workflow step (it takes text only).

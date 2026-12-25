@@ -115,6 +115,9 @@ permissions! {
     AGENT_APPROVE = "agent:approve", Org, "Approve script versions to run on Huxley Agent devices, signing each approval with your passkey";
     CMDB_CONFIGURE = "cmdb:configure", Instance, "Keep asset types and their fields";
     VAULT_MANAGE = "vault:manage", Org, "Add, change and delete credential vault items and their secrets";
+    SECRET_LINK_CREATE = "secret_link:create", Org, "Make secret links (one-time links for a password or file) for an organization, and see and expire your own";
+    SECRET_LINK_MANAGE = "secret_link:manage", Org, "See, expire and delete everyone's secret links at an organization";
+    SECRET_LINK_CONFIGURE = "secret_link:configure", Instance, "Set secret links' defaults and limits";
     CATALOG_READ = "catalog:read", Org, "View the product catalog: products, services and bundles";
     CATALOG_MANAGE = "catalog:manage", Org, "Add, change and retire products, services and bundles, with their costs and prices";
     COST_READ = "cost:read", Org, "See costs and margins: product costs, quote and order line costs, quote margins, estimate costs, purchase and stock costs";

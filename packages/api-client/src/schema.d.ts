@@ -1378,6 +1378,44 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/secret-links/{token}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** What a link's page shows before anything is revealed. Uses no view. */
+		get: operations['view_secret_link'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/secret-links/{token}/open': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Opens a link: uses a view and hands out the encrypted payload, after
+		 *     the contact (401 `sign-in-required`, 403 `wrong-contact`) and
+		 *     passphrase (422 `passphrase-required` or `wrong-passphrase`) checks.
+		 */
+		post: operations['open_secret_link'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/sign/mine': {
 		parameters: {
 			query?: never;
@@ -14468,6 +14506,89 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/secret-links': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Your links, and everyone's where you hold `secret_link:manage`, newest
+		 *     first (at most 500).
+		 */
+		get: operations['list_secret_links'];
+		put?: never;
+		/**
+		 * Makes a link (`secret_link:create` at its organization). The payload
+		 *     must already be encrypted by the browser.
+		 */
+		post: operations['create_secret_link'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-links/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The defaults and limits for new links. */
+		get: operations['get_secret_link_settings'];
+		/**
+		 * Changes the defaults and limits (`secret_link:configure`). Links
+		 *     already made keep theirs.
+		 */
+		put: operations['update_secret_link_settings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-links/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A link, with each time it was opened (or a try was refused). */
+		get: operations['get_secret_link'];
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes a link and its record of openings; the audit log keeps what
+		 *     happened.
+		 */
+		delete: operations['delete_secret_link'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-links/{id}/expire': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Expires a link now: its payload is deleted and it can't be opened. */
+		post: operations['expire_secret_link'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/security/mfa-policy': {
 		parameters: {
 			query?: never;
@@ -22732,6 +22853,15 @@ export interface components {
 			/** @description Shown once: the link is `<web app>/f/<token>`. */
 			token: string;
 		};
+		/**
+		 * @description A new link: give it to the person with the key the browser kept, as
+		 *     `{url}#{key}`.
+		 */
+		CreatedSecretLink: {
+			link: components['schemas']['SecretLink'];
+			/** @description The link without its key. Shown once: only its hash is kept. */
+			url: string;
+		};
 		CreatedTokenView: components['schemas']['ApiTokenView'] & {
 			/** @description Send as `Authorization: Bearer <token>`. Shown only now. */
 			tokenSecret: string;
@@ -27955,6 +28085,62 @@ export interface components {
 			secrets?: components['schemas']['ScriptSecretSlot'][];
 			source: string;
 		};
+		/** @description A new link. */
+		NewSecretLink: {
+			/**
+			 * Format: uuid
+			 * @description Only this contact, signed in to the portal, may open it.
+			 */
+			contactId?: string | null;
+			/**
+			 * Format: int32
+			 * @description How many hours it lasts. Default: the settings'.
+			 */
+			expiresInHours?: number | null;
+			/**
+			 * @description Whether the payload has a file (for the list; the file's name is
+			 *     only inside the payload).
+			 */
+			hasFile?: boolean;
+			/** @description For staff: what it is and who it's for. Never shown on the link. */
+			label?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The organization it's for (a client, or the provider itself).
+			 */
+			orgId: string;
+			/**
+			 * @description A passphrase the person must type to open it, told to them another
+			 *     way.
+			 */
+			passphrase?: string | null;
+			/**
+			 * @description The payload as the browser encrypted it: base64 of the 12-byte
+			 *     nonce, then the AES-256-GCM ciphertext and tag. The key stays in
+			 *     the browser (it goes in the link's `#fragment`).
+			 */
+			payload: string;
+			/**
+			 * @description Ask for a click before revealing (so link scanners and previews
+			 *     don't use up a view). Default: the settings'.
+			 */
+			retrievalStep?: boolean | null;
+			/**
+			 * Format: uuid
+			 * @description The ticket it was made for.
+			 */
+			ticketId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The vault item it was made from.
+			 */
+			vaultItemId?: string | null;
+			/**
+			 * Format: int32
+			 * @description How many times it may be opened. Default: the settings'.
+			 */
+			views?: number | null;
+		};
 		/** @description A new snippet. */
 		NewSnippet: {
 			content: string;
@@ -28171,6 +28357,16 @@ export interface components {
 		OpenScope: {
 			/** @description A scope template's key. */
 			template: string;
+		};
+		OpenSecretLink: {
+			passphrase?: string | null;
+		};
+		/** @description The encrypted payload: decrypt it with the key in the link's fragment. */
+		OpenedSecretLink: {
+			/** @description Base64: the 12-byte nonce, then the AES-256-GCM ciphertext and tag. */
+			payload: string;
+			/** Format: int32 */
+			viewsLeft: number;
 		};
 		Opportunity: {
 			/** @description Expected one-time value. */
@@ -33294,6 +33490,112 @@ export interface components {
 			 */
 			subtitle: string;
 			title: string;
+		};
+		/** @description A link, as staff see it (never its payload). */
+		SecretLink: {
+			/** Format: uuid */
+			contactId?: string | null;
+			contactName?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			createdByName?: string | null;
+			/** Format: date-time */
+			expiredAt?: string | null;
+			/** @description `views`, `time`, `manual` or `passphrase` (too many wrong ones). */
+			expiredReason?: string | null;
+			/** Format: date-time */
+			expiresAt: string;
+			hasFile: boolean;
+			hasPassphrase: boolean;
+			/** Format: uuid */
+			id: string;
+			label: string;
+			/** Format: int32 */
+			maxViews: number;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			retrievalStep: boolean;
+			/** Format: uuid */
+			runId?: string | null;
+			/** Format: uuid */
+			ticketId?: string | null;
+			/** Format: uuid */
+			vaultItemId?: string | null;
+			/** Format: int32 */
+			views: number;
+		};
+		/** @description A link with who opened it. */
+		SecretLinkDetail: components['schemas']['SecretLink'] & {
+			/** @description Whether you hold `secret_link:manage` there. */
+			canManage: boolean;
+			live: boolean;
+			/** @description Openings and refused tries, oldest first. */
+			opened: components['schemas']['SecretLinkView'][];
+		};
+		/** @description What the link's page shows before anything is revealed. */
+		SecretLinkPublic: {
+			/** @description Only a particular contact may open it, signed in to the portal. */
+			contactOnly: boolean;
+			/** Format: date-time */
+			expiresAt: string;
+			/** @description Who sent it: the organization the link belongs to's provider. */
+			from: string;
+			hasFile: boolean;
+			needsPassphrase: boolean;
+			/** @description Ask for a click before revealing. */
+			retrievalStep: boolean;
+			/** @description The visitor is signed in to the portal (as anyone). */
+			signedIn: boolean;
+			/** @description The visitor is signed in as that contact. */
+			signedInAsContact: boolean;
+			/** Format: int32 */
+			viewsLeft: number;
+		};
+		/** @description Instance-wide defaults and limits (Settings → Secret Links). */
+		SecretLinkSettings: {
+			/** @description Whether links may carry a file. */
+			allowFiles: boolean;
+			/**
+			 * Format: int32
+			 * @description Hours a new link lasts unless its maker says otherwise.
+			 */
+			defaultHours: number;
+			/**
+			 * Format: int32
+			 * @description Views a new link allows unless its maker says otherwise.
+			 */
+			defaultViews: number;
+			/**
+			 * Format: int32
+			 * @description The longest a link may last, in days (1 to 90).
+			 */
+			maxDays: number;
+			/**
+			 * Format: int32
+			 * @description The largest file, in KiB (1 to 10,240).
+			 */
+			maxFileKb: number;
+			/**
+			 * Format: int32
+			 * @description The most views a link may allow (1 to 100).
+			 */
+			maxViews: number;
+			/** @description Whether new links ask for a click before revealing, by default. */
+			retrievalStep: boolean;
+		};
+		/** @description One opening of a link, or a try. */
+		SecretLinkView: {
+			/** Format: date-time */
+			at: string;
+			ip?: string | null;
+			/** @description `opened`, `wrong_passphrase`, `sign_in_required` or `wrong_contact`. */
+			outcome: string;
+			/** Format: uuid */
+			portalAccountId?: string | null;
+			userAgent?: string | null;
 		};
 		SectionBody: {
 			/** @description Markdown. */
@@ -38910,6 +39212,92 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['RiskAcceptance'];
+				};
+			};
+		};
+	};
+	view_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLinkPublic'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	open_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OpenSecretLink'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OpenedSecretLink'];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -64664,6 +65052,192 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_secret_links: {
+		parameters: {
+			query?: {
+				/** @description Only this organization's links. */
+				orgId?: string | null;
+				/** @description Only links made for this ticket. */
+				ticketId?: string | null;
+				/** @description Only links that can still be opened. */
+				live?: boolean;
+				/** @description Only your own (even if you may see everyone's). */
+				mine?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLink'][];
+				};
+			};
+		};
+	};
+	create_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewSecretLink'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CreatedSecretLink'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_secret_link_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLinkSettings'];
+				};
+			};
+		};
+	};
+	update_secret_link_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SecretLinkSettings'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLinkSettings'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLinkDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	expire_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLink'];
 				};
 			};
 		};

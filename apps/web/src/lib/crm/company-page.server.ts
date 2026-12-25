@@ -262,6 +262,11 @@ export async function loadCompany(
 		canWriteAssets: user.grantedPermissions.includes('asset:write'),
 		canWriteDocs: user.grantedPermissions.includes('kb:write'),
 		canManageVault: user.grantedPermissions.includes('vault:manage'),
+		// Vault items sent as secret links (sc-319).
+		vaultSecretLinks:
+			vault.data && has('secret_links', 'secret_link:create') && has('vault', 'vault:reveal')
+				? ((await client.GET('/api/v1/secret-links/settings')).data ?? null)
+				: null,
 		pdfs,
 		search,
 		tab: event.url.searchParams.get('tab') ?? 'overview'

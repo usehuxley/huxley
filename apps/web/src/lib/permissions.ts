@@ -32,6 +32,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Security'
 	},
 	{
+		key: 'secret-links',
+		label: 'Secret Links',
+		permission: 'secret_link:configure',
+		module: 'secret_links',
+		group: 'Security'
+	},
+	{
 		key: 'file-scans',
 		label: 'Malware Scanning',
 		permission: 'platform:file_scans:manage',

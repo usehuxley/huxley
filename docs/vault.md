@@ -28,6 +28,10 @@ The secret shows for 30 seconds, with **Copy**, and then hides again. Your name 
 
 <Screenshot alt="The Reveal dialog for 'Firewall admin': the Reason field with 'T-1042 VPN outage' typed in, and the note 'The reveal is recorded with your name and the reason.'" />
 
+## Send a password to a client
+
+To give a client a password without putting it in an email or a ticket, click **Send** on the item. It's revealed (give a reason, as above) to your browser, which puts it, with the username, into a **New Secret Link**: a one-time link that opens in the client portal and is deleted once used. See [Secret links](secret-links.md). You need `secret_link:create` and the **Secret Links** module on, as well as `vault:reveal`.
+
 ## Add a password
 
 1. On the client's **Passwords** tab, click **Add**.

@@ -119,7 +119,7 @@
 				label: 'Desk',
 				icon: Inbox,
 				href: '/tickets',
-				paths: ['/tickets', '/dispatch', '/changes', '/projects', '/dev'],
+				paths: ['/tickets', '/dispatch', '/changes', '/projects', '/dev', '/secret-links'],
 				menu: [
 					{
 						label: 'Service desk',
@@ -127,6 +127,11 @@
 							...item(desk, '/tickets', 'Tickets'),
 							...item(desk, '/dispatch', 'Dispatch'),
 							...item(on('change') && can('ticket:read'), '/changes', 'Changes'),
+							...item(
+								on('secret_links') && (can('secret_link:create') || can('secret_link:manage')),
+								'/secret-links',
+								'Secret Links'
+							),
 							...item(
 								on('servicedesk') && can('servicedesk:configure'),
 								'/tickets/templates',

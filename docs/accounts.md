@@ -447,6 +447,9 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `kb:publish` | Approve, reject, publish and archive knowledge base articles, and keep their categories | Per organization |
 | `vault:read` | See credential vault items (never their secrets) and who revealed them | Per organization |
 | `vault:reveal` | Reveal credential vault secrets (each reveal is logged and audited) | Per organization |
+| `secret_link:create` | Make [secret links](secret-links.md) for an organization, and see and expire your own | Per organization |
+| `secret_link:manage` | See, expire and delete everyone's secret links at an organization | Per organization |
+| `secret_link:configure` | Set secret links' defaults and limits | Whole instance |
 | `asset:read` | View assets, their relationships and impact | Per organization |
 | `asset:write` | Add, change, relate and delete assets | Per organization |
 | `cmdb:configure` | Keep asset types and their fields | Whole instance |

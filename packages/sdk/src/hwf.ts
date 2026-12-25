@@ -2982,6 +2982,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.secret_link.create';
+			with: SecretLinkCreate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.scope.context';
 			with: ScopeContext;
 	  }
@@ -5284,6 +5315,31 @@ export interface SignVoid {
  */
 export interface SignGet {
 	envelope_id: unknown;
+}
+/**
+ * A one-time secret link (`core.secret_link.create`, ADR-148) for `text`
+ * (a password, say), at the run's organization or `org_id` below it.
+ * The text is encrypted with a new key that's only in the link; the step's
+ * input and output are sealed in the run's history, and steps that use the
+ * output (`url`) are too. Optional: `label` (for staff), `views` and
+ * `expires_in` (e.g. `24h`; defaults and limits from Settings → Secret
+ * Links), `passphrase`, `contact_id` (only that contact, signed in to the
+ * portal, may open it), `retrieval_step` (ask for a click first; default
+ * from the settings), `ticket_id`. Output: `{ id, url, expires_at, views }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SecretLinkCreate".
+ */
+export interface SecretLinkCreate {
+	contact_id?: unknown;
+	expires_in?: unknown;
+	label?: unknown;
+	org_id?: unknown;
+	passphrase?: unknown;
+	retrieval_step?: unknown;
+	text: unknown;
+	ticket_id?: unknown;
+	views?: unknown;
 }
 /**
  * A scope to draft (`core.scope.context`): `scope_id`. Output: `{ text,
