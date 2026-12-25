@@ -313,6 +313,9 @@ pub struct MappedSite {
     pub is_primary: bool,
     pub latitude: f64,
     pub longitude: f64,
+    /// The client's own directions link, if it has one (sc-308): use it
+    /// instead of the one in Settings → Maps.
+    pub directions_url: Option<String>,
 }
 
 /// The clients' sites with a place on the map, and how many have none yet.
@@ -326,8 +329,8 @@ pub struct SiteMap {
     pub truncated: bool,
 }
 
-/// The most sites one map shows.
-pub const MAP_LIMIT: i64 = 5000;
+/// The most sites one map shows (pins are clustered, sc-308).
+pub const MAP_LIMIT: i64 = 20_000;
 
 /// The active sites of the active client organizations visible in the
 /// caller's transaction (its scope), for one map: those with a location,
@@ -335,8 +338,9 @@ pub const MAP_LIMIT: i64 = 5000;
 pub async fn client_map(conn: &mut PgConnection) -> CrmResult<SiteMap> {
     let mut sites: Vec<MappedSite> = sqlx::query_as(
         "SELECT s.id, s.org_id, o.name AS org_name, s.name, s.address_line1, s.city, s.region, \
-                s.postal_code, s.country, s.is_primary, s.latitude, s.longitude \
+                s.postal_code, s.country, s.is_primary, s.latitude, s.longitude, c.directions_url \
            FROM crm_sites s JOIN organizations o ON o.id = s.org_id \
+           LEFT JOIN crm_companies c ON c.org_id = s.org_id \
           WHERE s.archived_at IS NULL AND o.status = 'active' AND o.kind = 'client' \
             AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL \
           ORDER BY lower(o.name), s.is_primary DESC, lower(s.name) LIMIT $1",

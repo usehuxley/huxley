@@ -68,6 +68,15 @@ pub struct MarkupError {
     pub message: String,
 }
 
+/// A reader error with its detail: quick-xml's own message is only the
+/// category ("ill-formed XML"), the detail is its source.
+pub(crate) fn xml_error(e: &quick_xml::Error) -> String {
+    match std::error::Error::source(e) {
+        Some(detail) => format!("{e}: {detail}"),
+        None => e.to_string(),
+    }
+}
+
 pub(crate) fn line_at(source: &str, pos: u64) -> usize {
     let end = usize::try_from(pos)
         .unwrap_or(source.len())
@@ -129,15 +138,15 @@ pub(crate) fn reference(name: &str) -> Result<String, String> {
 
 fn element(start: &BytesStart<'_>, line: usize) -> Result<Element, MarkupError> {
     let fail = |message: String| MarkupError { line, message };
-    let name = String::from_utf8_lossy(start.name().as_ref()).into_owned();
+    let name = str::to_owned(start.name().as_ref());
     if !ELEMENTS.iter().any(|(n, _)| *n == name) {
         return Err(fail(format!("unknown element <{name}>")));
     }
     let mut attrs = BTreeMap::new();
     for attr in start.attributes() {
         let attr = attr.map_err(|e| fail(format!("in <{name}>: {e}")))?;
-        let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
-        let raw = String::from_utf8_lossy(&attr.value).into_owned();
+        let key = str::to_owned(attr.key.as_ref());
+        let raw = attr.value.to_string();
         let value = unescape(&raw).map_err(|e| fail(format!("in <{name} {key}>: {e}")))?;
         attrs.insert(key, value);
     }
@@ -174,7 +183,7 @@ pub fn parse(source: &str) -> Result<Element, MarkupError> {
         let pos = reader.buffer_position();
         let event = reader.read_event().map_err(|e| MarkupError {
             line: line_at(source, reader.error_position()),
-            message: e.to_string(),
+            message: xml_error(&e),
         })?;
         let line = line_at(source, pos);
         match event {
@@ -188,7 +197,7 @@ pub fn parse(source: &str) -> Result<Element, MarkupError> {
                     .push(Node::Element(el));
             }
             Event::End(end) => {
-                let name = String::from_utf8_lossy(end.name().as_ref()).into_owned();
+                let name = str::to_owned(end.name().as_ref());
                 if stack.len() < 2 {
                     return Err(MarkupError {
                         line,
@@ -209,15 +218,15 @@ pub fn parse(source: &str) -> Result<Element, MarkupError> {
                     .push(Node::Element(el));
             }
             Event::Text(text) => {
-                let text = String::from_utf8_lossy(text.as_ref()).into_owned();
+                let text = str::to_owned(text.as_ref());
                 push_text(&mut stack, &text);
             }
             Event::CData(text) => {
-                let text = String::from_utf8_lossy(text.as_ref()).into_owned();
+                let text = str::to_owned(text.as_ref());
                 push_text(&mut stack, &text);
             }
             Event::GeneralRef(r) => {
-                let name = String::from_utf8_lossy(r.as_ref()).into_owned();
+                let name = str::to_owned(r.as_ref());
                 let text = reference(&name).map_err(|message| MarkupError { line, message })?;
                 push_text(&mut stack, &text);
             }

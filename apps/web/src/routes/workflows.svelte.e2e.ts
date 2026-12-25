@@ -653,6 +653,24 @@ spec:
 		await minimap.click();
 		await expect(map).toBeVisible();
 
+		// Double-clicking the empty canvas zooms in (Shift zooms out); a
+		// double-click on a step doesn't.
+		const viewport = page.locator('.svelte-flow__viewport');
+		const zoom = async () =>
+			Number(/scale\(([\d.]+)\)/.exec((await viewport.getAttribute('style')) ?? '')?.[1]);
+		const pane = page.locator('.svelte-flow__pane');
+		const paneBox = (await pane.boundingBox())!;
+		const empty = { x: 24, y: Math.round(paneBox.height / 2) };
+		const before = await zoom();
+		await page.getByRole('button', { name: 'Step cheer, Transform' }).dblclick();
+		await page.waitForTimeout(300);
+		expect(await zoom()).toBe(before);
+		await pane.dblclick({ position: empty });
+		await expect.poll(zoom).toBeGreaterThan(before);
+		const zoomed = await zoom();
+		await pane.dblclick({ position: empty, modifiers: ['Shift'] });
+		await expect.poll(zoom).toBeLessThan(zoomed);
+
 		// Design and Code switch at the canvas's top right.
 		const canvasModes = page.getByRole('radiogroup', { name: 'Canvas' });
 		await expect(canvasModes.getByRole('radio', { name: 'Design' })).toHaveAttribute(

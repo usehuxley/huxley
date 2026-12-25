@@ -117,7 +117,7 @@ To change a step, click it. Settings every step has, such as a display name, **O
 
 **Branches and loops.** **If**, **Switch**, **Parallel**, **For each** and **Try** steps split into labelled branches that meet again below. Click **+** inside a branch to add steps to it. **Switch** and **Parallel** have **Add Case** or **Add Branch** in their settings. A **For each** loop ends with a dashed **Next item** line back to its start.
 
-The canvas only lets you build what the format allows, so connections follow from the order and nesting of the steps. Scroll or drag to move around, and use the controls at the bottom left to zoom, flip the flow between top-to-bottom and left-to-right, and show or hide the minimap.
+The canvas only lets you build what the format allows, so connections follow from the order and nesting of the steps. Scroll or drag to move around. Double-click an empty part of the canvas to zoom in there (hold Shift to zoom out), or use the controls at the bottom left to zoom, flip the flow between top-to-bottom and left-to-right, and show or hide the minimap.
 
 ### Set the outputs
 
@@ -758,7 +758,7 @@ Feed text you already have, such as an `http.request` body, reads the same way w
 
 ### Storage
 
-In the editor they're under **Actions** (**List Objects**, **Get Object**, **Put Object**, **Get Object Details**, **Delete Object**, **Copy Object**, **Make a Download or Upload Link**); pick the **Storage** and, optionally, the **Connection** from the lists. The storage steps work with objects in a [storage integration](integrations.md#add-storage-s3-or-azure-blob): an S3 bucket (Amazon S3, MinIO, Wasabi, Cloudflare R2, Backblaze B2, …) or an Azure Blob container. Each names the integration by its key in `storage` and, optionally, a `connection` (both on the step, not expressions; the nearest connection the run's organization can use otherwise). Their settings go under `with`, where expressions are fine. `bucket` (a container, for Azure) defaults to the integration's.
+In the editor they're under **Actions** (**List Objects**, **Get Object**, **Put Object**, **Get Object Details**, **Delete Object**, **Copy Object**, **Make a Download or Upload Link**); pick the **Storage** and, optionally, the **Connection** from the lists. **List Buckets** (**List Containers** on Azure) asks the service which ones the connection can see; choosing one fills in `bucket`. You can still type a name or an expression if the connection isn't allowed to list them. The storage steps work with objects in a [storage integration](integrations.md#add-storage-s3-or-azure-blob): an S3 bucket (Amazon S3, MinIO, Wasabi, Cloudflare R2, Backblaze B2, …) or an Azure Blob container. Each names the integration by its key in `storage` and, optionally, a `connection` (both on the step, not expressions; the nearest connection the run's organization can use otherwise). Their settings go under `with`, where expressions are fine. `bucket` (a container, for Azure) defaults to the integration's.
 
 ```yaml
 steps:
@@ -780,14 +780,27 @@ steps:
 |---|---|---|
 | `storage.list` | `bucket`, `prefix`, `delimiter` (`/` folds deeper keys into `prefixes`, like folders), `limit` (default 1000, at most 10000), `cursor` (the previous output's, for the next page) | `{bucket, objects: [{key, size, modified, etag}], prefixes, truncated, cursor}` |
 | `storage.get` | `bucket`, `key`, `as` (`auto`: text if it's UTF-8, else base64; `text`; `base64`; `json`), `max_bytes` (default 5 MiB, at most 25 MiB) | `{key, size, content_type, etag, modified, metadata, encoding, content}` |
-| `storage.put` | `bucket`, `key`, one of `text`, `base64` or `json`; `content_type` (default from which one), `metadata` (text values), `overwrite` (default `true`) | `{bucket, key, size, etag}` |
+| `storage.put` | `bucket`, `key`, one of `text`, `base64`, `json` or `from_url` (a URL to download, with `headers` for it); `content_type` (default from which one, or the download's own), `metadata` (text values), `overwrite` (default `true`) | `{bucket, key, size, etag}`, plus `parts` with `from_url` |
 | `storage.head` | `bucket`, `key` | `{exists, key, size, content_type, etag, modified, metadata}`; a missing object is `exists: false` |
 | `storage.delete` | `bucket`, `key` | `{key, deleted}` (`false` when Azure says it wasn't there; S3 doesn't say) |
 | `storage.copy` | `bucket`, `key`, `to_bucket` (default the same), `to_key` | `{bucket, key, etag, status}` (`pending` while Azure copies a large blob) |
 | `storage.presign` | `bucket`, `key`, `method` (`get` or `put`), `expires` (default `1h`, at most `7d`), `content_type` (for `put`) | `{url, method, headers, expires_at}`; whoever uses the URL sends `headers` with it |
 
-- Objects up to 25 MiB go in and out of a step. For bigger files, hand a presigned URL to whatever moves them.
-- A presigned URL lets anyone who has it read (or write) that object until it expires, and it's kept in the run's history like any output: keep `expires` short. On Azure it needs an account key connection.
+- Objects up to 25 MiB go in and out of a step as `text`, `base64` or `json`.
+- **Bigger files:** use `from_url`. The step downloads the URL and streams it into the object in parts (multipart uploads on S3, blocks on Azure), so it isn't held in memory. Up to 5 GiB by default; the operator sets the cap with `HUXLEY_ENGINE__EGRESS__MAX_TRANSFER_BYTES`. If anything fails part way, the partial upload is given up. To move a file from one storage to another, make a download link on one and put it on the other:
+
+  ```yaml
+  - id: link
+    type: storage.presign
+    storage: old-backups
+    with: { key: "{{ inputs.key }}", expires: 1h }
+  - id: move
+    type: storage.put
+    storage: client-backups
+    with: { key: "{{ inputs.key }}", from_url: "{{ steps.link.output.url }}" }
+  ```
+
+- A presigned URL lets anyone who has it read (or write) that object until it expires, and it's kept in the run's history like any output: keep `expires` short. On Azure it needs an account key or an Entra ID app connection; the Entra ID app also needs the **Storage Blob Delegator** role.
 - Failures have a `kind`: `not_found` (404), `exists` (`overwrite: false` and the object is there), `denied` (the credentials were refused), `storage` (anything else the service refused, with its `status` and `code`), `limit`, and as for `http.request`, `egress`, `network` and `timeout`. Retries can match the `status` (`retry: { on: [5xx, 429] }`).
 - `storage.put`, `storage.delete`, `storage.copy` and `storage.presign` act on what they're given, so they need an approval after AI output they use, as other acting steps do. `storage.list`, `storage.get` and `storage.head` don't.
 

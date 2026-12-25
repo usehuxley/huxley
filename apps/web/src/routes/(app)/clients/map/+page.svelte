@@ -27,7 +27,12 @@
 
 	let pins: Pin[] = $derived(
 		shown.map((s) => {
-			const directions = directionsHref(data.map, s.latitude, s.longitude);
+			// The client's own directions link, or the one in Settings → Maps.
+			const directions = directionsHref(
+				{ directionsUrl: s.directionsUrl || data.map.directionsUrl },
+				s.latitude,
+				s.longitude
+			);
 			return {
 				id: s.id,
 				latitude: s.latitude,

@@ -2647,6 +2647,7 @@ async fn adding_a_passkey_without_a_password_needs_a_recent_single_sign_on() {
 /// sc-299: an administrator gives a single-sign-on-only person a one-time
 /// passkey grant; only a sign-in after it can use it.
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // the grant's whole life, in order
 async fn passkey_grants_for_single_sign_on_only_people() {
     let Some(pools) = pools().await else { return };
     let root = ensure_root(&pools).await;
@@ -2707,6 +2708,24 @@ async fn passkey_grants_for_single_sign_on_only_people() {
     let (_, view) = call(&app, "GET", &grants, Some(&admin), None).await;
     assert!(view["ineligible"].is_null(), "{view}");
     assert_eq!(view["grants"][0]["id"], grant["id"]);
+
+    // The provider's page lists them, with the grant they're waiting on
+    // (sc-309); not for someone without security_policy:manage.
+    let at = format!("/api/v1/security/sso/providers/{provider}/sso-only-users");
+    let (status, people) = call(&app, "GET", &at, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{people}");
+    assert_eq!(people["total"], 1, "{people}");
+    assert_eq!(people["users"][0]["id"], json!(id));
+    assert_eq!(people["users"][0]["email"], json!(email));
+    assert!(people["users"][0]["grantExpiresAt"].is_string(), "{people}");
+    let (status, _) = call(&app, "GET", &at, Some(&nobody), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let missing = format!(
+        "/api/v1/security/sso/providers/{}/sso-only-users",
+        uuid::Uuid::now_v7()
+    );
+    let (status, _) = call(&app, "GET", &missing, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Their session from before must sign in again first.
     let options = "/api/v1/auth/passkeys/options";

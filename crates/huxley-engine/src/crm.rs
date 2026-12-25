@@ -286,6 +286,7 @@ async fn update_company(
         website: kept_or_cleared(input, "website", current.website.as_deref())?,
         phone: kept_or_cleared(input, "phone", current.phone.as_deref())?,
         notes: kept_or_cleared(input, "notes", current.notes.as_deref())?,
+        directions_url: current.directions_url.clone(),
         version: current.version,
     };
     let saved = companies::update(tx, &context(), target, &change)

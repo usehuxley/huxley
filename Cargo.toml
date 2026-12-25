@@ -147,7 +147,7 @@ uuid = { version = "1.29", features = ["v7", "serde"] }
 time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 base64 = "0.23"
 # Report markup (ADR-133); already in the tree through object_store.
-quick-xml = { version = "0.41", default-features = false }
+quick-xml = { version = "0.43", default-features = false }
 subsetter = { version = "0.2", default-features = false }
 # Asset tag labels (huxley-cmdb): QR codes, drawn into the PDF as squares.
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
@@ -160,7 +160,7 @@ jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 rrule = "0.14"
 chrono = { version = "0.4", default-features = false }
 # Run inputs against a workflow's input schema. No remote or file $ref resolution.
-jsonschema = { version = "0.63", default-features = false }
+jsonschema = { version = "0.67", default-features = false }
 # Expressions (ADR-005): sandboxed, no loaders; fuel bounds evaluation.
 minijinja = { version = "3.1", default-features = false, features = ["builtins", "debug", "fuel", "json", "serde", "urlencode", "preserve_order", "std_collections", "adjacent_loop_items", "loop_controls"] }
 regex = "1"

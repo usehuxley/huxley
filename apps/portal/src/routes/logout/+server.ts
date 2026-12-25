@@ -8,5 +8,6 @@ export const POST: RequestHandler = async (event) => {
 		.POST('/api/portal/v1/auth/logout')
 		.catch(() => null);
 	event.cookies.delete(PORTAL_COOKIE, { path: '/' });
-	redirect(303, '/login');
+	// Staff who were viewing as a contact (ADR-144) go back to their own tab.
+	redirect(303, event.url.searchParams.has('impersonation') ? '/auth/impersonate/ended' : '/login');
 };

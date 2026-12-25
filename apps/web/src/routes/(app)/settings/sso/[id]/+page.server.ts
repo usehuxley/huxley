@@ -11,11 +11,14 @@ type RoleMapping = components['schemas']['RoleMapping'];
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const id = event.params.id;
-	const [provider, roles, orgs, scim] = await Promise.all([
+	const [provider, roles, orgs, scim, ssoOnly] = await Promise.all([
 		client.GET('/api/v1/security/sso/providers/{id}', { params: { path: { id } } }),
 		client.GET('/api/v1/roles'),
 		client.GET('/api/v1/orgs'),
-		client.GET('/api/v1/security/sso/providers/{id}/scim', { params: { path: { id } } })
+		client.GET('/api/v1/security/sso/providers/{id}/scim', { params: { path: { id } } }),
+		// Who a passkey grant is for, when it sends no auth_time (sc-309).
+		// None without user:read.
+		client.GET('/api/v1/security/sso/providers/{id}/sso-only-users', { params: { path: { id } } })
 	]);
 	if (provider.response.status === 404) error(404, 'Identity provider not found.');
 	if (!provider.data || !roles.data || !orgs.data) error(503, 'Could not load the provider.');
@@ -24,7 +27,8 @@ export const load: PageServerLoad = async (event) => {
 		// Owner is granted by hand only, never from a claim.
 		roles: roles.data.filter((r) => r.key !== 'owner'),
 		orgs: orgs.data.filter((o) => o.status === 'active'),
-		scim: scim.data ?? null
+		scim: scim.data ?? null,
+		ssoOnly: ssoOnly.data ?? null
 	};
 };
 
@@ -84,6 +88,18 @@ export const actions: Actions = {
 		const index = Number(formString(form, 'index'));
 		const mappings = (await currentMappings(event)).filter((_, i) => i !== index);
 		return saveMappings(event, mappings, 'Mapping removed.');
+	},
+
+	passkeyGrant: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem } = await api(event).POST('/api/v1/users/{id}/passkey-grants', {
+			params: { path: { id: formString(form, 'userId') } }
+		});
+		if (problem)
+			return fail(400, {
+				grantError: problemMessage(problem, 'Could not give the passkey grant.')
+			});
+		return { message: 'Passkey grant given. They were told.' };
 	},
 
 	scimToken: async (event) => {

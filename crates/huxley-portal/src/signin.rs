@@ -37,6 +37,7 @@ pub struct NewSession {
 
 /// How a link or password sign-in went.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)] // one per sign-in; not worth a box
 pub enum SignedIn {
     Session(NewSession),
     /// They have a second factor: finish with it and this challenge
@@ -308,9 +309,12 @@ async fn principal_for(
     Ok(sqlx::query_as(
         "SELECT a.id AS account_id, a.contact_id, a.org_id, o.name AS org_name, \
                 btrim(c.first_name || ' ' || c.last_name) AS name, a.email, a.role, s.id AS session_id, \
-                s.mfa_setup_required \
+                s.mfa_setup_required, i.id AS impersonation_id, i.admin_user_id AS impersonator_id, \
+                u.display_name AS impersonated_by, i.expires_at AS impersonation_expires_at \
            FROM portal_sessions s JOIN portal_accounts a ON a.id = s.account_id \
            JOIN crm_contacts c ON c.id = a.contact_id JOIN organizations o ON o.id = a.org_id \
+           LEFT JOIN impersonations i ON i.id = s.impersonation_id \
+           LEFT JOIN users u ON u.id = i.admin_user_id \
           WHERE s.id = $1",
     )
     .bind(session_id)
@@ -334,6 +338,13 @@ pub async fn authenticate(
           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.idle_expires_at > now() \
             AND s.absolute_expires_at > now() AND a.id = s.account_id AND a.status = 'active' \
             AND c.archived_at IS NULL \
+            AND (s.impersonation_id IS NULL OR EXISTS ( \
+                 SELECT 1 FROM impersonations i \
+                   JOIN sessions st ON st.id = i.admin_session_id \
+                   JOIN users u ON u.id = i.admin_user_id \
+                  WHERE i.id = s.impersonation_id AND i.ended_at IS NULL AND i.expires_at > now() \
+                    AND st.revoked_at IS NULL AND st.idle_expires_at > now() \
+                    AND st.absolute_expires_at > now() AND u.status = 'active')) \
           RETURNING s.id",
     )
     .bind(token::hash(secret))
@@ -344,6 +355,73 @@ pub async fn authenticate(
         Some(id) => principal_for(conn, id).await,
         None => Ok(None),
     }
+}
+
+/// Opens the portal as a contact with an impersonation's one-time link
+/// (ADR-144): a portal session that ends with the impersonation, needs no
+/// second factor of theirs (the staff member's passkey was checked), and
+/// signs nobody in for good.
+pub async fn redeem_impersonation(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    secret: &str,
+    ip: Option<&str>,
+    user_agent: Option<&str>,
+) -> PortalResult<NewSession> {
+    if !token::looks_valid(secret, huxley_auth::impersonation::PORTAL_LINK_PREFIX) {
+        return Err(PortalError::BadCredentials);
+    }
+    let found: Option<(Uuid, Uuid, Uuid, Uuid, OffsetDateTime)> = sqlx::query_as(
+        "UPDATE impersonations i SET link_used_at = now() \
+           FROM portal_accounts a, crm_contacts c, sessions st \
+          WHERE i.token_hash = $1 AND i.link_used_at IS NULL AND i.link_expires_at > now() \
+            AND i.ended_at IS NULL AND i.expires_at > now() \
+            AND a.id = i.target_portal_account_id AND a.status = 'active' \
+            AND c.id = a.contact_id AND c.archived_at IS NULL \
+            AND st.id = i.admin_session_id AND st.revoked_at IS NULL \
+            AND st.absolute_expires_at > now() AND st.idle_expires_at > now() \
+         RETURNING i.id, i.admin_user_id, a.id, a.org_id, i.expires_at",
+    )
+    .bind(token::hash(secret))
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((impersonation, admin, account, org, expires_at)) = found else {
+        return Err(PortalError::BadCredentials);
+    };
+    let t = token::generate(SESSION_PREFIX);
+    let session_id = huxley_core::new_id();
+    sqlx::query(
+        "INSERT INTO portal_sessions (id, account_id, token_hash, idle_expires_at, absolute_expires_at, ip, user_agent, \
+            mfa_setup_required, impersonation_id) VALUES ($1, $2, $3, $4, $4, $5::inet, $6, false, $7)",
+    )
+    .bind(session_id)
+    .bind(account)
+    .bind(&t.hash)
+    .bind(expires_at)
+    .bind(ip)
+    .bind(user_agent.map(|u| u.chars().take(500).collect::<String>()))
+    .bind(impersonation)
+    .execute(&mut *conn)
+    .await?;
+    let principal = principal_for(conn, session_id)
+        .await?
+        .ok_or(PortalError::BadCredentials)?;
+    let mut own = ctx.clone().with_actor(huxley_core::Actor::User(admin));
+    own.impersonation = None;
+    audit::record(
+        &mut *conn,
+        &own,
+        AuditRecord::new("impersonation.portal_opened")
+            .org(org)
+            .target("portal_account", account)
+            .details(json!({ "impersonationId": impersonation, "portalSessionId": session_id })),
+    )
+    .await?;
+    Ok(NewSession {
+        secret: t.secret,
+        principal,
+        max_age: (expires_at - OffsetDateTime::now_utc()).max(Duration::seconds(1)),
+    })
 }
 
 /// Ends a session.
