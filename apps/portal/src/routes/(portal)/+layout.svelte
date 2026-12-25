@@ -19,6 +19,7 @@
 		FolderKanban,
 		House,
 		Presentation,
+		ShoppingBag,
 		Map as MapIcon,
 		Ticket,
 		UsersRound
@@ -46,6 +47,7 @@
 			{ href: '/dashboards', label: 'Reports', icon: ChartColumn, module: 'dashboards' },
 			{ href: '/projects', label: 'Projects', icon: FolderKanban, module: 'projects' },
 			{ href: '/quotes', label: 'Quotes', icon: FileText, module: 'quotes' },
+			{ href: '/storefront', label: 'Storefront', icon: ShoppingBag, module: 'storefront' },
 			{ href: '/documents', label: 'Documents to Sign', icon: FilePenLine, module: 'signing' },
 			{ href: '/invoices', label: 'Invoices', icon: Receipt, module: 'invoices' },
 			{ href: '/compliance', label: 'Compliance', icon: ShieldCheck, module: 'compliance' },

@@ -55,11 +55,11 @@ Sign-in links for that client's contacts (and those of organizations below it) t
 
 Each contact with access has one portal role:
 
-| Role | What they can do |
-|---|---|
-| **Client user** | See, raise and reply to their own tickets. Use **Request Something** and **Help Articles**, see their own **Devices**, read **Policies** they're asked to, and accept or decline **Quotes** sent to them. |
-| **Client approver** | Everything a client user can, plus decide **Approvals** sent to them, and see the company's **Projects**, **Quotes**, **Invoices**, **Compliance**, **Technology Plan** and **Business Reviews**. |
-| **Client admin** | Everything a client approver can, plus see every ticket of their company and all its devices, manage their colleagues' access under **People**, see **Reports**, and manage the **Huxley Agent** for their devices. |
+| Role                | What they can do                                                                                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Client user**     | See, raise and reply to their own tickets. Use **Request Something** and **Help Articles**, see their own **Devices**, read **Policies** they're asked to, accept or decline **Quotes** sent to them, and browse the **Storefront** (and request quotes from it, unless you turn that off). |
+| **Client approver** | Everything a client user can, plus decide **Approvals** sent to them, request quotes from the **Storefront**, and see the company's **Projects**, **Quotes**, storefront requests, **Invoices**, **Compliance**, **Technology Plan** and **Business Reviews**.                              |
+| **Client admin**    | Everything a client approver can, plus see every ticket of their company and all its devices, manage their colleagues' access under **People**, see **Reports**, and manage the **Huxley Agent** for their devices.                                                                         |
 
 A page only appears when its module is on for the company: for example, **Quotes** needs Sales and quoting, and **Invoices** needs Invoicing. A client user sees **Quotes** once a quote is sent to them, and sees only those quotes.
 
@@ -113,7 +113,7 @@ When someone enters an address at that domain, the portal sends them to their co
 
 1. Open the form's editor (**Engine → Forms**).
 2. Tick **Offer in the client portal**.
-3. Optionally, give a **Portal category**, such as *Accounts* or *Hardware*, to group forms.
+3. Optionally, give a **Portal category**, such as _Accounts_ or _Hardware_, to group forms.
 4. Publish the form.
 
 A form is offered to contacts of its organization and of the organizations below it, so a form at your MSP reaches every client. Forms that look up choices through an integration can't be offered in the portal.
@@ -149,6 +149,7 @@ Each of these appears only when its module is on for the client:
 - **Sites:** the company's sites (with the clients and contacts module): names, addresses and phone numbers, on a map when [maps](crm.md#site-maps) are on, with a **Directions** link for each located site. Every role sees this. Custom fields and opening hours stay with your staff.
 - **Projects:** see [Projects](projects.md#what-the-client-sees).
 - **Quotes:** quotes you send, which contacts accept by signing, or decline. See [Sales and quoting](sales.md).
+- **Storefront:** products and services the client can ask you to quote, by category, with estimated prices if you show them. Each request becomes an opportunity. It shows to the clients you offer it to. See [Offer a storefront in the portal](sales.md#storefront).
 - **Invoices:** the company's invoices, with a PDF of each and, where your accounting system gives one, a **Pay** link. See [Invoicing](billing.md).
 - **Compliance:** the company's compliance programs, the shared responsibility matrix (**Who Does What**) for them to sign off, risks for them to accept, and evidence you've asked for. See [Compliance](compliance.md).
 - **Policies:** policies a contact has been asked to read and acknowledge. Every role sees this.
@@ -227,6 +228,14 @@ If you're an approver, your IT provider may ask you to approve things, such as a
 1. Go to **Approvals** and open the request.
 2. Add a **Comment (optional)**.
 3. Click **Approve**, **Reject** or **Ask for Changes**.
+
+### Ask for a quote from the storefront
+
+1. Go to **Storefront**. Pick a category on the left, or search.
+2. Click **Add** on what you need (click an item's name or picture to read more). It goes into **Your Request**, where you can change how many, add a note to each, describe **Something that isn't listed**, and add **Anything we should know?**.
+3. Click **Request a Quote**. Your provider gets it and sends you a quote.
+
+**Your Requests** shows what you've asked for and where each one is: **Requested**, **Quoted** (with a link to the quote), **Accepted** or **Closed**. Approvers and admins see the whole company's requests. Prices in the storefront are estimates; the quote has the real ones. If you can't send a request, ask an approver at your company.
 
 ### Accept or decline a quote
 
