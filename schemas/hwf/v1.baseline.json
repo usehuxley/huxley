@@ -9455,7 +9455,7 @@
           "description": "New (or changed) items from an integration's list action, checked at\nan interval.",
           "properties": {
             "action": {
-              "description": "The list action: `<integration key>/<action key>`. Set this or\n`feed`.",
+              "description": "The list action: `<integration key>/<action key>`. Set this,\n`feed`, or `server` and `resource`.",
               "type": [
                 "string",
                 "null"
@@ -9514,6 +9514,20 @@
               "$ref": "#/$defs/PollOn",
               "default": "new",
               "description": "Start runs for new items only (default), or for changed ones too."
+            },
+            "resource": {
+              "description": "The URI of the MCP resource to watch, e.g. `file:///status.json`.\nOnly with `server`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "server": {
+              "description": "An MCP server's integration key, with `resource`: read that\nresource at each check instead of calling an action, and start a\nrun when its content changes (its hash differs from the last\ncheck's). The resource as read is in `trigger.item` (`uri`,\n`contents`, `text`).",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "type": {
               "const": "poll",
