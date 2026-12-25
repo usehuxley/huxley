@@ -15,6 +15,7 @@
 	import ActionPicker from './ActionPicker.svelte';
 	import AiModelFields from './AiModelFields.svelte';
 	import DatabaseFields from './DatabaseFields.svelte';
+	import StorageFields from './StorageFields.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
@@ -317,6 +318,11 @@
 		<DatabaseFields {editor} {step} {set} />
 	{:else if isStep(step) && field.kind === 'databaseConnection'}
 		<!-- Shown with the database, above. -->
+	{:else if isStep(step) && field.kind === 'storage'}
+		<!-- Storage and connection, together. -->
+		<StorageFields {editor} {step} {set} />
+	{:else if isStep(step) && field.kind === 'storageConnection'}
+		<!-- Shown with the storage, above. -->
 	{:else if isStep(step) && field.kind === 'aiModel'}
 		<!-- Provider, connection and model, together. -->
 		<AiModelFields {editor} {step} {set} />

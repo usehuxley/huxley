@@ -143,6 +143,8 @@ The stores are reached over HTTPS through a client whose resolver checks every a
 
 Entra tokens come from the client-credentials flow at `https://login.microsoftonline.com/<tenant>` (or the connection's `authority`, for national clouds) and are cached until five minutes before they expire, per connection and organization like pooled connections. `http://` URLs (emulators) need TLS set to disable, and `https://` ones TLS on. MongoDB (and DocumentDB, Cosmos DB for MongoDB) is a separate engine behind the same steps, through its driver (sc-305's MongoDB PR).
 
+For MongoDB, `nosql.get`, `nosql.update` and `nosql.delete` also take `id` (an `ObjectId` when it looks like one) instead of or with `filter`; `nosql.find` takes `skip`. An update must be update operators (no whole-document replacement), `many` deletes need a non-empty filter, and `$where`, `$function` and `$accumulator` are refused anywhere in a step, since they run JavaScript on the server. URL options are an allowlist (`replicaSet`, `authSource`, `authMechanism` limited to SCRAM, `readPreference`, `retryWrites`, `directConnection`, …): options naming files (`tlsCAFile`, `tlsCertificateKeyFile`) or other mechanisms are refused, and Unix-socket hosts too. The driver reads a custom CA from a file, so Huxley writes the database's PEM to a file named by its SHA-256 under the server's temporary directory.
+
 #### Redis and Valkey: `redis.command`
 
 ```yaml
@@ -182,8 +184,8 @@ Each is an error `kind`, so `retry.on` and `try`/`catch` can match:
 ### 5. Code and size
 
 - `huxley-integrations::database`: the document, the importer, the connection fields, pickers and publish checks.
-- `huxley-engine::database`: resolution (the step's database and connection, pinned per run like actions), the egress-checked connect, the pool, and one module per family (`sql`, `redis`, `nosql`), with one per cloud store (`cosmos`, `dynamodb`, `tables`, and `azure` for what Cosmos DB and Table Storage share).
-- New dependencies: `tiberius` (SQL Server, rustls only, no native TLS or Windows auth) and `sqlx`'s `mysql` feature. All permissively licensed (MIT, Apache-2.0) and within `deny.toml`. Redis is Huxley's own client; the cloud stores use `reqwest`, `aws-sigv4` (already used for Amazon Bedrock) and `hmac` (already in the tree), so they add no crates. The MongoDB driver (a separate PR) is the largest.
+- `huxley-engine::database`: resolution (the step's database and connection, pinned per run like actions), the egress-checked connect, the pool, and one module per family (`sql`, `redis`, `nosql`), with one per document store (`mongodb`, `cosmos`, `dynamodb`, `tables`, and `azure` for what Cosmos DB and Table Storage share).
+- New dependencies: `tiberius` (SQL Server, rustls only, no native TLS or Windows auth), `mongodb` (rustls), and `sqlx`'s `mysql` feature. All permissively licensed (MIT, Apache-2.0) and within `deny.toml`. The MongoDB driver's macros also bring in `tiny-keccak` (CC0-1.0), which has a crate-scoped exception the user approved. Redis is Huxley's own client; the cloud stores use `reqwest`, `aws-sigv4` (already used for Amazon Bedrock) and `hmac` (already in the tree), so they add no crates. The MongoDB driver is the largest; if its build cost is a problem it can go behind a cargo feature that release builds turn on.
 
 ### 6. Follow-up: databases on client networks, through an agent
 

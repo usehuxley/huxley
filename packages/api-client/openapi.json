@@ -24452,6 +24452,85 @@
 				}
 			}
 		},
+		"/api/v1/integrations/storage": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Adds S3 (or S3-compatible) or Azure Blob storage as an integration,\nand its first connection when credentials are given. Needs\n`integration:manage`, and `connection:manage` for the connection.",
+				"operationId": "create_storage_integration",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorageRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorageCreated"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/storage/available": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The storage integrations an organization's workflows can use (the\nnearest integration with each key, when it's a storage integration),\nwith their usable connections. For pickers: needs `workflow:read`\nthere.",
+				"operationId": "list_storage_integrations",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization whose workflows would use them.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorageOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/integrations/{id}": {
 			"get": {
 				"tags": ["integrations"],
@@ -60019,7 +60098,16 @@
 			"DatabaseEngine": {
 				"type": "string",
 				"description": "Which database server it is.",
-				"enum": ["postgres", "mysql", "mssql", "redis", "cosmos", "dynamodb", "azure_tables"]
+				"enum": [
+					"postgres",
+					"mysql",
+					"mssql",
+					"redis",
+					"mongodb",
+					"cosmos",
+					"dynamodb",
+					"azure_tables"
+				]
 			},
 			"DatabaseFamilyName": {
 				"type": "string",
@@ -60508,6 +60596,17 @@
 					"sourceFormat": {
 						"type": "string",
 						"description": "Which format it came from: `3.1.0`, `3.0.3`, `2.0`, …"
+					},
+					"storage": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/StorageProfile",
+								"description": "For a storage integration (`source_format: storage`, ADR-142): S3\nor Azure Blob, and how to reach it."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"tenant": {
 						"oneOf": [
@@ -66657,7 +66756,7 @@
 							},
 							"kind": {
 								"type": "string",
-								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),\n`ai` (an AI provider, ADR-140) or `database` (ADR-143)."
+								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),\n`ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,\nADR-142) or `database` (ADR-143)."
 							}
 						}
 					}
@@ -87145,6 +87244,246 @@
 			"StepStatus": {
 				"type": "string",
 				"enum": ["running", "waiting", "succeeded", "failed", "skipped", "cancelled"]
+			},
+			"StorageConnectionOption": {
+				"type": "object",
+				"required": ["id", "key", "name", "orgId", "shared", "status"],
+				"properties": {
+					"authScheme": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"shared": {
+						"type": "boolean"
+					},
+					"status": {
+						"$ref": "#/components/schemas/ConnectionStatus"
+					}
+				}
+			},
+			"StorageCreated": {
+				"type": "object",
+				"required": ["integration"],
+				"properties": {
+					"connection": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConnectionView"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"integration": {
+						"$ref": "#/components/schemas/IntegrationDetail"
+					}
+				}
+			},
+			"StorageCredentials": {
+				"oneOf": [
+					{
+						"type": "object",
+						"description": "S3: an access key ID and secret access key.",
+						"required": ["accessKeyId", "secretAccessKey", "type"],
+						"properties": {
+							"accessKeyId": {
+								"type": "string"
+							},
+							"secretAccessKey": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["keys"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "Azure: the account's access key.",
+						"required": ["accountKey", "type"],
+						"properties": {
+							"accountKey": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["shared_key"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "Azure: a SAS token.",
+						"required": ["token", "type"],
+						"properties": {
+							"token": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["sas"]
+							}
+						}
+					}
+				],
+				"description": "A connection's settings and secrets for the first connection Add\nStorage makes: S3 keys, or an Azure account key or SAS token."
+			},
+			"StorageDocument": {
+				"type": "object",
+				"description": "What Add Storage asks for.",
+				"required": ["provider"],
+				"properties": {
+					"account": {
+						"type": ["string", "null"],
+						"description": "Azure: the storage account (required unless `url` names it)."
+					},
+					"bucket": {
+						"type": ["string", "null"],
+						"description": "The default bucket or container."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"pathStyle": {
+						"type": ["boolean", "null"],
+						"description": "S3: the bucket in the path (default: on with `url`, off for AWS)."
+					},
+					"provider": {
+						"$ref": "#/components/schemas/StorageProviderKind"
+					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "S3: the signing region (required without `url`)."
+					},
+					"title": {
+						"type": ["string", "null"],
+						"description": "Default: the provider's name."
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "S3: the endpoint (default: AWS for the region). Azure: the blob\nendpoint (default `https://<account>.blob.core.windows.net`)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorageOption": {
+				"type": "object",
+				"description": "A storage integration some organization can use: for pickers.",
+				"required": ["id", "orgId", "key", "name", "profile", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorageConnectionOption"
+						},
+						"description": "The connections the organization can use: its own, then shared\nones above it. The first is what a step without `connection` uses."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "What a step's `storage` says."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"profile": {
+						"$ref": "#/components/schemas/StorageProfile"
+					}
+				}
+			},
+			"StorageProfile": {
+				"type": "object",
+				"description": "How to talk to a storage integration (`Definition::storage`).",
+				"required": ["provider"],
+				"properties": {
+					"account": {
+						"type": ["string", "null"],
+						"description": "Azure: the storage account's name."
+					},
+					"bucket": {
+						"type": ["string", "null"],
+						"description": "The bucket (container) steps use when they don't name one."
+					},
+					"pathStyle": {
+						"type": "boolean",
+						"description": "S3: put the bucket in the path (`https://host/bucket/key`) rather\nthan the host name (`https://bucket.host/key`)."
+					},
+					"provider": {
+						"$ref": "#/components/schemas/StorageProviderKind"
+					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "S3: the region requests are signed for."
+					}
+				}
+			},
+			"StorageProviderKind": {
+				"type": "string",
+				"description": "Which API a storage integration speaks.",
+				"enum": ["s3", "azure_blob"]
+			},
+			"StorageRequest": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/StorageDocument"
+					},
+					{
+						"type": "object",
+						"required": ["orgId"],
+						"properties": {
+							"connectionName": {
+								"type": ["string", "null"],
+								"description": "The first connection's name (default: the integration's)."
+							},
+							"credentials": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/StorageCredentials",
+										"description": "Credentials for a first connection, shared with the organizations\nbelow. Leave them out to add connections later (Entra ID\nconnections are added on the integration's page)."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"key": {
+								"type": ["string", "null"],
+								"description": "The integration's key. Default: one made from the title, or the\nprovider's (`s3`, `azure-blob`)."
+							},
+							"orgId": {
+								"type": "string",
+								"format": "uuid"
+							},
+							"shared": {
+								"type": ["boolean", "null"],
+								"description": "Whether the organizations below may use it (default yes)."
+							}
+						}
+					}
+				],
+				"description": "A new storage integration: its document and, optionally, its first\nconnection's credentials."
 			},
 			"StoryType": {
 				"type": "string",

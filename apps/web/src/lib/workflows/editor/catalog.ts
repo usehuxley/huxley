@@ -29,7 +29,10 @@ export type FieldKind =
 	| 'database'
 	| 'databaseConnection'
 	/** Fixed SQL text: never an expression (values go in parameters). */
-	| 'sql';
+	| 'sql'
+	/** A storage step's integration and connection, together (ADR-142). */
+	| 'storage'
+	| 'storageConnection';
 
 export interface FieldSpec {
 	/** Dotted path within the step, e.g. `with.url`. */
@@ -154,6 +157,24 @@ export const REDIS_COMMANDS = [
 	'ZSCAN',
 	'ZSCORE'
 ];
+
+/** Every storage step's target and object (ADR-142). */
+const STORAGE: FieldSpec[] = [
+	{ path: 'storage', label: 'Storage', kind: 'storage' },
+	{ path: 'connection', label: 'Connection', kind: 'storageConnection' }
+];
+const BUCKET: FieldSpec = {
+	path: 'with.bucket',
+	label: 'Bucket',
+	kind: 'expression',
+	hint: "A container, for Azure; default: the storage's"
+};
+const KEY: FieldSpec = {
+	path: 'with.key',
+	label: 'Key',
+	kind: 'expression',
+	hint: 'e.g. reports/2026/may.csv'
+};
 
 export const STEPS: StepSpec[] = [
 	{
@@ -1911,10 +1932,159 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'storage.list',
+		label: 'List Objects',
+		description: 'List the objects in a bucket or blob container, a page at a time.',
+		group: 'Actions',
+		template: { storage: '', with: {} },
+		fields: [
+			...STORAGE,
+			BUCKET,
+			{
+				path: 'with.prefix',
+				label: 'Prefix',
+				kind: 'expression',
+				hint: 'Only keys starting with it'
+			},
+			{
+				path: 'with.delimiter',
+				label: 'Delimiter',
+				kind: 'text',
+				hint: '/ to list one folder level (deeper keys come as prefixes)'
+			},
+			{ path: 'with.limit', label: 'Limit', kind: 'number', hint: 'Default 1000, at most 10000' },
+			{
+				path: 'with.cursor',
+				label: 'Cursor',
+				kind: 'expression',
+				hint: "The previous list's cursor, for the next page"
+			}
+		]
+	},
+	{
+		type: 'storage.get',
+		label: 'Get Object',
+		description: 'Download an object (at most 25 MiB) as text, base64 or JSON.',
+		group: 'Actions',
+		template: { storage: '', with: { key: '' } },
+		fields: [
+			...STORAGE,
+			BUCKET,
+			KEY,
+			{
+				path: 'with.as',
+				label: 'Read as',
+				kind: 'select',
+				options: [
+					{ value: 'auto', label: 'Text if it is text, else base64' },
+					{ value: 'text', label: 'Text' },
+					{ value: 'base64', label: 'Base64' },
+					{ value: 'json', label: 'JSON' }
+				]
+			},
+			{
+				path: 'with.max_bytes',
+				label: 'Largest size (bytes)',
+				kind: 'number',
+				hint: 'Default 5 MiB, at most 25 MiB'
+			}
+		]
+	},
+	{
+		type: 'storage.put',
+		label: 'Put Object',
+		description: 'Upload text, base64 or JSON as an object.',
+		group: 'Actions',
+		template: { storage: '', with: { key: '', text: '' } },
+		fields: [
+			...STORAGE,
+			BUCKET,
+			KEY,
+			{ path: 'with.text', label: 'Text', kind: 'expression', lines: 6 },
+			{ path: 'with.base64', label: 'Base64 (instead of text)', kind: 'expression' },
+			{ path: 'with.json', label: 'JSON (instead of text)', kind: 'json' },
+			{
+				path: 'with.content_type',
+				label: 'Content type',
+				kind: 'expression',
+				hint: 'Default text/plain, application/octet-stream or application/json'
+			},
+			{ path: 'with.metadata', label: 'Metadata', kind: 'json', hint: 'An object of text values' },
+			{
+				path: 'with.overwrite',
+				label: 'Overwrite',
+				kind: 'select',
+				options: [
+					{ value: 'true', label: 'Yes (default)' },
+					{ value: 'false', label: 'No: fail if it exists' }
+				]
+			}
+		]
+	},
+	{
+		type: 'storage.head',
+		label: 'Get Object Details',
+		description: 'Whether an object exists, and its size, type and metadata.',
+		group: 'Actions',
+		template: { storage: '', with: { key: '' } },
+		fields: [...STORAGE, BUCKET, KEY]
+	},
+	{
+		type: 'storage.delete',
+		label: 'Delete Object',
+		description: 'Delete an object from a bucket or blob container.',
+		group: 'Actions',
+		template: { storage: '', with: { key: '' } },
+		fields: [...STORAGE, BUCKET, KEY]
+	},
+	{
+		type: 'storage.copy',
+		label: 'Copy Object',
+		description: 'Copy an object to another key or bucket of the same storage.',
+		group: 'Actions',
+		template: { storage: '', with: { key: '', to_key: '' } },
+		fields: [
+			...STORAGE,
+			{ ...BUCKET, label: 'From bucket' },
+			{ ...KEY, label: 'From key' },
+			{ path: 'with.to_bucket', label: 'To bucket', kind: 'expression', hint: 'Default: the same' },
+			{ path: 'with.to_key', label: 'To key', kind: 'expression' }
+		]
+	},
+	{
+		type: 'storage.presign',
+		label: 'Make a Download or Upload Link',
+		description:
+			'A time-limited URL to download or upload one object (S3 presigned URL, Azure SAS).',
+		group: 'Actions',
+		template: { storage: '', with: { key: '', expires: '1h' } },
+		fields: [
+			...STORAGE,
+			BUCKET,
+			KEY,
+			{
+				path: 'with.method',
+				label: 'For',
+				kind: 'select',
+				options: [
+					{ value: 'get', label: 'Download (default)' },
+					{ value: 'put', label: 'Upload' }
+				]
+			},
+			{
+				path: 'with.expires',
+				label: 'Expires after',
+				kind: 'text',
+				hint: 'Default 1h, at most 7d'
+			},
+			{ path: 'with.content_type', label: 'Content type (uploads)', kind: 'expression' }
+		]
+	},
+	{
 		type: 'nosql.find',
 		label: 'Find Documents',
 		description:
-			'Find documents in a Cosmos DB container, DynamoDB table or Azure table; filters are data, never text.',
+			'Find documents in a MongoDB collection, Cosmos DB container, DynamoDB table or Azure table; filters are data, never text.',
 		group: 'Actions',
 		template: { database: '', collection: '', with: { filter: {} } },
 		fields: [
@@ -1925,7 +2095,7 @@ export const STEPS: StepSpec[] = [
 				label: 'Collection',
 				kind: 'text',
 				kept: true,
-				hint: 'The container or table'
+				hint: 'The collection, container or table'
 			},
 			{
 				path: 'with.filter',
@@ -1956,7 +2126,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'nosql.get',
 		label: 'Get a Document',
-		description: 'Get one document or item from a cloud store, by its key or a filter.',
+		description: 'Get one document or item from a document store, by its key or a filter.',
 		group: 'Actions',
 		template: { database: '', collection: '', with: { key: {} } },
 		fields: [
@@ -1967,7 +2137,7 @@ export const STEPS: StepSpec[] = [
 				label: 'Collection',
 				kind: 'text',
 				kept: true,
-				hint: 'The container or table'
+				hint: 'The collection, container or table'
 			},
 			{
 				path: 'with.key',
@@ -1986,7 +2156,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'nosql.insert',
 		label: 'Insert Documents',
-		description: 'Insert a document (or several) into a cloud store.',
+		description: 'Insert a document (or several) into a document store.',
 		group: 'Actions',
 		template: { database: '', collection: '', with: { document: {} } },
 		fields: [
@@ -1997,7 +2167,7 @@ export const STEPS: StepSpec[] = [
 				label: 'Collection',
 				kind: 'text',
 				kept: true,
-				hint: 'The container or table'
+				hint: 'The collection, container or table'
 			},
 			{
 				path: 'with.document',
@@ -2016,7 +2186,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'nosql.update',
 		label: 'Update Documents',
-		description: 'Change documents in a cloud store with update operators.',
+		description: 'Change documents in a document store with update operators.',
 		group: 'Actions',
 		template: { database: '', collection: '', with: { filter: {}, update: { $set: {} } } },
 		fields: [
@@ -2027,7 +2197,7 @@ export const STEPS: StepSpec[] = [
 				label: 'Collection',
 				kind: 'text',
 				kept: true,
-				hint: 'The container or table'
+				hint: 'The collection, container or table'
 			},
 			{
 				path: 'with.key',
@@ -2054,7 +2224,7 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'nosql.delete',
 		label: 'Delete Documents',
-		description: 'Delete documents from a cloud store, by key or filter.',
+		description: 'Delete documents from a document store, by key or filter.',
 		group: 'Actions',
 		template: { database: '', collection: '', with: { filter: {} } },
 		fields: [
@@ -2065,7 +2235,7 @@ export const STEPS: StepSpec[] = [
 				label: 'Collection',
 				kind: 'text',
 				kept: true,
-				hint: 'The container or table'
+				hint: 'The collection, container or table'
 			},
 			{
 				path: 'with.key',
@@ -2413,6 +2583,15 @@ export function summary(step: Step): string {
 			return [text(step.database), text(step.collection)].filter(Boolean).join(' · ');
 		case 'redis.command':
 			return [text(step.database), text(step.command)].filter(Boolean).join(' · ');
+		case 'storage.list':
+			return [text(step.storage), text(getField(step, 'with.prefix'))].filter(Boolean).join(' · ');
+		case 'storage.get':
+		case 'storage.put':
+		case 'storage.head':
+		case 'storage.delete':
+		case 'storage.copy':
+		case 'storage.presign':
+			return [text(step.storage), text(getField(step, 'with.key'))].filter(Boolean).join(' · ');
 		case 'approval':
 			return text(step.title);
 		case 'script':

@@ -147,9 +147,9 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
             Err(last.unwrap_or_else(|| error("connection", "no address to connect to")))
         }
         DbEngine::Mssql => Box::pin(connect_mssql(engine, target, &addrs)).await,
-        DbEngine::Redis => Err(error(
+        DbEngine::Redis | DbEngine::Mongodb => Err(error(
             "definition",
-            "a Redis database runs Redis commands, not SQL",
+            "this database runs its own steps, not SQL",
         )),
         DbEngine::Cosmos | DbEngine::Dynamodb | DbEngine::AzureTables => Err(error(
             "definition",

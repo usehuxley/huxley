@@ -37,7 +37,7 @@
 	title="Database"
 	description={profile.engine === 'redis'
 		? 'Workflows use it with Redis Command steps; values go in the arguments.'
-		: CLOUD_STORES.includes(profile.engine)
+		: profile.engine === 'mongodb' || CLOUD_STORES.includes(profile.engine)
 			? 'Workflows use it with Find, Get, Insert, Update and Delete Documents steps; filters and documents are data, never text.'
 			: `Workflows query it with SQL Query and SQL Execute steps; values go in params, with ${placeholders(
 					profile.engine
@@ -62,7 +62,7 @@
 		<dd class="text-fg">
 			{profile.engine === 'redis'
 				? `${profile.statementTimeout}s per command`
-				: CLOUD_STORES.includes(profile.engine)
+				: profile.engine === 'mongodb' || CLOUD_STORES.includes(profile.engine)
 					? `${profile.maxRows} documents per find, ${profile.statementTimeout}s per step`
 					: `${profile.maxRows} rows per query, ${profile.statementTimeout}s per statement`}
 		</dd>

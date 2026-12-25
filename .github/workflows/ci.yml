@@ -88,12 +88,26 @@ jobs:
       azurite:
         image: mcr.microsoft.com/azure-storage/azurite:3.35.0
         ports: ["10102:10002"]
+      # A MongoDB server for the NoSQL step tests (ADR-143).
+      mongodb:
+        image: mongo:7.0
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+        env:
+          MONGO_INITDB_ROOT_USERNAME: hx
+          MONGO_INITDB_ROOT_PASSWORD: hxpw
+        ports: ["27018:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 2s --health-timeout 10s --health-retries 30
     env:
       HUXLEY_TEST_DATABASE_URL: postgres://huxley:huxley@localhost:5432/huxley
       HUXLEY_TEST_MYSQL_URL: mysql://hx:hxpw@127.0.0.1:13306/shop
       HUXLEY_TEST_REDIS_URL: redis://127.0.0.1:16379
       HUXLEY_TEST_DYNAMODB_URL: http://127.0.0.1:18000
       HUXLEY_TEST_AZURITE_URL: http://127.0.0.1:10102/devstoreaccount1
+      HUXLEY_TEST_MONGODB_URL: mongodb://hx:hxpw@127.0.0.1:27018/shop?authSource=admin
       HUXLEY_TEST_IMAP: localhost:3143:3025
       HUXLEY_REQUIRE_IMAP_TESTS: "1"
       # Fail rather than skip if the database tests can't find Postgres.
@@ -106,6 +120,9 @@ jobs:
       # A TPM simulator for the agent's hardware identity key.
       HUXLEY_TEST_TPM: 127.0.0.1:2321
       HUXLEY_REQUIRE_TPM_TESTS: "1"
+      # Squid with Basic auth for the agent's real-proxy test (sc-300).
+      HUXLEY_TEST_SQUID: 127.0.0.1:3128
+      HUXLEY_REQUIRE_SQUID_TESTS: "1"
       # Line tables are enough for test backtraces, and the full debug info
       # of a workspace this size fills the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -121,7 +138,7 @@ jobs:
           toolchain: "1.99"
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest
       - run: cargo fmt --all -- --check
@@ -145,6 +162,16 @@ jobs:
           swtpm socket --tpm2 --tpmstate dir="$RUNNER_TEMP/tpm" \
             --server type=tcp,port=2321,bindaddr=127.0.0.1 --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 \
             --flags not-need-init,startup-clear --daemon
+      # Docker, not rootless podman: the image runs Squid as uid 584792,
+      # past the runner's subordinate uid range.
+      - name: Sign in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Start Squid
+        run: crates/huxley-agent/tests/proxies/squid.sh 3128
       - run: cargo nextest run --workspace --locked --profile ci
       - run: cargo test --workspace --locked --doc
 
@@ -155,7 +182,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Installed rather than EmbarkStudios/cargo-deny-action: that's a Docker
       # action built from Docker Hub images before any step can sign in.
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-deny@0.22.3
       - run: cargo deny --locked check
@@ -176,7 +203,7 @@ jobs:
             helm template ci deploy/helm/huxley -f "$values" > "rendered/$(basename "$values" .yaml).yaml"
           done
           # KEDA's CRDs come from the community schema catalogue.
-          docker run --rm -v "$PWD/rendered:/rendered:ro" ghcr.io/yannh/kubeconform:v0.7.0 \
+          docker run --rm -v "$PWD/rendered:/rendered:ro" ghcr.io/yannh/kubeconform:v0.8.0 \
             -strict -summary -kubernetes-version 1.31.0 \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
@@ -296,7 +323,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -408,7 +435,7 @@ jobs:
           toolchain: "1.99"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -513,7 +540,7 @@ jobs:
           toolchain: "1.99"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -536,7 +563,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm

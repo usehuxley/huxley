@@ -604,6 +604,9 @@ fn client(engine: &Engine, target: &Target, timeout: Duration) -> Result<reqwest
 
 /// Checks the store answers (Test Connection): its kind and account.
 pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Json> {
+    if target.profile.engine == DbEngine::Mongodb {
+        return Box::pin(super::mongodb::ping(engine, target)).await;
+    }
     let timeout = Duration::from_secs(u64::from(target.profile.statement_timeout));
     let http = client(engine, target, timeout)?;
     let ctx = Ctx {
@@ -669,6 +672,9 @@ impl Engine {
             )));
         }
         let timeout = statement_timeout(&target.profile, input);
+        if target.profile.engine == DbEngine::Mongodb {
+            return Ok(Box::pin(self.mongodb_step(&target, operation, input, with, timeout)).await);
+        }
         let http = match client(self, &target, timeout) {
             Ok(http) => http,
             Err(failure) => return Ok(Err(failure)),

@@ -730,6 +730,293 @@ export type Step =
 			with?: unknown;
 	  }
 	| {
+			/**
+			 * A connection key. Default: the nearest connection to the
+			 * integration that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * The storage integration's key, e.g. `client-backups` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			storage: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'storage.list';
+			with?: StorageList;
+	  }
+	| {
+			/**
+			 * A connection key. Default: the nearest connection to the
+			 * integration that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * The storage integration's key, e.g. `client-backups` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			storage: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'storage.get';
+			with: StorageGet;
+	  }
+	| {
+			/**
+			 * A connection key. Default: the nearest connection to the
+			 * integration that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * The storage integration's key, e.g. `client-backups` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			storage: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'storage.put';
+			with: StoragePut;
+	  }
+	| {
+			/**
+			 * A connection key. Default: the nearest connection to the
+			 * integration that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * The storage integration's key, e.g. `client-backups` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			storage: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'storage.head';
+			with: StorageHead;
+	  }
+	| {
+			/**
+			 * A connection key. Default: the nearest connection to the
+			 * integration that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * The storage integration's key, e.g. `client-backups` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			storage: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'storage.delete';
+			with: StorageDelete;
+	  }
+	| {
+			/**
+			 * A connection key. Default: the nearest connection to the
+			 * integration that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * The storage integration's key, e.g. `client-backups` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			storage: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'storage.copy';
+			with: StorageCopy;
+	  }
+	| {
+			/**
+			 * A connection key. Default: the nearest connection to the
+			 * integration that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * The storage integration's key, e.g. `client-backups` (this
+			 * organization's or the nearest one above that has it).
+			 */
+			storage: string;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'storage.presign';
+			with: StoragePresign;
+	  }
+	| {
 			condition: string;
 			/**
 			 * Record the error as the step's output and carry on.
@@ -4045,6 +4332,116 @@ export interface FeedRead {
 	url: string;
 }
 /**
+ * What a storage step lists (`storage.list`, ADR-142): objects in
+ * `bucket` (default: the integration's) whose keys start with `prefix`.
+ * With a `delimiter` (usually `/`), keys below it are folded into
+ * `prefixes` (folders). At most `limit` objects (default 1000, at most
+ * 10000); `cursor` is the previous output's, for the next page. Output:
+ * `{ objects: [{key, size, modified, etag}], prefixes, cursor, truncated }`.
+ */
+export interface StorageList {
+	bucket?: unknown;
+	cursor?: unknown;
+	delimiter?: unknown;
+	limit?: unknown;
+	prefix?: unknown;
+}
+/**
+ * An object to read (`storage.get`). `as`: `auto` (the default: UTF-8
+ * as text, anything else as base64), `text`, `base64` or `json`. At most
+ * `max_bytes` (default 5 MiB, at most 25 MiB). Output: `{ key, size,
+ * content_type, etag, modified, metadata, encoding, content }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StorageGet".
+ */
+export interface StorageGet {
+	as?: unknown;
+	bucket?: unknown;
+	key: unknown;
+	max_bytes?: unknown;
+}
+/**
+ * An object to write (`storage.put`): one of `text`, `base64` (decoded
+ * before upload) or `json` (any value, sent as JSON), at most 25 MiB.
+ * `metadata` is an object of text values. With `overwrite: false` the
+ * step fails (`kind: exists`) if the object is already there. Output:
+ * `{ key, size, etag }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StoragePut".
+ */
+export interface StoragePut {
+	base64?: unknown;
+	bucket?: unknown;
+	/**
+	 * Default: `text/plain; charset=utf-8` for text, `application/json`
+	 * for JSON, `application/octet-stream` for base64.
+	 */
+	content_type?: unknown;
+	json?: unknown;
+	key: unknown;
+	metadata?: unknown;
+	overwrite?: unknown;
+	text?: unknown;
+}
+/**
+ * An object to look at (`storage.head`). Output: `{ exists, key, size,
+ * content_type, etag, modified, metadata }`; a missing object is
+ * `exists: false`, not a failure.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StorageHead".
+ */
+export interface StorageHead {
+	bucket?: unknown;
+	key: unknown;
+}
+/**
+ * An object to delete (`storage.delete`). Output: `{ key, deleted }`
+ * (`deleted: false` when it wasn't there, where the service says so).
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StorageDelete".
+ */
+export interface StorageDelete {
+	bucket?: unknown;
+	key: unknown;
+}
+/**
+ * An object to copy (`storage.copy`) to `to_key` in `to_bucket`
+ * (default: the same bucket), through the same connection. Output:
+ * `{ bucket, key, etag, status }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StorageCopy".
+ */
+export interface StorageCopy {
+	bucket?: unknown;
+	key: unknown;
+	to_bucket?: unknown;
+	to_key: unknown;
+}
+/**
+ * A time-limited URL for an object (`storage.presign`): `method` `get`
+ * (the default) or `put`, valid for `expires` (default `1h`, at most
+ * `7d`). Azure needs a Shared Key connection. Output: `{ url, method,
+ * expires_at }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StoragePresign".
+ */
+export interface StoragePresign {
+	bucket?: unknown;
+	/**
+	 * For `put`: the content type the upload must send.
+	 */
+	content_type?: unknown;
+	expires?: unknown;
+	key: unknown;
+	method?: unknown;
+}
+/**
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "SwitchCase".
  */
@@ -5672,6 +6069,24 @@ export interface MailFetch1 {
 export interface NpsSend1 {
 	campaign?: unknown;
 	limit?: unknown;
+}
+/**
+ * What a storage step lists (`storage.list`, ADR-142): objects in
+ * `bucket` (default: the integration's) whose keys start with `prefix`.
+ * With a `delimiter` (usually `/`), keys below it are folded into
+ * `prefixes` (folders). At most `limit` objects (default 1000, at most
+ * 10000); `cursor` is the previous output's, for the next page. Output:
+ * `{ objects: [{key, size, modified, etag}], prefixes, cursor, truncated }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StorageList".
+ */
+export interface StorageList1 {
+	bucket?: unknown;
+	cursor?: unknown;
+	delimiter?: unknown;
+	limit?: unknown;
+	prefix?: unknown;
 }
 /**
  * Tickets to embed (`core.ticket.embed`): those at the run's organization

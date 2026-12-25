@@ -66,13 +66,13 @@
 		"test:unit": "vitest"
 	},
 	"dependencies": {
-		"yaml": "^2.8.1"
+		"yaml": "^2.9.1"
 	},
 	"devDependencies": {
-		"@types/node": "^26",
+		"@types/node": "^26.6.12",
 		"json-schema-to-typescript": "^16.0.0",
-		"prettier": "^3.10.1",
+		"prettier": "^3.10.3",
 		"typescript": "^6.0.3",
-		"vitest": "^5.1.0"
+		"vitest": "^5.1.2"
 	}
 }

@@ -48,6 +48,9 @@ pub(crate) fn integration_keys(workflow: &Workflow) -> BTreeSet<String> {
             if let Some((_, database, _)) = step.database_target() {
                 out.insert(database.to_owned());
             }
+            if let Some((storage, _)) = step.storage_target() {
+                out.insert(storage.to_owned());
+            }
             for (_, block) in step.blocks() {
                 visit(block, out);
             }

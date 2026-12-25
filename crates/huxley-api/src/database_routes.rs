@@ -295,7 +295,8 @@ pub enum Family {
     Sql,
     /// Redis and Valkey: `redis.command`.
     Redis,
-    /// Cosmos DB, `DynamoDB`, Table Storage: `nosql.*` steps.
+    /// `MongoDB` and compatible, Cosmos DB, `DynamoDB`, Table Storage:
+    /// `nosql.*` steps.
     Nosql,
 }
 

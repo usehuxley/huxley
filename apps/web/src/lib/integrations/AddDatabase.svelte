@@ -42,6 +42,7 @@
 		dynamodb: 'dynamodb.us-east-1.amazonaws.com',
 		azure_tables: 'acme.table.core.windows.net'
 	};
+	let mongo = $derived(engine === 'mongodb');
 	let adding = $state(false);
 </script>
 
@@ -166,8 +167,8 @@
 				<span class="block text-xs text-fg-muted">
 					{redis
 						? 'Only commands that read run (GET, HGETALL, …). A user that can only read is the real guarantee.'
-						: cloud
-							? 'Only finds and gets run. A key or role that can only read is the real guarantee.'
+						: mongo || cloud
+							? 'Only finds and gets run. A user, key or role that can only read is the real guarantee.'
 							: 'SQL Execute steps are refused, and queries run in read-only transactions where the server supports them. A login that can only read is the real guarantee.'}
 				</span>
 			</span>

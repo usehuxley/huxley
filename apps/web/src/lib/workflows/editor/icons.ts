@@ -56,7 +56,14 @@ import {
 	ListTree,
 	ShieldCheck,
 	Waypoints,
-	Cable
+	Cable,
+	HardDrive,
+	HardDriveDownload,
+	HardDriveUpload,
+	FolderOpen,
+	Copy,
+	Trash2,
+	Link
 } from '@lucide/svelte';
 
 const ICONS: Record<string, typeof Globe> = {
@@ -73,6 +80,13 @@ const ICONS: Record<string, typeof Globe> = {
 	'nosql.insert': FilePlus,
 	'nosql.update': FilePenLine,
 	'nosql.delete': FileX,
+	'storage.list': FolderOpen,
+	'storage.get': HardDriveDownload,
+	'storage.put': HardDriveUpload,
+	'storage.head': HardDrive,
+	'storage.delete': Trash2,
+	'storage.copy': Copy,
+	'storage.presign': Link,
 	'core.email': Mail,
 	'core.notify': Bell,
 	'core.announce': Megaphone,

@@ -113,7 +113,7 @@ When the tool reports an error, the step fails like any other: tick **Continue i
 
 ## Add a database
 
-Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL; Redis and Valkey caches, including Amazon ElastiCache and MemoryDB and Azure Cache for Redis; and the cloud document and key-value stores Azure Cosmos DB (for NoSQL), Amazon DynamoDB and Azure Table Storage. A database is an integration too, with connections holding its logins.
+Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL; Redis and Valkey caches, including Amazon ElastiCache and MemoryDB and Azure Cache for Redis; MongoDB, including MongoDB Atlas, Amazon DocumentDB and Azure Cosmos DB for MongoDB; and the cloud document and key-value stores Azure Cosmos DB (for NoSQL), Amazon DynamoDB and Azure Table Storage. A database is an integration too, with connections holding its logins.
 
 1. Click **Add Integration**, then **Add** under **Add a Database**.
 2. Pick the **Engine** and type the **Host**, and the **Port** and **Database** if they aren't the defaults.
@@ -167,7 +167,7 @@ For Redis, add a **Redis Command** step, pick the **Database** and the **Command
 
 The reply is `{{ steps.seen.output.result }}`: here `OK`, or nothing (`null`) when the key was already set.
 
-For a cloud store, add a **Find Documents**, **Get a Document**, **Insert Documents**, **Update Documents** or **Delete Documents** step, pick the **Database** and type the **Collection** (the Cosmos DB container or the table). Filters, keys, documents and updates are JSON objects whose values can be expressions; Huxley sends them as data, never as part of a query's text:
+For MongoDB or a cloud store, add a **Find Documents**, **Get a Document**, **Insert Documents**, **Update Documents** or **Delete Documents** step, pick the **Database** and type the **Collection** (the MongoDB collection, the Cosmos DB container or the table). Filters, keys, documents and updates are JSON objects whose values can be expressions; Huxley sends them as data, never as part of a query's text:
 
 ```yaml
 - id: customer
@@ -192,6 +192,47 @@ A find gives `output.documents` (and `count`, `truncated`), a get `output.docume
 ## Add an AI provider
 
 AI providers (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, or an OpenAI-compatible server) are integrations too. Click **Add Integration**, then **Add** under **Add an AI Provider**, pick the provider and paste its API key. The key goes in a connection, like any other integration's credentials; add more connections for clients with keys of their own. An AI provider has no actions: AI steps and the features in **Settings → AI** use it. See [Add an AI provider](ai.md#add-an-ai-provider).
+
+## Add storage (S3 or Azure Blob)
+
+Buckets in Amazon S3 or a service that speaks its API (MinIO, Wasabi, Cloudflare R2, Backblaze B2, DigitalOcean Spaces, …) and containers in Azure Blob Storage are integrations too. Workflows list, read, write, copy and delete their objects, and make time-limited links to them, with the **Storage** steps (`storage.list`, `storage.get`, `storage.put`, `storage.head`, `storage.delete`, `storage.copy`, `storage.presign`; see [Storage steps](workflows.md#storage)). The keys go in connections, like any other integration's credentials, and can be shared with the organizations below or set per client.
+
+1. On **Integrations**, click **Add Integration**, then **Add** under **Add Storage**.
+2. Pick the **Provider**: **Amazon S3 or S3-compatible**, or **Azure Blob Storage**.
+3. For S3, leave **Endpoint URL** empty for AWS and give the **Region**; for another service, give its S3 endpoint (the region defaults to `us-east-1`; R2 uses `auto`). Tick **Bucket in the path** for services that need path-style requests, such as MinIO. For Azure, give the **Storage Account**, and a **Blob Endpoint** only for another cloud, a private endpoint or Azurite.
+4. Optionally give a **Default Bucket** (container), used by steps that don't name one.
+5. Under **Credentials**, paste the keys (or choose **Later** and add a connection on its page, which is also where Entra ID apps go), then click **Add Storage**.
+
+The integration's page shows its provider, endpoint and default bucket, and its connections. The same integration can come from a short document, imported like a spec (**Import an API**) or kept in git:
+
+```yaml
+storage:
+  provider: s3                 # s3 or azure_blob
+  title: Client Backups
+  url: https://s3.eu-central-1.wasabisys.com   # S3: the endpoint; leave it out for AWS
+  region: eu-central-1         # S3: the region (required for AWS; default us-east-1 otherwise)
+  path_style: true             # S3: bucket in the path (default with a url) or the host name
+  bucket: acme-backups         # optional: the bucket steps use when they don't name one
+```
+
+```yaml
+storage:
+  provider: azure_blob
+  account: contosoreports      # the storage account; the URL is https://<account>.blob.core.windows.net
+  url: https://contosoreports.blob.core.usgovcloudapi.net   # optional: another cloud, a private endpoint, Azurite
+  bucket: reports              # optional: the default container
+```
+
+Its connections ([add more](#connect-an-integration) for clients with keys of their own):
+
+| Provider | Authentication | Fields |
+|---|---|---|
+| S3 | **Access key** | **Access Key ID** and **Secret Access Key** of an IAM user (or the service's equivalent). Requests are signed (Signature Version 4); the secret is never sent. |
+| Azure | **Account key** | The storage account's **Key** (Shared Key). Needed for presigned links. |
+| Azure | **SAS token** | A SAS token for the account or container (the query string, starting `sv=`). |
+| Azure | **Entra ID app** | An app registration's **Client ID** and **Client secret**, and the directory's **tenant**. Give the app a *Storage Blob Data* role on the account. |
+
+A storage service on your own network (a MinIO server, Azurite) is only reachable if the operator allows private addresses for workflows (`HUXLEY_ENGINE__EGRESS__ALLOW_PRIVATE` or `PRIVATE_HOSTS`; see [Configuration](configuration.md)).
 
 ## Connect an integration
 
@@ -431,6 +472,16 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 
 An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. A new session starts with `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`) and `notifications/initialized`. When the server gives the session an id, Huxley keeps it open and reuses it for later calls (ADR-141), so a call is one request instead of four. A session is only reused for the same connection, the same organization (a shared connection still gets one per organization) and the same credentials, by one call at a time. Unused sessions are ended after five minutes; if the server has forgotten one, Huxley opens a new one and sends the call again. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). **Find Sign-In Settings** reads the server's protected resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and a connection without a client ID uses Huxley's client ID metadata document where the server accepts one, else registers a client (RFC 7591) on its first sign-in; the registered client's secret and registration access token are sealed like the connection's other secrets, and a replaced or deleted connection's client is deleted at the server where it allows that (RFC 7592), best effort (ADR-141). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
 
+### Calling storage
+
+A storage integration's versions have the source format `storage` and no actions. Its definition says which provider it is (`storage.provider`), its region and path style (S3), its account (Azure) and its default bucket. The `storage.*` steps call it over the services' REST APIs (S3 `ListObjectsV2`, `GetObject`, `PutObject`, `HeadObject`, `DeleteObject`, `CopyObject`; Azure List Blobs, Get Blob, Put Blob, Get Blob Properties, Delete Blob, Copy Blob, version `2023-11-03`), through the same address rules and redirect checks as `http.request`.
+
+- **S3** requests are signed with AWS Signature Version 4 for the document's region and the `s3` service, with the payload's SHA-256. Presigned links are signed in the query string.
+- **Azure** requests are signed with Shared Key (account key connections), carry the SAS token in the URL (SAS connections), or send an Entra ID token for `https://storage.azure.com/.default` fetched with the client credentials (and reused until a minute before it expires). Presigned links are service SAS URLs signed with the account key, so they need an account key connection.
+- Keys are percent-encoded per segment; `.` and `..` segments are refused.
+- Objects are read and written whole, at most 25 MiB a step (reads 5 MiB unless the step says `max_bytes`).
+- Failures carry `status` and the service's error `code`, never the request's URL or headers (a SAS token is in the URL). See [Storage steps](workflows.md#storage) for the kinds.
+
 ### Querying databases
 
 A database's versions have the source format `database`, a `database` profile and no actions (ADR-143). The profile says the `engine` (`postgres`, `mysql` or `mssql`), `tls` (`verify`, `require` or `disable`) and `tlsCa`, `readOnly`, `maxRows` (default 1000, at most 10000) and `statementTimeout` (seconds, default 30, at most 600). Its URL is `postgres://host:5432/db`, `mysql://host:3306/db` or `mssql://host:1433/db` (`postgresql`, `mariadb` and `sqlserver` work too), never with credentials in it. Connections use the `login` scheme: `username` as a setting and `password` as a secret; their optional `tls_mode` and `tls_ca` settings override the profile's.
@@ -451,6 +502,25 @@ A database's versions have the source format `database`, a `database` profile an
 - **Arguments** are sent as one array of bulk strings: text as it is, numbers and booleans as text (`true` is `1`), objects and lists as JSON. `null` fails the step.
 - **Replies** become JSON: text as strings (or `{"base64": "…"}` when it isn't UTF-8), integers and doubles as numbers, nil as `null`, lists as lists, and maps and `HGETALL` as objects. A reply larger than the instance's response size limit fails the step with `kind: too_large`.
 - **Failures:** an error reply fails the step with `kind: database` and its `code` (such as `WRONGTYPE`), a rejected password with `kind: auth`, and otherwise as for SQL. Pools work as for SQL databases. Redis Cluster and Sentinel aren't supported yet: use a single endpoint (such as ElastiCache's primary endpoint with cluster mode off).
+
+### Querying MongoDB
+
+The `nosql.*` steps (ADR-143) name a fixed `collection` in the database the URL names (`mongodb://host1:27017,host2:27017/crm?replicaSet=rs0`, or `mongodb+srv://cluster0.example.net/crm`), and take their fields under `with`:
+
+| Step | Fields | Output |
+|---|---|---|
+| `nosql.find` | `filter`, `projection`, `sort`, `limit` (1 to 10000), `skip` | `{documents, count, truncated}` |
+| `nosql.get` | `id` and/or `filter`, `projection` | `{document}` |
+| `nosql.insert` | `document`, or `documents` (a list) | `{inserted_id}`, or `{inserted_ids, count}` |
+| `nosql.update` | `id` and/or `filter`, `update` (operators such as `$set`), `many`, `upsert` | `{matched, modified, upserted_id}` |
+| `nosql.delete` | `id` and/or `filter`, `many` (needs a filter) | `{deleted}` |
+
+- **Keys:** `key` works on MongoDB too: its fields are matched exactly, and an `_id` that looks like an ObjectId is one.
+- **Values** are MongoDB Extended JSON: `{"$oid": "…"}` for an ObjectId, `{"$date": "2026-01-02T03:04:05Z"}` for a date, and the same comes back in results (relaxed form). An `id` that looks like an ObjectId is one. Operators that run JavaScript on the server (`$where`, `$function`, `$accumulator`) are refused anywhere in a step. An update must be operators: replacing a whole document isn't supported.
+- **Limits:** finds return at most the step's `limit`, the database's `maxRows` and the response size limit, saying `truncated`. A find has the statement timeout as its `maxTimeMS`, and every operation the same timeout on Huxley's side.
+- **Connecting:** the official MongoDB driver (rustls), signing in with SCRAM; `authSource`, `replicaSet`, `readPreference`, `retryWrites`, `directConnection` and a few other URL options are passed on, but not options for TLS files or other sign-in mechanisms (Huxley sets TLS from the database's settings). A CA you give is kept in a file in the server's temporary folder, because the driver reads it from one. For Amazon DocumentDB add `retryWrites=false` and the Amazon CA bundle; for Cosmos DB use the connection string's host and port with TLS on.
+- **Addresses:** the driver resolves names and finds a replica set's other members itself, so Huxley checks every host in the URL (after `mongodb+srv` lookups) against the egress policy before connecting, and every server the driver has found before and after each step. A step that finds one the policy refuses fails with `kind: egress` and the client is dropped. Between the driver finding a server and Huxley's next check, the driver may open a monitoring connection to it (no credentials or data are sent on it).
+- **Failures:** `database` with the server's `code` (such as `11000` for a duplicate key), `auth`, `read_only`, `connection`, `egress`, `timeout` and `definition` (a bad filter or update).
 
 ### Querying cloud stores
 
@@ -522,7 +592,9 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `GET /api/v1/connections/oauth-client` | Huxley's client ID metadata document, for servers that accept one (public; 404 until `auth.public_url` is https) |
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
-| `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql`, `redis`, `cosmos`, `dynamodb` or `azure_tables`; `{ "orgId", "engine", "host", "port"?, "database"?, "region"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"?, "auth"?, "tenant"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
+| `POST /api/v1/integrations/storage` | Add a storage integration (`{ "orgId", "key"?, "provider", "title"?, "description"?, "url"?, "region"?, "pathStyle"?, "account"?, "bucket"?, "credentials"?, "connectionName"?, "shared"? }`); `credentials` makes its first connection: `{ "type": "keys", "accessKeyId", "secretAccessKey" }` (S3), `{ "type": "shared_key", "accountKey" }` or `{ "type": "sas", "token" }` (Azure). Needs `integration:manage`, and `connection:manage` with credentials |
+| `GET /api/v1/integrations/storage/available?orgId=` | The storage integrations an organization's workflows can use, with the connections they'd use (needs `workflow:read` there) |
+| `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql`, `redis`, `mongodb`, `cosmos`, `dynamodb` or `azure_tables`; `{ "orgId", "engine", "host", "port"?, "database"?, "region"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"?, "auth"?, "tenant"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
 | `GET /api/v1/integrations/databases?orgId=&family=` | The databases an organization's workflows can use (`family`: `sql`, `redis` or `nosql`), with the connections they'd use |
 | `POST /api/v1/integrations/databases/test` | Sign in to a database through a connection (`{ "orgId", "database", "connection"? }`) and report the server's version, or the failure's `kind` and message (needs `workflow:write` or `connection:manage`) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |

@@ -18,6 +18,7 @@
 pub(crate) mod azure;
 pub(crate) mod cosmos;
 pub(crate) mod dynamodb;
+pub(crate) mod mongodb;
 pub(crate) mod nosql;
 pub(crate) mod redis;
 pub(crate) mod sql;
@@ -208,6 +209,7 @@ pub(crate) struct Pools {
     /// collections (key schemas, partition keys).
     pub(crate) tokens: nosql::Cache<azure::Token>,
     pub(crate) schemas: nosql::Cache<Json>,
+    pub(crate) mongo: Pool<mongodb::MongoConn>,
 }
 
 /// The addresses a connection to the target may use, under the egress

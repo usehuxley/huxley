@@ -30,6 +30,13 @@ export const DATABASE_ENGINES = [
 		hint: 'Also Amazon ElastiCache and MemoryDB, Azure Cache for Redis'
 	},
 	{
+		value: 'mongodb',
+		label: 'MongoDB',
+		port: 27017,
+		placeholder: '',
+		hint: 'Also Atlas, Amazon DocumentDB, Azure Cosmos DB for MongoDB'
+	},
+	{
 		value: 'cosmos',
 		label: 'Azure Cosmos DB',
 		port: 443,
@@ -60,7 +67,7 @@ export const CLOUD_STORES: readonly string[] = ['cosmos', 'dynamodb', 'azure_tab
 
 export function familyOf(engine: string): DatabaseFamily {
 	if (engine === 'redis') return 'redis';
-	return CLOUD_STORES.includes(engine) ? 'nosql' : 'sql';
+	return engine === 'mongodb' || CLOUD_STORES.includes(engine) ? 'nosql' : 'sql';
 }
 
 /** How a cloud store's connection signs in, by engine. */
