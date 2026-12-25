@@ -117,7 +117,7 @@ To change a step, click it. Settings every step has, such as a display name, **O
 
 **Branches and loops.** **If**, **Switch**, **Parallel**, **For each** and **Try** steps split into labelled branches that meet again below. Click **+** inside a branch to add steps to it. **Switch** and **Parallel** have **Add Case** or **Add Branch** in their settings. A **For each** loop ends with a dashed **Next item** line back to its start.
 
-The canvas only lets you build what the format allows, so connections follow from the order and nesting of the steps. Scroll or drag to move around, and use the controls at the bottom left to zoom, flip the flow between top-to-bottom and left-to-right, and show or hide the minimap.
+The canvas only lets you build what the format allows, so connections follow from the order and nesting of the steps. Scroll or drag to move around. Double-click an empty part of the canvas to zoom in there (hold Shift to zoom out), or use the controls at the bottom left to zoom, flip the flow between top-to-bottom and left-to-right, and show or hide the minimap.
 
 ### Set the outputs
 

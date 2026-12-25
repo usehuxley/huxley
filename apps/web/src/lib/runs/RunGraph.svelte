@@ -15,6 +15,7 @@
 	} from '@xyflow/svelte';
 	import { Maximize2, Minimize2 } from '@lucide/svelte';
 	import '@xyflow/svelte/dist/style.css';
+	import DoubleClickZoom from '#lib/workflows/editor/DoubleClickZoom.svelte';
 	import MarkerNode from '#lib/workflows/editor/MarkerNode.svelte';
 	import { MARKER, NODE_HEIGHT, NODE_WIDTH, layout } from '#lib/workflows/editor/layout.ts';
 	import Refit from './Refit.svelte';
@@ -147,6 +148,7 @@
 				};
 			})
 	);
+	let canvas = $state<HTMLElement>();
 	let canvasWidth = $state(0);
 	let canvasHeight = $state(0);
 	let fitOptions: FitViewOptions = $derived(
@@ -157,6 +159,7 @@
 </script>
 
 <div
+	bind:this={canvas}
 	class="run-graph w-full"
 	{style}
 	bind:clientWidth={canvasWidth}
@@ -200,6 +203,7 @@
 			boxes={fitBoxes}
 			minZoom={focusNode ? 1 : 0.5}
 		/>
+		<DoubleClickZoom container={canvas} minZoom={0.2} maxZoom={1.5} />
 	</SvelteFlow>
 </div>
 
