@@ -2096,6 +2096,28 @@ async fn contacts_see_their_companys_sites_on_a_map() {
         "{found}"
     );
     assert!(found["map"].get("geocoderUrl").is_none(), "{found}");
+    // The company's own directions link replaces Settings → Maps' (sc-308).
+    assert!(
+        found["map"]["directionsUrl"]
+            .as_str()
+            .unwrap()
+            .contains("openstreetmap"),
+        "{found}"
+    );
+    let link = "https://maps.apple.com/?daddr={lat},{lon}";
+    let (status, saved, _) = s
+        .call(
+            &s.staff,
+            "PUT",
+            &format!("/api/v1/orgs/{}/company", s.acme),
+            json!({ "relationship": "client", "status": "active", "directionsUrl": link, "version": 0 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (_, found, _) = s
+        .call(&ada, "GET", "/api/portal/v1/sites", Value::Null)
+        .await;
+    assert_eq!(found["map"]["directionsUrl"], link, "{found}");
     // The portal's nav learns that clients and contacts are on.
     let (_, me, _) = s.call(&ada, "GET", "/api/portal/v1/me", Value::Null).await;
     assert!(

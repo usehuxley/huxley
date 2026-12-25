@@ -5360,7 +5360,8 @@ export interface paths {
 		/**
 		 * Every client's sites on one map (sc-295): those with a location, in
 		 *     the organizations where you hold `crm:read` (with the module on), at
-		 *     most 5000, and how many have no location yet.
+		 *     most 20,000 (with each client's own directions link), and how many have
+		 *     no location yet.
 		 */
 		get: operations['client_site_map'];
 		put?: never;
@@ -21675,6 +21676,11 @@ export interface components {
 			parentId?: string | null;
 		};
 		Company: {
+			/**
+			 * @description This client's directions link (`{lat}`, `{lon}`), used instead of
+			 *     the one in Settings → Maps; none uses that one (sc-308).
+			 */
+			directionsUrl?: string | null;
 			notes?: string | null;
 			/** Format: uuid */
 			orgId: string;
@@ -21693,6 +21699,11 @@ export interface components {
 			website?: string | null;
 		};
 		CompanyInput: {
+			/**
+			 * @description A directions link for this client, with `{lat}` and `{lon}`;
+			 *     empty or none uses the one in Settings → Maps.
+			 */
+			directionsUrl?: string | null;
 			notes?: string | null;
 			phone?: string | null;
 			relationship: string;
@@ -27255,6 +27266,11 @@ export interface components {
 			addressLine1?: string | null;
 			city?: string | null;
 			country?: string | null;
+			/**
+			 * @description The client's own directions link, if it has one (sc-308): use it
+			 *     instead of the one in Settings → Maps.
+			 */
+			directionsUrl?: string | null;
 			/** Format: uuid */
 			id: string;
 			isPrimary: boolean;

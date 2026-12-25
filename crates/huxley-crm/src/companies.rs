@@ -27,6 +27,9 @@ pub struct Company {
     pub website: Option<String>,
     pub phone: Option<String>,
     pub notes: Option<String>,
+    /// This client's directions link (`{lat}`, `{lon}`), used instead of
+    /// the one in Settings → Maps; none uses that one (sc-308).
+    pub directions_url: Option<String>,
     /// 0 until the details are first saved. Send it back when updating.
     pub version: i32,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -42,6 +45,7 @@ impl Company {
             website: None,
             phone: None,
             notes: None,
+            directions_url: None,
             version: 0,
             updated_at: None,
         }
@@ -59,6 +63,10 @@ pub struct CompanyInput {
     pub phone: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
+    /// A directions link for this client, with `{lat}` and `{lon}`;
+    /// empty or none uses the one in Settings → Maps.
+    #[serde(default)]
+    pub directions_url: Option<String>,
     /// The version you read (0 if never saved).
     pub version: i32,
 }
@@ -66,7 +74,7 @@ pub struct CompanyInput {
 /// The organization's company details (defaults if never saved).
 pub async fn get(conn: &mut PgConnection, org_id: Uuid) -> CrmResult<Company> {
     let row: Option<Company> = sqlx::query_as(
-        "SELECT org_id, relationship, status, website, phone, notes, version, updated_at \
+        "SELECT org_id, relationship, status, website, phone, notes, directions_url, version, updated_at \
            FROM crm_companies WHERE org_id = $1",
     )
     .bind(org_id)
@@ -102,15 +110,19 @@ pub async fn update(
     }
     let phone = text("phone", input.phone.as_deref(), 50)?;
     let notes = text("notes", input.notes.as_deref(), 10_000)?;
+    let directions_url = text("directionsUrl", input.directions_url.as_deref(), 500)?;
+    if let Some(u) = &directions_url {
+        crate::maps::check_directions_url(u)?;
+    }
     let before = get(conn, org_id).await?;
     if before.version != input.version {
         return Err(CrmError::VersionConflict);
     }
     let changed = sqlx::query(
-        "INSERT INTO crm_companies (org_id, relationship, status, website, phone, notes, version, updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, 1, $8) \
+        "INSERT INTO crm_companies (org_id, relationship, status, website, phone, notes, directions_url, version, updated_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $9, 1, $8) \
          ON CONFLICT (org_id) DO UPDATE SET relationship = $2, status = $3, website = $4, phone = $5, \
-                notes = $6, version = crm_companies.version + 1, updated_at = now(), updated_by = $8 \
+                notes = $6, directions_url = $9, version = crm_companies.version + 1, updated_at = now(), updated_by = $8 \
           WHERE crm_companies.version = $7",
     )
     .bind(org_id)
@@ -121,6 +133,7 @@ pub async fn update(
     .bind(&notes)
     .bind(input.version)
     .bind(ctx.actor.id())
+    .bind(&directions_url)
     .execute(&mut *conn)
     .await?
     .rows_affected();

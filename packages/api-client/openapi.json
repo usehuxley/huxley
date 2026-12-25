@@ -13158,7 +13158,7 @@
 		"/api/v1/companies/sites": {
 			"get": {
 				"tags": ["crm"],
-				"summary": "Every client's sites on one map (sc-295): those with a location, in\nthe organizations where you hold `crm:read` (with the module on), at\nmost 5000, and how many have no location yet.",
+				"summary": "Every client's sites on one map (sc-295): those with a location, in\nthe organizations where you hold `crm:read` (with the module on), at\nmost 20,000 (with each client's own directions link), and how many have\nno location yet.",
 				"operationId": "client_site_map",
 				"responses": {
 					"200": {
@@ -56994,6 +56994,10 @@
 				"type": "object",
 				"required": ["orgId", "relationship", "status", "version"],
 				"properties": {
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "This client's directions link (`{lat}`, `{lon}`), used instead of\nthe one in Settings → Maps; none uses that one (sc-308)."
+					},
 					"notes": {
 						"type": ["string", "null"]
 					},
@@ -57030,6 +57034,10 @@
 				"type": "object",
 				"required": ["relationship", "status", "version"],
 				"properties": {
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "A directions link for this client, with `{lat}` and `{lon}`;\nempty or none uses the one in Settings → Maps."
+					},
 					"notes": {
 						"type": ["string", "null"]
 					},
@@ -69956,6 +69964,10 @@
 					},
 					"country": {
 						"type": ["string", "null"]
+					},
+					"directionsUrl": {
+						"type": ["string", "null"],
+						"description": "The client's own directions link, if it has one (sc-308): use it\ninstead of the one in Settings → Maps."
 					},
 					"id": {
 						"type": "string",

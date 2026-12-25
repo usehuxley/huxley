@@ -21,8 +21,14 @@ async function answerTiles(page: Page) {
 	);
 }
 
-/** A client with a primary site set by hand at `lat`, `lng`. */
-async function clientWithSite(name: string, site: string, lat: number, lng: number) {
+/** A client with a primary site set by hand at `lat`, `lng` (and `more`). */
+async function clientWithSite(
+	name: string,
+	site: string,
+	lat: number,
+	lng: number,
+	more: { name: string; lat: number; lng: number }[] = []
+) {
 	const api = await request.newContext({
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
@@ -37,18 +43,20 @@ async function clientWithSite(name: string, site: string, lat: number, lng: numb
 	});
 	expect(created.status()).toBe(201);
 	const id = ((await created.json()) as { id: string }).id;
-	const added = await api.post(`/api/v1/orgs/${id}/sites`, {
-		data: {
-			name: site,
-			addressLine1: '1 Park Row',
-			city: 'Leeds',
-			country: 'GB',
-			locationSource: 'manual',
-			latitude: lat,
-			longitude: lng
-		}
-	});
-	expect(added.status()).toBe(201);
+	for (const s of [{ name: site, lat, lng }, ...more]) {
+		const added = await api.post(`/api/v1/orgs/${id}/sites`, {
+			data: {
+				name: s.name,
+				addressLine1: '1 Park Row',
+				city: 'Leeds',
+				country: 'GB',
+				locationSource: 'manual',
+				latitude: s.lat,
+				longitude: s.lng
+			}
+		});
+		expect(added.status()).toBe(201);
+	}
 	await api.dispose();
 	return id;
 }
@@ -146,6 +154,49 @@ test.describe('site maps', () => {
 		// Dark mode: the tiles are filtered darker.
 		await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
 		await expect(map.locator('.leaflet-tile-pane')).toHaveCSS('filter', /invert/);
+	});
+
+	test('close sites cluster on the client map, and a client has its own directions link', async ({
+		page
+	}) => {
+		await answerTiles(page);
+		const name = `Mapped Cluster ${Date.now().toString(36)}`;
+		// About 30 m apart: one cluster when the map fits them, two pins
+		// when zoomed in.
+		const id = await clientWithSite(name, 'North Gate', 51.5079, -0.1281, [
+			{ name: 'South Gate', lat: 51.5076, lng: -0.1281 }
+		]);
+		await signInPage(page, ownerEmail, ownerPassword);
+
+		// The client's own directions link, on its Overview.
+		await page.goto(`/clients/${id}`);
+		await page.getByLabel('Directions Link').fill('https://maps.example.com/?q={lat}');
+		await page.getByRole('button', { name: 'Save Details' }).click();
+		await expect(page.getByText(/\{lat\} and \{lon\}/).first()).toBeVisible();
+		await page.getByLabel('Directions Link').fill('https://maps.apple.com/?daddr={lat},{lon}');
+		await page.getByRole('button', { name: 'Save Details' }).click();
+		await expect(page.getByText('Details saved.')).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Directions' }).first()).toHaveAttribute(
+			'href',
+			/^https:\/\/maps\.apple\.com\/\?daddr=51\.50/
+		);
+
+		await page.goto('/clients/map');
+		const map = page.getByRole('region', { name: 'Map of client sites' });
+		await page.getByLabel('Filter the map').fill(name);
+		await expect(map).toHaveAttribute('data-pins', '2');
+		// One cluster, once the map has zoomed to fit (the old zoom's fades out).
+		const cluster = map.getByRole('button', { name: '2 sites' });
+		await expect(cluster).toHaveCount(1);
+		await expect(cluster).toBeVisible();
+		await cluster.click();
+		const north = map.getByRole('button', { name: `${name}: North Gate` });
+		await expect(north).toBeVisible();
+		await expect(map.getByRole('button', { name: `${name}: South Gate` })).toBeVisible();
+		await north.click();
+		await expect(
+			map.locator('.hx-map-popup').getByRole('link', { name: 'Directions' })
+		).toHaveAttribute('href', /^https:\/\/maps\.apple\.com\//);
 	});
 
 	test('maps are set up in Settings', async ({ page }) => {

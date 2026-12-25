@@ -1,13 +1,22 @@
 <!-- Many sites on one map (sc-295): every client's sites, or a portal
      company's. Each pin's popup names the site and links to it (or to
-     directions). The map fits all the pins. Leaflet only loads in the
-     browser. -->
+     directions). Pins close together are clustered (sc-308): a cluster
+     shows how many, and clicking it zooms in (or spreads them out where it
+     can't). The map fits all the pins. Leaflet only loads in the browser. -->
 <script lang="ts">
 	import 'leaflet/dist/leaflet.css';
 	import './maps.css';
-	import type { Map as LeafletMap, LayerGroup } from 'leaflet';
+	import type { Map as LeafletMap, Layer } from 'leaflet';
 	import { onMount } from 'svelte';
-	import { addTiles, loadLeaflet, pinIcon, type Leaflet, type MapView, type Pin } from './map.ts';
+	import {
+		addTiles,
+		clusterIcon,
+		loadLeaflet,
+		pinIcon,
+		type Leaflet,
+		type MapView,
+		type Pin
+	} from './map.ts';
 
 	type Props = {
 		map: MapView;
@@ -21,8 +30,9 @@
 
 	let container: HTMLDivElement | undefined = $state();
 	let view: LeafletMap | null = null;
-	let layer: LayerGroup | null = null;
+	let layer: Layer | null = null;
 	let leaflet: Leaflet | null = null;
+	let Clusters: typeof import('leaflet.markercluster').MarkerClusterGroup | null = null;
 
 	/** The popup's content, built as elements (no HTML from data). */
 	function popup(pin: Pin): HTMLElement {
@@ -49,21 +59,29 @@
 	}
 
 	function draw(L: Leaflet, list: Pin[]) {
-		if (!view) return;
+		if (!view || !Clusters) return;
 		layer?.remove();
-		layer = L.layerGroup();
 		const icon = pinIcon(L);
-		for (const pin of list) {
-			L.marker([pin.latitude, pin.longitude], {
-				icon,
-				title: pin.label,
-				alt: pin.label,
-				keyboard: true
-			})
-				.bindPopup(() => popup(pin))
-				.addTo(layer);
-		}
-		layer.addTo(view);
+		const group = new Clusters({
+			chunkedLoading: true,
+			showCoverageOnHover: false,
+			maxClusterRadius: 48,
+			clusterLabel: (cluster) => `${cluster.getChildCount()} sites`,
+			iconCreateFunction: (cluster) => clusterIcon(L, cluster.getChildCount())
+		});
+		group.addLayers(
+			list.map((pin) =>
+				L.marker([pin.latitude, pin.longitude], {
+					icon,
+					title: pin.label,
+					alt: pin.label,
+					keyboard: true
+				}).bindPopup(() => popup(pin))
+			)
+		);
+		// Its types are Leaflet 2's; at run time it's a Leaflet 1.9 layer.
+		layer = group as unknown as Layer;
+		view.addLayer(layer);
 		if (list.length === 1) {
 			view.setView([list[0].latitude, list[0].longitude], 15);
 		} else if (list.length > 1) {
@@ -77,9 +95,10 @@
 	onMount(() => {
 		let resize: ResizeObserver | null = null;
 		let gone = false;
-		void loadLeaflet().then((L) => {
+		void Promise.all([loadLeaflet(), import('leaflet.markercluster')]).then(([L, clusters]) => {
 			if (gone || !container) return;
 			leaflet = L;
+			Clusters = clusters.MarkerClusterGroup;
 			view = L.map(container, {
 				center: [20, 0],
 				zoom: 2,
