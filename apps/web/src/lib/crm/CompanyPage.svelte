@@ -92,9 +92,16 @@
 		mapOpen = true;
 	};
 	let mapSite = $derived(data.sites.find((s) => s.id === mapSiteId) ?? null);
-	/** A located site's directions link (Settings → Maps), if any. */
+	/** A located site's directions link: the client's own, or the one in
+	 *  Settings → Maps (sc-308). */
 	const directions = (site: (typeof data.sites)[number]) =>
-		data.map && located(site) ? directionsHref(data.map, site.latitude!, site.longitude!) : null;
+		data.map && located(site)
+			? directionsHref(
+					{ directionsUrl: company.directionsUrl || data.map.directionsUrl },
+					site.latitude!,
+					site.longitude!
+				)
+			: null;
 	const addressLines = (site: (typeof data.sites)[number]) =>
 		[
 			site.addressLine1,
@@ -307,6 +314,28 @@
 								disabled={!canManage}
 							/>
 						</Field>
+						{#if data.map}
+							<div class="sm:col-span-2">
+								<Field
+									label="Directions Link"
+									for="company-directions"
+									error={companyErrors.directionsUrl}
+									hint="For a client that uses another maps app. Use {'{lat}'} and {'{lon}'} for the site's place. Leave it empty to use the link in Settings → Maps."
+								>
+									<Input
+										id="company-directions"
+										name="directionsUrl"
+										type="url"
+										maxlength={500}
+										value={company.directionsUrl ?? ''}
+										placeholder={data.map.directionsUrl ?? 'https://'}
+										disabled={!canManage}
+									/>
+								</Field>
+							</div>
+						{:else}
+							<input type="hidden" name="directionsUrl" value={company.directionsUrl ?? ''} />
+						{/if}
 						<div class="sm:col-span-2">
 							<Field label="Notes" for="notes" error={companyErrors.notes}>
 								<textarea
