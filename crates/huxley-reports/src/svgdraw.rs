@@ -791,11 +791,7 @@ impl Drawer {
                 self.shape(vec![(points, false)], m, &s, false);
             }
             "polyline" | "polygon" => {
-                let n = el
-                    .attrs
-                    .get("points")
-                    .map(|p| numbers(p))
-                    .unwrap_or_default();
+                let n = el.attrs.get("points").map_or_default(|p| numbers(p));
                 let points: Vec<(f64, f64)> =
                     n.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
                 if points.len() > 1 {

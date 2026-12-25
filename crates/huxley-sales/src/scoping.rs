@@ -738,20 +738,17 @@ async fn known(
             label: format!("Past scope: {name}"),
             kind: "past_work".into(),
         });
-        let sections: Vec<String> = snapshot["sections"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|x| {
-                        format!(
-                            "## {}\n{}",
-                            x["title"].as_str().unwrap_or(""),
-                            x["body"].as_str().unwrap_or("")
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let sections: Vec<String> = snapshot["sections"].as_array().map_or_default(|a| {
+            a.iter()
+                .map(|x| {
+                    format!(
+                        "## {}\n{}",
+                        x["title"].as_str().unwrap_or(""),
+                        x["body"].as_str().unwrap_or("")
+                    )
+                })
+                .collect()
+        });
         let joined: String = sections.join("\n").chars().take(6000).collect();
         parts.push(format!(
             "[{}] An approved scope of past won work, \"{name}\" (for style and structure only, not facts about this client):\n{joined}",
@@ -1016,17 +1013,14 @@ pub async fn version_of(
             "that scope is another opportunity's",
         ));
     }
-    let sections = snapshot["sections"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|x| SowSection {
-                    title: x["title"].as_str().unwrap_or_default().to_owned(),
-                    body: x["body"].as_str().unwrap_or_default().to_owned(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let sections = snapshot["sections"].as_array().map_or_default(|a| {
+        a.iter()
+            .map(|x| SowSection {
+                title: x["title"].as_str().unwrap_or_default().to_owned(),
+                body: x["body"].as_str().unwrap_or_default().to_owned(),
+            })
+            .collect()
+    });
     Ok(ScopeOfWork {
         version_id: version,
         number,

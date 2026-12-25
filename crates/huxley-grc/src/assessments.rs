@@ -952,7 +952,7 @@ pub async fn poam_csv(conn: &mut PgConnection, program: Uuid, closed: bool) -> G
                     "{}{}{}",
                     if m.done { "[x] " } else { "[ ] " },
                     m.title,
-                    m.due_on.map(|d| format!(" ({d})")).unwrap_or_default()
+                    m.due_on.map_or_default(|d| format!(" ({d})"))
                 )
             })
             .collect::<Vec<_>>()
@@ -970,7 +970,7 @@ pub async fn poam_csv(conn: &mut PgConnection, program: Uuid, closed: bool) -> G
                 .unwrap_or_default(),
             f.status.as_str(),
             csv_field(f.owner_name.as_deref().unwrap_or_default()),
-            f.due_on.map(|d| d.to_string()).unwrap_or_default(),
+            f.due_on.map_or_default(|d| d.to_string()),
             csv_field(&milestones),
             csv_field(f.assessment_name.as_deref().unwrap_or_default()),
             f.created_at.date(),

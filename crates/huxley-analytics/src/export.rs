@@ -419,8 +419,7 @@ pub fn range_label(range: &str) -> String {
     let mut chars = words.chars();
     chars
         .next()
-        .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
-        .unwrap_or_default()
+        .map_or_default(|c| c.to_uppercase().collect::<String>() + chars.as_str())
 }
 
 /// A file name from a dashboard's name: lower case, dashes, the extension.

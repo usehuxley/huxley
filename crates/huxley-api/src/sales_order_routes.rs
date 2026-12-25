@@ -436,7 +436,7 @@ async fn wbs_structure(
         let task = serde_json::json!({
             "key": format!("t{}", i + 1),
             "title": t.name,
-            "description": t.deliverable.as_ref().map(|d| format!("Delivers: {d}")).unwrap_or_default(),
+            "description": t.deliverable.as_ref().map_or_default(|d| format!("Delivers: {d}")),
             "estimateHours": hours,
         });
         match phases.iter_mut().find(|(p, _)| *p == t.phase) {

@@ -438,10 +438,7 @@ pub async fn callback(
         .map(|e| e.trim().to_lowercase())
         .filter(|e| e.contains('@'))
         .ok_or(PortalError::SignIn("no_email"))?;
-    let domain = email
-        .rsplit_once('@')
-        .map(|(_, d)| d.to_owned())
-        .unwrap_or_default();
+    let domain = email.rsplit_once('@').map_or_default(|(_, d)| d.to_owned());
     if !provider.email_domains.contains(&domain) {
         return Err(PortalError::SignIn("domain"));
     }

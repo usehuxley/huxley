@@ -93,7 +93,7 @@ struct Login {
 fn login(raw: &str, scheme: &str) -> Login {
     let parsed = url::Url::parse(raw).expect("a database URL");
     let host = parsed.host_str().unwrap();
-    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let port = parsed.port().map_or_default(|p| format!(":{p}"));
     Login {
         url: format!("{scheme}://{host}{port}{}", parsed.path()),
         username: parsed.username().to_owned(),
@@ -924,8 +924,8 @@ async fn redis_over_tls_checks_the_certificate() {
 fn mongo_login(raw: &str) -> Login {
     let parsed = url::Url::parse(raw).expect("a MongoDB URL");
     let host = parsed.host_str().unwrap();
-    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
-    let query = parsed.query().map(|q| format!("?{q}")).unwrap_or_default();
+    let port = parsed.port().map_or_default(|p| format!(":{p}"));
+    let query = parsed.query().map_or_default(|q| format!("?{q}"));
     Login {
         url: format!("mongodb://{host}{port}{}{query}", parsed.path()),
         username: parsed.username().to_owned(),

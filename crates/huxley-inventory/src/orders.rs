@@ -983,7 +983,7 @@ pub async fn receive(
         .bind(o.org_id)
         .bind(quantity)
         .bind(location)
-        .bind(r.lot.as_deref().map(str::trim).unwrap_or_default())
+        .bind(r.lot.as_deref().map_or_default(str::trim))
         .bind(r.serials.iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect::<Vec<_>>())
         .bind(ctx.actor.id())
         .execute(&mut *conn)

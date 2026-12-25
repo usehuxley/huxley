@@ -293,15 +293,12 @@ async fn parse(response: reqwest::Response) -> Result<Value, CryptoError> {
     if status.is_success() {
         return Ok(body);
     }
-    let errors = body["errors"]
-        .as_array()
-        .map(|e| {
-            e.iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join("; ")
-        })
-        .unwrap_or_default();
+    let errors = body["errors"].as_array().map_or_default(|e| {
+        e.iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("; ")
+    });
     Err(CryptoError::Kms(format!(
         "Vault returned {status}: {errors}"
     )))

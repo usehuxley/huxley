@@ -223,9 +223,7 @@ async fn ask<S: AsyncRead + AsyncWrite + Unpin>(
     target: &str,
     authorization: Option<&str>,
 ) -> Result<Head, TunnelError> {
-    let auth = authorization
-        .map(|a| format!("Proxy-Authorization: {a}\r\n"))
-        .unwrap_or_default();
+    let auth = authorization.map_or_default(|a| format!("Proxy-Authorization: {a}\r\n"));
     let request = format!(
         "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nUser-Agent: huxley-agent\r\nProxy-Connection: keep-alive\r\n{auth}\r\n"
     );
