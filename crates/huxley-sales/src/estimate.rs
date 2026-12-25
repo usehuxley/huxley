@@ -606,34 +606,28 @@ async fn grounding(conn: &mut PgConnection, org: Uuid) -> SalesResult<Vec<String
     .fetch_all(&mut *conn)
     .await?;
     for (name, structure) in templates {
-        let phases: Vec<String> = structure["phases"]
-            .as_array()
-            .map(|ps| {
-                ps.iter()
-                    .map(|p| {
-                        let tasks: Vec<String> = p["tasks"]
-                            .as_array()
-                            .map(|ts| {
-                                ts.iter()
-                                    .map(|t| {
-                                        format!(
-                                            "{} ({}h)",
-                                            t["title"].as_str().unwrap_or(""),
-                                            t["estimateHours"]
-                                        )
-                                    })
-                                    .collect()
+        let phases: Vec<String> = structure["phases"].as_array().map_or_default(|ps| {
+            ps.iter()
+                .map(|p| {
+                    let tasks: Vec<String> = p["tasks"].as_array().map_or_default(|ts| {
+                        ts.iter()
+                            .map(|t| {
+                                format!(
+                                    "{} ({}h)",
+                                    t["title"].as_str().unwrap_or(""),
+                                    t["estimateHours"]
+                                )
                             })
-                            .unwrap_or_default();
-                        format!(
-                            "- {}: {}",
-                            p["name"].as_str().unwrap_or(""),
-                            tasks.join("; ")
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+                            .collect()
+                    });
+                    format!(
+                        "- {}: {}",
+                        p["name"].as_str().unwrap_or(""),
+                        tasks.join("; ")
+                    )
+                })
+                .collect()
+        });
         parts.push(format!(
             "A project template, \"{name}\":\n{}",
             phases.join("\n")

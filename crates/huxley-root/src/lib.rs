@@ -386,8 +386,7 @@ pub fn tuf_summary(draft: &huxley_agent_proto::update::Root) -> Vec<String> {
         format!(
             "  expires {}",
             time::OffsetDateTime::from_unix_timestamp(draft.expires)
-                .map(|t| t.date().to_string())
-                .unwrap_or_default()
+                .map_or_default(|t| t.date().to_string())
         ),
     ];
     let roles = &draft.roles;

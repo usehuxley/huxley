@@ -765,13 +765,11 @@ pub async fn log_email(
     .await?
     .ok_or(SalesError::NotFound)?;
     let them = |v: &serde_json::Value| -> Vec<String> {
-        v.as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x["address"].as_str().map(str::to_lowercase))
-                    .collect()
-            })
-            .unwrap_or_default()
+        v.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|x| x["address"].as_str().map(str::to_lowercase))
+                .collect()
+        })
     };
     let from = m.from_address.clone().map(|f| f.to_lowercase());
     let mut to = them(&m.to_addresses);

@@ -131,8 +131,7 @@ pub fn keep_allowed_items(incoming: &[SecretSlot], local: &[SecretSlot]) -> Vec<
             allowed_items: local
                 .iter()
                 .find(|l| l.name == s.name)
-                .map(|l| l.allowed_items.clone())
-                .unwrap_or_default(),
+                .map_or_default(|l| l.allowed_items.clone()),
             ..s.clone()
         })
         .collect()

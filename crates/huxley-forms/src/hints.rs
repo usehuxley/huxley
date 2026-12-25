@@ -442,8 +442,7 @@ pub fn shown(form: &Form, answers: &Json) -> (Json, BTreeSet<String>) {
     let mut kept = answers.as_object().cloned().unwrap_or_default();
     let names: Vec<String> = form.schema["properties"]
         .as_object()
-        .map(|p| p.keys().cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|p| p.keys().cloned().collect());
     let mut hidden = BTreeSet::new();
     // Hiding one field can hide another: repeat until nothing changes.
     loop {

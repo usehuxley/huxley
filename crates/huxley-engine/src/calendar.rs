@@ -32,9 +32,7 @@ fn graph_time(value: &Json) -> Option<i64> {
 }
 
 fn iso(at: i64) -> String {
-    jiff::Timestamp::from_second(at)
-        .map(|t| t.strftime("%Y-%m-%dT%H:%M:%S").to_string())
-        .unwrap_or_default()
+    jiff::Timestamp::from_second(at).map_or_default(|t| t.strftime("%Y-%m-%dT%H:%M:%S").to_string())
 }
 
 /// Schedule items as blocks (private ones lose their subject).
@@ -509,8 +507,7 @@ impl Engine {
         let link = self
             .public_url
             .as_deref()
-            .map(|u| format!("{}/tickets/{}", u.trim_end_matches('/'), a.ticket_id))
-            .unwrap_or_default();
+            .map_or_default(|u| format!("{}/tickets/{}", u.trim_end_matches('/'), a.ticket_id));
         let event = json!({
             "subject": format!("{} {}", a.ticket_reference, a.ticket_title),
             "body": { "contentType": "text", "content": format!("{}\n{}\n{link}", a.org_name, a.notes).trim().to_owned() },
@@ -536,8 +533,7 @@ impl Engine {
         let link = self
             .public_url
             .as_deref()
-            .map(|u| format!("{}{}", u.trim_end_matches('/'), a.link()))
-            .unwrap_or_default();
+            .map_or_default(|u| format!("{}{}", u.trim_end_matches('/'), a.link()));
         let about = a
             .opportunity_name
             .as_deref()
@@ -546,8 +542,7 @@ impl Engine {
         let with = a
             .contact_name
             .as_deref()
-            .map(|c| format!("With {c}"))
-            .unwrap_or_default();
+            .map_or_default(|c| format!("With {c}"));
         let content = [about, with.as_str(), a.body.trim(), link.as_str()]
             .into_iter()
             .filter(|s| !s.is_empty())

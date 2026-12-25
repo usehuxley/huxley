@@ -16,7 +16,7 @@ http.workspace = true
 http-body-util = "0.1"
 huxley-auth.workspace = true
 passkey = { version = "0.6", features = ["rust-crypto"] }
-public-suffix = "0.1"
+public-suffix = "0.2"
 reqwest.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

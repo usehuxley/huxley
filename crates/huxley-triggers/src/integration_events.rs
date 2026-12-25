@@ -508,8 +508,7 @@ pub async fn receive(
     let read = read_events(engine.expr(), declared, &body, &headers, &query);
     let items: Vec<Json> = read
         .as_ref()
-        .map(|events| events.iter().map(|e| e.payload.clone()).collect())
-        .unwrap_or_default();
+        .map_or_default(|events| events.iter().map(|e| e.payload.clone()).collect());
     let ctx = Ctx {
         body: &body,
         headers: &headers,

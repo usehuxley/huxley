@@ -25,9 +25,7 @@ const SAS_VERSION: &str = "2022-11-02";
 fn url(target: &Target, container: &str, blob: Option<&str>) -> reqwest::Url {
     let mut url = target.base.clone();
     let base_path = url.path().trim_end_matches('/').to_owned();
-    let blob_path = blob
-        .map(|b| format!("/{}", encode(b, true)))
-        .unwrap_or_default();
+    let blob_path = blob.map_or_default(|b| format!("/{}", encode(b, true)));
     url.set_path(&format!(
         "{base_path}/{}{blob_path}",
         encode(container, false)

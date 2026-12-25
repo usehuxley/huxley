@@ -389,9 +389,7 @@ fn os(gateway: &str, lookup: &Lookup) -> Vec<Proxy> {
     let mut found = Vec::new();
     for (proxy, bypass) in [
         (ie.proxy, ie.bypass),
-        winhttp::default_config()
-            .map(|d| (d.proxy, d.bypass))
-            .unwrap_or_default(),
+        winhttp::default_config().map_or_default(|d| (d.proxy, d.bypass)),
     ] {
         if let Some(proxy) = proxy
             && !Bypass::parse(bypass.as_deref().unwrap_or_default()).covers(gateway)

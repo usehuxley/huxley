@@ -222,7 +222,7 @@ pub fn tile_origin(settings: &MapSettings) -> Option<String> {
     if wildcard && !host.contains('.') {
         return None;
     }
-    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let port = parsed.port().map_or_default(|p| format!(":{p}"));
     let star = if wildcard { "*." } else { "" };
     Some(format!("{}://{star}{host}{port}", parsed.scheme()))
 }

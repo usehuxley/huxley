@@ -165,8 +165,7 @@ pub async fn explain_run(
         Some(workflow) => (
             huxley_workflows::summary(&mut tx, workflow)
                 .await
-                .map(|w| w.name)
-                .unwrap_or_default(),
+                .map_or_default(|w| w.name),
             insights::similar_failures(&mut tx, workflow, &failure, OffsetDateTime::now_utc())
                 .await
                 .ok(),

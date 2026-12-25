@@ -153,11 +153,8 @@ pub fn sections(r: &BusinessReview, snapshot: &Value, items: &[ActionItem]) -> V
                                 } else {
                                     "You"
                                 },
-                                i.owner_name
-                                    .as_ref()
-                                    .map(|n| format!(" ({n})"))
-                                    .unwrap_or_default(),
-                                i.due_on.map(|d| format!(", by {d}")).unwrap_or_default()
+                                i.owner_name.as_ref().map_or_default(|n| format!(" ({n})")),
+                                i.due_on.map_or_default(|d| format!(", by {d}"))
                             ),
                         )
                     })

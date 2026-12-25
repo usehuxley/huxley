@@ -393,9 +393,7 @@ impl Core {
                     Err(e) => return error(e.to_string()),
                 };
                 let facts = (self.facts)();
-                let tpm_ek = (self.endorsement)()
-                    .map(|ek| URL_SAFE_NO_PAD.encode(ek))
-                    .unwrap_or_default();
+                let tpm_ek = (self.endorsement)().map_or_default(|ek| URL_SAFE_NO_PAD.encode(ek));
                 Response::EnrollRequest {
                     token,
                     csr_pem,

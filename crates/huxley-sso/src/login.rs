@@ -418,8 +418,7 @@ impl SsoService {
             .to_owned();
         let domain = email
             .rsplit_once('@')
-            .map(|(_, d)| d.to_ascii_lowercase())
-            .unwrap_or_default();
+            .map_or_default(|(_, d)| d.to_ascii_lowercase());
         if !provider.allowed_domains.contains(&domain) {
             return Err((p, SsoError::DomainNotAllowed));
         }
@@ -588,8 +587,7 @@ impl SsoService {
                 .map(|n| n.to_string()),
             amr: id_claims
                 .auth_method_refs()
-                .map(|a| a.iter().map(|m| m.to_string()).collect())
-                .unwrap_or_default(),
+                .map_or_default(|a| a.iter().map(|m| m.to_string()).collect()),
             raw,
         })
     }

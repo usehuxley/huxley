@@ -2286,8 +2286,7 @@ mod tests {
             };
             s["properties"]
                 .as_object()
-                .map(|p| p.keys().cloned().collect())
-                .unwrap_or_default()
+                .map_or_default(|p| p.keys().cloned().collect())
         };
         let mut clashes = Vec::new();
         for (name, schema) in schemas {

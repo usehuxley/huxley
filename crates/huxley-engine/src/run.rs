@@ -67,13 +67,12 @@ const SECRET_INPUTS: &str = "run_secret_inputs";
 pub fn secret_input_names(document: &Json) -> BTreeSet<String> {
     document["spec"]["inputs"]["properties"]
         .as_object()
-        .map(|p| {
+        .map_or_default(|p| {
             p.iter()
                 .filter(|(_, schema)| schema["writeOnly"] == json!(true))
                 .map(|(name, _)| name.clone())
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[derive(sqlx::FromRow)]
@@ -128,10 +127,7 @@ impl Engine {
             _ => None,
         };
         // Secret (writeOnly) inputs are kept encrypted, not in `inputs`.
-        let mut secret_names = document
-            .as_ref()
-            .map(secret_input_names)
-            .unwrap_or_default();
+        let mut secret_names = document.as_ref().map_or_default(secret_input_names);
         secret_names.extend(secret.iter().cloned());
         let (inputs, sealed) = self
             .seal_secret_inputs(start.org_id, id, &start.inputs, &secret_names)

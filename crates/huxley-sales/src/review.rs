@@ -632,15 +632,12 @@ async fn changes(conn: &mut PgConnection, q: &Quote) -> SalesResult<Option<Chang
     };
     let now = serde_json::to_value(q).unwrap_or(Json::Null);
     let lines = |doc: &Json| -> BTreeMap<String, Json> {
-        doc["lines"]
-            .as_array()
-            .map(|ls| {
-                ls.iter()
-                    .filter(|l| l["kind"] == "item")
-                    .map(|l| (text_of(&l["id"]), l.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
+        doc["lines"].as_array().map_or_default(|ls| {
+            ls.iter()
+                .filter(|l| l["kind"] == "item")
+                .map(|l| (text_of(&l["id"]), l.clone()))
+                .collect()
+        })
     };
     let (old, new) = (lines(&before), lines(&now));
     let mut out = Changes {

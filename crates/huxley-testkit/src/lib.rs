@@ -155,12 +155,18 @@ impl Device {
     /// # Panics
     /// If `origin` isn't a URL.
     pub fn at(origin: &str) -> Self {
-        let authenticator = Authenticator::new(
+        let mut authenticator = Authenticator::new(
             Aaguid([7; 16]),
             Keychain::default(),
             AlwaysVerify,
             AvailableBackend,
         );
+        // ES256 only, like platform authenticators: passkey-authenticator
+        // 0.6.1 otherwise prefers ES384 when offered, which agent
+        // approvals can't check.
+        authenticator
+            .set_algorithms(&[passkey::crypto::iana::Algorithm::ES256])
+            .expect("ES256 is available");
         Self {
             client: Client::new(authenticator),
             origin: Url::parse(origin).expect("a valid origin"),
@@ -553,12 +559,11 @@ pub async fn portal_add_totp(api: &impl Transport, cookie: &str, email: &str) {
     );
     let recovery_codes = confirmed.body["recoveryCodes"]
         .as_array()
-        .map(|c| {
+        .map_or_default(|c| {
             c.iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     PORTAL_TOTP.lock().expect("portal codes").insert(
         email.to_lowercase(),
         PortalTotp {
