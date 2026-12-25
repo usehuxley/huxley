@@ -839,8 +839,7 @@ async fn download(app: &axum::Router, cookie: &str, uri: &str) -> (StatusCode, S
     let kind = res
         .headers()
         .get("content-type")
-        .map(|v| v.to_str().unwrap().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|v| v.to_str().unwrap().to_owned());
     (
         status,
         kind,

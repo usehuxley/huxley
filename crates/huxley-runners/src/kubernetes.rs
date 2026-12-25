@@ -192,9 +192,8 @@ impl Kubernetes {
 
     /// The Job: one locked-down pod, no retries, a deadline.
     fn job_spec(&self, name: &str, image: &str, marker: &str, job: &Job) -> Json {
-        let command: Vec<&str> = exec::language(&job.language)
-            .map(|(_, _, _, c)| c.to_vec())
-            .unwrap_or_default();
+        let command: Vec<&str> =
+            exec::language(&job.language).map_or_default(|(_, _, _, c)| c.to_vec());
         let mut env = vec![
             json!({ "name": "HOME", "value": "/tmp" }),
             json!({ "name": "NO_COLOR", "value": "1" }),

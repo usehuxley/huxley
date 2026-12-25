@@ -45,7 +45,7 @@ pub struct Parsed {
 }
 
 fn addresses(list: Option<mail_parser::AddressList<'_>>) -> Vec<Addr> {
-    list.map(|l| {
+    list.map_or_default(|l| {
         l.mailboxes()
             .filter_map(|m| {
                 Some(Addr {
@@ -59,12 +59,10 @@ fn addresses(list: Option<mail_parser::AddressList<'_>>) -> Vec<Addr> {
             })
             .collect()
     })
-    .unwrap_or_default()
 }
 
 fn ids(list: Option<mail_parser::TextList<'_>>) -> Vec<String> {
-    list.map(|l| l.iter().map(clean_id).filter(|s| !s.is_empty()).collect())
-        .unwrap_or_default()
+    list.map_or_default(|l| l.iter().map(clean_id).filter(|s| !s.is_empty()).collect())
 }
 
 fn clean_id(id: &str) -> String {
@@ -135,8 +133,7 @@ pub fn parse(raw: &[u8]) -> Option<Parsed> {
         Some(t) => t.replace("\r\n", "\n"),
         None => root
             .body_html(0)
-            .map(|h| mail_parser::html_to_text(&h))
-            .unwrap_or_default(),
+            .map_or_default(|h| mail_parser::html_to_text(&h)),
     };
     let message_id = headers
         .message_id()

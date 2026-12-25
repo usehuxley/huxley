@@ -232,14 +232,11 @@ impl Engine {
         let request = match kind {
             "ai.prompt" => prompt_request(input)?,
             "ai.classify" => {
-                let labels: Vec<String> = input["labels"]
-                    .as_array()
-                    .map(|l| {
-                        l.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let labels: Vec<String> = input["labels"].as_array().map_or_default(|l| {
+                    l.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                });
                 if labels.is_empty() || labels.len() > MAX_LABELS {
                     return Err(error(
                         "input",

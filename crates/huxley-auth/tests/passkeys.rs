@@ -128,12 +128,18 @@ impl Device {
     }
 
     fn at(origin: &str) -> Self {
-        let authenticator = Authenticator::new(
+        let mut authenticator = Authenticator::new(
             Aaguid([7; 16]),
             Keychain::default(),
             AlwaysVerify,
             AvailableBackend,
         );
+        // ES256 only, like platform authenticators: passkey-authenticator
+        // 0.6.1 otherwise prefers ES384 when offered, which agent
+        // approvals can't check.
+        authenticator
+            .set_algorithms(&[passkey::crypto::iana::Algorithm::ES256])
+            .expect("ES256 is available");
         Self {
             client: Client::new(authenticator),
             origin: Url::parse(origin).unwrap(),

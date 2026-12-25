@@ -198,8 +198,8 @@ impl MongoConn {
     /// Checks the servers the driver found since the last operation.
     async fn check_discovered(&self, engine: &Engine) -> Result<(), Json> {
         let new: Vec<(String, u16)> = {
-            let seen = self.seen.lock().map(|s| s.clone()).unwrap_or_default();
-            let checked = self.checked.lock().map(|c| c.clone()).unwrap_or_default();
+            let seen = self.seen.lock().map_or_default(|s| s.clone());
+            let checked = self.checked.lock().map_or_default(|c| c.clone());
             seen.difference(&checked).cloned().collect()
         };
         check_hosts(engine, &new).await?;

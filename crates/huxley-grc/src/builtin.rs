@@ -141,12 +141,11 @@ pub fn load(key: &str) -> GrcResult<(Framework, Vec<Flat>)> {
                     let ids = lists
                         .get(*k)
                         .and_then(|v| v.as_array())
-                        .map(|a| {
+                        .map_or_default(|a| {
                             a.iter()
                                 .filter_map(|v| v.as_str().map(str::to_owned))
                                 .collect()
-                        })
-                        .unwrap_or_default();
+                        });
                     (*k, *name, ids)
                 })
                 .collect();

@@ -193,8 +193,7 @@ impl<T> Pool<T> {
     pub(crate) fn len(&self) -> usize {
         self.idle
             .lock()
-            .map(|idle| idle.values().map(Vec::len).sum())
-            .unwrap_or_default()
+            .map_or_default(|idle| idle.values().map(Vec::len).sum())
     }
 }
 

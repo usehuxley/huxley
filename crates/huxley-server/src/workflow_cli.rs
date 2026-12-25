@@ -714,8 +714,7 @@ fn take_tags(document: &mut Json) -> Vec<String> {
         .get_mut("metadata")
         .and_then(Json::as_object_mut)
         .and_then(|m| m.remove("tags"))
-        .map(|t| tag_names(&t))
-        .unwrap_or_default()
+        .map_or_default(|t| tag_names(&t))
 }
 
 /// The names from the top down to folder `id` (empty: unfiled), as

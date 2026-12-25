@@ -90,9 +90,7 @@ pub async fn open<S: AsyncRead + AsyncWrite + Unpin>(
     if authorization.is_some_and(|a| a.bytes().any(|b| b.is_ascii_control())) {
         return Err(TunnelError::Malformed("bad proxy credentials".into()));
     }
-    let auth = authorization
-        .map(|a| format!("Proxy-Authorization: {a}\r\n"))
-        .unwrap_or_default();
+    let auth = authorization.map_or_default(|a| format!("Proxy-Authorization: {a}\r\n"));
     let request = format!(
         "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nUser-Agent: huxley-agent\r\n{auth}\r\n"
     );

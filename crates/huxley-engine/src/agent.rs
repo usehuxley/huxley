@@ -198,7 +198,7 @@ impl Engine {
         link: &StepLink,
         input: &Json,
     ) -> Result<Vec<TaskView>, Json> {
-        let key = input["script"].as_str().map(str::trim).unwrap_or_default();
+        let key = input["script"].as_str().map_or_default(str::trim);
         if key.is_empty() {
             return Err(error("input", "script is the library script's key"));
         }

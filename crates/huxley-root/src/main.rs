@@ -102,8 +102,7 @@ fn load(path: &PathBuf) -> anyhow::Result<RootFile> {
 
 fn grouped(fp: &str) -> String {
     fp.parse::<huxley_agent_crypto::Fingerprint>()
-        .map(|f| f.grouped_hex())
-        .unwrap_or_default()
+        .map_or_default(|f| f.grouped_hex())
 }
 
 fn main() -> anyhow::Result<()> {

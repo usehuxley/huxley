@@ -325,7 +325,7 @@ async fn gl_tree(State(repo): State<Shared>, Query(q): Query<HashMap<String, Str
     let Some((_, files, _)) = repo.commits.get(&q["ref"]) else {
         return not_found();
     };
-    let prefix = q.get("path").map(|p| format!("{p}/")).unwrap_or_default();
+    let prefix = q.get("path").map_or_default(|p| format!("{p}/"));
     let entries: Vec<Value> = files
         .iter()
         .filter(|(path, _)| path.starts_with(&prefix))

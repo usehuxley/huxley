@@ -244,7 +244,7 @@ pub enum ModuleError {
 /// Every module `key` needs, transitively, excluding itself.
 pub fn dependencies(key: &str) -> Vec<&'static str> {
     let mut out = BTreeSet::new();
-    let mut stack: Vec<&str> = find(key).map(|m| m.requires.to_vec()).unwrap_or_default();
+    let mut stack: Vec<&str> = find(key).map_or_default(|m| m.requires.to_vec());
     while let Some(dep) = stack.pop() {
         if let Some(m) = find(dep)
             && out.insert(m.key)

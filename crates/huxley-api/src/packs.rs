@@ -566,10 +566,7 @@ pub async fn review(
     trusted: &[String],
 ) -> Result<Review, InstallError> {
     let previous = installed(&mut *conn, org_id, &pack.manifest.key).await?;
-    let mine = previous
-        .as_ref()
-        .map(|(_, items)| items.clone())
-        .unwrap_or_default();
+    let mine = previous.as_ref().map_or_default(|(_, items)| items.clone());
     let mut items = Vec::new();
     for kind in KINDS {
         for key in keys(pack, kind) {
@@ -634,8 +631,7 @@ pub async fn review(
         .and_then(|b| trust_change(&b.trust, b.signer.as_deref(), &trust));
     let removed = before
         .as_ref()
-        .map(|b| removed_items(pack, &b.items))
-        .unwrap_or_default();
+        .map_or_default(|b| removed_items(pack, &b.items));
     Ok(Review {
         upload_id,
         key: m.key.clone(),
@@ -1338,8 +1334,8 @@ pub async fn install(
     choices: &InstallChoices,
 ) -> Result<Items, InstallError> {
     let before = previous_install(&mut *conn, org_id, &pack.manifest.key).await?;
-    let previous = before.as_ref().map(|b| b.items.clone()).unwrap_or_default();
-    let previous_tags = before.map(|b| b.item_tags).unwrap_or_default();
+    let previous = before.as_ref().map_or_default(|b| b.items.clone());
+    let previous_tags = before.map_or_default(|b| b.item_tags);
     let mut item_tags: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let current = current_ids(&mut *conn, pack, org_id, &previous).await?;
     // Its engine project: an archived one refuses the install. Built-in

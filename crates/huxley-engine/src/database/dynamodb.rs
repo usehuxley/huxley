@@ -201,27 +201,20 @@ fn from_av(av: &Json) -> Json {
         "B" => json!({ "base64": v }),
         "M" => Json::Object(
             v.as_object()
-                .map(|m| m.iter().map(|(k, v)| (k.clone(), from_av(v))).collect())
-                .unwrap_or_default(),
+                .map_or_default(|m| m.iter().map(|(k, v)| (k.clone(), from_av(v))).collect()),
         ),
         "L" => Json::Array(
             v.as_array()
-                .map(|l| l.iter().map(from_av).collect())
-                .unwrap_or_default(),
+                .map_or_default(|l| l.iter().map(from_av).collect()),
         ),
-        "NS" => Json::Array(
-            v.as_array()
-                .map(|l| {
-                    l.iter()
-                        .map(|n| number(n.as_str().unwrap_or_default()))
-                        .collect()
-                })
-                .unwrap_or_default(),
-        ),
+        "NS" => Json::Array(v.as_array().map_or_default(|l| {
+            l.iter()
+                .map(|n| number(n.as_str().unwrap_or_default()))
+                .collect()
+        })),
         "BS" => Json::Array(
             v.as_array()
-                .map(|l| l.iter().map(|b| json!({ "base64": b })).collect())
-                .unwrap_or_default(),
+                .map_or_default(|l| l.iter().map(|b| json!({ "base64": b })).collect()),
         ),
         _ => Json::Null,
     }
@@ -230,8 +223,7 @@ fn from_av(av: &Json) -> Json {
 fn item_out(item: &Json) -> Json {
     Json::Object(
         item.as_object()
-            .map(|m| m.iter().map(|(k, v)| (k.clone(), from_av(v))).collect())
-            .unwrap_or_default(),
+            .map_or_default(|m| m.iter().map(|(k, v)| (k.clone(), from_av(v))).collect()),
     )
 }
 

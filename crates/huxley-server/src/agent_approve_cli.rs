@@ -221,9 +221,8 @@ pub fn check_adhoc(
                 .map_or_else(|| id.to_string(), |(_, h)| format!("{h} ({id})"))
         })
         .collect();
-    let expires = time::OffsetDateTime::from_unix_timestamp(s.expires_at)
-        .map(|t| t.to_string())
-        .unwrap_or_default();
+    let expires =
+        time::OffsetDateTime::from_unix_timestamp(s.expires_at).map_or_default(|t| t.to_string());
     let summary = format!(
         "Ad-hoc run {}, {} as {}, once, before {}\nOn {} device(s): {}\nSource SHA-384 {}\n\n{}\n\nParameters:\n{}",
         s.run_id,
@@ -390,19 +389,16 @@ async fn adhoc_target(client: &Client, run_id: Uuid) -> anyhow::Result<(Json, St
         .get("/api/v1/agents/devices")
         .await
         .unwrap_or(Json::Null);
-    let hostnames: Vec<(Uuid, String)> = devices
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .filter_map(|d| {
-                    Some((
-                        d["id"].as_str()?.parse().ok()?,
-                        d["hostname"].as_str()?.to_owned(),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let hostnames: Vec<(Uuid, String)> = devices.as_array().map_or_default(|list| {
+        list.iter()
+            .filter_map(|d| {
+                Some((
+                    d["id"].as_str()?.parse().ok()?,
+                    d["hostname"].as_str()?.to_owned(),
+                ))
+            })
+            .collect()
+    });
     let statement = b64_field(&state["run"]["statement"], "statement")?;
     let (_, summary) = check_adhoc(
         &statement,

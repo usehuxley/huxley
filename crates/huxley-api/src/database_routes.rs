@@ -218,11 +218,10 @@ pub async fn create(
         // Cosmos DB and Table Storage: the account, from the URL.
         let account = db::parse_url(body.document.engine, &url)
             .ok()
-            .map(|at| match (body.document.engine, at.database) {
+            .map_or_default(|at| match (body.document.engine, at.database) {
                 (db::Engine::AzureTables, Some(account)) => account,
                 _ => at.host.split('.').next().unwrap_or_default().to_owned(),
-            })
-            .unwrap_or_default();
+            });
         let default_user = if body.document.engine.is_http() {
             account.as_str()
         } else {

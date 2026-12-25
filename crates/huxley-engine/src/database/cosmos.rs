@@ -125,20 +125,17 @@ async fn partition_paths(
             meta
         }
     };
-    let paths: Vec<Vec<String>> = meta["paths"]
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .filter_map(Json::as_str)
-                .map(|p| {
-                    p.trim_start_matches('/')
-                        .split('/')
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let paths: Vec<Vec<String>> = meta["paths"].as_array().map_or_default(|list| {
+        list.iter()
+            .filter_map(Json::as_str)
+            .map(|p| {
+                p.trim_start_matches('/')
+                    .split('/')
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .collect()
+    });
     if paths.is_empty() {
         return Err(error(
             "database",
