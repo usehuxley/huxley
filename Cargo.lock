@@ -3416,14 +3416,22 @@ dependencies = [
 name = "huxley-marketing"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.3",
  "huxley-core",
  "huxley-db",
+ "huxley-email",
+ "huxley-knowledge",
  "rust_decimal",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "sqlx",
  "thiserror 2.0.21",
  "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "utoipa",
  "uuid",
 ]
@@ -3726,6 +3734,7 @@ dependencies = [
  "huxley-engine",
  "huxley-expr",
  "huxley-hwf",
+ "huxley-marketing",
  "huxley-modules",
  "huxley-notify",
  "huxley-orgs",

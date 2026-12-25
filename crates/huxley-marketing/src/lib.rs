@@ -12,6 +12,7 @@
 
 pub mod campaigns;
 pub mod consent;
+pub mod email;
 pub mod lists;
 pub mod members;
 pub mod settings;

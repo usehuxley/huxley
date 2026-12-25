@@ -28413,6 +28413,84 @@
 				}
 			}
 		},
+		"/api/v1/marketing/campaigns/{id}/emails": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "A campaign's emails, newest first.",
+				"operationId": "list_campaign_emails",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CampaignEmail"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"summary": "A new draft.",
+				"operationId": "create_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignEmailInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/marketing/campaigns/{id}/members": {
 			"get": {
 				"tags": ["marketing"],
@@ -28668,6 +28746,302 @@
 									"items": {
 										"$ref": "#/components/schemas/MarketingContact"
 									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"summary": "Changes a draft.",
+				"operationId": "update_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignEmailInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["marketing"],
+				"summary": "Deletes a draft or a cancelled email.",
+				"operationId": "delete_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/cancel": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Stops it; recipients not yet sent to are skipped.",
+				"operationId": "cancel_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/preview": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "preview_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmailPreview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/recipients": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Who it went (or goes) to, and why any were skipped.",
+				"operationId": "list_campaign_email_recipients",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CampaignEmailRecipient"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/schedule": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Sends it now or at a time. Recipients are worked out when it starts.",
+				"operationId": "schedule_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignEmailSchedule"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/test": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Sends it once to one address, marked [Test], with sample merge fields.\nUnsubscribing from a test changes nothing.",
+				"operationId": "test_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignEmailTest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmailTestSent"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -56787,6 +57161,239 @@
 					"version": {
 						"type": "integer",
 						"format": "int32"
+					}
+				}
+			},
+			"CampaignEmail": {
+				"type": "object",
+				"required": [
+					"id",
+					"campaignId",
+					"subject",
+					"body",
+					"statuses",
+					"status",
+					"trackOpens",
+					"trackClicks",
+					"recipients",
+					"sent",
+					"pending",
+					"failed",
+					"skipped",
+					"bounced",
+					"opened",
+					"clicked",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"body": {
+						"type": "string",
+						"description": "Markdown, with merge fields such as `{{contact.firstName}}`."
+					},
+					"bounced": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"campaignId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"clicked": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdByName": {
+						"type": ["string", "null"]
+					},
+					"failed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"finishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"opened": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"pending": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"recipients": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"scheduledAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"sent": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"skipped": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"startedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignEmailStatus"
+					},
+					"statuses": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Members with these statuses get it; empty: every member who hasn't\nunsubscribed or bounced."
+					},
+					"subject": {
+						"type": "string"
+					},
+					"trackClicks": {
+						"type": "boolean"
+					},
+					"trackOpens": {
+						"type": "boolean"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"CampaignEmailInput": {
+				"type": "object",
+				"required": ["subject"],
+				"properties": {
+					"body": {
+						"type": "string"
+					},
+					"statuses": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MemberStatus"
+						}
+					},
+					"subject": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"CampaignEmailPreview": {
+				"type": "object",
+				"required": ["subject", "html"],
+				"properties": {
+					"html": {
+						"type": "string",
+						"description": "The email as HTML, for the first member (or blank merge fields)."
+					},
+					"subject": {
+						"type": "string"
+					}
+				}
+			},
+			"CampaignEmailRecipient": {
+				"type": "object",
+				"description": "One recipient of an email.",
+				"required": ["contactId", "name", "orgName", "status"],
+				"properties": {
+					"address": {
+						"type": ["string", "null"]
+					},
+					"clickedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"error": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"openedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"sentAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"skipReason": {
+						"type": ["string", "null"],
+						"description": "Why it wasn't sent: no_address, suppressed, opted_out, not_opted_in, cancelled."
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignEmailSendStatus"
+					}
+				}
+			},
+			"CampaignEmailSchedule": {
+				"type": "object",
+				"properties": {
+					"at": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When to send it; now if left out."
+					}
+				},
+				"additionalProperties": false
+			},
+			"CampaignEmailSendStatus": {
+				"type": "string",
+				"enum": ["pending", "sent", "failed", "skipped", "bounced"]
+			},
+			"CampaignEmailStatus": {
+				"type": "string",
+				"enum": ["draft", "scheduled", "sending", "sent", "cancelled"]
+			},
+			"CampaignEmailTest": {
+				"type": "object",
+				"properties": {
+					"to": {
+						"type": ["string", "null"],
+						"description": "Where to send it; your own address if left out."
+					}
+				},
+				"additionalProperties": false
+			},
+			"CampaignEmailTestSent": {
+				"type": "object",
+				"required": ["to"],
+				"properties": {
+					"to": {
+						"type": "string"
 					}
 				}
 			},

@@ -17,14 +17,15 @@ export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
 	const status = MEMBER_STATUSES.find((s) => s.value === params.get('status'))?.value;
 	const q = params.get('q')?.trim() || undefined;
-	const [found, results, members, lists, people] = await Promise.all([
+	const [found, results, members, lists, people, emails] = await Promise.all([
 		client.GET('/api/v1/marketing/campaigns/{id}', { params: { path: { id } } }),
 		client.GET('/api/v1/marketing/campaigns/{id}/results', { params: { path: { id } } }),
 		client.GET('/api/v1/marketing/campaigns/{id}/members', {
 			params: { path: { id }, query: { status, q } }
 		}),
 		client.GET('/api/v1/marketing/lists'),
-		assignees(event)
+		assignees(event),
+		client.GET('/api/v1/marketing/campaigns/{id}/emails', { params: { path: { id } } })
 	]);
 	if (found.response.status === 404) error(404, 'Campaign not found.');
 	if (!found.data) error(503, 'Could not load the campaign.');
@@ -33,6 +34,7 @@ export const load: PageServerLoad = async (event) => {
 		campaign: found.data,
 		results: results.data ?? { members: [], sales: null },
 		members: members.data ?? [],
+		emails: emails.data ?? [],
 		status: status ?? '',
 		q: q ?? '',
 		lists: (lists.data ?? []).map((l) => ({
@@ -68,6 +70,19 @@ export const actions: Actions = {
 		);
 		if (!response.ok) return failed(response.status, problem, 'Could not delete it.');
 		redirect(303, '/marketing/campaigns');
+	},
+	email: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/marketing/campaigns/{id}/emails', {
+			params: { path: { id: event.params.id } },
+			body: { subject: formString(form, 'subject'), body: '' }
+		});
+		if (!data) return failed(response.status, problem, 'Could not add it.');
+		redirect(303, `/marketing/emails/${data.id}`);
 	},
 	add: async (event) => {
 		const form = await event.request.formData();

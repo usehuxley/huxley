@@ -96,3 +96,45 @@ export const COMPANY_STATUSES = [
 
 /** `CMP-42`. */
 export const campaignRef = (n: number) => `CMP-${n}`;
+
+export const EMAIL_STATUSES = [
+	{ value: 'draft', label: 'Draft' },
+	{ value: 'scheduled', label: 'Scheduled' },
+	{ value: 'sending', label: 'Sending' },
+	{ value: 'sent', label: 'Sent' },
+	{ value: 'cancelled', label: 'Cancelled' }
+] as const;
+
+export function emailTone(status: string): BadgeTone {
+	return status === 'sent'
+		? 'success'
+		: status === 'sending' || status === 'scheduled'
+			? 'info'
+			: status === 'cancelled'
+				? 'danger'
+				: 'neutral';
+}
+
+export const SEND_STATUSES = [
+	{ value: 'pending', label: 'Waiting' },
+	{ value: 'sent', label: 'Sent' },
+	{ value: 'failed', label: 'Failed' },
+	{ value: 'skipped', label: 'Skipped' },
+	{ value: 'bounced', label: 'Bounced' }
+] as const;
+
+export const SKIP_REASONS = [
+	{ value: 'no_address', label: 'No email address' },
+	{ value: 'suppressed', label: 'Address unsubscribed or bounced' },
+	{ value: 'opted_out', label: 'Opted out' },
+	{ value: 'not_opted_in', label: 'Hasn’t opted in' },
+	{ value: 'cancelled', label: 'Email cancelled' }
+] as const;
+
+/** Merge fields an email can use. */
+export const MERGE_FIELDS = [
+	'{{contact.firstName}}',
+	'{{contact.lastName}}',
+	'{{contact.email}}',
+	'{{company.name}}'
+] as const;

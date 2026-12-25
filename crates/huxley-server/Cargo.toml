@@ -45,6 +45,7 @@ huxley-servicedesk.workspace = true
 huxley-workforce.workspace = true
 huxley-cmdb.workspace = true
 huxley-contracts.workspace = true
+huxley-marketing.workspace = true
 huxley-notify.workspace = true
 huxley-storage.workspace = true
 huxley-scan.workspace = true

@@ -24,9 +24,11 @@
 		CAMPAIGN_KINDS,
 		CAMPAIGN_STATUSES,
 		CONSENT,
+		EMAIL_STATUSES,
 		MEMBER_STATUSES,
 		campaignRef,
 		campaignTone,
+		emailTone,
 		label,
 		memberTone,
 		money
@@ -223,6 +225,38 @@
 		</div>
 
 		<div class="flex flex-col gap-6">
+			<Card title="Emails">
+				{#if data.emails.length > 0}
+					<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Emails">
+						{#each data.emails as m (m.id)}
+							<li class="flex items-center justify-between gap-3 py-2">
+								<a
+									href={resolve('/(app)/marketing/emails/[id]', { id: m.id })}
+									class="min-w-0 truncate font-medium text-fg hover:text-accent"
+								>
+									{m.subject}
+								</a>
+								<span class="flex shrink-0 items-center gap-2">
+									{#if m.status !== 'draft'}
+										<span class="text-xs text-fg-subtle tabular-nums">{m.sent}/{m.recipients}</span>
+									{/if}
+									<Badge tone={emailTone(m.status)}>{label(EMAIL_STATUSES, m.status)}</Badge>
+								</span>
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="text-sm text-fg-muted">No emails yet.</p>
+				{/if}
+				{#if data.canManage}
+					<form method="POST" action="?/email" class="mt-3 flex items-end gap-2" use:enhance>
+						<Field label="Subject" for="email-subject" class="flex-1">
+							<Input id="email-subject" name="subject" required maxlength={300} />
+						</Field>
+						<Button type="submit">New Email</Button>
+					</form>
+				{/if}
+			</Card>
 			<Card title="Responses">
 				<dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm">
 					<dt class="text-fg-muted">Members</dt>

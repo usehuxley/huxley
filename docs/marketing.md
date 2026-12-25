@@ -43,6 +43,33 @@ Contacts already in the campaign stay as they are. Adding a list takes who's on 
 - A **static** list holds contacts you add by hand: open it, click **Add Contacts**, search and click the contacts, then **Add Chosen**. Tick contacts and click **Remove** to take them off.
 - A **dynamic** list is a filter, worked out each time you look at it or add it to a campaign. Combine **Relationship** (client, prospect, partner, vendor), **Company status**, **Companies** (with the organizations below them), **Company tags**, **Contact tags**, **Job title contains**, **With an email address** and **Who opted in**. Every part you set must match. **Who Matches** shows the contacts it finds now.
 
+## Campaign email
+
+Send email to a campaign's members from the campaign page. Huxley sends it through the system email set up in **Settings → Email**, at the rate set in **Settings → Marketing**.
+
+**Write an email**
+
+1. Open the campaign. Under **Emails**, type a **Subject** and click **New Email**.
+2. Write the **Body** in Markdown: headings, lists, bold, links. Merge fields fill in for each person: `{{contact.firstName}}`, `{{contact.lastName}}`, `{{contact.email}}` and `{{company.name}}` (they work in the subject too).
+3. Under **Send to members who are**, tick the statuses it's for, for example **Registered** for a webinar's joining details. Tick none to send it to every member who hasn't unsubscribed or bounced.
+4. Click **Save**. The **Preview** shows it as the first member will see it.
+
+Every email ends with the footer from **Settings → Marketing** and an **Unsubscribe** link, and carries a one-click unsubscribe header for mail apps. You can't take these out.
+
+**Send it**
+
+- **Send a Test** sends it once to an address (yourself if you leave **To** empty), with _[Test]_ in the subject. Unsubscribing from a test changes nothing.
+- **Send** sends it now, or at the date and time you give under **Send at**. When it starts, Huxley works out who gets it. It skips members with no email address, addresses that unsubscribed or bounced, contacts who opted out and, if **Settings → Marketing** asks for opt-in, contacts who haven't opted in.
+- **Cancel Email** stops a scheduled or sending email. Members it hasn't reached yet don't get it.
+
+Once it's scheduled, an email can't be changed. Cancel it and write a new one.
+
+**Delivery** counts who it went to, who was skipped and why, and what failed. **Recipients** lists each person with their status. Members it reaches move from **Targeted** to **Sent**. When the mail server turns an address down for good, the member becomes **Bounced** and the address gets no more campaign email. A failed send is tried again up to five times.
+
+**Opens and clicks** are only counted when **Count opens** or **Count clicks** is on in **Settings → Marketing** at the time the email is sent. Opens are counted with a tracking image, which many mail apps block, so the open count is a low estimate. Clicks go through Huxley first and then on to the link.
+
+**The unsubscribe page.** The link in each email opens a page that asks before it changes anything, because mail scanners open links. Clicking **Unsubscribe** suppresses the address. The page then offers **Subscribe Again**, which is the only way to lift it. The page needs `auth.public_url` to be set and `/hooks/*` to reach the API (it does in the supplied deployments).
+
 ## Consent and unsubscribes
 
 The contact page has a **Marketing** card when the module is on: their consent, whether their address gets no campaign email, and the campaigns they're in.

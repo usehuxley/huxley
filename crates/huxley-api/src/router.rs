@@ -104,6 +104,7 @@ fn organizing_routes() -> Router<AppState> {
         .merge(crate::dev_collab_routes::routes())
         .merge(crate::dev_git_routes::routes())
         .merge(crate::marketing_routes::routes())
+        .merge(crate::marketing_email_routes::routes())
 }
 
 #[allow(clippy::too_many_lines)] // every route group
@@ -292,6 +293,8 @@ fn hook_routes() -> Router<AppState> {
             axum::routing::post(crate::portal_email_routes::one_click)
                 .get(crate::portal_email_routes::one_click_page),
         )
+        // Campaign email's unsubscribe page and tracking (ADR-146).
+        .merge(crate::marketing_email_routes::hook_routes())
         // Forms filled in through public links.
         .route(
             "/public/forms/{token}",

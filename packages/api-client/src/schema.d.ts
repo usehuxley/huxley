@@ -10779,6 +10779,24 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/marketing/campaigns/{id}/emails': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A campaign's emails, newest first. */
+		get: operations['list_campaign_emails'];
+		put?: never;
+		/** A new draft. */
+		post: operations['create_campaign_email'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/marketing/campaigns/{id}/members': {
 		parameters: {
 			query?: never;
@@ -10860,6 +10878,111 @@ export interface paths {
 		get: operations['search_marketing_contacts'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_campaign_email'];
+		/** Changes a draft. */
+		put: operations['update_campaign_email'];
+		post?: never;
+		/** Deletes a draft or a cancelled email. */
+		delete: operations['delete_campaign_email'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/cancel': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Stops it; recipients not yet sent to are skipped. */
+		post: operations['cancel_campaign_email'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['preview_campaign_email'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/recipients': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Who it went (or goes) to, and why any were skipped. */
+		get: operations['list_campaign_email_recipients'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/schedule': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Sends it now or at a time. Recipients are worked out when it starts. */
+		post: operations['schedule_campaign_email'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Sends it once to one address, marked [Test], with sample merge fields.
+		 *     Unsubscribing from a test changes nothing.
+		 */
+		post: operations['test_campaign_email'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -21496,6 +21619,103 @@ export interface components {
 			updatedAt: string;
 			/** Format: int32 */
 			version: number;
+		};
+		CampaignEmail: {
+			/** @description Markdown, with merge fields such as `{{contact.firstName}}`. */
+			body: string;
+			/** Format: int64 */
+			bounced: number;
+			/** Format: uuid */
+			campaignId: string;
+			/** Format: int64 */
+			clicked: number;
+			/** Format: date-time */
+			createdAt: string;
+			createdByName?: string | null;
+			/** Format: int64 */
+			failed: number;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: int64 */
+			opened: number;
+			/** Format: int64 */
+			pending: number;
+			/** Format: int64 */
+			recipients: number;
+			/** Format: date-time */
+			scheduledAt?: string | null;
+			/** Format: int64 */
+			sent: number;
+			/** Format: int64 */
+			skipped: number;
+			/** Format: date-time */
+			startedAt?: string | null;
+			status: components['schemas']['CampaignEmailStatus'];
+			/**
+			 * @description Members with these statuses get it; empty: every member who hasn't
+			 *     unsubscribed or bounced.
+			 */
+			statuses: string[];
+			subject: string;
+			trackClicks: boolean;
+			trackOpens: boolean;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		CampaignEmailInput: {
+			body?: string;
+			statuses?: components['schemas']['MemberStatus'][];
+			subject: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		CampaignEmailPreview: {
+			/** @description The email as HTML, for the first member (or blank merge fields). */
+			html: string;
+			subject: string;
+		};
+		/** @description One recipient of an email. */
+		CampaignEmailRecipient: {
+			address?: string | null;
+			/** Format: date-time */
+			clickedAt?: string | null;
+			/** Format: uuid */
+			contactId: string;
+			error?: string | null;
+			name: string;
+			/** Format: date-time */
+			openedAt?: string | null;
+			orgName: string;
+			/** Format: date-time */
+			sentAt?: string | null;
+			/** @description Why it wasn't sent: no_address, suppressed, opted_out, not_opted_in, cancelled. */
+			skipReason?: string | null;
+			status: components['schemas']['CampaignEmailSendStatus'];
+		};
+		CampaignEmailSchedule: {
+			/**
+			 * Format: date-time
+			 * @description When to send it; now if left out.
+			 */
+			at?: string | null;
+		};
+		/** @enum {string} */
+		CampaignEmailSendStatus: 'pending' | 'sent' | 'failed' | 'skipped' | 'bounced';
+		/** @enum {string} */
+		CampaignEmailStatus: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled';
+		CampaignEmailTest: {
+			/** @description Where to send it; your own address if left out. */
+			to?: string | null;
+		};
+		CampaignEmailTestSent: {
+			to: string;
 		};
 		CampaignInput: {
 			actualCost?: string | null;
@@ -58167,6 +58387,60 @@ export interface operations {
 			};
 		};
 	};
+	list_campaign_emails: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'][];
+				};
+			};
+		};
+	};
+	create_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignEmailInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_campaign_members: {
 		parameters: {
 			query?: {
@@ -58320,6 +58594,224 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['MarketingContact'][];
+				};
+			};
+		};
+	};
+	get_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+		};
+	};
+	update_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignEmailInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	cancel_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	preview_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmailPreview'];
+				};
+			};
+		};
+	};
+	list_campaign_email_recipients: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmailRecipient'][];
+				};
+			};
+		};
+	};
+	schedule_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignEmailSchedule'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	test_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignEmailTest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmailTestSent'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

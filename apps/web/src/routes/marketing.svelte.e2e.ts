@@ -8,6 +8,30 @@ const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
 const preset = process.env.E2E_PRESET ?? 'automation';
+const mailpit = process.env.MAILPIT_URL;
+
+/** The unsubscribe link in the newest email to `to`, waiting for it. */
+async function unsubscribeLink(to: string): Promise<string> {
+	const api = await request.newContext({ baseURL: mailpit });
+	try {
+		for (let i = 0; i < 150; i++) {
+			const search = await api.get(`/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`);
+			const { messages } = (await search.json()) as { messages: { ID: string }[] };
+			if (messages.length > 0) {
+				const message = (await (await api.get(`/api/v1/message/${messages[0].ID}`)).json()) as {
+					Text: string;
+				};
+				const match = message.Text.match(/https?:\/\/\S+(\/hooks\/marketing\/unsubscribe\/\S+)/);
+				// The hook is served by the API (a proxy sends /hooks/* there).
+				if (match) return `${apiUrl}${match[1]}`;
+			}
+			await new Promise((r) => setTimeout(r, 200));
+		}
+		throw new Error(`no email to ${to}`);
+	} finally {
+		await api.dispose();
+	}
+}
 
 async function signIn(page: Page) {
 	await signInPage(page, ownerEmail, ownerPassword);
@@ -112,5 +136,73 @@ test.describe('marketing campaigns', () => {
 		await expect(page.getByText('Consent recorded.')).toBeVisible();
 		await page.reload();
 		await expect(page.getByLabel('Consent')).toHaveValue('opted_in');
+	});
+
+	test('a campaign email is tested, sent, and unsubscribed from', async ({ page }) => {
+		test.skip(!mailpit, 'set MAILPIT_URL with an API that sends to Mailpit');
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const address = `bea-${stamp}@umbrella.example`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		for (const module of ['contracts', 'sales', 'marketing']) {
+			await api.put(`/api/v1/modules/${module}`, { data: { enabled: true } });
+		}
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+			kind: string;
+		}[];
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await api.post('/api/v1/orgs', {
+			data: { parentId: root, kind: 'client', name: `Wayne ${stamp}` }
+		});
+		const clientId = ((await client.json()) as { id: string }).id;
+		const contact = await api.post(`/api/v1/orgs/${clientId}/contacts`, {
+			data: { firstName: 'Bea', lastName: `Bright ${stamp}`, email: address }
+		});
+		const contactId = ((await contact.json()) as { id: string }).id;
+		const campaign = await api.post('/api/v1/marketing/campaigns', {
+			data: { orgId: root, campaign: { name: `Newsletter ${stamp}`, kind: 'email' } }
+		});
+		expect(campaign.status(), await campaign.text()).toBe(201);
+		const campaignId = ((await campaign.json()) as { id: string }).id;
+		await api.post(`/api/v1/marketing/campaigns/${campaignId}/members`, {
+			data: { contactIds: [contactId] }
+		});
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/marketing/campaigns/${campaignId}`);
+		await page.getByLabel('Subject').fill(`December news ${stamp}`);
+		await page.getByRole('button', { name: 'New Email' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`December news ${stamp}`);
+		await page
+			.getByLabel('Body')
+			.fill('Hello {{contact.firstName}},\n\nOur **new** service desk hours.');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Saved.')).toBeVisible();
+		await expect(
+			page.frameLocator('iframe[title="Email preview"]').getByText('Hello Bea')
+		).toBeVisible();
+
+		await page.getByRole('button', { name: 'Send Test' }).click();
+		await expect(page.getByText(`Test sent to ${ownerEmail}.`)).toBeVisible();
+
+		await page.getByRole('button', { name: 'Send', exact: true }).click();
+		await expect(page.getByText('Sending now.')).toBeVisible();
+
+		// The worker sends it; the link asks before it unsubscribes.
+		const link = await unsubscribeLink(address);
+		await page.goto(link);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Unsubscribe');
+		await page.getByRole('button', { name: 'Unsubscribe' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText("You're Unsubscribed");
+
+		await page.goto(`/contacts/${contactId}`);
+		await expect(page.getByLabel('Consent')).toHaveValue('opted_out');
+		await expect(page.getByText('Address unsubscribed')).toBeVisible();
 	});
 });

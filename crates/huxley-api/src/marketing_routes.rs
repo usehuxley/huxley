@@ -103,7 +103,7 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&e)
 }
 
-async fn scoped<T>(
+pub(crate) async fn scoped<T>(
     state: &AppState,
     scope: &OrgScope,
     f: impl AsyncFnOnce(&mut sqlx::PgConnection) -> Result<T, MarketingError>,
@@ -137,7 +137,7 @@ async fn manager_at(state: &AppState, authed: &Authed, org: Uuid) -> ApiResult<O
 }
 
 /// A record's organization, in system scope (404 when there's none).
-async fn org_of(
+pub(crate) async fn org_of(
     state: &AppState,
     f: impl AsyncFnOnce(&mut sqlx::PgConnection) -> Result<Uuid, MarketingError>,
 ) -> ApiResult<Uuid> {
@@ -145,14 +145,22 @@ async fn org_of(
 }
 
 /// A campaign the caller may read: its scope (404 when they can't see it).
-async fn campaign_reader(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<OrgScope> {
+pub(crate) async fn campaign_reader(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<OrgScope> {
     let scope = reader(state, authed).await?;
     scoped(state, &scope, async |tx| campaigns::get(tx, id).await).await?;
     Ok(scope)
 }
 
 /// A campaign the caller may change.
-async fn campaign_manager(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<OrgScope> {
+pub(crate) async fn campaign_manager(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+) -> ApiResult<OrgScope> {
     campaign_reader(state, authed, id).await?;
     let org = org_of(state, async |tx| campaigns::org_of(tx, id).await).await?;
     manager_at(state, authed, org).await
