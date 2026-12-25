@@ -9463,6 +9463,29 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/storage/buckets': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The buckets or containers a storage integration's connection can see
+		 *     from an organization, for the workflow editor's picker (sc-306). Asks
+		 *     the service with the connection's credentials, so it needs
+		 *     `workflow:write` there. A refusal (a SAS token for one container, say)
+		 *     is a 422 with the service's reason.
+		 */
+		get: operations['list_storage_buckets'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/{id}': {
 		parameters: {
 			query?: never;
@@ -34666,6 +34689,10 @@ export interface components {
 		};
 		/** @enum {string} */
 		StepStatus: 'running' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+		StorageBuckets: {
+			/** @description Bucket (S3) or container (Azure) names, sorted; at most 1000. */
+			buckets: string[];
+		};
 		StorageConnectionOption: {
 			authScheme?: string | null;
 			/** Format: uuid */
@@ -54746,6 +54773,40 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['StorageOption'][];
+				};
+			};
+		};
+	};
+	list_storage_buckets: {
+		parameters: {
+			query: {
+				/** @description The organization whose workflow would use them. */
+				orgId: string;
+				/** @description The storage integration's key. */
+				storage: string;
+				/** @description A connection key; default: the nearest usable one. */
+				connection?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorageBuckets'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

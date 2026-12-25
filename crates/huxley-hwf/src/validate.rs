@@ -489,16 +489,32 @@ fn storage_target(c: &mut Checker, path: &str, step: &Step) {
     }
 }
 
-/// Exactly one of `text`, `base64` and `json`.
+/// Exactly one of `text`, `base64`, `json` and `from_url`; `headers` only
+/// with `from_url`.
 fn storage_put(c: &mut Checker, path: &str, put: &crate::StoragePut) {
-    let given = [&put.text, &put.base64, &put.json]
+    let given = [&put.text, &put.base64, &put.json, &put.from_url]
         .iter()
         .filter(|f| f.is_some())
         .count();
     if given != 1 {
         c.error(
             format!("{path}.with"),
-            "exactly one of text, base64 or json: what to write",
+            "exactly one of text, base64, json or from_url: what to write",
+        );
+    }
+    if put.headers.is_some() && put.from_url.is_none() {
+        c.error(
+            format!("{path}.with.headers"),
+            "headers are for the from_url download",
+        );
+    }
+    if let Some(Value::String(url)) = &put.from_url
+        && !url.contains("{{")
+        && !(url.starts_with("https://") || url.starts_with("http://"))
+    {
+        c.error(
+            format!("{path}.with.from_url"),
+            "an http or https URL to download",
         );
     }
 }
