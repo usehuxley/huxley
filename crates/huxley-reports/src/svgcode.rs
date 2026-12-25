@@ -14,7 +14,7 @@ use quick_xml::events::{BytesStart, Event};
 use serde_json::{Value as Json, json};
 
 use crate::RenderError;
-use crate::markup::{line_at, reference, unescape};
+use crate::markup::{line_at, reference, unescape, xml_error};
 
 /// Longest SVG a template may write, in bytes.
 pub const MAX_SVG_BYTES: usize = 512 * 1024;
@@ -171,7 +171,7 @@ fn fail(line: usize, message: impl Into<String>) -> RenderError {
 }
 
 fn element(start: &BytesStart<'_>, line: usize) -> Result<Element, RenderError> {
-    let name = String::from_utf8_lossy(start.name().as_ref()).into_owned();
+    let name = str::to_owned(start.name().as_ref());
     if !ELEMENTS.contains(&name.as_str()) {
         return Err(fail(
             line,
@@ -184,12 +184,12 @@ fn element(start: &BytesStart<'_>, line: usize) -> Result<Element, RenderError> 
     let mut attrs = BTreeMap::new();
     for attr in start.attributes() {
         let attr = attr.map_err(|e| fail(line, format!("in <{name}>: {e}")))?;
-        let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+        let key = str::to_owned(attr.key.as_ref());
         // The namespace is written by us.
         if name == "svg" && (key == "xmlns" || key == "version") {
             continue;
         }
-        let raw = String::from_utf8_lossy(&attr.value).into_owned();
+        let raw = attr.value.to_string();
         let value = unescape(&raw).map_err(|e| fail(line, format!("in <{name} {key}>: {e}")))?;
         let Some(kind) = kind_of(&key) else {
             return Err(fail(
@@ -228,7 +228,7 @@ pub(crate) fn parse(source: &str) -> Result<Element, RenderError> {
         let pos = reader.buffer_position();
         let event = reader
             .read_event()
-            .map_err(|e| fail(line_at(source, reader.error_position()), e.to_string()))?;
+            .map_err(|e| fail(line_at(source, reader.error_position()), xml_error(&e)))?;
         let line = line_at(source, pos);
         let mut opened = |start: &BytesStart<'_>, stack: &[Element]| {
             count += 1;
@@ -267,7 +267,7 @@ pub(crate) fn parse(source: &str) -> Result<Element, RenderError> {
                 }
             }
             Event::End(end) => {
-                let name = String::from_utf8_lossy(end.name().as_ref()).into_owned();
+                let name = str::to_owned(end.name().as_ref());
                 let Some(el) = stack.pop() else {
                     return Err(fail(line, format!("</{name}> closes nothing")));
                 };
@@ -283,7 +283,7 @@ pub(crate) fn parse(source: &str) -> Result<Element, RenderError> {
                 }
             }
             Event::Text(t) => {
-                let text = String::from_utf8_lossy(t.as_ref()).into_owned();
+                let text = str::to_owned(t.as_ref());
                 if text.trim().is_empty() && !text_ok(&stack) {
                     continue;
                 }
@@ -295,7 +295,7 @@ pub(crate) fn parse(source: &str) -> Result<Element, RenderError> {
                 }
             }
             Event::GeneralRef(r) => {
-                let name = String::from_utf8_lossy(r.as_ref()).into_owned();
+                let name = str::to_owned(r.as_ref());
                 let text = reference(&name).map_err(|m| fail(line, m))?;
                 if !text_ok(&stack) {
                     return Err(fail(line, "text goes inside <text>, <tspan> or <title>"));
