@@ -8637,7 +8637,7 @@
 			},
 			"put": {
 				"tags": ["ai"],
-				"summary": "Sets (or removes) a connection's monthly token budget. Needs `ai:manage`\nat the connection's organization.",
+				"summary": "Sets (or removes) a connection's monthly token budget, its alerts and\nwhether it stops calls. Needs `ai:manage` at the connection's\norganization.",
 				"operationId": "set_ai_budget",
 				"requestBody": {
 					"content": {
@@ -51469,9 +51469,32 @@
 					"integration",
 					"integrationName",
 					"shared",
-					"usedThisMonth"
+					"usedThisMonth",
+					"alertPercents",
+					"alertExceeded",
+					"stopAtBudget",
+					"alertedThisMonth"
 				],
 				"properties": {
+					"alertExceeded": {
+						"type": "boolean",
+						"description": "Alert when use goes over the budget."
+					},
+					"alertPercents": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"format": "int32"
+						},
+						"description": "Percentages of the budget that alert the people who manage AI here."
+					},
+					"alertedThisMonth": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The levels alerted this month: percentages, and `exceeded`."
+					},
 					"connection": {
 						"type": "string"
 					},
@@ -51491,7 +51514,7 @@
 					"monthlyTokenBudget": {
 						"type": ["integer", "null"],
 						"format": "int64",
-						"description": "Tokens (in and out) a calendar month may use; none: no limit."
+						"description": "Tokens (in and out) a calendar month may use; none: no budget."
 					},
 					"orgId": {
 						"type": "string",
@@ -51499,6 +51522,10 @@
 					},
 					"shared": {
 						"type": "boolean"
+					},
+					"stopAtBudget": {
+						"type": "boolean",
+						"description": "Refuse calls once the budget is used up (otherwise it only alerts)."
 					},
 					"usedThisMonth": {
 						"type": "integer",
@@ -84756,6 +84783,18 @@
 				"type": "object",
 				"required": ["connectionId"],
 				"properties": {
+					"alertExceeded": {
+						"type": ["boolean", "null"],
+						"description": "Alert when use goes over the budget. Default: on."
+					},
+					"alertPercents": {
+						"type": ["array", "null"],
+						"items": {
+							"type": "integer",
+							"format": "int32"
+						},
+						"description": "Percentages of the budget (1 to 100, at most ten) to alert at.\nDefault: 50, 80 and 100."
+					},
 					"connectionId": {
 						"type": "string",
 						"format": "uuid"
@@ -84763,7 +84802,11 @@
 					"monthlyTokenBudget": {
 						"type": ["integer", "null"],
 						"format": "int64",
-						"description": "Tokens (in and out) per calendar month; none removes the limit."
+						"description": "Tokens (in and out) per calendar month; none removes the budget\n(and its alerts)."
+					},
+					"stopAtBudget": {
+						"type": ["boolean", "null"],
+						"description": "Refuse calls once the budget is used up. Default: off (alerts only)."
 					}
 				},
 				"additionalProperties": false

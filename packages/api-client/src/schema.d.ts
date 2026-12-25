@@ -3551,8 +3551,9 @@ export interface paths {
 		 */
 		get: operations['list_ai_budgets'];
 		/**
-		 * Sets (or removes) a connection's monthly token budget. Needs `ai:manage`
-		 *     at the connection's organization.
+		 * Sets (or removes) a connection's monthly token budget, its alerts and
+		 *     whether it stops calls. Needs `ai:manage` at the connection's
+		 *     organization.
 		 */
 		put: operations['set_ai_budget'];
 		post?: never;
@@ -19415,6 +19416,12 @@ export interface components {
 		};
 		/** @description A connection to an AI provider, its budget and this month's use. */
 		AiBudget: {
+			/** @description Alert when use goes over the budget. */
+			alertExceeded: boolean;
+			/** @description Percentages of the budget that alert the people who manage AI here. */
+			alertPercents: number[];
+			/** @description The levels alerted this month: percentages, and `exceeded`. */
+			alertedThisMonth: string[];
 			connection: string;
 			/** Format: uuid */
 			connectionId: string;
@@ -19423,12 +19430,14 @@ export interface components {
 			integrationName: string;
 			/**
 			 * Format: int64
-			 * @description Tokens (in and out) a calendar month may use; none: no limit.
+			 * @description Tokens (in and out) a calendar month may use; none: no budget.
 			 */
 			monthlyTokenBudget?: number | null;
 			/** Format: uuid */
 			orgId: string;
 			shared: boolean;
+			/** @description Refuse calls once the budget is used up (otherwise it only alerts). */
+			stopAtBudget: boolean;
 			/**
 			 * Format: int64
 			 * @description Tokens used this month, by every organization calling through it.
@@ -33572,13 +33581,23 @@ export interface components {
 			orgId: string;
 		};
 		SetAiBudgetRequest: {
+			/** @description Alert when use goes over the budget. Default: on. */
+			alertExceeded?: boolean | null;
+			/**
+			 * @description Percentages of the budget (1 to 100, at most ten) to alert at.
+			 *     Default: 50, 80 and 100.
+			 */
+			alertPercents?: number[] | null;
 			/** Format: uuid */
 			connectionId: string;
 			/**
 			 * Format: int64
-			 * @description Tokens (in and out) per calendar month; none removes the limit.
+			 * @description Tokens (in and out) per calendar month; none removes the budget
+			 *     (and its alerts).
 			 */
 			monthlyTokenBudget?: number | null;
+			/** @description Refuse calls once the budget is used up. Default: off (alerts only). */
+			stopAtBudget?: boolean | null;
 		};
 		SetAiSettingRequest: {
 			choice: components['schemas']['AiModelChoice'];
