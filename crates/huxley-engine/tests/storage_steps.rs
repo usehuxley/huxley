@@ -588,24 +588,25 @@ async fn harness() -> Option<Harness> {
 
     let server: Shared = Arc::default();
     let shared = server.clone();
-    let app = axum::Router::new().fallback(
-        move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
-            let s = shared.clone();
-            async move {
-                if let Some(size) = uri.path().strip_prefix("/download/") {
-                    return download(size.parse().unwrap(), uri.query() == Some("stream"));
+    let app = axum::Router::new()
+        .fallback(
+            move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
+                let s = shared.clone();
+                async move {
+                    if let Some(size) = uri.path().strip_prefix("/download/") {
+                        return download(size.parse().unwrap(), uri.query() == Some("stream"));
+                    }
+                    s.lock().unwrap().seen.push(format!("{method} {uri}"));
+                    if uri.path().starts_with("/s3/") {
+                        s3(&s, &method, &uri, &headers, &body)
+                    } else {
+                        azure(&s, &method, &uri, &headers, &body)
+                    }
                 }
-                s.lock().unwrap().seen.push(format!("{method} {uri}"));
-                if uri.path().starts_with("/s3/") {
-                    s3(&s, &method, &uri, &headers, &body)
-                } else {
-                    azure(&s, &method, &uri, &headers, &body)
-                }
-            }
-        },
-    )
-    // Parts are 8 MiB, past axum's default limit.
-    .layer(axum::extract::DefaultBodyLimit::disable());
+            },
+        )
+        // Parts are 8 MiB, past axum's default limit.
+        .layer(axum::extract::DefaultBodyLimit::disable());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
