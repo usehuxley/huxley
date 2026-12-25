@@ -14574,6 +14574,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/security/sso/providers/{id}/sso-only-users': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The active people who sign in only with this provider (no password):
+		 *     those a one-time passkey grant is for when the provider doesn't send
+		 *     `auth_time` (ADR-124). Needs `security_policy:manage` and `user:read`.
+		 */
+		get: operations['sso_only_users'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/service-accounts': {
 		parameters: {
 			query?: never;
@@ -34178,6 +34199,27 @@ export interface components {
 		SsoCallbackRequest: {
 			code: string;
 			state: string;
+		};
+		/** @description Someone who signs in only with this provider (sc-309). */
+		SsoOnlyUser: {
+			displayName: string;
+			email: string;
+			/**
+			 * Format: date-time
+			 * @description When the passkey grant they're waiting on expires, if one is.
+			 */
+			grantExpiresAt?: string | null;
+			/** Format: uuid */
+			id: string;
+		};
+		SsoOnlyUsers: {
+			/**
+			 * Format: int64
+			 * @description How many there are in all.
+			 */
+			total: number;
+			/** @description At most 100, by name. */
+			users: components['schemas']['SsoOnlyUser'][];
 		};
 		/** @description Staff to reach. Anyone matching any of these. */
 		StaffAudience: {
@@ -64764,6 +64806,36 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ScimToken'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	sso_only_users: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Provider id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SsoOnlyUsers'];
 				};
 			};
 			404: {

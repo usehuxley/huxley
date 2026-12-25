@@ -1099,6 +1099,7 @@ use crate::workforce_routes;
         sso_routes::update_provider,
         sso_routes::delete_provider,
         sso_routes::set_role_mappings,
+        sso_routes::sso_only_users,
         crate::template_routes::list,
         crate::template_routes::use_template,
         crate::template_routes::delete_template,
