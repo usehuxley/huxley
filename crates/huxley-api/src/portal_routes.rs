@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/link", post(request_link))
         .route("/auth/redeem", post(redeem_link))
+        .route("/auth/impersonate", post(redeem_impersonation))
         .route("/auth/password", post(password_sign_in))
         .route("/auth/logout", post(sign_out))
         .route("/me", get(me))
@@ -147,6 +148,19 @@ impl FromRequestParts<AppState> for PortalAuthed {
             .map_err(map)?
             .ok_or_else(unauthorized)?;
         tx.commit().await.map_err(db_err)?;
+        // Staff viewing the portal as this contact (ADR-144): read-only, and
+        // audited as the staff member's.
+        let impersonation = principal.impersonation();
+        if impersonation.is_some()
+            && !matches!(parts.method, http::Method::GET | http::Method::HEAD)
+            && !parts.uri.path().ends_with("/auth/logout")
+        {
+            return Err(crate::impersonation_routes::blocked_error(
+                "Viewing the portal as a contact is read-only: nothing can be changed or sent as them.",
+            ));
+        }
+        let mut ctx = ctx;
+        ctx.impersonation = impersonation;
         if principal.mfa_setup_required && !setup_allowed(parts.uri.path()) {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
@@ -306,7 +320,7 @@ pub async fn request_link(
 
 /// The portal's URL for an account: its company's portal domain (set at
 /// the MSP or the client), else `portal_public_url`.
-async fn portal_url_for(state: &AppState, account: uuid::Uuid) -> Option<String> {
+pub(crate) async fn portal_url_for(state: &AppState, account: uuid::Uuid) -> Option<String> {
     let mut tx = begin_scoped(&state.db, &OrgScope::System).await.ok()?;
     let org: uuid::Uuid = sqlx::query_scalar("SELECT org_id FROM portal_accounts WHERE id = $1")
         .bind(account)
@@ -396,6 +410,39 @@ pub async fn redeem_link(
     .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     Ok(signed_in_or_challenge(&state, signed_in))
+}
+
+/// Opens the portal as a client's contact with a staff member's one-time
+/// impersonation link (ADR-144, from `POST /api/v1/impersonation`). Sets
+/// a portal session cookie that lasts as long as the impersonation; the
+/// session is read-only.
+#[utoipa::path(post, path = "/api/portal/v1/auth/impersonate", operation_id = "portal_redeem_impersonation", tag = "portal",
+    request_body = PortalRedeemRequest,
+    responses(
+        (status = 200, body = PortalMe),
+        (status = 401, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn redeem_impersonation(
+    State(state): State<AppState>,
+    ClientInfo(ctx): ClientInfo,
+    Json(body): Json<PortalRedeemRequest>,
+) -> ApiResult<Response> {
+    crate::auth_routes::rate_limit(&state, &ctx).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let ip = ip_text(&ctx);
+    let session = signin::redeem_impersonation(
+        &mut tx,
+        &ctx,
+        &body.token,
+        ip.as_deref(),
+        ctx.user_agent.as_deref(),
+    )
+    .await
+    .map_err(map)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(signed_in_response(&state, session))
 }
 
 /// A second factor is needed: finish with `POST /api/portal/v1/auth/mfa`.
@@ -790,6 +837,12 @@ pub async fn sign_out(
         signin::sign_out(&mut tx, authed.principal.session_id)
             .await
             .map_err(map)?;
+        // Leaving the portal ends the impersonation it was opened for.
+        if let Some(id) = authed.principal.impersonation_id {
+            huxley_auth::impersonation::end_in(&mut tx, &authed.ctx, id, "ended", None)
+                .await
+                .map_err(crate::authz::map_auth)?;
+        }
         tx.commit().await.map_err(db_err)?;
     }
     Ok((

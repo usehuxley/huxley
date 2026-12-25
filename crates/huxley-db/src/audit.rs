@@ -62,6 +62,17 @@ pub async fn record(
 ) -> Result<Uuid, DbError> {
     let id = huxley_core::new_id();
     let (target_type, target_id) = record.target.unzip();
+    // While impersonating (ADR-144) the administrator is the actor, and the
+    // details say whom they acted for: inside the hashed record, so it can't
+    // be changed without breaking the chain.
+    let (actor_type, actor_id, details) = match &ctx.impersonation {
+        None => (ctx.actor.kind(), ctx.actor.id(), record.details),
+        Some(imp) => (
+            "user",
+            Some(imp.by),
+            with_impersonation(record.details, imp),
+        ),
+    };
     // seq, prev_hash and hash are filled in when the record is sealed (ADR-086).
     sqlx::query(
         "INSERT INTO audit_events \
@@ -70,8 +81,8 @@ pub async fn record(
          VALUES ($1, 0, $2, $3, $4, $5::inet, $6, $7, $8, $9, $10, $11, $12, '\\x', '\\x')",
     )
     .bind(id)
-    .bind(ctx.actor.kind())
-    .bind(ctx.actor.id())
+    .bind(actor_type)
+    .bind(actor_id)
     .bind(ctx.via.as_str())
     .bind(ctx.ip.map(|ip| ip.to_string()))
     .bind(ctx.user_agent_truncated())
@@ -80,10 +91,30 @@ pub async fn record(
     .bind(record.action)
     .bind(target_type)
     .bind(target_id)
-    .bind(&record.details)
+    .bind(&details)
     .execute(conn)
     .await?;
     Ok(id)
+}
+
+/// `details` with an `impersonation` member naming the impersonation and
+/// whom the administrator acted for.
+fn with_impersonation(
+    details: serde_json::Value,
+    imp: &huxley_core::Impersonation,
+) -> serde_json::Value {
+    let note = serde_json::json!({
+        "id": imp.id,
+        "onBehalfOf": { "type": imp.subject_type, "id": imp.subject_id },
+    });
+    match details {
+        serde_json::Value::Object(mut map) => {
+            map.insert("impersonation".to_owned(), note);
+            serde_json::Value::Object(map)
+        }
+        serde_json::Value::Null => serde_json::json!({ "impersonation": note }),
+        other => serde_json::json!({ "value": other, "impersonation": note }),
+    }
 }
 
 /// Result of verifying the audit hash chain.

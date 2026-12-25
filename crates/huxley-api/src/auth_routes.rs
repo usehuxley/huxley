@@ -596,23 +596,31 @@ pub async fn staff_branding(State(state): State<AppState>) -> ApiResult<Response
     responses((status = 204, description = "Signed out")))]
 pub async fn logout(
     State(state): State<AppState>,
+    headers: http::HeaderMap,
     user: Option<CurrentUser>,
 ) -> ApiResult<Response> {
     if let Some(user) = user {
+        // Signing out while impersonating ends that too (ADR-144).
+        if let Some(secret) = crate::impersonation_routes::token_from_headers(&headers) {
+            crate::impersonation_routes::end_for(&state, &user, secret, "signed_out").await?;
+        }
         state
             .auth
             .logout(&user.ctx, user.auth.session_id)
             .await
             .map_err(map_auth_error)?;
     }
-    Ok((
-        StatusCode::NO_CONTENT,
-        [(
-            header::SET_COOKIE,
-            session::clear_cookie(state.config.cookie_secure),
-        )],
-    )
-        .into_response())
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    let headers = response.headers_mut();
+    headers.append(
+        header::SET_COOKIE,
+        session::clear_cookie(state.config.cookie_secure),
+    );
+    headers.append(
+        header::SET_COOKIE,
+        crate::impersonation_routes::clear_cookie(state.config.cookie_secure),
+    );
+    Ok(response)
 }
 
 /// The signed-in user.
@@ -641,15 +649,16 @@ pub async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<J
         .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;
     let is_owner = authed.principal.is_owner();
-    let sso_provider = if authed.user.auth.token.is_some() {
-        None
-    } else {
-        state
-            .auth
-            .session_sso_provider(authed.user.auth.session_id)
-            .await
-            .map_err(map_auth_error)?
-    };
+    let sso_provider =
+        if authed.user.auth.token.is_some() || authed.user.auth.impersonation.is_some() {
+            None
+        } else {
+            state
+                .auth
+                .session_sso_provider(authed.user.auth.session_id)
+                .await
+                .map_err(map_auth_error)?
+        };
     // Its display name, for messages about it.
     let sso_provider_name = match &sso_provider {
         None => None,
@@ -673,6 +682,12 @@ pub async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<J
         password_session: authed.user.auth.session_local,
         sso_provider,
         sso_provider_name,
+        impersonation: authed
+            .user
+            .auth
+            .impersonation
+            .as_ref()
+            .map(crate::impersonation_routes::ImpersonationView::from),
         user: authed.user.auth.user.into(),
     }))
 }
@@ -707,6 +722,9 @@ pub struct MeView {
     /// First-run setup isn't complete and this user (a root owner) is the
     /// one to do it: the app takes them to the setup wizard (ADR-119).
     pub setup_required: bool,
+    /// Set while an administrator impersonates this user (ADR-144): who,
+    /// why, and until when. The app shows a banner with a way to end it.
+    pub impersonation: Option<crate::impersonation_routes::ImpersonationView>,
 }
 
 /// The signed-in user's active sessions.

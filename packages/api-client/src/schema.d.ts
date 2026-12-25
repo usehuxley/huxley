@@ -300,6 +300,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/auth/impersonate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Opens the portal as a client's contact with a staff member's one-time
+		 *     impersonation link (ADR-144, from `POST /api/v1/impersonation`). Sets
+		 *     a portal session cookie that lasts as long as the impersonation; the
+		 *     session is read-only.
+		 */
+		post: operations['portal_redeem_impersonation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/auth/link': {
 		parameters: {
 			query?: never;
@@ -9152,6 +9174,70 @@ export interface paths {
 		 */
 		put: operations['choose_home'];
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/impersonation': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts impersonating, with the passkey check's answer and a reason. For
+		 *     a staff member it sets the impersonation cookie (`hx_impersonation`),
+		 *     which works beside your session cookie: requests run as them until you
+		 *     end it (`POST /api/v1/impersonation/end`), sign out, or it expires. For
+		 *     a portal contact it returns `portalUrl`: open it to see the portal as
+		 *     them (read-only).
+		 */
+		post: operations['start_impersonation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/impersonation/end': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Ends the session's impersonation and drops its cookie: back to your own
+		 *     session. Does nothing when there's none.
+		 */
+		post: operations['end_impersonation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/impersonation/options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts the passkey check for impersonating someone, after checking you
+		 *     may. Answer it with `POST /api/v1/impersonation`.
+		 */
+		post: operations['impersonation_options'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -25731,6 +25817,36 @@ export interface components {
 			viaKind: string;
 			viaName: string;
 		};
+		/** @description Whom to impersonate: exactly one. */
+		ImpersonationTarget: {
+			/**
+			 * Format: uuid
+			 * @description A client contact's portal account.
+			 */
+			portalAccountId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description A staff member.
+			 */
+			userId?: string | null;
+		};
+		/** @description The impersonation a session is in, for the banner. */
+		ImpersonationView: {
+			adminEmail: string;
+			/**
+			 * Format: uuid
+			 * @description The administrator.
+			 */
+			adminId: string;
+			adminName: string;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			reason: string;
+			/** Format: date-time */
+			startedAt: string;
+		};
 		ImplementationInput: {
 			notes?: string | null;
 			/** Format: uuid */
@@ -27455,6 +27571,7 @@ export interface components {
 			 *     the API enforces permissions on every request regardless.
 			 */
 			grantedPermissions: string[];
+			impersonation?: components['schemas']['ImpersonationView'] | null;
 			/** @description Holds the Owner role at the root organization. */
 			isOwner: boolean;
 			/**
@@ -29599,6 +29716,13 @@ export interface components {
 			/** Format: uuid */
 			contactId: string;
 			email: string;
+			/** @description Their name, for the portal's banner. */
+			impersonatedBy?: string | null;
+			/**
+			 * Format: date-time
+			 * @description When the impersonation ends.
+			 */
+			impersonationExpiresAt?: string | null;
 			/**
 			 * @description They signed in with a link or password and have no second factor
 			 *     yet (ADR-124): only setting one up is open to them.
@@ -34486,6 +34610,21 @@ export interface components {
 			orgId: string;
 			text: string;
 		};
+		StartImpersonationRequest: {
+			/**
+			 * Format: uuid
+			 * @description From `POST /api/v1/impersonation/options`.
+			 */
+			ceremony: string;
+			/** @description `credential.toJSON()` from `navigator.credentials.get`. */
+			credential: Record<string, never>;
+			/** Format: uuid */
+			portalAccountId?: string | null;
+			/** @description Why: kept in the audit log. 5 to 500 characters. */
+			reason: string;
+			/** Format: uuid */
+			userId?: string | null;
+		};
 		/**
 		 * @description Starts a review, optionally running the client's checks again first
 		 *     (`runChecks`; their results land as the runs finish).
@@ -34538,6 +34677,20 @@ export interface components {
 			 *     `state` the provider returns before calling `/callback`.
 			 */
 			state: string;
+		};
+		/** @description A started impersonation. */
+		StartedImpersonation: {
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Whom it's for. */
+			name: string;
+			/**
+			 * @description Portal contacts: open this (once, within 2 minutes) to see the
+			 *     portal as them. Staff: the impersonation cookie is set instead.
+			 */
+			portalUrl?: string | null;
 		};
 		/**
 		 * @description Where a state is in the work: stories in a `done` state are finished.
@@ -37199,6 +37352,37 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['PortalArticle'];
+				};
+			};
+		};
+	};
+	portal_redeem_impersonation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalRedeemRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalMe'];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -54198,6 +54382,115 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	start_impersonation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StartImpersonationRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StartedImpersonation'];
+				};
+			};
+			/** @description The passkey didn't verify */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not allowed, or `impersonation-refused` with why */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description No reason */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	end_impersonation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Ended (or there was none) */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	impersonation_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ImpersonationTarget'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CeremonyView'];
+				};
+			};
+			/** @description Not allowed, or `impersonation-refused` with why */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description You have no passkey */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

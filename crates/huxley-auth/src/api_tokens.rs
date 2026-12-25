@@ -263,6 +263,7 @@ impl AuthService {
                 user,
                 session_mfa: false,
                 session_local: false,
+                impersonation: None,
                 token: Some(TokenGrant {
                     id: token_id,
                     scopes,

@@ -55,6 +55,7 @@ pub mod kinds {
     pub const MFA_CHANGED: &str = "security.mfa_changed";
     pub const API_TOKEN_CREATED: &str = "security.api_token_created";
     pub const OAUTH_APP_CONNECTED: &str = "security.oauth_app_connected";
+    pub const IMPERSONATED: &str = "security.impersonated";
     pub const ROLE_GRANTED: &str = "access.role_granted";
     pub const TEAM_JOINED: &str = "access.team_joined";
     pub const WORKFLOW: &str = "workflow.notification";
@@ -104,6 +105,14 @@ pub mod kinds {
         Kind {
             key: OAUTH_APP_CONNECTED,
             description: "An app (such as an AI client) was connected to your account",
+            in_app: true,
+            email: true,
+            mandatory: true,
+            module: None,
+        },
+        Kind {
+            key: IMPERSONATED,
+            description: "An administrator signed in as you (impersonated you) to see what you see",
             in_app: true,
             email: true,
             mandatory: true,
