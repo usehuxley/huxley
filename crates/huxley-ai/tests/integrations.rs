@@ -324,7 +324,8 @@ async fn budgets_are_per_connection() {
     let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     sqlx::query(
-        "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget) VALUES ($1, $2, 60)",
+        "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget, stop_at_budget) \
+         VALUES ($1, $2, 60, true)",
     )
     .bind(s.msp_connection)
     .bind(s.msp)
@@ -353,6 +354,70 @@ async fn budgets_are_per_connection() {
         }
     );
     assert_eq!(s.seen.lock().unwrap().len(), sent, "not sent");
+    // Each level alerted once: 50% and 80% after the first call, 100% and
+    // exceeded after the second; one event each time, for the highest.
+    assert_eq!(
+        alerts(&pools, s.msp_connection).await,
+        ["100", "50", "80", "exceeded"]
+    );
+    assert_eq!(
+        alert_events(&pools, s.msp_connection).await,
+        ["80", "exceeded"]
+    );
+}
+
+async fn alerts(pools: &TestPools, connection: Uuid) -> Vec<String> {
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let levels = sqlx::query_scalar(
+        "SELECT level FROM ai_budget_alerts WHERE connection_id = $1 ORDER BY level",
+    )
+    .bind(connection)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    levels
+}
+
+async fn alert_events(pools: &TestPools, connection: Uuid) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT payload->>'level' FROM events_outbox \
+          WHERE event_type = 'ai.budget_alert' AND subject_id = $1 ORDER BY id",
+    )
+    .bind(connection)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn budgets_can_alert_without_stopping() {
+    let Some(pools) = pools().await else { return };
+    let s = setup(&pools).await;
+    let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget, alert_percents, alert_exceeded) \
+         VALUES ($1, $2, 120, '{75}', true)",
+    )
+    .bind(s.msp_connection)
+    .bind(s.msp)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let anthropic = choice("anthropic", None, None);
+    // 50, 100, 150, 200 tokens: the budget only alerts.
+    for text in ["one", "two", "three", "four"] {
+        ai.complete_with(s.msp, PURPOSE, &anthropic, &request(text))
+            .await
+            .unwrap();
+    }
+    assert_eq!(alerts(&pools, s.msp_connection).await, ["75", "exceeded"]);
+    assert_eq!(
+        alert_events(&pools, s.msp_connection).await,
+        ["75", "exceeded"]
+    );
 }
 
 #[tokio::test]

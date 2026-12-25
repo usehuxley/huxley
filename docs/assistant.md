@@ -91,7 +91,7 @@ Actions that wait for approval include: adding a ticket note, changing a ticket,
 
 ## Usage and cost
 
-The assistant uses your organization's AI provider and counts towards its monthly token budget. Each turn appears in the AI call log under **Settings → AI** as `assistant`. If the budget runs out, the assistant can't answer until it's raised or the month ends.
+The assistant uses your organization's AI provider and counts towards its monthly token budget. Each turn appears in the AI call log under **Settings → AI** as `assistant`. If the budget runs out and it's set to **Stop at Budget**, the assistant can't answer until it's raised or the month ends.
 
 ## Technical details
 
