@@ -3621,9 +3621,9 @@ dependencies = [
 name = "huxley-secret-links"
 version = "0.1.0"
 dependencies = [
- "argon2 0.6.0",
+ "argon2",
  "base64 0.23.1",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "huxley-core",
  "huxley-crypto",
  "huxley-db",
@@ -3631,9 +3631,9 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sqlx",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "time",
  "tokio",
  "tokio-util",

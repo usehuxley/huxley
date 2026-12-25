@@ -506,7 +506,7 @@ pub async fn create(
             ),
         ));
     }
-    let label = input.label.as_deref().map(str::trim).unwrap_or_default();
+    let label = input.label.as_deref().map_or_default(str::trim);
     if label.chars().count() > 200 || label.chars().any(char::is_control) {
         return Err(LinkError::invalid(
             "label",
