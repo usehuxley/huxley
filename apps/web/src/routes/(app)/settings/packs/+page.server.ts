@@ -113,7 +113,7 @@ export const actions: Actions = {
 		const body: unknown = await response.json().catch(() => null);
 		if (!response.ok) {
 			return fail(response.status, {
-				message: problemMessage(body as never, 'That pack could not be read.')
+				message: problemMessage(body, 'That pack could not be read.')
 			});
 		}
 		return { review: body as Review, orgId };

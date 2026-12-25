@@ -58,9 +58,7 @@
 	let skipped = $state<string[]>([]);
 	let submitted = $state(false);
 
-	let fields: FormField[] = $derived(
-		loaded ? fieldsOf(loaded.form.schema as never, loaded.form.ui as never) : []
-	);
+	let fields: FormField[] = $derived(loaded ? fieldsOf(loaded.form.schema, loaded.form.ui) : []);
 	let done = $derived(
 		submitted && runs.every((r) => !['queued', 'running', 'waiting'].includes(r.status))
 	);
