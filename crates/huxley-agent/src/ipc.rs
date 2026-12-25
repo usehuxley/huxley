@@ -388,6 +388,15 @@ pub struct RelayProxy {
     pub address: String,
     /// The `Proxy-Authorization` value (HTTP Basic), if any.
     pub authorization: Option<String>,
+    /// Whether to answer the proxy's Negotiate and NTLM challenges
+    /// (sc-300): only for the proxy named in agent.toml, never one from
+    /// the environment or the OS settings.
+    #[serde(default)]
+    pub negotiate: bool,
+    /// The account for them (the config's `proxy_username`); without one,
+    /// the relay process's own (on Windows, the computer account).
+    #[serde(default)]
+    pub credentials: Option<crate::config::ProxyCredentials>,
 }
 
 impl std::fmt::Debug for RelayProxy {
@@ -395,6 +404,8 @@ impl std::fmt::Debug for RelayProxy {
         f.debug_struct("RelayProxy")
             .field("address", &self.address)
             .field("authorization", &self.authorization.as_ref().map(|_| "…"))
+            .field("negotiate", &self.negotiate)
+            .field("credentials", &self.credentials)
             .finish()
     }
 }

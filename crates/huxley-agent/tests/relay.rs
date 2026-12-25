@@ -665,3 +665,224 @@ async fn an_agent_enrols_through_a_proxy_that_wants_a_password() {
     assert_eq!(refused.load(Ordering::Relaxed), 1, "it sent the password");
     stop.cancel();
 }
+
+/// Through a real proxy (sc-300): Squid with Basic authentication
+/// (`tests/proxies/squid.sh`). A wrong password gets Squid's `407`; a relay
+/// that can reach the gateway only through Squid enrols through it, and
+/// forwards an agent's tunnel through it too, so both the network
+/// process's and the relay process's `CONNECT`s go through a real proxy.
+/// Opt-in: `HUXLEY_TEST_SQUID=host:port`; with
+/// `HUXLEY_REQUIRE_SQUID_TESTS=1` (CI) a missing Squid fails.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn through_a_real_squid_proxy() {
+    let Ok(squid) = std::env::var("HUXLEY_TEST_SQUID") else {
+        assert!(
+            std::env::var_os("HUXLEY_REQUIRE_SQUID_TESTS").is_none(),
+            "HUXLEY_TEST_SQUID isn't set (start Squid with tests/proxies/squid.sh)"
+        );
+        eprintln!("HUXLEY_TEST_SQUID not set: skipped");
+        return;
+    };
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let stop = CancellationToken::new();
+    let (gateway_address, ca_pem) = gateway(&pools, &stop).await;
+    let (token_id, secret) = token(&pools, org, 2).await;
+
+    let tls = huxley_agent_proto::tls::client_config(&ca_pem, None).unwrap();
+    let wrong = client::Proxy {
+        address: squid.clone(),
+        authorization: Some(huxley_agent::proxy::basic("huxley", "nope")),
+        system: false,
+    };
+    let refused = client::connect_via(&gateway_address, "localhost", tls, &[Route::Proxy(wrong)])
+        .await
+        .map(drop)
+        .expect_err("Squid refuses a wrong password");
+    assert!(format!("{refused:?}").contains("407"), "{refused:?}");
+
+    let through_squid = format!(
+        "proxy = \"{squid}\"\nproxy_username = \"huxley\"\nproxy_password = \"squid-test-pw\"\n\
+         direct = false\nsystem_proxy = false"
+    );
+    let relay_listen = free_port().await;
+    let relay_dir = tempfile::tempdir().unwrap();
+    start(
+        config(
+            relay_dir.path(),
+            &gateway_address,
+            &ca_pem,
+            &secret,
+            &through_squid,
+            &format!("[relay]\nlisten = \"{relay_listen}\"\nidle_timeout_secs = 30"),
+        ),
+        &stop,
+    );
+    let relay = wait_for("the relay to enrol through Squid", || {
+        device_by_host(&pools, token_id, None)
+    })
+    .await;
+    approve(&pools, relay).await;
+    wait_for("the relay to check in through Squid", || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT enabled FROM agent_relays WHERE device_id = $1 AND listening",
+        )
+        .bind(relay)
+        .fetch_optional(&pools.owner)
+        .await
+        .unwrap()
+        .filter(|on| *on)
+    })
+    .await;
+
+    let agent_dir = tempfile::tempdir().unwrap();
+    start(
+        config(
+            agent_dir.path(),
+            &gateway_address,
+            &ca_pem,
+            &secret,
+            &format!("relays = [\"{relay_listen}\"]\ndirect = false\nsystem_proxy = false"),
+            "",
+        ),
+        &stop,
+    );
+    let agent = wait_for("the agent to enrol through the relay and Squid", || {
+        device_by_host(&pools, token_id, Some(relay))
+    })
+    .await;
+    approve(&pools, agent).await;
+    let via: Uuid = wait_for("the agent to check in through the relay", || async {
+        sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT via_relay_id FROM agent_devices WHERE id = $1",
+        )
+        .bind(agent)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap()
+    })
+    .await;
+    assert_eq!(via, relay);
+    stop.cancel();
+}
+
+/// Through Squid with Kerberos (sc-300): `negotiate_kerberos_auth` and a
+/// throwaway MIT KDC (`tests/proxies/squid-kerberos.sh`, which prints the
+/// environment: the client keytab and `HUXLEY_TEST_SQUID_KERBEROS`). A
+/// relay's only route is the proxy, which its network and relay processes
+/// authenticate to with their default Kerberos credentials; an agent
+/// behind the relay gets through too. Opt-in, and not in CI: it needs MIT
+/// Kerberos on the host.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn through_squid_with_kerberos() {
+    let Ok(squid) = std::env::var("HUXLEY_TEST_SQUID_KERBEROS") else {
+        eprintln!("HUXLEY_TEST_SQUID_KERBEROS not set: skipped");
+        return;
+    };
+    let Some(pools) = pools().await else { return };
+    let org = ensure_root(&pools).await;
+    let stop = CancellationToken::new();
+    let (gateway_address, ca_pem) = gateway(&pools, &stop).await;
+    let (token_id, secret) = token(&pools, org, 2).await;
+
+    // Without Kerberos, Squid says what it wants.
+    let tls = huxley_agent_proto::tls::client_config(&ca_pem, None).unwrap();
+    let plain = Route::Proxy(client::Proxy::configured(squid.as_str()));
+    let refused = client::connect_via(
+        &gateway_address,
+        "localhost",
+        tls.clone(),
+        std::slice::from_ref(&plain),
+    )
+    .await
+    .map(drop)
+    .expect_err("Squid wants Kerberos");
+    assert!(format!("{refused:?}").contains("Negotiate"), "{refused:?}");
+    // With the platform's Kerberos (GSSAPI's default credentials), a TLS
+    // connection to the gateway through it.
+    let auth: Arc<dyn huxley_agent_proto::proxy_auth::ProxyAuth> =
+        Arc::new(huxley_agent::proxy_auth::SystemAuth::new(None));
+    if let Err(e) =
+        client::connect_via_with(&gateway_address, "localhost", tls, &[plain], Some(auth)).await
+    {
+        panic!("through Squid with Kerberos: {e:?}");
+    }
+
+    // A relay whose only route is Squid: its network process and its
+    // relay process both authenticate with Kerberos.
+    let relay_listen = free_port().await;
+    let dir = tempfile::tempdir().unwrap();
+    start(
+        config(
+            dir.path(),
+            &gateway_address,
+            &ca_pem,
+            &secret,
+            &format!("proxy = \"{squid}\"\ndirect = false\nsystem_proxy = false"),
+            &format!("[relay]\nlisten = \"{relay_listen}\"\nidle_timeout_secs = 30"),
+        ),
+        &stop,
+    );
+    let agent = wait_for("the agent to enrol through Squid with Kerberos", || {
+        device_by_host(&pools, token_id, None)
+    })
+    .await;
+    approve(&pools, agent).await;
+    wait_for(
+        "the agent to check in through Squid with Kerberos",
+        || async {
+            sqlx::query_scalar::<_, Option<time::OffsetDateTime>>(
+                "SELECT last_seen_at FROM agent_devices WHERE id = $1 AND status::text = 'active'",
+            )
+            .bind(agent)
+            .fetch_optional(&pools.owner)
+            .await
+            .unwrap()
+            .flatten()
+        },
+    )
+    .await;
+    wait_for("the relay to switch on", || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT enabled FROM agent_relays WHERE device_id = $1 AND listening",
+        )
+        .bind(agent)
+        .fetch_optional(&pools.owner)
+        .await
+        .unwrap()
+        .filter(|on| *on)
+    })
+    .await;
+
+    // An agent whose only route is the relay: the relay process's tunnel
+    // to the gateway goes through Squid with Kerberos.
+    let behind_dir = tempfile::tempdir().unwrap();
+    start(
+        config(
+            behind_dir.path(),
+            &gateway_address,
+            &ca_pem,
+            &secret,
+            &format!("relays = [\"{relay_listen}\"]\ndirect = false\nsystem_proxy = false"),
+            "",
+        ),
+        &stop,
+    );
+    let behind = wait_for("the agent to enrol through the relay", || {
+        device_by_host(&pools, token_id, Some(agent))
+    })
+    .await;
+    approve(&pools, behind).await;
+    let via: Uuid = wait_for("the agent to check in through the relay", || async {
+        sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT via_relay_id FROM agent_devices WHERE id = $1",
+        )
+        .bind(behind)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap()
+    })
+    .await;
+    assert_eq!(via, agent);
+    stop.cancel();
+}
