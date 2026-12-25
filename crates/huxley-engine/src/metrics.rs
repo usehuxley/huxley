@@ -82,6 +82,9 @@ struct Snapshot {
     unsealed: i64,
     /// Stream name → (records behind, failures in a row).
     streams: BTreeMap<String, (i64, i64)>,
+    /// System backups, while they're on: the last success (Unix time, if
+    /// any) and failures since it.
+    backup: Option<(Option<f64>, i64)>,
 }
 
 type JobCount = (String, String, i64);
@@ -111,6 +114,16 @@ async fn read(engine: &Engine) -> crate::EngineResult<Snapshot> {
     )
     .fetch_all(&mut *tx)
     .await?;
+    let backup: (bool, Option<f64>, i64) = sqlx::query_as(
+        "SELECT s.enabled, extract(epoch FROM ok.at)::float8, \
+                (SELECT count(*) FROM system_backups b WHERE b.status = 'failed' \
+                    AND b.finished_at > coalesce(ok.at, '-infinity')) \
+           FROM system_backup_settings s, \
+                LATERAL (SELECT max(finished_at) AS at FROM system_backups WHERE status = 'succeeded') ok \
+          WHERE s.id",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
     // Every kind and state, zero when there are none, so the series exist
     // for dashboards and alerts while the queue is empty.
@@ -131,6 +144,7 @@ async fn read(engine: &Engine) -> crate::EngineResult<Snapshot> {
             .into_iter()
             .map(|(name, behind, failures)| (name, (behind, failures)))
             .collect(),
+        backup: backup.0.then_some((backup.1, backup.2)),
     })
 }
 
@@ -196,12 +210,42 @@ fn register(snapshot: &Arc<Mutex<Snapshot>>) {
         .build();
 }
 
+fn register_backup(snapshot: &Arc<Mutex<Snapshot>>) {
+    let meter = global::meter("huxley");
+    let s = snapshot.clone();
+    let _ = meter
+        .f64_observable_gauge("huxley.backup.last_success")
+        .with_unit("s")
+        .with_description("When the last system backup succeeded (Unix time), while backups are on")
+        .with_callback(move |o| {
+            let s = s.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((Some(at), _)) = s.backup {
+                o.observe(at, &[]);
+            }
+        })
+        .build();
+    let s = snapshot.clone();
+    let _ = meter
+        .i64_observable_gauge("huxley.backup.failures")
+        .with_description(
+            "System backups failed since the last one that succeeded, while backups are on",
+        )
+        .with_callback(move |o| {
+            let s = s.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((_, failures)) = s.backup {
+                o.observe(failures, &[]);
+            }
+        })
+        .build();
+}
+
 /// Reads the queue and audit gauges every 15 seconds until `shutdown`. Run
 /// by the scheduler role (one reader is enough; with two, dashboards take
 /// the max).
 pub async fn run_gauges(engine: Engine, shutdown: CancellationToken) {
     let snapshot = Arc::new(Mutex::new(Snapshot::default()));
     register(&snapshot);
+    register_backup(&snapshot);
     loop {
         match read(&engine).await {
             Ok(fresh) => {

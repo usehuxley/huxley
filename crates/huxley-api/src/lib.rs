@@ -43,6 +43,7 @@ mod database_routes;
 mod portal_email_routes;
 /// Huxley's built-in dashboards (ADR-134), installed when the API starts.
 pub use huxley_reports::builtin_dashboards;
+pub mod backup_routes;
 pub mod dashboard_routes;
 mod dataset_routes;
 pub mod desk_routes;

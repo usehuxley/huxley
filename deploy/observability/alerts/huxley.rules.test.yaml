@@ -99,3 +99,23 @@ tests:
             exp_annotations:
               summary: "b: the main connection pool is nearly full"
               description: "95% of its connections are in use. Requests and jobs will queue for connections. Raise database.max_connections, add replicas, or put PgBouncer in front."
+
+  - name: backups failing and stale
+    interval: 1m
+    input_series:
+      - series: huxley_backup_failures{instance="s1"}
+        values: "0x5 1x10"
+      - series: huxley_backup_last_success_seconds{instance="s1"}
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HuxleyBackupFailing
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: HuxleyBackupFailing
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: System backups are failing
+              description: "Backups failed since the last one that worked: 1. Settings → Backups shows the error."
+
