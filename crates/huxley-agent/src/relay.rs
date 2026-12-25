@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use huxley_agent_proto::client::Route;
+use huxley_agent_proto::proxy_auth::{self, ProxyAuth};
 use huxley_agent_proto::tunnel;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -112,9 +113,17 @@ impl Default for Upstream {
     }
 }
 
+/// Negotiate and NTLM for the configured proxy (sc-300), as the network
+/// process does them: with this account, or the relay process's own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProxyNegotiate {
+    pub credentials: Option<crate::config::ProxyCredentials>,
+}
+
 impl Upstream {
-    /// The network process's routes, minus relays.
-    pub fn from_routes(routes: &[Route]) -> Self {
+    /// The network process's routes, minus relays. `negotiate` applies to
+    /// the configured proxy only, not to system ones.
+    pub fn from_routes(routes: &[Route], negotiate: Option<&ProxyNegotiate>) -> Self {
         Self {
             proxies: routes
                 .iter()
@@ -122,6 +131,10 @@ impl Upstream {
                     Route::Proxy(p) => Some(RelayProxy {
                         address: p.address.clone(),
                         authorization: p.authorization.clone(),
+                        negotiate: !p.system && negotiate.is_some(),
+                        credentials: negotiate
+                            .filter(|_| !p.system)
+                            .and_then(|n| n.credentials.clone()),
                     }),
                     Route::Relay(_) | Route::Direct => None,
                 })
@@ -428,11 +441,25 @@ async fn reach(gateway: &str, upstream: &Upstream) -> Result<TcpStream, (&'stati
     // Answer 504 only when every route timed out.
     let mut timeouts = 0;
     for proxy in &upstream.proxies {
+        // Negotiate and NTLM tokens from this process's platform (sc-300):
+        // SSPI or GSSAPI as the relay's own account, or the configured one.
+        let auth = proxy.negotiate.then(|| {
+            Arc::new(crate::proxy_auth::SystemAuth::new(
+                proxy.credentials.clone(),
+            )) as Arc<dyn ProxyAuth>
+        });
+        let host = huxley_agent_proto::client::Proxy::configured(proxy.address.as_str());
         let attempt = tokio::time::timeout(GATEWAY_TIMEOUT, async {
-            let mut tcp = TcpStream::connect(&proxy.address).await?;
-            tunnel::open(&mut tcp, gateway, proxy.authorization.as_deref())
-                .await
-                .map_err(std::io::Error::other)?;
+            let connect = || TcpStream::connect(&proxy.address);
+            let (tcp, _) = proxy_auth::open(
+                connect,
+                gateway,
+                host.host(),
+                proxy.authorization.as_deref(),
+                auth.as_ref(),
+            )
+            .await
+            .map_err(std::io::Error::other)?;
             Ok::<_, std::io::Error>(tcp)
         })
         .await;
@@ -558,10 +585,12 @@ impl RelayLink {
     }
 
     /// The network process's own routes to the gateway, for the relay
-    /// process to use minus the relays (sc-288).
-    pub fn set_routes(&self, routes: &[Route]) {
+    /// process to use minus the relays (sc-288), with Negotiate and NTLM
+    /// for the configured proxy when the network process does them
+    /// (sc-300).
+    pub fn set_routes(&self, routes: &[Route], negotiate: Option<&ProxyNegotiate>) {
         if let Ok(mut u) = self.upstream.lock() {
-            *u = Upstream::from_routes(routes);
+            *u = Upstream::from_routes(routes, negotiate);
         }
     }
 
@@ -997,36 +1026,156 @@ mod tests {
 
     #[test]
     fn the_relay_uses_the_network_process_routes_minus_relays() {
-        let p = |a: &str, auth: Option<&str>| {
+        let p = |a: &str, auth: Option<&str>, system| {
             Route::Proxy(huxley_agent_proto::client::Proxy {
                 address: a.into(),
                 authorization: auth.map(str::to_owned),
-                system: false,
+                system,
             })
         };
-        let up = Upstream::from_routes(&[
+        let routes = [
             Route::Relay("r:1".into()),
-            p("p:1", Some("Basic x")),
-            p("q:2", None),
+            p("p:1", Some("Basic x"), false),
+            p("q:2", None, true),
             Route::Direct,
-        ]);
+        ];
+        let up = Upstream::from_routes(&routes, None);
         assert_eq!(
             up.proxies,
             [
                 RelayProxy {
                     address: "p:1".into(),
-                    authorization: Some("Basic x".into())
+                    authorization: Some("Basic x".into()),
+                    negotiate: false,
+                    credentials: None,
                 },
                 RelayProxy {
                     address: "q:2".into(),
-                    authorization: None
+                    authorization: None,
+                    negotiate: false,
+                    credentials: None,
                 }
             ]
         );
         assert!(up.direct);
-        let up = Upstream::from_routes(&[Route::Relay("r:1".into())]);
+        // Negotiate and the account go to the configured proxy only, never
+        // to a system one (sc-300).
+        let alice = crate::config::ProxyCredentials {
+            username: "CORP\\alice".into(),
+            password: "pw".into(),
+        };
+        let up = Upstream::from_routes(
+            &routes,
+            Some(&ProxyNegotiate {
+                credentials: Some(alice.clone()),
+            }),
+        );
+        assert!(up.proxies[0].negotiate);
+        assert_eq!(up.proxies[0].credentials.as_ref(), Some(&alice));
+        assert!(!up.proxies[1].negotiate);
+        assert!(up.proxies[1].credentials.is_none());
+        assert!(!format!("{:?}", up.proxies[0]).contains("pw\""));
+        let up = Upstream::from_routes(&[Route::Relay("r:1".into())], None);
         assert!(up.proxies.is_empty() && !up.direct);
-        assert!(!format!("{:?}", p("p:1", Some("Basic secret"))).contains("secret"));
+        assert!(!format!("{:?}", p("p:1", Some("Basic secret"), false)).contains("secret"));
+    }
+
+    /// A `CONNECT` proxy that wants NTLM as `CORP\alice` (sc-300): it
+    /// sends a challenge for the agent's `NEGOTIATE`, and opens the tunnel
+    /// for an `AUTHENTICATE` that names alice, on the same connection.
+    #[cfg(not(windows))]
+    async fn ntlm_proxy() -> (String, Arc<AtomicU32>) {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let opened = Arc::new(AtomicU32::new(0));
+        let count = opened.clone();
+        let challenge = {
+            let mut m = b"NTLMSSP\0".to_vec();
+            m.extend_from_slice(&2u32.to_le_bytes());
+            m.extend_from_slice(&[0, 0, 0, 0, 48, 0, 0, 0]);
+            m.extend_from_slice(&0x0000_0201u32.to_le_bytes());
+            m.extend_from_slice(&[7; 8]);
+            m.extend_from_slice(&[0; 8]);
+            STANDARD.encode(m)
+        };
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let (count, challenge) = (count.clone(), challenge.clone());
+                tokio::spawn(async move {
+                    loop {
+                        let Ok((head, _)) = tunnel::read_head(&mut s).await else {
+                            return;
+                        };
+                        let token = head.lines().find_map(|l| {
+                            l.strip_prefix("Proxy-Authorization: NTLM ")
+                                .and_then(|t| STANDARD.decode(t.trim()).ok())
+                        });
+                        let reply = match token {
+                            Some(t) if t.get(8) == Some(&1) => format!(
+                                "HTTP/1.1 407 Proxy Authentication Required\r\n\
+                                 Proxy-Authenticate: NTLM {challenge}\r\nContent-Length: 0\r\n\r\n"
+                            ),
+                            Some(t)
+                                if t.get(8) == Some(&3)
+                                    && t.windows(10).any(|w| w == b"a\0l\0i\0c\0e\0") =>
+                            {
+                                let target = head.split(' ').nth(1).unwrap_or_default().to_owned();
+                                let mut up = TcpStream::connect(&target).await.unwrap();
+                                s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+                                count.fetch_add(1, Ordering::Relaxed);
+                                let _ = tokio::io::copy_bidirectional(&mut s, &mut up).await;
+                                return;
+                            }
+                            _ => "HTTP/1.1 407 Proxy Authentication Required\r\n\
+                                  Proxy-Authenticate: NTLM\r\nContent-Length: 0\r\n\r\n"
+                                .to_owned(),
+                        };
+                        if s.write_all(reply.as_bytes()).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        (address, opened)
+    }
+
+    /// The relay's own route through a proxy that wants NTLM (sc-300):
+    /// with the configured account it gets through; without Negotiate
+    /// allowed (a system proxy's case), it doesn't.
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn the_relay_answers_its_proxys_ntlm_challenge() {
+        let (gateway, _) = echo().await;
+        let (proxy, opened) = ntlm_proxy().await;
+        let (relay, state, stop) = start(&gateway, settings(&[], 4)).await;
+        let via = |negotiate| Upstream {
+            proxies: vec![RelayProxy {
+                address: proxy.clone(),
+                authorization: None,
+                negotiate,
+                credentials: Some(crate::config::ProxyCredentials {
+                    username: "CORP\\alice".into(),
+                    password: "pw".into(),
+                }),
+            }],
+            direct: false,
+        };
+        let connect = format!("CONNECT {gateway} HTTP/1.1\r\n\r\n");
+        state.set_upstream(via(false));
+        let (_, head) = ask(&relay, &connect).await;
+        assert!(head.starts_with("HTTP/1.1 502"), "{head}");
+        state.set_upstream(via(true));
+        let (mut s, head) = ask(&relay, &connect).await;
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        s.write_all(b"ping").await.unwrap();
+        let mut back = [0u8; 4];
+        s.read_exact(&mut back).await.unwrap();
+        assert_eq!(&back, b"ping");
+        assert_eq!(opened.load(Ordering::Relaxed), 1);
+        stop.cancel();
     }
 
     #[tokio::test]
@@ -1038,6 +1187,8 @@ mod tests {
             proxies: vec![RelayProxy {
                 address: proxy.clone(),
                 authorization: authorization.map(str::to_owned),
+                negotiate: false,
+                credentials: None,
             }],
             direct,
         };

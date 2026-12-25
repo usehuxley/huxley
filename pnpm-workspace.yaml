@@ -3,6 +3,10 @@ packages:
   - packages/*
   - examples/sdk
 
+# New package versions must be a week old before they resolve (minutes), like
+# Renovate's minimumReleaseAge: most hijacked releases are caught by then.
+minimumReleaseAge: 10080
+
 # Dependency install scripts are blocked unless listed here (supply-chain hardening).
 allowBuilds:
   # Its postinstall only auto-installs git hooks; run `pnpm exec lefthook install` instead.
@@ -13,3 +17,8 @@ allowBuilds:
   # Switches between Vue 2 and 3 builds; the docs site only copies Scalar's
   # prebuilt standalone bundle, so it isn't needed.
   vue-demi: false
+
+# vitepress 1.6 (latest stable) asks for vite 5, which has open dev-server
+# advisories; the docs build is fine on vite 6.4.
+overrides:
+  vitepress>vite: ^6.4.6

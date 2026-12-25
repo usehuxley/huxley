@@ -17,6 +17,7 @@
 		Building2,
 		Cable,
 		CircleDot,
+		Database,
 		FileCode,
 		HardDrive,
 		Plus,
@@ -25,6 +26,7 @@
 		Workflow,
 		Zap
 	} from '@lucide/svelte';
+	import AddDatabase from '#lib/integrations/AddDatabase.svelte';
 	import AddAiProvider from '#lib/integrations/AddAiProvider.svelte';
 	import AddStorage from '#lib/integrations/AddStorage.svelte';
 	import Chip from '#lib/lists/Chip.svelte';
@@ -184,6 +186,12 @@
 	let storageOpen = $state(false);
 	$effect(() => {
 		if (form && 'storageMessage' in form && form.storageMessage) storageOpen = true;
+	});
+
+	// Adding a database.
+	let databaseOpen = $state(false);
+	$effect(() => {
+		if (form && 'databaseMessage' in form && form.databaseMessage) databaseOpen = true;
 	});
 
 	// Adding an MCP server.
@@ -452,6 +460,10 @@
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<HardDrive size={14} />Storage
 									</span>
+								{:else if i.kind === 'database'}
+									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+										<Database size={14} />Database
+									</span>
 								{:else}
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Zap size={14} />{i.actionCount}
@@ -541,6 +553,14 @@
 				Buckets or blob containers: workflows read and write objects with the Storage steps, as
 				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
 					storage: {current.key}
+				</code>.
+			</p>
+		{:else if current.kind === 'database'}
+			<p class="text-[13.5px]">
+				A database: workflows use it with <b>SQL Query</b>, <b>SQL Execute</b> or
+				<b>Redis Command</b> steps, as
+				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
+					database: {current.key}
 				</code>.
 			</p>
 		{:else if current.kind === 'ai'}
@@ -769,6 +789,38 @@
 					</Button>
 				</div>
 			</div>
+			<div
+				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
+					>
+						<Database size={18} />
+					</span>
+					<div>
+						<b class="font-bold">Add a Database</b>
+						<div class="text-xs text-fg-subtle">SQL and Redis</div>
+					</div>
+				</div>
+				<p class="flex-1 text-[13.5px] text-fg-muted">
+					PostgreSQL, MySQL, MariaDB, SQL Server or Redis, including Amazon RDS, Aurora, ElastiCache
+					and Azure: workflows query it with SQL or Redis steps.
+				</p>
+				<div class="flex">
+					<Button
+						size="sm"
+						class="ml-auto"
+						aria-label="Add a Database"
+						onclick={() => {
+							adding = false;
+							databaseOpen = true;
+						}}
+					>
+						Add
+					</Button>
+				</div>
+			</div>
 		</div>
 		{#if !data.registriesConfigured}
 			<p class="text-[13px] text-fg-subtle">
@@ -976,6 +1028,13 @@
 	bind:orgId
 	orgs={orgOptions}
 	message={form && 'storageMessage' in form ? form.storageMessage : null}
+/>
+
+<AddDatabase
+	bind:open={databaseOpen}
+	bind:orgId
+	orgs={orgOptions}
+	message={form && 'databaseMessage' in form ? form.databaseMessage : null}
 />
 
 <AddAiProvider

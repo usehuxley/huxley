@@ -14,6 +14,7 @@
 pub mod ai;
 pub mod client_registration;
 pub mod connections;
+pub mod database;
 pub mod detect;
 pub mod diff;
 pub mod events;
@@ -55,6 +56,8 @@ pub enum ImportError {
     NotAi(String),
     #[error("not a valid MCP server document: {0}")]
     NotMcp(String),
+    #[error("not a valid database document: {0}")]
+    NotDatabase(String),
     #[error("not a valid storage document: {0}")]
     NotStorage(String),
 }
@@ -85,6 +88,10 @@ pub struct Definition {
     /// it is and its models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<ai::Profile>,
+    /// For an external database (`source_format: database`, ADR-143): its
+    /// engine, TLS and limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<database::Profile>,
     /// For a storage integration (`source_format: storage`, ADR-142): S3
     /// or Azure Blob, and how to reach it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

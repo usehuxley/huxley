@@ -2193,6 +2193,270 @@
         },
         {
           "additionalProperties": false,
+          "description": "Run a SQL query on an external database (an integration of kind\ndatabase) and get its rows (ADR-143).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `acme-erp` (this\norganization's or the nearest one above that has it).",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "max_rows": {
+              "description": "The most rows returned (default and at most the database's limit,\n1000 unless it says otherwise); the rest are left out and the\noutput says `truncated`.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "params": {
+              "description": "The statement's parameter values, in order (may be expressions).",
+              "items": true,
+              "type": "array"
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sql": {
+              "description": "One SQL statement, fixed (not an expression): values go in\n`params`, with the database's placeholders (`$1` on PostgreSQL,\n`?` on MySQL, `@P1` on SQL Server).",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "sql.query",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "sql"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Run a SQL statement that changes data (`INSERT`, `UPDATE`,\n`DELETE`, DDL) and get the number of rows it affected (ADR-143).",
+          "properties": {
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `acme-erp`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "params": {
+              "description": "The statement's parameter values, in order (may be expressions).",
+              "items": true,
+              "type": "array"
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sql": {
+              "description": "The SQL statement, fixed (not an expression): values go in\n`params`.",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "sql.execute",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "sql"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Run one allowlisted command on a Redis or Valkey database (an\nintegration of kind database) and get its reply (ADR-143).",
+          "properties": {
+            "args": {
+              "description": "The command's arguments, in order (may be expressions), each sent\nas one bulk string.",
+              "items": true,
+              "type": "array"
+            },
+            "command": {
+              "description": "The command, fixed (not an expression), from the allowlist:\n`GET`, `SET`, `DEL`, `EXPIRE`, `INCR`, `HGET`, `HSET`, `LPUSH`, …",
+              "type": "string"
+            },
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `cache`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "redis.command",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "command"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "List objects in a bucket or container. (a storage integration: S3, S3-compatible or Azure Blob;\nADR-142).",
           "properties": {
             "connection": {

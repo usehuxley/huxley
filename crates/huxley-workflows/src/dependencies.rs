@@ -210,6 +210,7 @@ fn step(kind: &str, step: &Json, refs: &mut Refs) {
         "subworkflow" => refs.add(Kind::Workflows, &step["workflow"]),
         "integration.action" => refs.add_integration(&step["action"]),
         "mcp.call" => refs.add_integration(&step["server"]),
+        "sql.query" | "sql.execute" | "redis.command" => refs.add_integration(&step["database"]),
         "wait_for_callback" => refs.add_integration(&step["send"]["action"]),
         "dataset.query" | "dataset.upsert" => refs.add(Kind::Datasets, &with["dataset"]),
         "core.kb.template" | "core.kb.draft" => refs.add(Kind::KbTemplates, &with["template"]),

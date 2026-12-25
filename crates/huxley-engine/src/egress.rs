@@ -282,6 +282,11 @@ impl Egress {
     pub(crate) fn max_response_bytes(&self) -> usize {
         self.policy.config.max_response_bytes
     }
+
+    /// The policy's settings, for connections other than HTTP (databases).
+    pub(crate) fn config(&self) -> &EgressConfig {
+        &self.policy.config
+    }
 }
 
 /// Whether an error (or anything it wraps) was the egress policy.

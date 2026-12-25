@@ -128,6 +128,8 @@ pub async fn check_actions(
     problems.extend(crate::ai::check_steps(&mut *conn, org_id, workflow).await?);
     // And the MCP servers its mcp.call steps name (ADR-137).
     problems.extend(crate::mcp::check_servers(&mut *conn, org_id, workflow).await?);
+    // And the databases its database steps name (ADR-143).
+    problems.extend(crate::database::check_steps(conn, org_id, workflow).await?);
     // And the storage integrations its storage steps name (ADR-142).
     problems.extend(crate::storage::check_steps(conn, org_id, workflow).await?);
     Ok(problems)

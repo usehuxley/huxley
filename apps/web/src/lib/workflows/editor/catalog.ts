@@ -25,6 +25,11 @@ export type FieldKind =
 	| 'mcpConnection'
 	| 'mcpTool'
 	| 'mcpArguments'
+	/** A SQL step's database and connection, together (ADR-143). */
+	| 'database'
+	| 'databaseConnection'
+	/** Fixed SQL text: never an expression (values go in parameters). */
+	| 'sql'
 	/** A storage step's integration and connection, together (ADR-142). */
 	| 'storage'
 	| 'storageConnection';
@@ -75,6 +80,83 @@ const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map
  * scope; shown once it has steps or the step is selected.
  */
 const EACH_PAGE = { path: 'each_page', label: 'Each page', optional: true, loop: 'Next page' };
+
+/** The Redis commands `redis.command` runs (`huxley_hwf::REDIS_COMMANDS`). */
+export const REDIS_COMMANDS = [
+	'APPEND',
+	'DECR',
+	'DECRBY',
+	'DEL',
+	'EXISTS',
+	'EXPIRE',
+	'EXPIREAT',
+	'GET',
+	'GETDEL',
+	'GETEX',
+	'GETRANGE',
+	'HDEL',
+	'HEXISTS',
+	'HGET',
+	'HGETALL',
+	'HINCRBY',
+	'HINCRBYFLOAT',
+	'HKEYS',
+	'HLEN',
+	'HMGET',
+	'HSCAN',
+	'HSET',
+	'HSETNX',
+	'HVALS',
+	'INCR',
+	'INCRBY',
+	'INCRBYFLOAT',
+	'LINDEX',
+	'LLEN',
+	'LPOP',
+	'LPUSH',
+	'LRANGE',
+	'LREM',
+	'LSET',
+	'LTRIM',
+	'MGET',
+	'MSET',
+	'PERSIST',
+	'PEXPIRE',
+	'PING',
+	'PTTL',
+	'PUBLISH',
+	'RENAME',
+	'RPOP',
+	'RPUSH',
+	'SADD',
+	'SCAN',
+	'SCARD',
+	'SET',
+	'SETNX',
+	'SISMEMBER',
+	'SMEMBERS',
+	'SMISMEMBER',
+	'SPOP',
+	'SREM',
+	'SSCAN',
+	'STRLEN',
+	'TTL',
+	'TYPE',
+	'UNLINK',
+	'XADD',
+	'XLEN',
+	'XRANGE',
+	'ZADD',
+	'ZCARD',
+	'ZCOUNT',
+	'ZINCRBY',
+	'ZMSCORE',
+	'ZRANGE',
+	'ZRANK',
+	'ZREM',
+	'ZSCAN',
+	'ZSCORE'
+];
 
 /** Every storage step's target and object (ADR-142). */
 const STORAGE: FieldSpec[] = [
@@ -1773,6 +1855,83 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'sql.query',
+		label: 'SQL Query',
+		description: 'Read rows from a database added under Integrations; values go in as parameters.',
+		group: 'Actions',
+		template: { database: '', sql: 'SELECT 1', params: [] },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'sql',
+				label: 'SQL',
+				kind: 'sql',
+				hint: 'Fixed text: put values in Parameters, as $1 / ? / @P1 placeholders'
+			},
+			{
+				path: 'params',
+				label: 'Parameters',
+				kind: 'json',
+				hint: 'A list, in placeholder order; each may be an expression, e.g. ["{{ trigger.email }}", 10]'
+			},
+			{
+				path: 'max_rows',
+				label: 'At most this many rows',
+				kind: 'number',
+				hint: "1 to 10000; the database's limit applies too"
+			}
+		]
+	},
+	{
+		type: 'sql.execute',
+		label: 'SQL Execute',
+		description:
+			'Insert, update or delete in a database added under Integrations; gives the rows affected.',
+		group: 'Actions',
+		template: { database: '', sql: '', params: [] },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'sql',
+				label: 'SQL',
+				kind: 'sql',
+				hint: 'Fixed text: put values in Parameters, as $1 / ? / @P1 placeholders'
+			},
+			{
+				path: 'params',
+				label: 'Parameters',
+				kind: 'json',
+				hint: 'A list, in placeholder order; each may be an expression, e.g. ["{{ trigger.email }}", 10]'
+			}
+		]
+	},
+	{
+		type: 'redis.command',
+		label: 'Redis Command',
+		description:
+			'Get, set, expire or count keys in a Redis or Valkey database added under Integrations.',
+		group: 'Actions',
+		template: { database: '', command: 'GET', args: [] },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'command',
+				label: 'Command',
+				kind: 'select',
+				options: REDIS_COMMANDS.map((c) => ({ value: c, label: c }))
+			},
+			{
+				path: 'args',
+				label: 'Arguments',
+				kind: 'json',
+				hint: 'A list, in order; each may be an expression, e.g. ["ticket:{{ trigger.ticket.id }}", "1", "EX", 3600]'
+			}
+		]
+	},
+	{
 		type: 'storage.list',
 		label: 'List Objects',
 		description: 'List the objects in a bucket or blob container, a page at a time.',
@@ -2239,6 +2398,13 @@ export function summary(step: Step): string {
 			return [text(step.server), text(step.tool) || text(step.prompt) || text(step.resource)]
 				.filter(Boolean)
 				.join(' · ');
+		case 'sql.query':
+		case 'sql.execute':
+			return [text(step.database), text(step.sql).replace(/\s+/g, ' ').slice(0, 60)]
+				.filter(Boolean)
+				.join(' · ');
+		case 'redis.command':
+			return [text(step.database), text(step.command)].filter(Boolean).join(' · ');
 		case 'storage.list':
 			return [text(step.storage), text(getField(step, 'with.prefix'))].filter(Boolean).join(' · ');
 		case 'storage.get':

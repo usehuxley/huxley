@@ -45,6 +45,9 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
     if crate::ai::is_document(&doc) {
         return crate::ai::import(&doc);
     }
+    if crate::database::is_document(&doc) {
+        return crate::database::import(&doc);
+    }
     if crate::storage::is_document(&doc) {
         return crate::storage::import(&doc);
     }
@@ -88,6 +91,7 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
         events: None,
         tenant: None,
         ai: None,
+        database: None,
         storage: None,
     };
     definition.events = events(&doc, &definition, &mut r);

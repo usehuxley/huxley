@@ -6,7 +6,7 @@
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Badge, Button, Card, Tabs } from '@usehuxley/ui';
 	import ConnectionEditor from '#lib/integrations/ConnectionEditor.svelte';
-	import { describeAuth, describeNoAuth } from '#lib/integrations/connections.ts';
+	import { describeAuth, describeNoAuth, profileOf } from '#lib/integrations/connections.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -149,10 +149,7 @@
 					<dt class="text-fg-muted">Authentication</dt>
 					<dd class="text-fg">
 						{scheme
-							? describeAuth(
-									scheme,
-									data.integration.definition.ai ?? data.integration.definition.storage
-								)
+							? describeAuth(scheme, profileOf(data.integration.definition))
 							: describeNoAuth(data.integration.definition.ai)}
 					</dd>
 					<dt class="text-fg-muted">Secrets set</dt>
