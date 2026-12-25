@@ -86,7 +86,9 @@ test.describe('secret links', () => {
 		await expect(page.getByTestId('secret-text')).toHaveText(secret);
 		await expect(page.getByText('This link is now used up')).toBeVisible();
 
-		await page.goto(`${baseURL}${path}#${key}`);
+		// Loaded again (the address no longer has the key, so this isn't a
+		// hash change): the link is used up.
+		await page.reload();
 		await expect(page.getByText(/expired or was already used/)).toBeVisible();
 		await api.dispose();
 	});
