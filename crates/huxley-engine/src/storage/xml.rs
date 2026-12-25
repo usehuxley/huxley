@@ -54,19 +54,25 @@ fn reference(name: &str) -> Option<String> {
     )
 }
 
+/// A reader error with its detail: quick-xml's own message is only the
+/// category ("ill-formed XML"), the detail is its source.
+fn xml_error(e: &quick_xml::Error) -> String {
+    match std::error::Error::source(e) {
+        Some(detail) => format!("{e}: {detail}"),
+        None => e.to_string(),
+    }
+}
+
 /// Parses a document into its root element.
 pub(crate) fn parse(source: &str) -> Result<Element, String> {
     let mut reader = quick_xml::Reader::from_str(source);
     let mut stack: Vec<Element> = vec![Element::default()];
-    let local = |raw: &[u8]| {
-        let name = String::from_utf8_lossy(raw).into_owned();
-        match name.rsplit_once(':') {
-            Some((_, l)) => l.to_owned(),
-            None => name,
-        }
+    let local = |name: &str| match name.rsplit_once(':') {
+        Some((_, l)) => l.to_owned(),
+        None => name.to_owned(),
     };
     loop {
-        match reader.read_event().map_err(|e| e.to_string())? {
+        match reader.read_event().map_err(|e| xml_error(&e))? {
             Event::Start(start) => {
                 if stack.len() > MAX_DEPTH {
                     return Err("nested too deeply".into());
@@ -91,15 +97,15 @@ pub(crate) fn parse(source: &str) -> Result<Element, String> {
                 stack.last_mut().ok_or("unbalanced")?.children.push(el);
             }
             Event::Text(text) => {
-                let text = String::from_utf8_lossy(text.as_ref()).into_owned();
+                let text = str::to_owned(text.as_ref());
                 stack.last_mut().ok_or("unbalanced")?.text.push_str(&text);
             }
             Event::CData(text) => {
-                let text = String::from_utf8_lossy(text.as_ref()).into_owned();
+                let text = str::to_owned(text.as_ref());
                 stack.last_mut().ok_or("unbalanced")?.text.push_str(&text);
             }
             Event::GeneralRef(r) => {
-                let name = String::from_utf8_lossy(r.as_ref()).into_owned();
+                let name = str::to_owned(r.as_ref());
                 let text = reference(&name).ok_or_else(|| format!("unknown entity &{name};"))?;
                 stack.last_mut().ok_or("unbalanced")?.text.push_str(&text);
             }
