@@ -10,6 +10,7 @@ const INTERNAL = new Set([
 	'IMPLEMENTATION_PLAN.md',
 	'PROJECT_OVERVIEW.md',
 	'api-conventions.md',
+	'dependency-review-2026-12.md',
 	'performance.md',
 	'adr'
 ]);
