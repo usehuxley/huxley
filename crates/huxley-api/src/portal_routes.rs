@@ -122,6 +122,22 @@ impl PortalAuthed {
     }
 }
 
+/// Whether staff member `admin` still holds `portal:impersonate` at the
+/// contact's company (ADR-144): checked on every impersonated request.
+async fn still_may_impersonate(
+    conn: &mut sqlx::PgConnection,
+    admin: uuid::Uuid,
+    org: uuid::Uuid,
+) -> ApiResult<bool> {
+    let principal = huxley_authz::load_principal(conn, admin)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let path = huxley_authz::org_path(conn, org)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    Ok(principal.can_at_path(huxley_authz::permissions::PORTAL_IMPERSONATE, &path))
+}
+
 impl FromRequestParts<AppState> for PortalAuthed {
     type Rejection = ApiError;
 
@@ -147,17 +163,25 @@ impl FromRequestParts<AppState> for PortalAuthed {
             .await
             .map_err(map)?
             .ok_or_else(unauthorized)?;
-        tx.commit().await.map_err(db_err)?;
-        // Staff viewing the portal as this contact (ADR-144): read-only, and
-        // audited as the staff member's.
+        // Staff viewing the portal as this contact (ADR-144): only while
+        // they still hold portal:impersonate there, read-only, and audited
+        // as the staff member's.
         let impersonation = principal.impersonation();
-        if impersonation.is_some()
-            && !matches!(parts.method, http::Method::GET | http::Method::HEAD)
-            && !parts.uri.path().ends_with("/auth/logout")
+        if let Some(imp) = &impersonation
+            && !still_may_impersonate(&mut tx, imp.by, principal.org_id).await?
         {
-            return Err(crate::impersonation_routes::blocked_error(
-                "Viewing the portal as a contact is read-only: nothing can be changed or sent as them.",
-            ));
+            huxley_auth::impersonation::end_in(&mut tx, &ctx, imp.id, "revoked", None)
+                .await
+                .map_err(crate::auth_routes::map_auth_error)?;
+            tx.commit().await.map_err(db_err)?;
+            return Err(crate::impersonation_routes::ended_error());
+        }
+        tx.commit().await.map_err(db_err)?;
+        if impersonation.is_some()
+            && let Some(reason) =
+                crate::impersonation_routes::portal_blocked(&parts.method, parts.uri.path())
+        {
+            return Err(crate::impersonation_routes::blocked_error(reason));
         }
         let mut ctx = ctx;
         ctx.impersonation = impersonation;

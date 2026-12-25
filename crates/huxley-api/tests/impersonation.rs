@@ -701,31 +701,58 @@ async fn owner_opens_the_portal_as_a_contact_read_only() {
         .await;
     assert_eq!(gone.status, StatusCode::UNAUTHORIZED);
 
+    // Losing portal:impersonate at Acme ends it on the next request.
+    let open_portal = async || {
+        let again = s
+            .impersonate(
+                &s.owner,
+                &s.owner_email,
+                json!({ "portalAccountId": account }),
+                REASON,
+            )
+            .await;
+        assert_eq!(again.status, StatusCode::CREATED, "{}", again.body);
+        let token = again.body["portalUrl"]
+            .as_str()
+            .unwrap()
+            .rsplit_once("token=")
+            .unwrap()
+            .1
+            .to_owned();
+        let opened = s
+            .call(
+                "",
+                "POST",
+                "/api/portal/v1/auth/impersonate",
+                json!({ "token": token }),
+            )
+            .await;
+        assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+        opened.cookies[0].clone()
+    };
+    let portal = open_portal().await;
+    let set_inherit = async |on: bool| {
+        let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+        sqlx::query("UPDATE role_assignments SET inherit = $2 WHERE user_id = $1")
+            .bind(owner_id)
+            .bind(on)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    set_inherit(false).await;
+    let revoked = s
+        .call(&portal, "GET", "/api/portal/v1/me", Value::Null)
+        .await;
+    assert_eq!(revoked.status, StatusCode::UNAUTHORIZED, "{}", revoked.body);
+    let ends = s.audit("impersonation.ended").await;
+    assert_eq!(ends.len(), 2);
+    assert_eq!(ends[1].1["reason"], "revoked", "{}", ends[1].1);
+    set_inherit(true).await;
+
     // Ending the owner's staff session ends a portal impersonation too.
-    let again = s
-        .impersonate(
-            &s.owner,
-            &s.owner_email,
-            json!({ "portalAccountId": account }),
-            REASON,
-        )
-        .await;
-    let token = again.body["portalUrl"]
-        .as_str()
-        .unwrap()
-        .rsplit_once("token=")
-        .unwrap()
-        .1
-        .to_owned();
-    let opened = s
-        .call(
-            "",
-            "POST",
-            "/api/portal/v1/auth/impersonate",
-            json!({ "token": token }),
-        )
-        .await;
-    let portal = opened.cookies[0].clone();
+    let portal = open_portal().await;
     let out = s
         .call(&s.owner, "POST", "/api/v1/auth/logout", Value::Null)
         .await;

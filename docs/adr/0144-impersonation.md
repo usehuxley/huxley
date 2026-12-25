@@ -63,11 +63,14 @@ One list (`impersonation_routes::blocked`), checked on every request before its 
 
 - the person's sign-in and account security: password, passkeys, MFA, sessions, email verification, API tokens, connected apps and OAuth consent (`/auth/*`, `/oauth/*` changes);
 - access administration: users, roles, role assignments, teams, service accounts, security settings;
-- secrets: the credential vault (no reveals, no changes);
+- secrets, even to read: the credential vault, a connection's event endpoint (its URL carries the hook token) and dev git sources (their webhook tokens);
+- any change whose path has a secret-like word as a segment or a `-`/`_`/`.` part of one (`secret`, `token`, `reveal`, `key`, `credential`, `password`, `passkey`, `mfa`, `totp`, `enrollment`, plurals too), wherever the route lives, so a new route that reveals or rotates a secret is blocked without being listed. Whole words only: `/keyboards` doesn't count. This can also catch an ordinary change whose key looks secret (a variable named `api_key`); that's the safe side;
 - things a person attests to themselves: approvals and decisions (anything named `approv…`, `/decision`), standing approvals, their own signatures (`/sign/mine`), the Huxley Agent (whose approvals are signed with the person's own passkey) and confirming script runs;
 - starting another impersonation (no nesting).
 
-**The portal is read-only** while impersonating: only `GET`/`HEAD`, and Sign Out. Almost everything a contact changes in the portal is theirs to attest to (signing, accepting quotes, paying invoices, approving, signing off the responsibility matrix), and staff can raise or answer tickets for a client from the staff app.
+A unit test (`every_secret_route_in_the_api_is_blocked`) walks every operation in the OpenAPI document: any whose path or operation id has one of those words must be blocked, or be listed, with a reason, as a read that shows no secret value. A new secret route fails the test rather than being let through.
+
+**The portal is read-only** while impersonating (`impersonation_routes::portal_blocked`): only `GET`/`HEAD`, and Sign Out. Every portal request also re-checks that the staff member still holds `portal:impersonate` at the company; if not, the impersonation ends (`revoked`). Almost everything a contact changes in the portal is theirs to attest to (signing, accepting quotes, paying invoices, approving, signing off the responsibility matrix), and staff can raise or answer tickets for a client from the staff app.
 
 ## Consequences
 

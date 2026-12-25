@@ -136,7 +136,7 @@ You can only impersonate someone when:
 
 Owners, service accounts, disabled people and yourself can't be impersonated. If their roles change so that you no longer could, the impersonation ends.
 
-While impersonating, you can't change their password, passkeys, sessions, email or API tokens, manage people, roles or security settings, use the credential vault, make approvals, decisions or signatures for them, use the Huxley Agent, or start another impersonation.
+While impersonating, you can't change their password, passkeys, sessions, email or API tokens, manage people, roles or security settings, use the credential vault, see or change other secrets and tokens (such as webhook secrets and runner enrollment tokens), make approvals, decisions or signatures for them, use the Huxley Agent, or start another impersonation.
 
 Everything you do is in the audit log as **yours, on their behalf**: the start (with your reason), each change you make, and the end. They get a security notice (in Huxley and by email) that you signed in as them.
 

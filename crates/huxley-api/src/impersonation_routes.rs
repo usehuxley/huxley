@@ -191,7 +191,13 @@ fn is_safe(method: &Method) -> bool {
 ///   sessions, email, API tokens, connected apps and OAuth consent;
 /// - access administration: users, roles, teams, service accounts and
 ///   security settings;
-/// - secrets: the credential vault;
+/// - secrets, whatever the method: the credential vault, a connection's
+///   event endpoint (its URL carries a token) and dev git sources (their
+///   webhook tokens);
+/// - any change whose path has a secret-like word as a segment or part of
+///   one (`secret`, `token`, `reveal`, `key`, `credential`, `password`,
+///   `passkey`, `mfa`, `enrollment`, …), wherever it lives: new secret
+///   routes are blocked without being listed;
 /// - things a person attests to themselves: approvals and decisions
 ///   (anything named `approv…`), standing approvals, signing, the Huxley
 ///   Agent (whose approvals are signed with the person's own passkey), and
@@ -207,6 +213,10 @@ pub fn blocked(method: &Method, path: &str) -> Option<&'static str> {
     };
     if under("/impersonation") {
         return Some("You can't start another impersonation while impersonating.");
+    }
+    // Reading these shows secrets, so they're closed for any method.
+    if under("/vault") || under("/dev/git-sources") || reveals_hook_token(path) {
+        return Some("Secrets and credentials aren't available while impersonating.");
     }
     if is_safe(method) {
         return None;
@@ -225,9 +235,6 @@ pub fn blocked(method: &Method, path: &str) -> Option<&'static str> {
     {
         return Some("People, roles and security settings can't be changed while impersonating.");
     }
-    if under("/vault") {
-        return Some("The credential vault isn't available while impersonating.");
-    }
     if under("/agents")
         || under("/sign/mine")
         || path.contains("/approv")
@@ -239,7 +246,59 @@ pub fn blocked(method: &Method, path: &str) -> Option<&'static str> {
             "Approvals, signatures and other decisions are theirs to make: they can't be made while impersonating.",
         );
     }
+    if names_a_secret(path) {
+        return Some("Secrets and credentials can't be revealed or changed while impersonating.");
+    }
     None
+}
+
+/// Words that mark a route as handling secrets or sign-in factors.
+const SECRET_WORDS: &[&str] = &[
+    "secret",
+    "secrets",
+    "token",
+    "tokens",
+    "reveal",
+    "reveals",
+    "key",
+    "keys",
+    "credential",
+    "credentials",
+    "password",
+    "passwords",
+    "passkey",
+    "passkeys",
+    "mfa",
+    "totp",
+    "enrollment",
+    "enrollments",
+];
+
+/// Whether a segment of `path`, or a `-`/`_`/`.`-separated word of one,
+/// is a [`SECRET_WORDS`] word. Whole words only, so `/keyboards` or
+/// `/monkeys` don't count.
+pub fn names_a_secret(path: &str) -> bool {
+    path.split('/')
+        .flat_map(|segment| segment.split(['-', '_', '.']))
+        .any(|word| SECRET_WORDS.contains(&word.to_ascii_lowercase().as_str()))
+}
+
+/// `/connections/{id}/event-endpoint`: its URL carries the hook token.
+fn reveals_hook_token(path: &str) -> bool {
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    matches!(parts.as_slice(), ["connections", _, "event-endpoint", ..])
+}
+
+/// What a staff member viewing the portal as a contact can't do (ADR-144):
+/// anything but reading, apart from leaving. `path` is the full path.
+pub fn portal_blocked(method: &Method, path: &str) -> Option<&'static str> {
+    if is_safe(method) || path.ends_with("/auth/logout") {
+        None
+    } else {
+        Some(
+            "Viewing the portal as a contact is read-only: nothing can be changed or sent as them.",
+        )
+    }
 }
 
 /// 403 for a blocked request.
@@ -655,7 +714,6 @@ mod tests {
     #[test]
     fn lets_ordinary_work_and_reading_through() {
         assert_eq!(blocked(&Method::GET, "/api/v1/auth/passkeys"), None);
-        assert_eq!(blocked(&Method::GET, "/api/v1/vault/items"), None);
         assert_eq!(blocked(&Method::POST, "/api/v1/tickets"), None);
         assert_eq!(blocked(&Method::PATCH, "/api/v1/tickets/abc"), None);
         assert_eq!(
@@ -664,6 +722,145 @@ mod tests {
             "a prefix isn't a path"
         );
         assert_eq!(blocked(&Method::POST, "/api/v1/usersettings"), None);
+    }
+
+    #[test]
+    fn secret_words_match_whole_words_only() {
+        for path in [
+            "/api/v1/connections/abc/event-endpoint/secret",
+            "/api/v1/dev/git-sources/abc/secret",
+            "/api/v1/portal-accounts/abc/mfa-reset",
+            "/api/v1/runners/enrollments",
+            "/api/v1/things/abc/api_keys",
+            "/api/v1/x/credentials.json",
+        ] {
+            assert!(names_a_secret(path), "{path}");
+            assert!(blocked(&Method::POST, path).is_some(), "{path}");
+        }
+        for path in ["/api/v1/keyboards", "/api/v1/monkeys", "/api/v1/tokenizer"] {
+            assert!(!names_a_secret(path), "{path}");
+        }
+        // Secret-revealing reads are closed too.
+        for path in [
+            "/api/v1/vault/items/abc",
+            "/api/v1/dev/git-sources",
+            "/api/v1/connections/abc/event-endpoint",
+        ] {
+            assert!(blocked(&Method::GET, path).is_some(), "{path}");
+        }
+        assert_eq!(blocked(&Method::GET, "/api/v1/connections/abc"), None);
+    }
+
+    /// Operations a staff member may still use while impersonating although
+    /// their path or operation id has a secret-like word. Each needs a
+    /// reason; anything new that matches fails the test below until it's
+    /// blocked or listed here.
+    const SECRET_LOOKING_BUT_SAFE: &[(&str, &str, &str)] = &[
+        // Reads that list or describe, never return a secret value.
+        (
+            "get",
+            "/api/v1/auth/passkeys",
+            "names and dates of passkeys",
+        ),
+        ("get", "/api/v1/auth/mfa", "whether MFA is on"),
+        (
+            "get",
+            "/api/v1/auth/tokens",
+            "token names and prefixes only",
+        ),
+        (
+            "get",
+            "/api/v1/agents/tokens",
+            "token names and prefixes only",
+        ),
+        (
+            "get",
+            "/api/v1/agents/bindings",
+            "which secret, not its value",
+        ),
+        (
+            "get",
+            "/api/v1/agents/bindings/{id}",
+            "which secret, not its value",
+        ),
+        ("get", "/api/v1/security/mfa-policy", "who must use MFA"),
+        (
+            "get",
+            "/api/v1/service-accounts/{id}/tokens",
+            "token names and prefixes only",
+        ),
+        (
+            "get",
+            "/api/v1/users/{id}/passkey-grants",
+            "who may add a passkey, not a credential",
+        ),
+        ("get", "/api/portal/v1/me/mfa", "whether MFA is on"),
+        (
+            "get",
+            "/api/portal/v1/me/mfa/passkeys",
+            "names and dates of passkeys",
+        ),
+    ];
+
+    /// Every operation in the OpenAPI document whose path or operation id
+    /// names a secret or a sign-in factor is blocked while impersonating
+    /// (staff or portal), unless listed in [`SECRET_LOOKING_BUT_SAFE`].
+    /// Public operations (no session, so no impersonation) don't count.
+    #[test]
+    fn every_secret_route_in_the_api_is_blocked() {
+        use utoipa::OpenApi as _;
+        let doc = serde_json::to_value(crate::openapi::ApiDoc::openapi()).unwrap();
+        let mut missed = Vec::new();
+        for (path, item) in doc["paths"].as_object().unwrap() {
+            // Path parameters are values, not words: `/{key}` isn't a key.
+            let literal: String = path
+                .split('/')
+                .filter(|s| !s.starts_with('{'))
+                .collect::<Vec<_>>()
+                .join("/");
+            let concrete: String = path
+                .split('/')
+                .map(|s| if s.starts_with('{') { "x" } else { s })
+                .collect::<Vec<_>>()
+                .join("/");
+            for (verb, op) in item.as_object().unwrap() {
+                let Ok(method) = verb.to_ascii_uppercase().parse::<Method>() else {
+                    continue;
+                };
+                if op["security"].as_array().is_some_and(Vec::is_empty) {
+                    continue;
+                }
+                let id = op["operationId"].as_str().unwrap_or_default();
+                if !names_a_secret(&literal) && !names_a_secret(&id.replace('_', "/")) {
+                    continue;
+                }
+                if SECRET_LOOKING_BUT_SAFE
+                    .iter()
+                    .any(|(v, p, _)| v == verb && p == path)
+                {
+                    continue;
+                }
+                let stopped = if path.starts_with("/api/portal/") {
+                    portal_blocked(&method, &concrete).is_some()
+                } else {
+                    blocked(&method, &concrete).is_some()
+                };
+                if !stopped {
+                    missed.push(format!("{} {path} ({id})", verb.to_ascii_uppercase()));
+                }
+            }
+        }
+        for (verb, path, _) in SECRET_LOOKING_BUT_SAFE {
+            if doc["paths"][*path][*verb].is_null() {
+                missed.push(format!("listed as safe but not in the API: {verb} {path}"));
+            }
+        }
+        assert!(
+            missed.is_empty(),
+            "allowed while impersonating: block these in `blocked` or list them, \
+             with a reason, in SECRET_LOOKING_BUT_SAFE:\n{}",
+            missed.join("\n")
+        );
     }
 
     #[test]

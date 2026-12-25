@@ -88,7 +88,7 @@ Client admins can also give their own colleagues access from the portal's **Peop
 
 To check what a contact sees, click **Open Portal As Them** in their **Portal Access** card. You need `portal:impersonate` at their company (owners have it), and their access must be **Active**. Enter a reason (it goes in the audit log), click **Continue With Passkey** and confirm with your passkey. The portal opens in a new tab (if your browser blocks it, use the link shown; it works once, for 2 minutes): press **Open the Portal**.
 
-You see the portal as they do, **read-only**: nothing can be raised, replied to, approved, accepted, paid or signed as them. A banner at the bottom says whom you're viewing as; **End** (or **Sign Out**) finishes. It also ends after 30 minutes (by default), or when you sign out of Huxley. The start, the portal opening and the end are in the audit log as yours, on their behalf, at the client's organization. The contact isn't emailed.
+You see the portal as they do, **read-only**: nothing can be raised, replied to, approved, accepted, paid or signed as them. A banner at the bottom says whom you're viewing as; **End** (or **Sign Out**) finishes. It also ends after 30 minutes (by default), when you sign out of Huxley, or when you lose `portal:impersonate` there. The start, the portal opening and the end are in the audit log as yours, on their behalf, at the client's organization. The contact isn't emailed.
 
 ### Let a client sign in with its own accounts
 
