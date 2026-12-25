@@ -133,6 +133,9 @@ permissions! {
     SALES_WRITE = "sales:write", Org, "Capture and work leads, convert them, and create, change and move opportunities";
     SALES_CONFIGURE = "sales:configure", Instance, "Keep the pipeline's stages, the win and loss reasons, and the quote review rules";
     SALES_OVERRIDE = "sales:review:override", Org, "Send a quote that needs review without an approved review (it's recorded)";
+    MARKETING_READ = "marketing:read", Org, "View marketing campaigns, their members and results, and lists";
+    MARKETING_MANAGE = "marketing:manage", Org, "Create and change campaigns and lists, add members, record responses and contacts' consent, and send campaign email";
+    MARKETING_CONFIGURE = "marketing:configure", Instance, "Set up marketing: the consent mode, sending rate, tracking and email footer";
     SIGN_READ = "sign:read", Org, "View documents sent for signature, their audit trails and signed copies";
     SIGN_SEND = "sign:send", Org, "Send documents for signature, and remind, void and copy them";
     SIGN_TEMPLATE_WRITE = "sign:template:write", Org, "Create, change and delete signing templates";

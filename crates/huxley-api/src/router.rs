@@ -103,6 +103,7 @@ fn organizing_routes() -> Router<AppState> {
         .merge(crate::dev_routes::routes())
         .merge(crate::dev_collab_routes::routes())
         .merge(crate::dev_git_routes::routes())
+        .merge(crate::marketing_routes::routes())
 }
 
 #[allow(clippy::too_many_lines)] // every route group

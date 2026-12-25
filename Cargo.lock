@@ -2786,6 +2786,7 @@ dependencies = [
  "huxley-knowledge",
  "huxley-links",
  "huxley-mail",
+ "huxley-marketing",
  "huxley-modules",
  "huxley-notify",
  "huxley-orgs",
@@ -3409,6 +3410,22 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "webpki-roots",
+]
+
+[[package]]
+name = "huxley-marketing"
+version = "0.1.0"
+dependencies = [
+ "huxley-core",
+ "huxley-db",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "time",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

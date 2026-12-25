@@ -14042,6 +14042,83 @@
 				}
 			}
 		},
+		"/api/v1/contacts/{id}/marketing": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "A contact's consent (and its history), and the campaigns they're in.",
+				"operationId": "get_contact_marketing",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ContactMarketing"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/contacts/{id}/marketing/consent": {
+			"put": {
+				"tags": ["marketing"],
+				"summary": "Records a contact's marketing consent.",
+				"operationId": "set_contact_consent",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingConsentInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingConsent"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/contacts/{id}/nps": {
 			"get": {
 				"tags": ["crm"],
@@ -27335,6 +27412,16 @@
 						"schema": {
 							"type": "string"
 						}
+					},
+					{
+						"name": "campaignId",
+						"in": "query",
+						"description": "From this marketing campaign.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
 					}
 				],
 				"responses": {
@@ -28095,6 +28182,802 @@
 				}
 			}
 		},
+		"/api/v1/marketing/audience": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "How many contacts a dynamic list's filter matches, and some of them.",
+				"operationId": "preview_marketing_audience",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AudiencePreviewRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AudiencePreview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaign-options": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Campaigns to pick as a lead's or opportunity's source.",
+				"operationId": "campaign_options",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CampaignOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Campaigns you can see.",
+				"operationId": "list_campaigns",
+				"parameters": [
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/CampaignStatus"
+						}
+					},
+					{
+						"name": "kind",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/CampaignKind"
+						}
+					},
+					{
+						"name": "ownerId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the name, or the number.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Campaign"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "create_campaign",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewCampaign"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Campaign"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_campaign",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Campaign"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"operationId": "update_campaign",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Campaign"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["marketing"],
+				"operationId": "delete_campaign",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/members": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "list_campaign_members",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/MemberStatus"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the name, the email or the company.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 500, at most 50000).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CampaignMember"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Adds contacts, or everyone on a list now, to a campaign.",
+				"operationId": "add_campaign_members",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AddCampaignMembers"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AddedCampaignMembers"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/members/remove": {
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "remove_campaign_members",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingContactIds"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingChanged"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/members/status": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Sets members' status (responded, registered, attended…).",
+				"operationId": "set_campaign_member_status",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetCampaignMemberStatus"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingChanged"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/results": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Members by status and, with the sales module and `sales:read`, the\nleads, opportunities, value won and ROI.",
+				"operationId": "campaign_results",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignResults"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/contacts": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Contacts to add to a campaign or list.",
+				"operationId": "search_marketing_contacts",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "Contacts of this organization and those below it.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the name, the email or the company.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 50).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/MarketingContact"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/lists": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "list_marketing_lists",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/MarketingList"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "create_marketing_list",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewMarketingList"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingList"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/lists/{id}": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_marketing_list",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingList"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"operationId": "update_marketing_list",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingListInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingList"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["marketing"],
+				"operationId": "delete_marketing_list",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/marketing/lists/{id}/contacts": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Who's on a list now (a dynamic list's filter, resolved).",
+				"operationId": "list_marketing_list_contacts",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the name, the email or the company.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 500, at most 50000).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/MarketingContact"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "add_marketing_list_contacts",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingContactIds"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingChanged"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/lists/{id}/contacts/remove": {
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "remove_marketing_list_contacts",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingContactIds"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingChanged"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/settings": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_marketing_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingSettings"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"operationId": "update_marketing_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingSettingsInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingSettings"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/me/ui-preferences/{key}": {
 			"get": {
 				"tags": ["auth"],
@@ -28649,6 +29532,16 @@
 						"schema": {
 							"type": "integer",
 							"format": "int64"
+						}
+					},
+					{
+						"name": "campaignId",
+						"in": "query",
+						"description": "From this marketing campaign.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
 						}
 					}
 				],
@@ -49404,6 +50297,25 @@
 					}
 				}
 			},
+			"AddCampaignMembers": {
+				"type": "object",
+				"description": "Contacts to add: by id, or everyone on a list.",
+				"properties": {
+					"contactIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"listId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Everyone on this list now."
+					}
+				},
+				"additionalProperties": false
+			},
 			"AddSample": {
 				"allOf": [
 					{
@@ -49440,6 +50352,24 @@
 					"added": {
 						"type": "integer",
 						"format": "int64",
+						"minimum": 0
+					}
+				}
+			},
+			"AddedCampaignMembers": {
+				"type": "object",
+				"required": ["added", "already"],
+				"properties": {
+					"added": {
+						"type": "integer",
+						"format": "int64",
+						"description": "New members.",
+						"minimum": 0
+					},
+					"already": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Already in the campaign.",
 						"minimum": 0
 					}
 				}
@@ -54093,6 +55023,39 @@
 					}
 				}
 			},
+			"AudiencePreview": {
+				"type": "object",
+				"required": ["count", "sample"],
+				"properties": {
+					"count": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many contacts match."
+					},
+					"sample": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MarketingContact"
+						},
+						"description": "The first 50 of them."
+					}
+				}
+			},
+			"AudiencePreviewRequest": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"filter": {
+						"$ref": "#/components/schemas/MarketingAudience"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization whose contacts (and those below) it reaches."
+					}
+				},
+				"additionalProperties": false
+			},
 			"Audiences": {
 				"type": "object",
 				"description": "What a dashboard can be published to.",
@@ -55724,6 +56687,335 @@
 						"format": "uuid"
 					}
 				}
+			},
+			"Campaign": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"number",
+					"name",
+					"kind",
+					"status",
+					"description",
+					"budget",
+					"actualCost",
+					"expectedRevenue",
+					"currency",
+					"members",
+					"responded",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"actualCost": {
+						"type": "string"
+					},
+					"budget": {
+						"type": "string"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"description": {
+						"type": "string"
+					},
+					"endsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"expectedRevenue": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/CampaignKind"
+					},
+					"members": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many contacts are in it."
+					},
+					"name": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64",
+						"description": "`CMP-` and this number."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization running it."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"responded": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many of them responded (responded, registered, attended or converted)."
+					},
+					"startsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignStatus"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"CampaignInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"actualCost": {
+						"type": ["string", "null"]
+					},
+					"budget": {
+						"type": ["string", "null"]
+					},
+					"currency": {
+						"type": "string"
+					},
+					"description": {
+						"type": "string"
+					},
+					"endsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"expectedRevenue": {
+						"type": ["string", "null"]
+					},
+					"kind": {
+						"$ref": "#/components/schemas/CampaignKind"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"startsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignStatus"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"CampaignKind": {
+				"type": "string",
+				"enum": ["email", "event", "webinar", "advertising", "content", "other"]
+			},
+			"CampaignMember": {
+				"type": "object",
+				"required": ["contactId", "name", "orgId", "orgName", "status", "addedAt", "updatedAt"],
+				"properties": {
+					"addedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"consent": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"email": {
+						"type": ["string", "null"]
+					},
+					"jobTitle": {
+						"type": ["string", "null"]
+					},
+					"listId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"listName": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"respondedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"$ref": "#/components/schemas/MemberStatus"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					}
+				}
+			},
+			"CampaignOption": {
+				"type": "object",
+				"description": "A campaign as a choice (for an opportunity's or lead's source campaign).",
+				"required": ["id", "number", "name", "status"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignStatus"
+					}
+				}
+			},
+			"CampaignResults": {
+				"type": "object",
+				"description": "How a campaign did: its members by status, and (for those who see\nsales) what it brought in.",
+				"required": ["members"],
+				"properties": {
+					"members": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StatusCount"
+						}
+					},
+					"sales": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/CampaignSalesResults",
+								"description": "Null without the sales module or `sales:read`."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"CampaignSalesResults": {
+				"type": "object",
+				"description": "What a campaign brought in: its leads and opportunities, the value won,\nand the return on what it cost.",
+				"required": [
+					"leads",
+					"opportunities",
+					"open",
+					"won",
+					"lost",
+					"wonValue",
+					"pipelineValue",
+					"actualCost",
+					"currency",
+					"otherCurrency"
+				],
+				"properties": {
+					"actualCost": {
+						"type": "string"
+					},
+					"costPerLead": {
+						"type": ["string", "null"],
+						"description": "Actual cost over leads, when there are leads."
+					},
+					"currency": {
+						"type": "string"
+					},
+					"leads": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"lost": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"open": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"opportunities": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"otherCurrency": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Opportunities in another currency than the campaign's, left out of the values."
+					},
+					"pipelineValue": {
+						"type": "string",
+						"description": "Open first-year value."
+					},
+					"roiPercent": {
+						"type": ["string", "null"],
+						"description": "(Won value − actual cost) ÷ actual cost, as a percentage, when there's a cost."
+					},
+					"won": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"wonValue": {
+						"type": "string",
+						"description": "Won first-year value: one-time plus twelve months of recurring."
+					}
+				}
+			},
+			"CampaignStatus": {
+				"type": "string",
+				"enum": ["planned", "active", "completed", "cancelled"]
 			},
 			"CancelRunResponse": {
 				"type": "object",
@@ -58027,6 +59319,20 @@
 					}
 				}
 			},
+			"ConsentMode": {
+				"type": "string",
+				"description": "Who campaign email may go to.",
+				"enum": ["opt_out", "opt_in"]
+			},
+			"ConsentSource": {
+				"type": "string",
+				"description": "Where a consent change came from.",
+				"enum": ["manual", "import", "form", "api", "workflow", "email_link", "one_click"]
+			},
+			"ConsentStatus": {
+				"type": "string",
+				"enum": ["opted_in", "opted_out"]
+			},
 			"Contact": {
 				"type": "object",
 				"required": [
@@ -58117,6 +59423,34 @@
 					}
 				}
 			},
+			"ContactCampaign": {
+				"type": "object",
+				"description": "A campaign a contact is in.",
+				"required": ["campaignId", "number", "name", "campaignStatus", "status", "addedAt"],
+				"properties": {
+					"addedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"campaignId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"campaignStatus": {
+						"$ref": "#/components/schemas/CampaignStatus"
+					},
+					"name": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"status": {
+						"$ref": "#/components/schemas/MemberStatus"
+					}
+				}
+			},
 			"ContactCompaniesInput": {
 				"type": "object",
 				"description": "A contact's companies.",
@@ -58201,6 +59535,31 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"ContactMarketing": {
+				"type": "object",
+				"required": ["consent", "history", "campaigns", "canManage"],
+				"properties": {
+					"campaigns": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ContactCampaign"
+						}
+					},
+					"canManage": {
+						"type": "boolean",
+						"description": "Whether the caller may record the contact's consent."
+					},
+					"consent": {
+						"$ref": "#/components/schemas/MarketingConsent"
+					},
+					"history": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MarketingConsentChange"
+						}
+					}
+				}
 			},
 			"ContactPage": {
 				"type": "object",
@@ -69016,6 +70375,14 @@
 					"updatedAt"
 				],
 				"properties": {
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing campaign it came from (ADR-146)."
+					},
+					"campaignName": {
+						"type": ["string", "null"]
+					},
 					"companyName": {
 						"type": "string"
 					},
@@ -69093,6 +70460,11 @@
 				"type": "object",
 				"required": ["companyName"],
 				"properties": {
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing campaign it came from (ADR-146)."
+					},
 					"companyName": {
 						"type": "string"
 					},
@@ -70008,6 +71380,386 @@
 				},
 				"additionalProperties": false
 			},
+			"MarketingAudience": {
+				"type": "object",
+				"description": "Who a dynamic list holds: contacts matching every part that's set.",
+				"properties": {
+					"companyStatuses": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The company's status: active, inactive, onboarding or offboarding."
+					},
+					"companyTagIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The company has one of these tags."
+					},
+					"contactTagIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The contact has one of these tags."
+					},
+					"jobTitle": {
+						"type": ["string", "null"],
+						"description": "The contact's job title contains this."
+					},
+					"optedInOnly": {
+						"type": "boolean",
+						"description": "Only contacts who opted in to marketing."
+					},
+					"orgIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Contacts of these companies, or of the organizations below them."
+					},
+					"relationships": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The company's relationship: client, prospect, partner or vendor."
+					},
+					"withEmail": {
+						"type": "boolean",
+						"description": "Only contacts with an email address."
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingChanged": {
+				"type": "object",
+				"required": ["changed"],
+				"properties": {
+					"changed": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many changed.",
+						"minimum": 0
+					}
+				}
+			},
+			"MarketingConsent": {
+				"type": "object",
+				"description": "A contact's consent, and whether their address is suppressed.",
+				"required": ["contactId"],
+				"properties": {
+					"changedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"changedByName": {
+						"type": ["string", "null"]
+					},
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"source": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentSource"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus",
+								"description": "Null: not recorded."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"suppressed": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SuppressionReason",
+								"description": "Why the contact's address gets no campaign email, if it doesn't."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"MarketingConsentChange": {
+				"type": "object",
+				"required": ["source", "changedAt"],
+				"properties": {
+					"changedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"changedByName": {
+						"type": ["string", "null"]
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"source": {
+						"type": "string"
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"MarketingConsentInput": {
+				"type": "object",
+				"properties": {
+					"note": {
+						"type": ["string", "null"],
+						"description": "How it was given, e.g. \"Asked at the QBR\"."
+					},
+					"source": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentSource",
+								"description": "Where it came from (default `manual`)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus",
+								"description": "Null clears it (not recorded)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingContact": {
+				"type": "object",
+				"description": "A contact, as lists and campaigns show them.",
+				"required": ["contactId", "name", "orgId", "orgName"],
+				"properties": {
+					"consent": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus",
+								"description": "Their marketing consent, when it's recorded."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"email": {
+						"type": ["string", "null"]
+					},
+					"jobTitle": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The contact's company."
+					},
+					"orgName": {
+						"type": "string"
+					}
+				}
+			},
+			"MarketingContactIds": {
+				"type": "object",
+				"required": ["contactIds"],
+				"properties": {
+					"contactIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingList": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"description",
+					"kind",
+					"filter",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"description": {
+						"type": "string"
+					},
+					"filter": {
+						"$ref": "#/components/schemas/MarketingAudience"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/MarketingListKind"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"size": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Static lists: how many contacts are on it. Dynamic lists: null\n(resolved when it's used)."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"MarketingListInput": {
+				"type": "object",
+				"required": ["name", "kind"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"filter": {
+						"$ref": "#/components/schemas/MarketingAudience",
+						"description": "Dynamic lists only."
+					},
+					"kind": {
+						"$ref": "#/components/schemas/MarketingListKind",
+						"description": "Fixed once it's made."
+					},
+					"name": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingListKind": {
+				"type": "string",
+				"enum": ["static", "dynamic"]
+			},
+			"MarketingSettings": {
+				"type": "object",
+				"required": ["consentMode", "sendRate", "trackOpens", "trackClicks", "footer", "version"],
+				"properties": {
+					"consentMode": {
+						"$ref": "#/components/schemas/ConsentMode"
+					},
+					"footer": {
+						"type": "string",
+						"description": "Shown at the end of every campaign email, e.g. a postal address."
+					},
+					"sendRate": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Campaign emails sent per minute, at most."
+					},
+					"trackClicks": {
+						"type": "boolean",
+						"description": "Count clicks by sending links through Huxley."
+					},
+					"trackOpens": {
+						"type": "boolean",
+						"description": "Count opens with a tracking image."
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"MarketingSettingsInput": {
+				"type": "object",
+				"required": ["consentMode", "sendRate", "version"],
+				"properties": {
+					"consentMode": {
+						"$ref": "#/components/schemas/ConsentMode"
+					},
+					"footer": {
+						"type": "string"
+					},
+					"sendRate": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"trackClicks": {
+						"type": "boolean"
+					},
+					"trackOpens": {
+						"type": "boolean"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
 			"MatrixCell": {
 				"type": "object",
 				"description": "One cell of the priority matrix.",
@@ -70485,6 +72237,20 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"MemberStatus": {
+				"type": "string",
+				"enum": [
+					"targeted",
+					"sent",
+					"responded",
+					"registered",
+					"attended",
+					"no_show",
+					"converted",
+					"unsubscribed",
+					"bounced"
+				]
 			},
 			"MergeInto": {
 				"type": "object",
@@ -71050,6 +72816,21 @@
 				],
 				"description": "A new link, with its token (shown only now)."
 			},
+			"NewCampaign": {
+				"type": "object",
+				"required": ["orgId", "campaign"],
+				"properties": {
+					"campaign": {
+						"$ref": "#/components/schemas/CampaignInput"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization running it."
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewDevEpic": {
 				"type": "object",
 				"required": ["orgId", "epic"],
@@ -71181,6 +72962,21 @@
 					"reference": {
 						"type": ["string", "null"],
 						"description": "…or by reference (e.g. `T-1042`, or just its number)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"NewMarketingList": {
+				"type": "object",
+				"required": ["orgId", "list"],
+				"properties": {
+					"list": {
+						"$ref": "#/components/schemas/MarketingListInput"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization it belongs to."
 					}
 				},
 				"additionalProperties": false
@@ -71851,6 +73647,14 @@
 						"type": "string",
 						"description": "Expected one-time value."
 					},
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing campaign it came from (ADR-146)."
+					},
+					"campaignName": {
+						"type": ["string", "null"]
+					},
 					"closeDate": {
 						"type": ["string", "null"],
 						"format": "date"
@@ -71970,6 +73774,11 @@
 				"properties": {
 					"amount": {
 						"type": ["string", "null"]
+					},
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing campaign it came from (ADR-146)."
 					},
 					"closeDate": {
 						"type": ["string", "null"],
@@ -84442,6 +86251,27 @@
 				},
 				"additionalProperties": false
 			},
+			"SetCampaignMemberStatus": {
+				"type": "object",
+				"required": ["contactIds", "status"],
+				"properties": {
+					"contactIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"note": {
+						"type": ["string", "null"],
+						"description": "Replaces the members' note when given."
+					},
+					"status": {
+						"$ref": "#/components/schemas/MemberStatus"
+					}
+				},
+				"additionalProperties": false
+			},
 			"SetCurrentRequest": {
 				"type": "object",
 				"required": ["version"],
@@ -87121,6 +88951,20 @@
 				},
 				"additionalProperties": false
 			},
+			"StatusCount": {
+				"type": "object",
+				"description": "How many members a campaign has in each status.",
+				"required": ["status", "count"],
+				"properties": {
+					"count": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"status": {
+						"type": "string"
+					}
+				}
+			},
 			"StatusReport": {
 				"type": "object",
 				"required": [
@@ -87824,6 +89668,11 @@
 						"type": ["string", "null"]
 					}
 				}
+			},
+			"SuppressionReason": {
+				"type": "string",
+				"description": "Why an address is suppressed.",
+				"enum": ["unsubscribed", "bounced", "complaint", "manual"]
 			},
 			"Swept": {
 				"type": "object",
@@ -92067,6 +93916,10 @@
 		{
 			"name": "catalog",
 			"description": "The product catalog: products, services and bundles (the contracts module)"
+		},
+		{
+			"name": "marketing",
+			"description": "Marketing (ADR-146): campaigns, members and responses, lists, consent and settings"
 		},
 		{
 			"name": "sales",

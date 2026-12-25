@@ -90,6 +90,9 @@ pub struct Opportunity {
     pub contact_name: Option<String>,
     pub lead_id: Option<Uuid>,
     pub source: Option<String>,
+    /// The marketing campaign it came from (ADR-146).
+    pub campaign_id: Option<Uuid>,
+    pub campaign_name: Option<String>,
     pub reason_id: Option<Uuid>,
     pub reason_name: Option<String>,
     pub reason_note: Option<String>,
@@ -133,6 +136,9 @@ pub struct OpportunityInput {
     pub contact_id: Option<Uuid>,
     #[serde(default)]
     pub source: Option<String>,
+    /// The marketing campaign it came from (ADR-146).
+    #[serde(default)]
+    pub campaign_id: Option<Uuid>,
     /// The version you read (updates only).
     #[serde(default)]
     pub version: Option<i32>,
@@ -169,6 +175,8 @@ pub struct Filter {
     pub close_before: Option<String>,
     /// At most this many (default 500).
     pub limit: Option<i64>,
+    /// From this marketing campaign.
+    pub campaign_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
@@ -190,14 +198,15 @@ const SELECT: &str = "SELECT o.id, o.org_id, g.name AS org_name, o.number, o.nam
         round((o.amount + 12 * o.recurring) * coalesce(o.probability, s.probability) / 100, 2) AS weighted, \
         o.close_date, o.forecast, o.owner_id, u.display_name AS owner_name, o.contact_id, \
         nullif(btrim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), '') AS contact_name, \
-        o.lead_id, o.source, o.reason_id, r.name AS reason_name, o.reason_note, o.closed_at, \
+        o.lead_id, o.source, o.campaign_id, mc.name AS campaign_name, o.reason_id, r.name AS reason_name, o.reason_note, o.closed_at, \
         o.version, o.created_at, o.updated_at \
    FROM sales_opportunities o \
    JOIN organizations g ON g.id = o.org_id \
    JOIN sales_stages s ON s.id = o.stage_id \
    LEFT JOIN users u ON u.id = o.owner_id \
    LEFT JOIN crm_contacts c ON c.id = o.contact_id \
-   LEFT JOIN sales_reasons r ON r.id = o.reason_id";
+   LEFT JOIN sales_reasons r ON r.id = o.reason_id \
+   LEFT JOIN marketing_campaigns mc ON mc.id = o.campaign_id";
 
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> SalesResult<Opportunity> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE o.id = $1")))
@@ -231,6 +240,7 @@ pub async fn list(conn: &mut PgConnection, filter: &Filter) -> SalesResult<Vec<O
             AND ($5::text IS NULL OR o.name ILIKE '%' || $5 || '%' OR g.name ILIKE '%' || $5 || '%' \
                  OR o.number::text = $5) \
             AND ($6::date IS NULL OR o.close_date <= $6) \
+            AND ($8::uuid IS NULL OR o.campaign_id = $8) \
           ORDER BY o.status <> 'open', o.close_date NULLS LAST, o.updated_at DESC \
           LIMIT $7"
     )))
@@ -241,6 +251,7 @@ pub async fn list(conn: &mut PgConnection, filter: &Filter) -> SalesResult<Vec<O
     .bind(q)
     .bind(before)
     .bind(filter.limit.unwrap_or(500).clamp(1, 2000))
+    .bind(filter.campaign_id)
     .fetch_all(conn)
     .await?)
 }
@@ -316,6 +327,26 @@ async fn check_contact(
     }
 }
 
+/// The campaign must be one the caller can see.
+pub(crate) async fn check_campaign(
+    conn: &mut PgConnection,
+    campaign: Option<Uuid>,
+) -> SalesResult<()> {
+    let Some(campaign) = campaign else {
+        return Ok(());
+    };
+    let ok: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM marketing_campaigns WHERE id = $1)")
+            .bind(campaign)
+            .fetch_one(conn)
+            .await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(SalesError::invalid("campaignId", "no such campaign"))
+    }
+}
+
 pub(crate) async fn emit(
     conn: &mut PgConnection,
     event: &'static str,
@@ -333,6 +364,7 @@ pub(crate) async fn emit(
         "recurring": o.recurring.normalize().to_string(),
         "currency": o.currency,
         "ownerId": o.owner_id,
+        "campaignId": o.campaign_id,
     });
     if let (Some(p), Json::Object(extra)) = (payload.as_object_mut(), extra) {
         p.extend(extra);
@@ -361,6 +393,7 @@ pub async fn create(
 ) -> SalesResult<Opportunity> {
     let c = check(input)?;
     check_contact(&mut *conn, org_id, input.contact_id).await?;
+    check_campaign(&mut *conn, input.campaign_id).await?;
     let stage = match input.stage_id {
         Some(id) => stages::get(&mut *conn, id).await?,
         None => stages::first_of(&mut *conn, StageKind::Open).await?,
@@ -371,8 +404,9 @@ pub async fn create(
     let id = huxley_core::new_id();
     sqlx::query(
         "INSERT INTO sales_opportunities (id, org_id, name, description, stage_id, amount, recurring, \
-            currency, probability, close_date, forecast, owner_id, contact_id, lead_id, source, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+            currency, probability, close_date, forecast, owner_id, contact_id, lead_id, source, created_by, \
+            campaign_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(id)
     .bind(org_id)
@@ -390,6 +424,7 @@ pub async fn create(
     .bind(lead_id)
     .bind(&c.source)
     .bind(ctx.actor.id())
+    .bind(input.campaign_id)
     .execute(&mut *conn)
     .await?;
     record_move(&mut *conn, ctx, id, org_id, None, stage.id).await?;
@@ -417,13 +452,16 @@ pub async fn update(
     let c = check(input)?;
     let current = get(&mut *conn, id).await?;
     check_contact(&mut *conn, current.org_id, input.contact_id).await?;
+    if input.campaign_id != current.campaign_id {
+        check_campaign(&mut *conn, input.campaign_id).await?;
+    }
     let version = input
         .version
         .ok_or_else(|| SalesError::invalid("version", "send the version you read"))?;
     let done = sqlx::query(
         "UPDATE sales_opportunities SET name = $3, description = $4, amount = $5, recurring = $6, \
             currency = $7, probability = $8, close_date = $9, forecast = $10, owner_id = $11, \
-            contact_id = $12, source = $13, version = version + 1, updated_at = now() \
+            contact_id = $12, source = $13, campaign_id = $14, version = version + 1, updated_at = now() \
           WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -439,6 +477,7 @@ pub async fn update(
     .bind(input.owner_id)
     .bind(input.contact_id)
     .bind(&c.source)
+    .bind(input.campaign_id)
     .execute(&mut *conn)
     .await?;
     if done.rows_affected() == 0 {

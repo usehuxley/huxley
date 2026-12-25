@@ -126,6 +126,18 @@
 							options={picklistOptions(data.sources, lead.source)}
 						/>
 					</Field>
+					{#if data.campaigns.length > 0}
+						<Field label="Campaign" for="campaignId">
+							<Select
+								id="campaignId"
+								name="campaignId"
+								value={lead.campaignId ?? ''}
+								options={[{ value: '', label: 'None' }, ...data.campaigns]}
+							/>
+						</Field>
+					{:else if lead.campaignId}
+						<input type="hidden" name="campaignId" value={lead.campaignId} />
+					{/if}
 					<Field label="Owner" for="ownerId">
 						<Select
 							id="ownerId"
@@ -189,9 +201,11 @@
 			values={{
 				name: `${lead.companyName} opportunity`,
 				source: lead.source,
-				ownerId: lead.ownerId
+				ownerId: lead.ownerId,
+				campaignId: lead.campaignId
 			}}
 			people={data.people}
+			campaigns={data.campaigns}
 			sources={data.sources}
 			errors={convertErrors}
 			defaultCurrency={data.defaultCurrency}

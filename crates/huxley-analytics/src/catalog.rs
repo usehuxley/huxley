@@ -427,11 +427,13 @@ pub const OPPORTUNITIES: Source = Source {
     from: Cow::Borrowed(
         "sales_opportunities op JOIN organizations o ON o.id = op.org_id \
         LEFT JOIN sales_stages st ON st.id = op.stage_id LEFT JOIN users u ON u.id = op.owner_id \
-        LEFT JOIN sales_reasons rs ON rs.id = op.reason_id",
+        LEFT JOIN sales_reasons rs ON rs.id = op.reason_id \
+        LEFT JOIN marketing_campaigns mc ON mc.id = op.campaign_id",
     ),
     fields: Cow::Borrowed(&[
         CLIENT,
         f("name", "Name", Kind::Text, "op.name"),
+        gated("campaign", "Campaign", Kind::Text, "mc.name", MARKETING),
         f("owner", "Owner", Kind::Text, "u.display_name"),
         f("stage", "Stage", Kind::Text, "st.name"),
         f("status", "Status", Kind::Text, "op.status"),
@@ -458,6 +460,107 @@ pub const OPPORTUNITIES: Source = Source {
         f("close_date", "Expected close", Kind::Date, "op.close_date"),
         f("closed_at", "Closed", Kind::Time, "op.closed_at"),
         f("created_at", "Created", Kind::Time, "op.created_at"),
+    ]),
+};
+
+const MARKETING: Requires = Requires {
+    permission: "marketing:read",
+    module: Some("marketing"),
+};
+
+const SALES: Requires = Requires {
+    permission: "sales:read",
+    module: Some("sales"),
+};
+
+/// Marketing campaigns (ADR-146), with what they cost and brought in.
+pub const CAMPAIGNS: Source = Source {
+    key: Cow::Borrowed("campaigns"),
+    label: Cow::Borrowed("Campaigns"),
+    description: Cow::Borrowed(
+        "Marketing campaigns: type, status, dates, budget and cost, members and responses, and the deals they brought in.",
+    ),
+    module: Some("marketing"),
+    permission: "marketing:read",
+    time_field: Cow::Borrowed("created_at"),
+    from: Cow::Borrowed(
+        "marketing_campaigns mc JOIN organizations o ON o.id = mc.org_id \
+        LEFT JOIN users u ON u.id = mc.owner_id",
+    ),
+    fields: Cow::Borrowed(&[
+        f("organization", "Run by", Kind::Text, "o.name"),
+        f("name", "Name", Kind::Text, "mc.name"),
+        f("kind", "Type", Kind::Text, "mc.kind"),
+        f("status", "Status", Kind::Text, "mc.status"),
+        f("owner", "Owner", Kind::Text, "u.display_name"),
+        f("starts_on", "Starts", Kind::Date, "mc.starts_on"),
+        f("ends_on", "Ends", Kind::Date, "mc.ends_on"),
+        f("budget", "Budget", Kind::Number, "mc.budget"),
+        f("actual_cost", "Actual cost", Kind::Number, "mc.actual_cost"),
+        f(
+            "expected_revenue",
+            "Expected revenue",
+            Kind::Number,
+            "mc.expected_revenue",
+        ),
+        f(
+            "members",
+            "Members",
+            Kind::Number,
+            "(SELECT count(*) FROM marketing_campaign_members m WHERE m.campaign_id = mc.id)",
+        ),
+        f(
+            "responded",
+            "Responded",
+            Kind::Number,
+            "(SELECT count(*) FROM marketing_campaign_members m WHERE m.campaign_id = mc.id \
+              AND m.status IN ('responded', 'registered', 'attended', 'converted'))",
+        ),
+        gated(
+            "won_value",
+            "Won value (first year)",
+            Kind::Number,
+            "(SELECT coalesce(sum(op.amount + 12 * op.recurring), 0) FROM sales_opportunities op \
+              WHERE op.campaign_id = mc.id AND op.status = 'won' AND op.currency = mc.currency)",
+            SALES,
+        ),
+        f("created_at", "Created", Kind::Time, "mc.created_at"),
+    ]),
+};
+
+/// Contacts in campaigns and how they responded.
+pub const CAMPAIGN_MEMBERS: Source = Source {
+    key: Cow::Borrowed("campaign_members"),
+    label: Cow::Borrowed("Campaign members"),
+    description: Cow::Borrowed(
+        "Contacts in marketing campaigns: the campaign, the contact's company, and how they responded.",
+    ),
+    module: Some("marketing"),
+    permission: "marketing:read",
+    time_field: Cow::Borrowed("added_at"),
+    from: Cow::Borrowed(
+        "marketing_campaign_members m JOIN marketing_campaigns mc ON mc.id = m.campaign_id \
+        JOIN crm_contacts ct ON ct.id = m.contact_id JOIN organizations o ON o.id = ct.org_id",
+    ),
+    fields: Cow::Borrowed(&[
+        CLIENT,
+        f("campaign", "Campaign", Kind::Text, "mc.name"),
+        f("campaign_kind", "Campaign type", Kind::Text, "mc.kind"),
+        f("status", "Status", Kind::Text, "m.status"),
+        f(
+            "responded",
+            "Responded",
+            Kind::Bool,
+            "(m.status IN ('responded', 'registered', 'attended', 'converted'))",
+        ),
+        f(
+            "contact",
+            "Contact",
+            Kind::Text,
+            "btrim(ct.first_name || ' ' || ct.last_name)",
+        ),
+        f("added_at", "Added", Kind::Time, "m.added_at"),
+        f("responded_at", "Responded at", Kind::Time, "m.responded_at"),
     ]),
 };
 
@@ -840,6 +943,8 @@ pub const SOURCES: &[Source] = &[
     OPPORTUNITIES,
     QUOTES,
     SALES_ACTIVITIES,
+    CAMPAIGNS,
+    CAMPAIGN_MEMBERS,
     INVOICES,
     INVOICE_LINES,
     EXPENSES,

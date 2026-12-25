@@ -5664,6 +5664,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/contacts/{id}/marketing': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A contact's consent (and its history), and the campaigns they're in. */
+		get: operations['get_contact_marketing'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/contacts/{id}/marketing/consent': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Records a contact's marketing consent. */
+		put: operations['set_contact_consent'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/contacts/{id}/nps': {
 		parameters: {
 			query?: never;
@@ -10672,6 +10706,241 @@ export interface paths {
 		 *     failed. Needs `crm:configure`.
 		 */
 		post: operations['relocate_sites'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/audience': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** How many contacts a dynamic list's filter matches, and some of them. */
+		post: operations['preview_marketing_audience'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaign-options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Campaigns to pick as a lead's or opportunity's source. */
+		get: operations['campaign_options'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Campaigns you can see. */
+		get: operations['list_campaigns'];
+		put?: never;
+		post: operations['create_campaign'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_campaign'];
+		put: operations['update_campaign'];
+		post?: never;
+		delete: operations['delete_campaign'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/members': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_campaign_members'];
+		put?: never;
+		/** Adds contacts, or everyone on a list now, to a campaign. */
+		post: operations['add_campaign_members'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/members/remove': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['remove_campaign_members'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/members/status': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Sets members' status (responded, registered, attended…). */
+		post: operations['set_campaign_member_status'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/results': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Members by status and, with the sales module and `sales:read`, the
+		 *     leads, opportunities, value won and ROI.
+		 */
+		get: operations['campaign_results'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/contacts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Contacts to add to a campaign or list. */
+		get: operations['search_marketing_contacts'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/lists': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_marketing_lists'];
+		put?: never;
+		post: operations['create_marketing_list'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/lists/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_marketing_list'];
+		put: operations['update_marketing_list'];
+		post?: never;
+		delete: operations['delete_marketing_list'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/lists/{id}/contacts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Who's on a list now (a dynamic list's filter, resolved). */
+		get: operations['list_marketing_list_contacts'];
+		put?: never;
+		post: operations['add_marketing_list_contacts'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/lists/{id}/contacts/remove': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['remove_marketing_list_contacts'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_marketing_settings'];
+		put: operations['update_marketing_settings'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -18521,6 +18790,15 @@ export interface components {
 			 */
 			kind: string;
 		};
+		/** @description Contacts to add: by id, or everyone on a list. */
+		AddCampaignMembers: {
+			contactIds?: string[];
+			/**
+			 * Format: uuid
+			 * @description Everyone on this list now.
+			 */
+			listId?: string | null;
+		};
 		AddSample: components['schemas']['TriageSampleInput'] & {
 			/** Format: uuid */
 			orgId: string;
@@ -18535,6 +18813,18 @@ export interface components {
 		Added: {
 			/** Format: int64 */
 			added: number;
+		};
+		AddedCampaignMembers: {
+			/**
+			 * Format: int64
+			 * @description New members.
+			 */
+			added: number;
+			/**
+			 * Format: int64
+			 * @description Already in the campaign.
+			 */
+			already: number;
 		};
 		/** @description A client in the advisory list. */
 		AdvisedClient: {
@@ -20491,6 +20781,23 @@ export interface components {
 			id: string;
 			name: string;
 		};
+		AudiencePreview: {
+			/**
+			 * Format: int64
+			 * @description How many contacts match.
+			 */
+			count: number;
+			/** @description The first 50 of them. */
+			sample: components['schemas']['MarketingContact'][];
+		};
+		AudiencePreviewRequest: {
+			filter?: components['schemas']['MarketingAudience'];
+			/**
+			 * Format: uuid
+			 * @description The provider organization whose contacts (and those below) it reaches.
+			 */
+			orgId: string;
+		};
 		/** @description What a dashboard can be published to. */
 		Audiences: {
 			roles: components['schemas']['AudienceOption'][];
@@ -21144,6 +21451,147 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		Campaign: {
+			actualCost: string;
+			budget: string;
+			/** Format: date-time */
+			createdAt: string;
+			currency: string;
+			description: string;
+			/** Format: date */
+			endsOn?: string | null;
+			expectedRevenue: string;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['CampaignKind'];
+			/**
+			 * Format: int64
+			 * @description How many contacts are in it.
+			 */
+			members: number;
+			name: string;
+			/**
+			 * Format: int64
+			 * @description `CMP-` and this number.
+			 */
+			number: number;
+			/**
+			 * Format: uuid
+			 * @description The provider organization running it.
+			 */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			/**
+			 * Format: int64
+			 * @description How many of them responded (responded, registered, attended or converted).
+			 */
+			responded: number;
+			/** Format: date */
+			startsOn?: string | null;
+			status: components['schemas']['CampaignStatus'];
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		CampaignInput: {
+			actualCost?: string | null;
+			budget?: string | null;
+			currency?: string;
+			description?: string;
+			/** Format: date */
+			endsOn?: string | null;
+			expectedRevenue?: string | null;
+			kind?: components['schemas']['CampaignKind'];
+			name: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			/** Format: date */
+			startsOn?: string | null;
+			status?: components['schemas']['CampaignStatus'];
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		/** @enum {string} */
+		CampaignKind: 'email' | 'event' | 'webinar' | 'advertising' | 'content' | 'other';
+		CampaignMember: {
+			/** Format: date-time */
+			addedAt: string;
+			consent?: components['schemas']['ConsentStatus'] | null;
+			/** Format: uuid */
+			contactId: string;
+			email?: string | null;
+			jobTitle?: string | null;
+			/** Format: uuid */
+			listId?: string | null;
+			listName?: string | null;
+			name: string;
+			note?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: date-time */
+			respondedAt?: string | null;
+			status: components['schemas']['MemberStatus'];
+			/** Format: date-time */
+			updatedAt: string;
+		};
+		/** @description A campaign as a choice (for an opportunity's or lead's source campaign). */
+		CampaignOption: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int64 */
+			number: number;
+			status: components['schemas']['CampaignStatus'];
+		};
+		/**
+		 * @description How a campaign did: its members by status, and (for those who see
+		 *     sales) what it brought in.
+		 */
+		CampaignResults: {
+			members: components['schemas']['StatusCount'][];
+			sales?: components['schemas']['CampaignSalesResults'] | null;
+		};
+		/**
+		 * @description What a campaign brought in: its leads and opportunities, the value won,
+		 *     and the return on what it cost.
+		 */
+		CampaignSalesResults: {
+			actualCost: string;
+			/** @description Actual cost over leads, when there are leads. */
+			costPerLead?: string | null;
+			currency: string;
+			/** Format: int64 */
+			leads: number;
+			/** Format: int64 */
+			lost: number;
+			/** Format: int64 */
+			open: number;
+			/** Format: int64 */
+			opportunities: number;
+			/**
+			 * Format: int64
+			 * @description Opportunities in another currency than the campaign's, left out of the values.
+			 */
+			otherCurrency: number;
+			/** @description Open first-year value. */
+			pipelineValue: string;
+			/** @description (Won value − actual cost) ÷ actual cost, as a percentage, when there's a cost. */
+			roiPercent?: string | null;
+			/** Format: int64 */
+			won: number;
+			/** @description Won first-year value: one-time plus twelve months of recurring. */
+			wonValue: string;
+		};
+		/** @enum {string} */
+		CampaignStatus: 'planned' | 'active' | 'completed' | 'cancelled';
 		CancelRunResponse: {
 			/** @description False if the run had already finished. */
 			cancelled: boolean;
@@ -22082,6 +22530,18 @@ export interface components {
 			/** Format: date-time */
 			updatedAt: string;
 		};
+		/**
+		 * @description Who campaign email may go to.
+		 * @enum {string}
+		 */
+		ConsentMode: 'opt_out' | 'opt_in';
+		/**
+		 * @description Where a consent change came from.
+		 * @enum {string}
+		 */
+		ConsentSource: 'manual' | 'import' | 'form' | 'api' | 'workflow' | 'email_link' | 'one_click';
+		/** @enum {string} */
+		ConsentStatus: 'opted_in' | 'opted_out';
 		Contact: {
 			/** Format: date-time */
 			archivedAt?: string | null;
@@ -22116,6 +22576,18 @@ export interface components {
 			updatedAt: string;
 			/** Format: int32 */
 			version: number;
+		};
+		/** @description A campaign a contact is in. */
+		ContactCampaign: {
+			/** Format: date-time */
+			addedAt: string;
+			/** Format: uuid */
+			campaignId: string;
+			campaignStatus: components['schemas']['CampaignStatus'];
+			name: string;
+			/** Format: int64 */
+			number: number;
+			status: components['schemas']['MemberStatus'];
 		};
 		/** @description A contact's companies. */
 		ContactCompaniesInput: {
@@ -22157,6 +22629,13 @@ export interface components {
 			 * @description The version you read (updates only).
 			 */
 			version?: number | null;
+		};
+		ContactMarketing: {
+			campaigns: components['schemas']['ContactCampaign'][];
+			/** @description Whether the caller may record the contact's consent. */
+			canManage: boolean;
+			consent: components['schemas']['MarketingConsent'];
+			history: components['schemas']['MarketingConsentChange'][];
 		};
 		/** @description A page of contacts. */
 		ContactPage: {
@@ -26869,6 +27348,12 @@ export interface components {
 			range: string;
 		};
 		Lead: {
+			/**
+			 * Format: uuid
+			 * @description The marketing campaign it came from (ADR-146).
+			 */
+			campaignId?: string | null;
+			campaignName?: string | null;
 			companyName: string;
 			/** Format: date-time */
 			convertedAt?: string | null;
@@ -26904,6 +27389,11 @@ export interface components {
 			version: number;
 		};
 		LeadInput: {
+			/**
+			 * Format: uuid
+			 * @description The marketing campaign it came from (ADR-146).
+			 */
+			campaignId?: string | null;
 			companyName: string;
 			email?: string | null;
 			firstName?: string | null;
@@ -27276,6 +27766,140 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		/** @description Who a dynamic list holds: contacts matching every part that's set. */
+		MarketingAudience: {
+			/** @description The company's status: active, inactive, onboarding or offboarding. */
+			companyStatuses?: string[];
+			/** @description The company has one of these tags. */
+			companyTagIds?: string[];
+			/** @description The contact has one of these tags. */
+			contactTagIds?: string[];
+			/** @description The contact's job title contains this. */
+			jobTitle?: string | null;
+			/** @description Only contacts who opted in to marketing. */
+			optedInOnly?: boolean;
+			/** @description Contacts of these companies, or of the organizations below them. */
+			orgIds?: string[];
+			/** @description The company's relationship: client, prospect, partner or vendor. */
+			relationships?: string[];
+			/** @description Only contacts with an email address. */
+			withEmail?: boolean;
+		};
+		MarketingChanged: {
+			/**
+			 * Format: int64
+			 * @description How many changed.
+			 */
+			changed: number;
+		};
+		/** @description A contact's consent, and whether their address is suppressed. */
+		MarketingConsent: {
+			/** Format: date-time */
+			changedAt?: string | null;
+			changedByName?: string | null;
+			/** Format: uuid */
+			contactId: string;
+			note?: string | null;
+			source?: components['schemas']['ConsentSource'] | null;
+			status?: components['schemas']['ConsentStatus'] | null;
+			suppressed?: components['schemas']['SuppressionReason'] | null;
+		};
+		MarketingConsentChange: {
+			/** Format: date-time */
+			changedAt: string;
+			changedByName?: string | null;
+			note?: string | null;
+			source: string;
+			status?: components['schemas']['ConsentStatus'] | null;
+		};
+		MarketingConsentInput: {
+			/** @description How it was given, e.g. "Asked at the QBR". */
+			note?: string | null;
+			source?: components['schemas']['ConsentSource'] | null;
+			status?: components['schemas']['ConsentStatus'] | null;
+		};
+		/** @description A contact, as lists and campaigns show them. */
+		MarketingContact: {
+			consent?: components['schemas']['ConsentStatus'] | null;
+			/** Format: uuid */
+			contactId: string;
+			email?: string | null;
+			jobTitle?: string | null;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The contact's company.
+			 */
+			orgId: string;
+			orgName: string;
+		};
+		MarketingContactIds: {
+			contactIds: string[];
+		};
+		MarketingList: {
+			/** Format: date-time */
+			createdAt: string;
+			description: string;
+			filter: components['schemas']['MarketingAudience'];
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['MarketingListKind'];
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: int64
+			 * @description Static lists: how many contacts are on it. Dynamic lists: null
+			 *     (resolved when it's used).
+			 */
+			size?: number | null;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		MarketingListInput: {
+			description?: string;
+			/** @description Dynamic lists only. */
+			filter?: components['schemas']['MarketingAudience'];
+			/** @description Fixed once it's made. */
+			kind: components['schemas']['MarketingListKind'];
+			name: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		/** @enum {string} */
+		MarketingListKind: 'static' | 'dynamic';
+		MarketingSettings: {
+			consentMode: components['schemas']['ConsentMode'];
+			/** @description Shown at the end of every campaign email, e.g. a postal address. */
+			footer: string;
+			/**
+			 * Format: int32
+			 * @description Campaign emails sent per minute, at most.
+			 */
+			sendRate: number;
+			/** @description Count clicks by sending links through Huxley. */
+			trackClicks: boolean;
+			/** @description Count opens with a tracking image. */
+			trackOpens: boolean;
+			/** Format: int32 */
+			version: number;
+		};
+		MarketingSettingsInput: {
+			consentMode: components['schemas']['ConsentMode'];
+			footer?: string;
+			/** Format: int32 */
+			sendRate: number;
+			trackClicks?: boolean;
+			trackOpens?: boolean;
+			/** Format: int32 */
+			version: number;
+		};
 		/** @description One cell of the priority matrix. */
 		MatrixCell: {
 			/** Format: int32 */
@@ -27520,6 +28144,17 @@ export interface components {
 		MemberBody: {
 			lead?: boolean | null;
 		};
+		/** @enum {string} */
+		MemberStatus:
+			| 'targeted'
+			| 'sent'
+			| 'responded'
+			| 'registered'
+			| 'attended'
+			| 'no_show'
+			| 'converted'
+			| 'unsubscribed'
+			| 'bounced';
 		MergeInto: {
 			/** @description …or by reference (e.g. `T-1042`). */
 			into?: string | null;
@@ -27806,6 +28441,14 @@ export interface components {
 		NewAuditLink: components['schemas']['AuditLink'] & {
 			token: string;
 		};
+		NewCampaign: {
+			campaign: components['schemas']['CampaignInput'];
+			/**
+			 * Format: uuid
+			 * @description The provider organization running it.
+			 */
+			orgId: string;
+		};
 		NewDevEpic: {
 			epic: components['schemas']['DevEpicInput'];
 			/** Format: uuid */
@@ -27865,6 +28508,14 @@ export interface components {
 			otherId?: string | null;
 			/** @description …or by reference (e.g. `T-1042`, or just its number). */
 			reference?: string | null;
+		};
+		NewMarketingList: {
+			list: components['schemas']['MarketingListInput'];
+			/**
+			 * Format: uuid
+			 * @description The provider organization it belongs to.
+			 */
+			orgId: string;
 		};
 		NewNote: {
 			body: string;
@@ -28175,6 +28826,12 @@ export interface components {
 		Opportunity: {
 			/** @description Expected one-time value. */
 			amount: string;
+			/**
+			 * Format: uuid
+			 * @description The marketing campaign it came from (ADR-146).
+			 */
+			campaignId?: string | null;
+			campaignName?: string | null;
 			/** Format: date */
 			closeDate?: string | null;
 			/** Format: date-time */
@@ -28237,6 +28894,11 @@ export interface components {
 		};
 		OpportunityInput: {
 			amount?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The marketing campaign it came from (ADR-146).
+			 */
+			campaignId?: string | null;
 			/** Format: date */
 			closeDate?: string | null;
 			/** Format: uuid */
@@ -33402,6 +34064,12 @@ export interface components {
 			orgId: string;
 			use: components['schemas']['AiUse'];
 		};
+		SetCampaignMemberStatus: {
+			contactIds: string[];
+			/** @description Replaces the members' note when given. */
+			note?: string | null;
+			status: components['schemas']['MemberStatus'];
+		};
 		SetCurrentRequest: {
 			/** Format: int32 */
 			version: number;
@@ -34568,6 +35236,12 @@ export interface components {
 			 */
 			version: number;
 		};
+		/** @description How many members a campaign has in each status. */
+		StatusCount: {
+			/** Format: int64 */
+			count: number;
+			status: string;
+		};
 		StatusReport: {
 			author: string;
 			/** @description Written by a workflow (usually an AI draft), not a person. */
@@ -34880,6 +35554,11 @@ export interface components {
 			queueName?: string | null;
 			teamName?: string | null;
 		};
+		/**
+		 * @description Why an address is suppressed.
+		 * @enum {string}
+		 */
+		SuppressionReason: 'unsubscribed' | 'bounced' | 'complaint' | 'manual';
 		/** @description What a sweep removed. */
 		Swept: {
 			/**
@@ -47177,6 +47856,60 @@ export interface operations {
 			};
 		};
 	};
+	get_contact_marketing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ContactMarketing'];
+				};
+			};
+		};
+	};
+	set_contact_consent: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingConsentInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingConsent'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_contact_nps: {
 		parameters: {
 			query?: never;
@@ -56648,6 +57381,8 @@ export interface operations {
 				ownerId?: string;
 				/** @description In the company, the person or the email. */
 				q?: string;
+				/** @description From this marketing campaign. */
+				campaignId?: string;
 			};
 			header?: never;
 			path?: never;
@@ -57261,6 +57996,567 @@ export interface operations {
 			};
 		};
 	};
+	preview_marketing_audience: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AudiencePreviewRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AudiencePreview'];
+				};
+			};
+		};
+	};
+	campaign_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignOption'][];
+				};
+			};
+		};
+	};
+	list_campaigns: {
+		parameters: {
+			query?: {
+				status?: components['schemas']['CampaignStatus'];
+				kind?: components['schemas']['CampaignKind'];
+				ownerId?: string;
+				/** @description In the name, or the number. */
+				q?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Campaign'][];
+				};
+			};
+		};
+	};
+	create_campaign: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewCampaign'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Campaign'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_campaign: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Campaign'];
+				};
+			};
+		};
+	};
+	update_campaign: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Campaign'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_campaign: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_campaign_members: {
+		parameters: {
+			query?: {
+				status?: components['schemas']['MemberStatus'];
+				/** @description In the name, the email or the company. */
+				q?: string;
+				/** @description At most this many (default 500, at most 50000). */
+				limit?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignMember'][];
+				};
+			};
+		};
+	};
+	add_campaign_members: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AddCampaignMembers'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AddedCampaignMembers'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_campaign_members: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingContactIds'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingChanged'];
+				};
+			};
+		};
+	};
+	set_campaign_member_status: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetCampaignMemberStatus'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingChanged'];
+				};
+			};
+		};
+	};
+	campaign_results: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignResults'];
+				};
+			};
+		};
+	};
+	search_marketing_contacts: {
+		parameters: {
+			query: {
+				/** @description Contacts of this organization and those below it. */
+				orgId: string;
+				/** @description In the name, the email or the company. */
+				q?: string;
+				/** @description At most this many (default 50). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingContact'][];
+				};
+			};
+		};
+	};
+	list_marketing_lists: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingList'][];
+				};
+			};
+		};
+	};
+	create_marketing_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewMarketingList'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingList'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_marketing_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingList'];
+				};
+			};
+		};
+	};
+	update_marketing_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingListInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingList'];
+				};
+			};
+		};
+	};
+	delete_marketing_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_marketing_list_contacts: {
+		parameters: {
+			query?: {
+				/** @description In the name, the email or the company. */
+				q?: string;
+				/** @description At most this many (default 500, at most 50000). */
+				limit?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingContact'][];
+				};
+			};
+		};
+	};
+	add_marketing_list_contacts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingContactIds'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingChanged'];
+				};
+			};
+		};
+	};
+	remove_marketing_list_contacts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingContactIds'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingChanged'];
+				};
+			};
+		};
+	};
+	get_marketing_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSettings'];
+				};
+			};
+		};
+	};
+	update_marketing_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingSettingsInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSettings'];
+				};
+			};
+		};
+	};
 	get_ui_preference: {
 		parameters: {
 			query?: never;
@@ -57700,6 +58996,8 @@ export interface operations {
 				closeBefore?: string;
 				/** @description At most this many (default 500). */
 				limit?: number;
+				/** @description From this marketing campaign. */
+				campaignId?: string;
 			};
 			header?: never;
 			path?: never;
