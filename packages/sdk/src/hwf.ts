@@ -3617,8 +3617,8 @@ export type Trigger =
 	  }
 	| {
 			/**
-			 * The list action: `<integration key>/<action key>`. Set this or
-			 * `feed`.
+			 * The list action: `<integration key>/<action key>`. Set this,
+			 * `feed`, or `server` and `resource`.
 			 */
 			action?: string | null;
 			/**
@@ -3665,6 +3665,19 @@ export type Trigger =
 			 * Start runs for new items only (default), or for changed ones too.
 			 */
 			on?: 'new' | 'new_or_changed';
+			/**
+			 * The URI of the MCP resource to watch, e.g. `file:///status.json`.
+			 * Only with `server`.
+			 */
+			resource?: string | null;
+			/**
+			 * An MCP server's integration key, with `resource`: read that
+			 * resource at each check instead of calling an action, and start a
+			 * run when its content changes (its hash differs from the last
+			 * check's). The resource as read is in `trigger.item` (`uri`,
+			 * `contents`, `text`).
+			 */
+			server?: string | null;
 			type: 'poll';
 			/**
 			 * The action's inputs, passed as they are (not expressions).
