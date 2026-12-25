@@ -11,6 +11,7 @@
 	let errors = $derived((form && 'errors' in form ? form.errors : {}) as Record<string, string>);
 	let roleName = (id: string) => data.roles.find((r) => r.id === id)?.name ?? 'Unknown role';
 	let orgName = (id: string) => data.orgs.find((o) => o.id === id)?.name ?? 'Unknown organization';
+	let canGrant = $derived(data.user.grantedPermissions.includes('user:update'));
 	let roleId = $state('');
 	let orgId = $state('');
 
@@ -61,9 +62,75 @@
 		>
 			<p class="font-medium">{authTime.title}</p>
 			<p class="text-fg-muted">
-				{authTime.body} Meanwhile, you can give one of them a one-time passkey grant from their page under
-				<a href={resolve('/(app)/settings/users')} class="text-accent hover:underline">Users</a>.
+				{authTime.body} Meanwhile, you can give one of them a one-time passkey grant: it lets them add
+				one passkey without Sign In Again, for 30 minutes, from a sign-in after you give it.
 			</p>
+			{#if form && 'grantError' in form && form.grantError}
+				<p role="alert" class="text-danger">{form.grantError}</p>
+			{/if}
+			{#if data.ssoOnly && data.ssoOnly.users.length > 0}
+				<ul
+					class="mt-1 flex flex-col divide-y divide-warning/20"
+					aria-label={`People who sign in only with ${data.provider.name}`}
+				>
+					{#each data.ssoOnly.users as person (person.id)}
+						<li class="flex flex-wrap items-center justify-between gap-3 py-2">
+							<a
+								href={resolve('/(app)/settings/users/[id]', { id: person.id })}
+								class="min-w-0 hover:underline"
+							>
+								<span class="font-medium text-fg">{person.displayName}</span>
+								<span class="text-fg-muted">{person.email}</span>
+							</a>
+							{#if person.grantExpiresAt}
+								<span class="text-fg-muted">
+									Grant waiting until {new Date(person.grantExpiresAt).toLocaleTimeString()}
+								</span>
+							{:else if canGrant && person.id !== data.user.id}
+								<form
+									method="POST"
+									action="?/passkeyGrant"
+									use:enhance={(event) => {
+										if (
+											!confirm(
+												`Let ${person.displayName} add one passkey without signing in again, for the next 30 minutes? Only do this if you're sure it's them asking.`
+											)
+										) {
+											event.cancel();
+											return;
+										}
+										return notify(event);
+									}}
+								>
+									<input type="hidden" name="userId" value={person.id} />
+									<Button
+										type="submit"
+										size="sm"
+										aria-label={`Give ${person.displayName} a Passkey Grant`}
+									>
+										Give a Passkey Grant
+									</Button>
+								</form>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if data.ssoOnly.total > data.ssoOnly.users.length}
+					<p class="text-fg-muted">
+						Showing {data.ssoOnly.users.length} of {data.ssoOnly.total}. Find anyone else under
+						<a href={resolve('/(app)/settings/users')} class="text-accent hover:underline">
+							Users
+						</a>.
+					</p>
+				{/if}
+			{:else if data.ssoOnly}
+				<p class="text-fg-muted">Nobody signs in only with {data.provider.name} yet.</p>
+			{:else}
+				<p class="text-fg-muted">
+					Give one from the person's page under
+					<a href={resolve('/(app)/settings/users')} class="text-accent hover:underline">Users</a>.
+				</p>
+			{/if}
 		</div>
 	{/if}
 

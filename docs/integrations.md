@@ -167,11 +167,11 @@ AI providers (Anthropic, OpenAI, Azure OpenAI, Google Gemini, Voyage AI, or an O
 
 ## Add storage (S3 or Azure Blob)
 
-Buckets in Amazon S3 or a service that speaks its API (MinIO, Wasabi, Cloudflare R2, Backblaze B2, DigitalOcean Spaces, …) and containers in Azure Blob Storage are integrations too. Workflows list, read, write, copy and delete their objects, and make time-limited links to them, with the **Storage** steps (`storage.list`, `storage.get`, `storage.put`, `storage.head`, `storage.delete`, `storage.copy`, `storage.presign`; see [Storage steps](workflows.md#storage)). The keys go in connections, like any other integration's credentials, and can be shared with the organizations below or set per client.
+Buckets in Amazon S3 or a service that speaks its API (MinIO, Wasabi, Cloudflare R2, Backblaze B2, DigitalOcean Spaces, Google Cloud Storage, …) and containers in Azure Blob Storage are integrations too. Workflows list, read, write, copy and delete their objects, and make time-limited links to them, with the **Storage** steps (`storage.list`, `storage.get`, `storage.put`, `storage.head`, `storage.delete`, `storage.copy`, `storage.presign`; see [Storage steps](workflows.md#storage)). The keys go in connections, like any other integration's credentials, and can be shared with the organizations below or set per client.
 
 1. On **Integrations**, click **Add Integration**, then **Add** under **Add Storage**.
 2. Pick the **Provider**: **Amazon S3 or S3-compatible**, or **Azure Blob Storage**.
-3. For S3, leave **Endpoint URL** empty for AWS and give the **Region**; for another service, give its S3 endpoint (the region defaults to `us-east-1`; R2 uses `auto`). Tick **Bucket in the path** for services that need path-style requests, such as MinIO. For Azure, give the **Storage Account**, and a **Blob Endpoint** only for another cloud, a private endpoint or Azurite.
+3. For S3, leave **Endpoint URL** empty for AWS and give the **Region**; for another service, give its S3 endpoint (the region defaults to `us-east-1`; R2 uses `auto`). Tick **Bucket in the path** for services that need path-style requests, such as MinIO. For Google Cloud Storage, see [below](#google-cloud-storage). For Azure, give the **Storage Account**, and a **Blob Endpoint** only for another cloud, a private endpoint or Azurite.
 4. Optionally give a **Default Bucket** (container), used by steps that don't name one.
 5. Under **Credentials**, paste the keys (or choose **Later** and add a connection on its page, which is also where Entra ID apps go), then click **Add Storage**.
 
@@ -200,9 +200,31 @@ Its connections ([add more](#connect-an-integration) for clients with keys of th
 | Provider | Authentication | Fields |
 |---|---|---|
 | S3 | **Access key** | **Access Key ID** and **Secret Access Key** of an IAM user (or the service's equivalent). Requests are signed (Signature Version 4); the secret is never sent. |
-| Azure | **Account key** | The storage account's **Key** (Shared Key). Needed for presigned links. |
+| Azure | **Account key** | The storage account's **Key** (Shared Key). |
 | Azure | **SAS token** | A SAS token for the account or container (the query string, starting `sv=`). |
-| Azure | **Entra ID app** | An app registration's **Client ID** and **Client secret**, and the directory's **tenant**. Give the app a *Storage Blob Data* role on the account. |
+| Azure | **Entra ID app** | An app registration's **Client ID** and **Client secret**, and the directory's **tenant**. Give the app a *Storage Blob Data* role on the account, and **Storage Blob Delegator** too if workflows make links (`storage.presign`). |
+
+Presigned links work with account key and Entra ID app connections, not SAS token connections.
+
+### Google Cloud Storage
+
+Cloud Storage speaks the S3 API with HMAC keys, so add it as **Amazon S3 or S3-compatible**:
+
+1. In the Google Cloud console, open **Cloud Storage → Settings → Interoperability** and create an HMAC key for a service account that has access to the bucket.
+2. Add storage with **Endpoint URL** `https://storage.googleapis.com`, **Region** `auto`, and **Bucket in the path** ticked.
+3. Paste the HMAC key's **Access key** as the **Access Key ID** and its **Secret** as the **Secret Access Key**.
+
+```yaml
+storage:
+  provider: s3
+  title: Client Archive (GCS)
+  url: https://storage.googleapis.com
+  region: auto
+  path_style: true
+  bucket: acme-archive
+```
+
+All the storage steps work, including links (`storage.presign`) and large uploads (`from_url`).
 
 A storage service on your own network (a MinIO server, Azurite) is only reachable if the operator allows private addresses for workflows (`HUXLEY_ENGINE__EGRESS__ALLOW_PRIVATE` or `PRIVATE_HOSTS`; see [Configuration](configuration.md)).
 
@@ -446,12 +468,13 @@ An MCP server's versions have the source format `mcp` and no actions; `integrati
 
 ### Calling storage
 
-A storage integration's versions have the source format `storage` and no actions. Its definition says which provider it is (`storage.provider`), its region and path style (S3), its account (Azure) and its default bucket. The `storage.*` steps call it over the services' REST APIs (S3 `ListObjectsV2`, `GetObject`, `PutObject`, `HeadObject`, `DeleteObject`, `CopyObject`; Azure List Blobs, Get Blob, Put Blob, Get Blob Properties, Delete Blob, Copy Blob, version `2023-11-03`), through the same address rules and redirect checks as `http.request`.
+A storage integration's versions have the source format `storage` and no actions. Its definition says which provider it is (`storage.provider`), its region and path style (S3), its account (Azure) and its default bucket. The `storage.*` steps call it over the services' REST APIs (S3 `ListObjectsV2`, `GetObject`, `PutObject`, `HeadObject`, `DeleteObject`, `CopyObject`, and the multipart upload calls; Azure List Blobs, Get Blob, Put Blob, Put Block, Put Block List, Get Blob Properties, Delete Blob, Copy Blob, version `2023-11-03`), through the same address rules and redirect checks as `http.request`.
 
 - **S3** requests are signed with AWS Signature Version 4 for the document's region and the `s3` service, with the payload's SHA-256. Presigned links are signed in the query string.
-- **Azure** requests are signed with Shared Key (account key connections), carry the SAS token in the URL (SAS connections), or send an Entra ID token for `https://storage.azure.com/.default` fetched with the client credentials (and reused until a minute before it expires). Presigned links are service SAS URLs signed with the account key, so they need an account key connection.
+- **Azure** requests are signed with Shared Key (account key connections), carry the SAS token in the URL (SAS connections), or send an Entra ID token for `https://storage.azure.com/.default` fetched with the client credentials (and reused until a minute before it expires). Presigned links are service SAS URLs signed with the account key, or user delegation SAS URLs for Entra ID connections: Huxley asks for a user delegation key for each link, valid until the link expires.
 - Keys are percent-encoded per segment; `.` and `..` segments are refused.
-- Objects are read and written whole, at most 25 MiB a step (reads 5 MiB unless the step says `max_bytes`).
+- Objects are read and written whole, at most 25 MiB a step (reads 5 MiB unless the step says `max_bytes`). `storage.put` with `from_url` streams the download in parts of 8 MiB or more instead, up to `HUXLEY_ENGINE__EGRESS__MAX_TRANSFER_BYTES` (5 GiB by default). An S3 multipart upload that fails is aborted. Azure discards blocks that are never committed.
+- The editor's bucket picker calls S3 `ListBuckets` or Azure List Containers with the connection (`GET /api/v1/integrations/storage/buckets`, which needs `workflow:write`).
 - Failures carry `status` and the service's error `code`, never the request's URL or headers (a SAS token is in the URL). See [Storage steps](workflows.md#storage) for the kinds.
 
 ### Querying databases

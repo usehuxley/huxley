@@ -36,6 +36,7 @@ pub fn admin_routes() -> Router<AppState> {
                 .delete(delete_provider),
         )
         .route("/{id}/role-mappings", put(set_role_mappings))
+        .route("/{id}/sso-only-users", get(sso_only_users))
         .route("/{id}/scim", get(get_scim).delete(disable_scim))
         .route("/{id}/scim/token", post(new_scim_token))
 }
@@ -265,6 +266,62 @@ pub async fn get_provider(
         provider,
         role_mappings,
         redirect_uri: redirect_uri(&state),
+    }))
+}
+
+/// Someone who signs in only with this provider (sc-309).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SsoOnlyUser {
+    pub id: Uuid,
+    pub display_name: String,
+    pub email: String,
+    /// When the passkey grant they're waiting on expires, if one is.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub grant_expires_at: Option<time::OffsetDateTime>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SsoOnlyUsers {
+    /// At most 100, by name.
+    pub users: Vec<SsoOnlyUser>,
+    /// How many there are in all.
+    pub total: i64,
+}
+
+/// The active people who sign in only with this provider (no password):
+/// those a one-time passkey grant is for when the provider doesn't send
+/// `auth_time` (ADR-124). Needs `security_policy:manage` and `user:read`.
+#[utoipa::path(get, path = "/api/v1/security/sso/providers/{id}/sso-only-users", tag = "security",
+    params(("id" = Uuid, Path, description = "Provider id")),
+    responses((status = 200, body = SsoOnlyUsers), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn sso_only_users(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<SsoOnlyUsers>> {
+    authed.require_instance(permissions::SECURITY_POLICY_MANAGE)?;
+    authed.require_instance(permissions::USER_READ)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    providers::get(&mut tx, id).await.map_err(map_sso)?;
+    let (people, total) = huxley_auth::passkey_grants::sso_only_at(&mut tx, id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(SsoOnlyUsers {
+        users: people
+            .into_iter()
+            .map(|p| SsoOnlyUser {
+                id: p.id,
+                display_name: p.display_name,
+                email: p.email,
+                grant_expires_at: p.grant_expires_at,
+            })
+            .collect(),
+        total,
     }))
 }
 

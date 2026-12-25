@@ -13,6 +13,33 @@
 	fill: white;
 	stroke: none;
 }
+/* A cluster of pins (sc-308): the pin's colour, with the count. */
+.hx-map .hx-map-cluster {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 9999px;
+	background: color-mix(in srgb, var(--hx-accent, #2f6db3) 30%, transparent);
+	cursor: pointer;
+}
+.hx-map .hx-map-cluster span {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: calc(100% - 8px);
+	height: calc(100% - 8px);
+	border-radius: 9999px;
+	background: var(--hx-accent, #2f6db3);
+	border: 1.5px solid white;
+	color: white;
+	font-size: 0.75rem;
+	font-weight: 700;
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+.hx-map .hx-map-cluster:focus-visible {
+	outline: 2px solid var(--hx-accent, #2f6db3);
+	outline-offset: 2px;
+}
 .hx-map .leaflet-container,
 .hx-map.leaflet-container {
 	font: inherit;

@@ -529,7 +529,7 @@ fn mcp_call_steps_are_checked() {
 #[test]
 fn storage_steps_are_checked() {
     let ok = with_steps(
-        "    - { id: a, type: storage.list, storage: backups }\n    - { id: b, type: storage.put, storage: backups, connection: acme, with: { key: \"x/{{ run.id }}.txt\", text: hi, overwrite: false } }\n    - { id: c, type: storage.get, storage: backups, with: { key: k, as: json, max_bytes: 1024 } }\n    - { id: d, type: storage.presign, storage: backups, with: { key: k, method: put, expires: 2h } }\n    - { id: e, type: storage.copy, storage: backups, with: { key: a, to_key: b } }\n    - { id: f, type: storage.head, storage: backups, with: { key: k } }\n    - { id: g, type: storage.delete, storage: backups, with: { key: k } }\n    - { id: h, type: storage.list, storage: backups, with: { limit: \"{{ inputs.n }}\" } }\n",
+        "    - { id: a, type: storage.list, storage: backups }\n    - { id: b, type: storage.put, storage: backups, connection: acme, with: { key: \"x/{{ run.id }}.txt\", text: hi, overwrite: false } }\n    - { id: c, type: storage.get, storage: backups, with: { key: k, as: json, max_bytes: 1024 } }\n    - { id: d, type: storage.presign, storage: backups, with: { key: k, method: put, expires: 2h } }\n    - { id: e, type: storage.copy, storage: backups, with: { key: a, to_key: b } }\n    - { id: f, type: storage.head, storage: backups, with: { key: k } }\n    - { id: g, type: storage.delete, storage: backups, with: { key: k } }\n    - { id: h, type: storage.list, storage: backups, with: { limit: \"{{ inputs.n }}\" } }\n    - { id: i, type: storage.put, storage: backups, with: { key: big.zip, from_url: \"{{ steps.d.output.url }}\", headers: { x-a: b } } }\n",
     );
     let workflow = parse_yaml(&ok).unwrap();
     assert_eq!(workflow.spec.steps[1].type_name(), "storage.put");
@@ -538,7 +538,7 @@ fn storage_steps_are_checked() {
         Some(("backups", Some("acme")))
     );
     let bad = with_steps(
-        "    - { id: a, type: storage.put, storage: \"{{ x }}\", connection: Bad, with: { key: k, text: a, json: 1 } }\n    - { id: b, type: storage.get, storage: s, with: { key: k, as: xml, max_bytes: 999999999 } }\n    - { id: c, type: storage.presign, storage: s, with: { key: k, method: post, expires: 8d } }\n    - { id: d, type: storage.list, storage: s, with: { limit: 0 } }\n",
+        "    - { id: a, type: storage.put, storage: \"{{ x }}\", connection: Bad, with: { key: k, text: a, json: 1 } }\n    - { id: b, type: storage.get, storage: s, with: { key: k, as: xml, max_bytes: 999999999 } }\n    - { id: c, type: storage.presign, storage: s, with: { key: k, method: post, expires: 8d } }\n    - { id: d, type: storage.list, storage: s, with: { limit: 0 } }\n    - { id: e, type: storage.put, storage: s, with: { key: k, text: a, from_url: \"https://x\" } }\n    - { id: f, type: storage.put, storage: s, with: { key: k, text: a, headers: {} } }\n    - { id: g, type: storage.put, storage: s, with: { key: k, from_url: ftp://x } }\n",
     );
     let found = diagnostics(&bad).join("\n");
     for expected in [
@@ -550,6 +550,9 @@ fn storage_steps_are_checked() {
         "steps[2].with.method",
         "steps[2].with.expires",
         "steps[3].with.limit",
+        "steps[4].with",
+        "steps[5].with.headers",
+        "steps[6].with.from_url",
     ] {
         assert!(found.contains(expected), "{expected} not in {found}");
     }

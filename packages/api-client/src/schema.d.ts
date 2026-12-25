@@ -5360,7 +5360,8 @@ export interface paths {
 		/**
 		 * Every client's sites on one map (sc-295): those with a location, in
 		 *     the organizations where you hold `crm:read` (with the module on), at
-		 *     most 5000, and how many have no location yet.
+		 *     most 20,000 (with each client's own directions link), and how many have
+		 *     no location yet.
 		 */
 		get: operations['client_site_map'];
 		put?: never;
@@ -9454,6 +9455,29 @@ export interface paths {
 		 *     there.
 		 */
 		get: operations['list_storage_integrations'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/storage/buckets': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The buckets or containers a storage integration's connection can see
+		 *     from an organization, for the workflow editor's picker (sc-306). Asks
+		 *     the service with the connection's credentials, so it needs
+		 *     `workflow:write` there. A refusal (a SAS token for one container, say)
+		 *     is a 422 with the service's reason.
+		 */
+		get: operations['list_storage_buckets'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -14616,6 +14640,27 @@ export interface paths {
 		 *     working). The token is shown once.
 		 */
 		post: operations['new_scim_token'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/security/sso/providers/{id}/sso-only-users': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The active people who sign in only with this provider (no password):
+		 *     those a one-time passkey grant is for when the provider doesn't send
+		 *     `auth_time` (ADR-124). Needs `security_policy:manage` and `user:read`.
+		 */
+		get: operations['sso_only_users'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -21675,6 +21720,11 @@ export interface components {
 			parentId?: string | null;
 		};
 		Company: {
+			/**
+			 * @description This client's directions link (`{lat}`, `{lon}`), used instead of
+			 *     the one in Settings → Maps; none uses that one (sc-308).
+			 */
+			directionsUrl?: string | null;
 			notes?: string | null;
 			/** Format: uuid */
 			orgId: string;
@@ -21693,6 +21743,11 @@ export interface components {
 			website?: string | null;
 		};
 		CompanyInput: {
+			/**
+			 * @description A directions link for this client, with `{lat}` and `{lon}`;
+			 *     empty or none uses the one in Settings → Maps.
+			 */
+			directionsUrl?: string | null;
 			notes?: string | null;
 			phone?: string | null;
 			relationship: string;
@@ -27255,6 +27310,11 @@ export interface components {
 			addressLine1?: string | null;
 			city?: string | null;
 			country?: string | null;
+			/**
+			 * @description The client's own directions link, if it has one (sc-308): use it
+			 *     instead of the one in Settings → Maps.
+			 */
+			directionsUrl?: string | null;
 			/** Format: uuid */
 			id: string;
 			isPrimary: boolean;
@@ -34370,6 +34430,27 @@ export interface components {
 			code: string;
 			state: string;
 		};
+		/** @description Someone who signs in only with this provider (sc-309). */
+		SsoOnlyUser: {
+			displayName: string;
+			email: string;
+			/**
+			 * Format: date-time
+			 * @description When the passkey grant they're waiting on expires, if one is.
+			 */
+			grantExpiresAt?: string | null;
+			/** Format: uuid */
+			id: string;
+		};
+		SsoOnlyUsers: {
+			/**
+			 * Format: int64
+			 * @description How many there are in all.
+			 */
+			total: number;
+			/** @description At most 100, by name. */
+			users: components['schemas']['SsoOnlyUser'][];
+		};
 		/** @description Staff to reach. Anyone matching any of these. */
 		StaffAudience: {
 			/** @description Every active person. */
@@ -34608,6 +34689,10 @@ export interface components {
 		};
 		/** @enum {string} */
 		StepStatus: 'running' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+		StorageBuckets: {
+			/** @description Bucket (S3) or container (Azure) names, sorted; at most 1000. */
+			buckets: string[];
+		};
 		StorageConnectionOption: {
 			authScheme?: string | null;
 			/** Format: uuid */
@@ -54692,6 +54777,40 @@ export interface operations {
 			};
 		};
 	};
+	list_storage_buckets: {
+		parameters: {
+			query: {
+				/** @description The organization whose workflow would use them. */
+				orgId: string;
+				/** @description The storage integration's key. */
+				storage: string;
+				/** @description A connection key; default: the nearest usable one. */
+				connection?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorageBuckets'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_integration: {
 		parameters: {
 			query?: never;
@@ -65041,6 +65160,36 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ScimToken'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	sso_only_users: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Provider id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SsoOnlyUsers'];
 				};
 			};
 			404: {

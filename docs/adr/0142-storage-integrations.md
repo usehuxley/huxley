@@ -77,7 +77,7 @@ Seven step types, one per operation, so the editor's catalog and the JSON Schema
 |---|---|---|
 | `storage.list` | `bucket`, `prefix`, `delimiter` (e.g. `/`, for folders), `limit` (default 1000, at most 10000), `cursor` | `{ bucket, objects: [{key, size, modified, etag}], prefixes, cursor, truncated }`; pass `cursor` back for the next page |
 | `storage.get` | `bucket`, `key`, `as` (`auto` default, `text`, `base64`, `json`), `max_bytes` | `{ key, size, content_type, etag, modified, metadata, encoding, content }` |
-| `storage.put` | `bucket`, `key`, one of `text`, `base64`, `json`; `content_type`, `metadata`, `overwrite` (default true) | `{ bucket, key, size, etag }` |
+| `storage.put` | `bucket`, `key`, one of `text`, `base64`, `json` or `from_url` (with `headers` for the download); `content_type`, `metadata`, `overwrite` (default true) | `{ bucket, key, size, etag }`, and `parts` with `from_url` |
 | `storage.head` | `bucket`, `key` | `{ exists, key, size, content_type, etag, modified, metadata }`; a missing object is `exists: false`, not a failure |
 | `storage.delete` | `bucket`, `key` | `{ key, deleted }` (`deleted: false` when it wasn't there) |
 | `storage.copy` | `bucket`, `key`, `to_bucket` (default: the same), `to_key` | `{ bucket, key, etag, status }` (Azure copies can be `pending` for large blobs) |
@@ -85,10 +85,20 @@ Seven step types, one per operation, so the editor's catalog and the JSON Schema
 
 - `storage` and `connection` are fixed (not expressions), so publishing checks the integration exists and is a storage integration, and pack installs can bind the connection (sc-196). Everything in `with` may be an expression.
 - **Content.** `get` with `as: auto` returns UTF-8 as text and anything else as base64 (`encoding` says which); `json` parses it. `put` takes text, base64 (decoded before upload) or a JSON value (sent as JSON, `application/json` by default). The engine has no run files, so these are the ways in and out; values over the payload spill threshold go to object storage like any large step input or output.
-- **Size limits.** `get` reads at most `max_bytes` (default 5 MiB, at most 25 MiB): a larger object fails with `kind: limit` before its body is read when the size is known, or as soon as the limit is passed. `put` takes at most 25 MiB. Bigger files belong in a presigned URL handed to whatever moves them.
+- **Size limits.** `get` reads at most `max_bytes` (default 5 MiB, at most 25 MiB): a larger object fails with `kind: limit` before its body is read when the size is known, or as soon as the limit is passed. `put` takes at most 25 MiB of `text`, `base64` or `json`. Bigger files come from a URL (below).
 - **Lists** ask the service for one page of at most `limit` (S3 caps a page at 1000 and Azure at 5000; Huxley follows continuation pages until `limit`), and return the service's continuation token as `cursor` when there's more.
 - **Copy** stays within one connection (S3 `CopyObject`, Azure `Copy Blob` within the account); copying between accounts is a `get` then a `put`.
-- **Presigned URLs.** S3: SigV4 query signing. Azure: a service SAS signed with the account key (`sp=r` for get, `sp=cw` for put, HTTPS only unless the endpoint is `http`), so it needs a Shared Key connection; with SAS or Entra connections the step fails with `kind: unsupported` (a user delegation SAS for Entra is a follow-up). A presigned URL is a credential until it expires: it's kept in the run's history like any output, so keep `expires` short.
+- **Large uploads (sc-306).** `put` with `from_url` downloads an http(s) URL (through the egress client and policy, like `http.request`; `headers` for the download) and streams it into the object without holding it in memory:
+  - In parts of 8 MiB, or larger if the cap needs more than 10,000 parts. A download that fits in one part is a single upload.
+  - **S3:** `CreateMultipartUpload`, `UploadPart`, then `CompleteMultipartUpload`. On any failure (the download, a part, the cap, the completion) it's `AbortMultipartUpload`, so no parts are left behind to be billed.
+  - **Azure:** `Put Block` for each part, then `Put Block List`. The content type and metadata go on the block list. Blocks never committed are discarded by the service, so there's nothing to abort.
+  - The whole object is capped at `[engine.egress] max_transfer_bytes` (`HUXLEY_ENGINE__EGRESS__MAX_TRANSFER_BYTES`, default 5 GiB). A download whose length is known to be over the cap is refused before anything is uploaded; one without a length fails with `kind: limit` once it passes the cap, and the upload is given up.
+  - `content_type` defaults to the download's own. `overwrite: false` is checked when the parts are committed.
+  - Copying between storages is a `presign` (get) on one and a `put` with `from_url` on the other.
+- **Presigned URLs.** S3: SigV4 query signing. Azure:
+  - **Shared Key connections:** a service SAS signed with the account key (`sp=r` for get, `sp=cw` for put, HTTPS only unless the endpoint is `http`).
+  - **Entra ID connections (sc-306):** a user delegation SAS. The step asks for a user delegation key (`Get User Delegation Key`) valid from a minute ago until the URL expires, and signs with it. The app needs the **Storage Blob Delegator** role on the account (or a role that includes it), plus a data role that allows the read or write. A refused key request fails with `kind: denied` and says which role is needed. Azure caps user delegation keys at 7 days, the same as `expires`.
+  - **SAS connections:** still `kind: unsupported` (the SAS token is already the URL's credential). A presigned URL is a credential until it expires: it's kept in the run's history like any output, so keep `expires` short.
 
 ### Requests, errors and secrets
 
@@ -105,7 +115,7 @@ Seven step types, one per operation, so the editor's catalog and the JSON Schema
 | `limit` | Larger than `max_bytes` (or the put limit). |
 | `connection`, `auth`, `definition` | As for `mcp.call`: no usable connection, a connection that can't get a token, a key that isn't a storage integration. |
 | `egress`, `network`, `timeout` | As for `http.request`. |
-| `unsupported` | An operation the connection's auth can't do (presign without an account key). |
+| `unsupported` | An operation the connection's auth can't do (presign with a SAS token connection). |
 
 - **No secrets in runs.** Errors are built from the status and the service's error code and message, never from request URLs or headers (an Azure SAS token is in the URL). Signatures and tokens never appear in inputs or outputs except a presigned URL the step was asked for.
 - The connection's "last used" is updated on each call, as for actions and MCP servers.
@@ -113,6 +123,7 @@ Seven step types, one per operation, so the editor's catalog and the JSON Schema
 ### Editor, permissions, tests
 
 - The workflow editor's catalog has the seven steps under **Actions**, with a storage-integration picker, a connection picker and each operation's fields. `GET /api/v1/integrations/storage/available?orgId=` lists the storage integrations an organization's workflows can use (the nearest with each key) with their usable connections; it needs `workflow:read` there.
+- **Bucket picker (sc-306).** **List Buckets** (or **List Containers**) under the connection asks the service through `GET /api/v1/integrations/storage/buckets?orgId=&storage=&connection=`. That's S3 `ListBuckets` or Azure `List Containers`, one page, sorted, at most 1000. Choosing one sets `with.bucket`, and the field stays free text for expressions. The call uses the connection's credentials, so it needs `workflow:write` at the organization. A connection that can't list (a SAS for one container, or keys scoped to one bucket) gets a 422 with the service's reason, and the editor says to type the name instead.
 - No new permissions: storage integrations are `integration:manage`, their connections `connection:manage`, workflows that use them are published like any other.
 - `storage.put`, `storage.delete`, `storage.copy` and `storage.presign` act on what they're given: under the `trust_ai` rules (ADR-095) they need an approval (or `trust_ai`) when their input comes from `ai.prompt` or `ai.extract`, like any acting step. `storage.list`, `storage.get` and `storage.head` only read.
 - Test runs mock storage steps like any step (`mocks: { upload: {...} }`).
@@ -121,5 +132,6 @@ Seven step types, one per operation, so the editor's catalog and the JSON Schema
 
 - Workflows reach S3, S3-compatible and Azure Blob storage with credentials kept, shared and bound like every other connection, inside the egress policy.
 - `Definition` gains `storage` (like `ai`); code that walks actions sees none for storage integrations.
-- Everything is in memory: objects are capped at 25 MiB a step. Streaming large objects between systems (multipart uploads, block lists) isn't offered; presigned URLs cover handing big files to something else.
-- Follow-ups: Azure user delegation SAS for Entra connections; Google Cloud Storage (it speaks S3 with HMAC keys, so `provider: s3` with `url: https://storage.googleapis.com` may already do); bucket and container pickers in the editor; multipart uploads if larger files are needed.
+- Values a step holds are in memory and capped at 25 MiB. `from_url` streams larger objects in parts, holding at most two parts at a time.
+- **Google Cloud Storage (sc-306)** works through `provider: s3`: set `url: https://storage.googleapis.com`, `region: auto` and `path_style: true`, and use an HMAC key (Cloud Storage → Settings → Interoperability) as the access key and secret. Lists, get, put, head, delete, copy, presign and multipart uploads use the XML API's S3 compatibility. `real_gcs` in `crates/huxley-engine/tests/storage_steps.rs` runs the round trip when `HUXLEY_TEST_GCS_KEY`, `_SECRET` and `_BUCKET` are set.
+- The sc-306 amendment closed the original follow-ups: user delegation SAS, GCS, pickers and multipart uploads.

@@ -133,9 +133,9 @@ A site's pin comes from its address or from a location set by hand:
 
 <Screenshot alt="A client's Overview tab with the Primary Office card: a street map with a pin on the primary site, and the site's address below it" />
 
-**Directions:** a site with a location has a **Directions** button (on the Primary Office card, on the Sites tab and in the map window). It opens the directions link set in **Settings → Maps**, OpenStreetMap's by default, in a new tab.
+**Directions:** a site with a location has a **Directions** button (on the Primary Office card, on the Sites tab and in the map window). It opens the directions link set in **Settings → Maps**, OpenStreetMap's by default, in a new tab. A client that uses another maps app can have its own: set **Directions Link** on the client's **Overview** (under the company details) to a URL with `{lat}` and `{lon}`. Its sites' **Directions**, on the all-clients map and in the portal, then use it; leave it empty to use the one in Settings → Maps.
 
-**All clients on one map:** on **Clients**, click **Map** to see every client site you can see on one map. Filter it by client, site or city; click a pin for the site, a link to its client and directions. Sites without a location aren't on it (the page counts them). It shows up to 5000 sites.
+**All clients on one map:** on **Clients**, click **Map** to see every client site you can see on one map. Filter it by client, site or city; click a pin for the site, a link to its client and directions. Pins close together are grouped into a numbered circle: click it (or press Enter on it) to zoom in, and where the sites are too close to split, it spreads them out. Sites without a location aren't on it (the page counts them). It shows up to 20,000 sites.
 
 **Dark mode:** in dark mode the map tiles are darkened with a filter, whatever tile server you use.
 
@@ -244,7 +244,7 @@ Their outputs are the same objects the API returns, so their fields are in camel
 | `GET`/`POST /api/v1/orgs/{id}/account-team` | A client's account team; `POST { userId, roleId }` |
 | `DELETE /api/v1/account-team/{id}` | Takes someone off the team in one role |
 | `GET`/`POST /api/v1/account-team-roles`, `PUT`/`DELETE /api/v1/account-team-roles/{id}` | The roles (`DELETE` archives) |
-| `GET /api/v1/companies/sites` | Every client site with a location, in the organizations where you hold `crm:read` (at most 5000), and how many have none yet |
+| `GET /api/v1/companies/sites` | Every client site with a location, in the organizations where you hold `crm:read` (at most 20,000), with the client's own directions link if it has one, and how many have none yet |
 | `GET /api/v1/maps` | How maps are drawn: the tile server, attribution and directions link (with `crm:read`) |
 | `GET`/`PUT /api/v1/maps/settings` | Settings → Maps, with counts of site locations (`crm:configure`) |
 | `POST /api/v1/maps/settings/relocate` | Looks up again the sites not found or failed |

@@ -13,6 +13,7 @@
 
 mod azure;
 mod s3;
+mod transfer;
 mod xml;
 
 use std::time::Duration;
@@ -453,7 +454,7 @@ fn body(with: &Json) -> Result<(Vec<u8>, &'static str), Json> {
     if given != 1 {
         return Err(error(
             "definition",
-            "give exactly one of text, base64 or json: what to write",
+            "give exactly one of text, base64, json or from_url: what to write",
         ));
     }
     let (bytes, kind) = if let Some(t) = with.get("text").filter(|v| !v.is_null()) {
@@ -573,33 +574,46 @@ pub(crate) async fn run(
         "storage.put" => {
             let bucket = bucket(target, with, "bucket")?;
             let key = object_key(with, "key")?;
-            let (bytes, default_type) = body(with)?;
-            let content_type = text_of(&with["content_type"])
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| default_type.to_owned());
-            if content_type
-                .chars()
-                .any(|c| c.is_ascii_control() || !c.is_ascii())
-            {
-                return Err(error("definition", "content_type is plain text"));
-            }
-            let meta = metadata(provider, with)?;
-            let mut call = Call::new(Method::PUT, &bucket, Some(&key));
-            call.headers.push(("content-type".into(), content_type));
-            if !flag(with, "overwrite", true)? {
-                call.headers.push(("if-none-match".into(), "*".into()));
-            }
-            let prefix = match provider {
-                Provider::S3 => "x-amz-meta-",
-                Provider::AzureBlob => {
-                    call.headers
-                        .push(("x-ms-blob-type".into(), "BlockBlob".into()));
-                    "x-ms-meta-"
+            let given_type = text_of(&with["content_type"]).filter(|t| !t.trim().is_empty());
+            let written = |content_type: String| -> Result<transfer::Written, Json> {
+                if content_type
+                    .chars()
+                    .any(|c| c.is_ascii_control() || !c.is_ascii())
+                {
+                    return Err(error("definition", "content_type is plain text"));
                 }
+                let prefix = match provider {
+                    Provider::S3 => "x-amz-meta-",
+                    Provider::AzureBlob => "x-ms-meta-",
+                };
+                Ok(transfer::Written {
+                    content_type,
+                    metadata: metadata(provider, with)?
+                        .into_iter()
+                        .map(|(name, value)| (format!("{prefix}{name}"), value))
+                        .collect(),
+                    overwrite: flag(with, "overwrite", true)?,
+                })
             };
-            for (name, value) in meta {
-                call.headers.push((format!("{prefix}{name}"), value));
+            if !with["from_url"].is_null() {
+                if [&with["text"], &with["base64"], &with["json"]]
+                    .iter()
+                    .any(|v| !v.is_null())
+                {
+                    return Err(error(
+                        "definition",
+                        "give exactly one of text, base64, json or from_url: what to write",
+                    ));
+                }
+                return transfer::put_from_url(
+                    egress, target, &bucket, &key, with, given_type, written,
+                )
+                .await;
             }
+            let (bytes, default_type) = body(with)?;
+            let written = written(given_type.unwrap_or_else(|| default_type.to_owned()))?;
+            let mut call = Call::new(Method::PUT, &bucket, Some(&key));
+            call.headers = transfer::put_headers(provider, &written);
             let size = bytes.len();
             call.body = bytes;
             let response = send(egress, target, call).await?;
@@ -633,7 +647,7 @@ pub(crate) async fn run(
             Ok(json!({ "key": key, "deleted": true }))
         }
         "storage.copy" => copy(egress, target, with).await,
-        "storage.presign" => presign(target, with, OffsetDateTime::now_utc()),
+        "storage.presign" => presign(egress, target, with, OffsetDateTime::now_utc()).await,
         other => Err(error(
             "unsupported",
             format!("{other} isn't a storage step"),
@@ -746,7 +760,12 @@ async fn copy(egress: &Egress, target: &Target, with: &Json) -> Result<Json, Jso
     Ok(json!({ "bucket": to_bucket, "key": to_key, "etag": etag, "status": status }))
 }
 
-fn presign(target: &Target, with: &Json, now: OffsetDateTime) -> Result<Json, Json> {
+async fn presign(
+    egress: &Egress,
+    target: &Target,
+    with: &Json,
+    now: OffsetDateTime,
+) -> Result<Json, Json> {
     let bucket = bucket(target, with, "bucket")?;
     let key = object_key(with, "key")?;
     let method = with["method"]
@@ -773,15 +792,24 @@ fn presign(target: &Target, with: &Json, now: OffsetDateTime) -> Result<Json, Js
             content_type.as_deref(),
             std::time::SystemTime::now(),
         )?,
-        Provider::AzureBlob => azure::presign(
-            target,
-            &bucket,
-            &key,
-            &method,
-            expires,
-            content_type.as_deref(),
-            now,
-        )?,
+        Provider::AzureBlob => {
+            // An Entra ID connection signs with a user delegation key
+            // (sc-306), asked for just for this URL.
+            let delegation = match &target.auth {
+                Auth::Bearer { .. } => Some(delegation_key(egress, target, now, expires).await?),
+                _ => None,
+            };
+            azure::presign(
+                target,
+                &bucket,
+                &key,
+                &method,
+                expires,
+                content_type.as_deref(),
+                now,
+                delegation.as_ref(),
+            )?
+        }
     };
     let expires_at = (now + expires)
         .replace_nanosecond(0)
@@ -794,7 +822,78 @@ fn presign(target: &Target, with: &Json, now: OffsetDateTime) -> Result<Json, Js
     }))
 }
 
+/// A user delegation key good from a minute ago (clocks differ) until the
+/// URL expires.
+async fn delegation_key(
+    egress: &Egress,
+    target: &Target,
+    now: OffsetDateTime,
+    expires: Duration,
+) -> Result<azure::DelegationKey, Json> {
+    let call = azure::delegation_key_call(now - time::Duration::minutes(1), now + expires);
+    let response = send(egress, target, call).await?;
+    if !response.status().is_success() {
+        let mut e = failed(response, "the user delegation key").await;
+        if e["kind"] == "denied" {
+            e["message"] = json!(
+                "the Entra ID app may not make user delegation keys: give it the Storage Blob Delegator role on the account"
+            );
+        }
+        return Err(e);
+    }
+    let bytes = read_body(response, MAX_ERROR_BYTES).await?;
+    xml::parse(&String::from_utf8_lossy(&bytes))
+        .ok()
+        .as_ref()
+        .and_then(azure::read_delegation_key)
+        .ok_or_else(|| error("storage", "the user delegation key isn't one"))
+}
+
+/// The most bucket names [`list_buckets`] returns.
+const MAX_BUCKETS: usize = 1000;
+
+/// The buckets (S3) or containers (Azure) the connection can see, by name,
+/// for the editor's picker (sc-306): one page, at most [`MAX_BUCKETS`].
+pub(crate) async fn list_buckets(egress: &Egress, target: &Target) -> Result<Vec<String>, Json> {
+    let call = match target.profile.provider {
+        Provider::S3 => Call::new(Method::GET, "", None),
+        Provider::AzureBlob => azure::containers_call(),
+    };
+    let response = send(egress, target, call).await?;
+    if !response.status().is_success() {
+        return Err(failed(response, target.profile.provider.bucket_word()).await);
+    }
+    let bytes = read_body(response, MAX_LIST_PAGE_BYTES).await?;
+    let doc = xml::parse(&String::from_utf8_lossy(&bytes))
+        .map_err(|e| error("storage", format!("the list isn't one: {e}")))?;
+    let mut names = match target.profile.provider {
+        Provider::S3 => s3::read_buckets(&doc),
+        Provider::AzureBlob => azure::read_containers(&doc),
+    };
+    names.sort();
+    names.truncate(MAX_BUCKETS);
+    Ok(names)
+}
+
 impl Engine {
+    /// The buckets or containers `storage`'s connection can see from
+    /// `org_id`, for the workflow editor (sc-306).
+    pub async fn storage_buckets(
+        &self,
+        org_id: Uuid,
+        storage: &str,
+        connection: Option<&str>,
+    ) -> EngineResult<Result<Vec<String>, Json>> {
+        let target = match self
+            .storage_target(None, org_id, storage, connection)
+            .await?
+        {
+            Ok(target) => target,
+            Err(failure) => return Ok(Err(failure)),
+        };
+        Ok(list_buckets(&self.egress, &target).await)
+    }
+
     /// Where `storage` (a storage integration's key) and `connection`
     /// lead from `org_id`, for a run (its pinned version and workflow).
     #[allow(clippy::too_many_lines)] // resolve, check, then map the auth

@@ -33,6 +33,9 @@ pub struct EgressConfig {
     /// Largest response body a step reads.
     pub max_response_bytes: usize,
     pub max_redirects: usize,
+    /// Largest object `storage.put` copies from a URL (`from_url`), in
+    /// parts (sc-306). Default 5 GiB.
+    pub max_transfer_bytes: u64,
 }
 
 impl Default for EgressConfig {
@@ -43,6 +46,7 @@ impl Default for EgressConfig {
             denied_hosts: Vec::new(),
             max_response_bytes: 1024 * 1024,
             max_redirects: 5,
+            max_transfer_bytes: 5 * 1024 * 1024 * 1024,
         }
     }
 }
