@@ -3371,6 +3371,164 @@
 				]
 			}
 		},
+		"/api/portal/v1/storefront": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "What the company can ask to have quoted.",
+				"operationId": "portal_storefront",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalStorefront"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/storefront/items/{id}/image": {
+			"get": {
+				"tags": ["portal"],
+				"operationId": "portal_storefront_image",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The image"
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/storefront/requests": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Your requests (the company's, for approvers and admins), newest first.",
+				"operationId": "portal_storefront_requests",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorefrontRequest"
+									}
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			},
+			"post": {
+				"tags": ["portal"],
+				"summary": "Asks for a quote: opens an opportunity for the company.",
+				"operationId": "portal_storefront_request",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontRequestInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/storefront/requests/{id}": {
+			"get": {
+				"tags": ["portal"],
+				"operationId": "portal_storefront_request_get",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/surveys/{token}": {
 			"get": {
 				"tags": ["portal"],
@@ -41153,6 +41311,553 @@
 				}
 			}
 		},
+		"/api/v1/storefront/categories": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "Categories and subcategories (build the tree from `parentId`).",
+				"operationId": "list_storefront_categories",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorefrontCategory"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["sales"],
+				"operationId": "create_storefront_category",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontCategoryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontCategory"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/categories/{id}": {
+			"put": {
+				"tags": ["sales"],
+				"operationId": "update_storefront_category",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontCategoryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontCategory"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["sales"],
+				"summary": "Deletes an empty category.",
+				"operationId": "delete_storefront_category",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/items": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "Every item, in category order.",
+				"operationId": "list_storefront_items",
+				"parameters": [
+					{
+						"name": "categoryId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the item's or its product's name or SKU.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorefrontItem"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["sales"],
+				"operationId": "create_storefront_item",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontItemInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/items/{id}": {
+			"get": {
+				"tags": ["sales"],
+				"operationId": "get_storefront_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["sales"],
+				"operationId": "update_storefront_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontItemInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["sales"],
+				"summary": "Deletes an item (requests keep their lines).",
+				"operationId": "delete_storefront_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/storefront/items/{id}/image": {
+			"get": {
+				"tags": ["sales"],
+				"operationId": "get_storefront_item_image",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The image"
+					}
+				}
+			},
+			"put": {
+				"tags": ["sales"],
+				"summary": "Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF, at most 5 MB).",
+				"operationId": "put_storefront_item_image",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"description": "A `file` part",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["sales"],
+				"operationId": "delete_storefront_item_image",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/requests": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "Requests you can see, newest first.",
+				"operationId": "list_storefront_requests",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "One client's.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "opportunityId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/StorefrontRequestStatus"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 200).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorefrontRequest"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/requests/{id}": {
+			"get": {
+				"tags": ["sales"],
+				"operationId": "get_storefront_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/requests/{id}/quote": {
+			"post": {
+				"tags": ["sales"],
+				"summary": "Drafts a quote from the request: its lines, at catalog prices for\nproducts and the estimate for the rest.",
+				"operationId": "quote_storefront_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Quote"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/settings": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "The storefront's settings.",
+				"operationId": "get_storefront_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontSettings"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["sales"],
+				"operationId": "update_storefront_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontSettingsInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontSettings"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/tags": {
 			"get": {
 				"tags": ["fields"],
@@ -74713,7 +75418,7 @@
 								"items": {
 									"type": "string"
 								},
-								"description": "The portal's parts that are on for their company: `servicedesk`\n(tickets), `knowledge` (help articles), `cmdb` (devices), `projects`,\n`sales` (quotes)."
+								"description": "The portal's parts that are on for their company: `servicedesk`\n(tickets), `knowledge` (help articles), `cmdb` (devices), `projects`,\n`sales` (quotes), `storefront`."
 							},
 							"permissions": {
 								"type": "array",
@@ -75802,6 +76507,99 @@
 					"url": {
 						"type": "string",
 						"description": "Where to send the browser."
+					}
+				}
+			},
+			"PortalStorefront": {
+				"type": "object",
+				"required": ["intro", "canRequest", "allowCustom", "categories", "items"],
+				"properties": {
+					"allowCustom": {
+						"type": "boolean",
+						"description": "Whether they may describe something that isn't listed."
+					},
+					"canRequest": {
+						"type": "boolean",
+						"description": "Whether they may send a request."
+					},
+					"categories": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalStorefrontCategory"
+						},
+						"description": "Categories with something to show, top-level first."
+					},
+					"intro": {
+						"type": "string"
+					},
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalStorefrontItem"
+						}
+					}
+				}
+			},
+			"PortalStorefrontCategory": {
+				"type": "object",
+				"required": ["id", "name", "description"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				}
+			},
+			"PortalStorefrontItem": {
+				"type": "object",
+				"required": ["id", "name", "description", "unit", "billing", "currency", "hasImage"],
+				"properties": {
+					"billing": {
+						"$ref": "#/components/schemas/QuoteBilling"
+					},
+					"categoryId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"description": {
+						"type": "string"
+					},
+					"hasImage": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"price": {
+						"type": ["string", "null"],
+						"description": "The estimate, when shown."
+					},
+					"priceMax": {
+						"type": ["string", "null"]
+					},
+					"sku": {
+						"type": ["string", "null"],
+						"description": "The catalog SKU, for products."
+					},
+					"unit": {
+						"type": "string"
 					}
 				}
 			},
@@ -87451,6 +88249,601 @@
 					}
 				],
 				"description": "A new storage integration: its document and, optionally, its first\nconnection's credentials."
+			},
+			"StorefrontCategory": {
+				"type": "object",
+				"required": ["id", "name", "description", "position"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"items": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Items directly in it."
+					},
+					"name": {
+						"type": "string"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The category it's a subcategory of."
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"StorefrontCategoryInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Makes it a subcategory of a top-level category."
+					},
+					"position": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Where it goes among its siblings (default: last)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontClient": {
+				"type": "object",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontDisplay": {
+				"type": "object",
+				"description": "What the client sees of an item: its own values, else its product's.",
+				"required": ["name", "description", "unit", "billing", "currency", "priceShown"],
+				"properties": {
+					"billing": {
+						"$ref": "#/components/schemas/QuoteBilling"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"description": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"price": {
+						"type": ["string", "null"],
+						"description": "The estimate (the low end of a range), when there is one."
+					},
+					"priceMax": {
+						"type": ["string", "null"],
+						"description": "The high end of a range."
+					},
+					"priceShown": {
+						"type": "boolean",
+						"description": "Whether the client sees the price."
+					},
+					"unit": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontItem": {
+				"type": "object",
+				"required": [
+					"id",
+					"description",
+					"showPrice",
+					"hasImage",
+					"active",
+					"position",
+					"orgIds",
+					"display",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"billing": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/QuoteBilling"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"categoryId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"currency": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": "string"
+					},
+					"display": {
+						"$ref": "#/components/schemas/StorefrontDisplay",
+						"description": "As the client sees it."
+					},
+					"hasImage": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": ["string", "null"],
+						"description": "The item's own values (none: the product's)."
+					},
+					"orgIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Shown only to these clients (and their sub-organizations); empty\nfor everyone."
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"price": {
+						"type": ["string", "null"]
+					},
+					"priceMax": {
+						"type": ["string", "null"]
+					},
+					"product": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/StorefrontProduct"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"showPrice": {
+						"$ref": "#/components/schemas/StorefrontShowPrice"
+					},
+					"unit": {
+						"type": ["string", "null"]
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"StorefrontItemInput": {
+				"type": "object",
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"billing": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/QuoteBilling"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"categoryId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"currency": {
+						"type": ["string", "null"],
+						"description": "Defaults to the storefront's."
+					},
+					"description": {
+						"type": "string"
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"orgIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Only these clients see it (empty: everyone)."
+					},
+					"position": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"price": {
+						"type": ["string", "null"],
+						"description": "The estimate, or the low end of a range."
+					},
+					"priceMax": {
+						"type": ["string", "null"]
+					},
+					"productId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A catalog product; leave out for a generic item (which needs a name)."
+					},
+					"showPrice": {
+						"$ref": "#/components/schemas/StorefrontShowPrice"
+					},
+					"unit": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontProduct": {
+				"type": "object",
+				"description": "The catalog product an item is.",
+				"required": ["id", "sku", "name", "active"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"sku": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontRequest": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"number",
+					"requesterName",
+					"status",
+					"customRequest",
+					"note",
+					"currency",
+					"createdAt",
+					"lines",
+					"quotes"
+				],
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"customRequest": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lines": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorefrontRequestLine"
+						}
+					},
+					"note": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"opportunityId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"opportunityNumber": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Staff only."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The client."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"quotes": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorefrontRequestQuote"
+						},
+						"description": "Quotes made for it (in the portal: those sent that the viewer may see)."
+					},
+					"requesterName": {
+						"type": "string"
+					},
+					"status": {
+						"$ref": "#/components/schemas/StorefrontRequestStatus"
+					}
+				}
+			},
+			"StorefrontRequestInput": {
+				"type": "object",
+				"properties": {
+					"customRequest": {
+						"type": "string",
+						"description": "Something that isn't listed, in their words."
+					},
+					"lines": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorefrontRequestLineInput"
+						}
+					},
+					"note": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontRequestLine": {
+				"type": "object",
+				"required": ["id", "name", "quantity", "unit", "billing", "note", "priceShown"],
+				"properties": {
+					"billing": {
+						"$ref": "#/components/schemas/QuoteBilling"
+					},
+					"currency": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"itemId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"note": {
+						"type": "string"
+					},
+					"price": {
+						"type": ["string", "null"],
+						"description": "The estimate per unit when asked (in the portal: only if it was shown)."
+					},
+					"priceMax": {
+						"type": ["string", "null"]
+					},
+					"priceShown": {
+						"type": "boolean",
+						"description": "Whether the client saw the estimate."
+					},
+					"productId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"quantity": {
+						"type": "string"
+					},
+					"unit": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontRequestLineInput": {
+				"type": "object",
+				"required": ["itemId", "quantity"],
+				"properties": {
+					"itemId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"note": {
+						"type": "string"
+					},
+					"quantity": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontRequestQuote": {
+				"type": "object",
+				"description": "A quote made for a request.",
+				"required": ["id", "number", "title", "status"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"status": {
+						"$ref": "#/components/schemas/QuoteStatus"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontRequestStatus": {
+				"type": "string",
+				"enum": ["requested", "quoted", "accepted", "closed"]
+			},
+			"StorefrontSettings": {
+				"type": "object",
+				"required": [
+					"showPrices",
+					"currency",
+					"allClients",
+					"clients",
+					"everyoneRequests",
+					"allowCustom",
+					"intro",
+					"version"
+				],
+				"properties": {
+					"allClients": {
+						"type": "boolean",
+						"description": "Offered to every client; else only to `client_ids`."
+					},
+					"allowCustom": {
+						"type": "boolean",
+						"description": "Clients may describe something that isn't listed."
+					},
+					"clients": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorefrontClient"
+						},
+						"description": "The clients it's offered to (and their sub-organizations) when not all are."
+					},
+					"currency": {
+						"type": "string",
+						"description": "Generic items' prices and the opportunities' currency."
+					},
+					"defaultOwnerId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Owns the opportunity when the client has no account manager."
+					},
+					"defaultOwnerName": {
+						"type": ["string", "null"]
+					},
+					"everyoneRequests": {
+						"type": "boolean",
+						"description": "Client users may request too (approvers and admins always may)."
+					},
+					"intro": {
+						"type": "string",
+						"description": "Shown at the top of the portal's storefront."
+					},
+					"notifyTeamId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Told about every request."
+					},
+					"notifyTeamName": {
+						"type": ["string", "null"]
+					},
+					"showPrices": {
+						"type": "boolean",
+						"description": "Estimated prices show unless an item says otherwise."
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"StorefrontSettingsInput": {
+				"type": "object",
+				"required": ["showPrices", "currency", "everyoneRequests", "allowCustom", "version"],
+				"properties": {
+					"allClients": {
+						"type": "boolean"
+					},
+					"allowCustom": {
+						"type": "boolean"
+					},
+					"clientIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Used when not offered to all clients."
+					},
+					"currency": {
+						"type": "string"
+					},
+					"defaultOwnerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"everyoneRequests": {
+						"type": "boolean"
+					},
+					"intro": {
+						"type": "string"
+					},
+					"notifyTeamId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"showPrices": {
+						"type": "boolean"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The version you read."
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontShowPrice": {
+				"type": "string",
+				"description": "Whether an item's estimated price shows.",
+				"enum": ["inherit", "show", "hide"]
 			},
 			"StoryType": {
 				"type": "string",
