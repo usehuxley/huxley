@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { enhance } from '#lib/enhance.ts';
 	import type { SubmitFunction } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
@@ -12,7 +13,7 @@
 	import { linkState, requestState } from '#lib/secret-links/options.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	let creating = $state(false);
 	let requesting = $state(false);
 	const when = (s: string) => new Date(s).toLocaleString();
@@ -32,6 +33,12 @@
 <PageTitle title="Secret Links" />
 
 <div class="flex flex-col gap-5">
+	<ModulePacksBanner
+		module="secret_links"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Secret Links</h1>
