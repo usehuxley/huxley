@@ -23,7 +23,7 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	if (found.response.status === 404) error(404, 'Quote not found.');
 	if (!found.data) error(503, 'Could not load the quote.');
-	const [contacts, scope] = await Promise.all([
+	const [contacts, scope, pricing] = await Promise.all([
 		client.GET('/api/v1/orgs/{id}/contacts', {
 			params: { path: { id: found.data.orgId }, query: { limit: 200 } }
 		}),
@@ -31,8 +31,18 @@ export const load: PageServerLoad = async (event) => {
 			? client.GET('/api/v1/opportunities/{id}/scope', {
 					params: { path: { id: found.data.opportunityId } }
 				})
-			: null
+			: null,
+		// The client's price book (sc-327) prices new product lines.
+		client.GET('/api/v1/orgs/{id}/pricing', { params: { path: { id: found.data.orgId } } })
 	]);
+	const book = pricing.data;
+	const clientPrice = (id: string, list: string | null) => {
+		const own = book?.prices[id];
+		if (own != null) return own;
+		const discount = Number(book?.discountPct ?? 0);
+		if (list == null || !discount) return list;
+		return String(Math.round(Number(list) * (100 - discount) * 100) / 10000);
+	};
 	const approvalId = review.data?.canDecide ? review.data.approvalId : null;
 	const approval = approvalId
 		? (await client.GET('/api/v1/approvals/{id}', { params: { path: { id: approvalId } } })).data
@@ -59,10 +69,11 @@ export const load: PageServerLoad = async (event) => {
 			name: p.name,
 			kind: p.kind,
 			billing: p.billing,
-			price: p.price ?? p.componentsPrice ?? null,
+			price: clientPrice(p.id, p.price ?? p.componentsPrice ?? null),
 			cost: p.cost ?? null,
 			unit: p.unit
 		})),
+		priceBook: book?.book?.name ?? null,
 		contacts: (contacts.data?.items ?? []).map((c) => ({ value: c.id, label: c.name })),
 		scopeVersions: (scope?.data?.versions ?? []).map((v) => ({
 			value: v.id,

@@ -14,6 +14,7 @@ pub mod forecast;
 pub mod leads;
 pub mod opportunities;
 pub mod orders;
+pub mod price_books;
 pub mod quotes;
 pub mod review;
 pub mod scoping;

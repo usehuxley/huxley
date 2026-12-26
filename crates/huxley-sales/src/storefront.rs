@@ -14,7 +14,13 @@
 //!   manager (else the storefront's default owner), who is told, as is the
 //!   storefront's team. Raises `sales.storefront.requested`.
 //! - A request's **status** follows its opportunity and quotes:
-//!   requested, quoted, accepted or closed.
+//!   requested, quoted, accepted or closed; before that it may be pending
+//!   approval or rejected (by a client approver), and the client may
+//!   cancel it.
+//! - Products are priced from the client's price book (sc-327).
+//! - With **approval** on, a client user's request (over the threshold)
+//!   waits for a client approver before it reaches sales (sc-327).
+//! - Until it's quoted, the client can change or cancel a request.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -32,6 +38,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::opportunities::{self, OpportunityInput};
+use crate::price_books::{self, Pricing};
 use crate::quotes::{self, Billing, LineInput, Quote, QuoteInput};
 use crate::{SalesError, SalesResult, currency, plain, plain_opt, required, text};
 
@@ -84,6 +91,13 @@ pub struct Settings {
     /// Told about every request.
     pub notify_team_id: Option<Uuid>,
     pub notify_team_name: Option<String>,
+    /// Client users' requests go to a client approver before sales.
+    pub approval: bool,
+    /// Only requests whose first-year estimate (one-time plus 12 months of
+    /// recurring) is at least this need approval; none: every request.
+    #[serde(serialize_with = "plain_opt")]
+    #[schema(value_type = Option<String>)]
+    pub approval_threshold: Option<Decimal>,
     pub version: i32,
 }
 
@@ -115,6 +129,13 @@ pub struct SettingsInput {
     pub default_owner_id: Option<Uuid>,
     #[serde(default)]
     pub notify_team_id: Option<Uuid>,
+    /// Client users' requests go to a client approver before sales.
+    #[serde(default)]
+    pub approval: bool,
+    /// Only requests worth at least this (first year) need approval; none: all.
+    #[serde(default, deserialize_with = "crate::money_opt")]
+    #[schema(value_type = Option<String>)]
+    pub approval_threshold: Option<Decimal>,
     /// The version you read.
     pub version: i32,
 }
@@ -123,7 +144,7 @@ pub async fn settings(conn: &mut PgConnection) -> SalesResult<Settings> {
     let mut s: Settings = sqlx::query_as(
         "SELECT s.show_prices, s.currency, s.all_clients, s.everyone_requests, s.allow_custom, s.intro, \
                 s.default_owner_id, u.display_name AS default_owner_name, \
-                s.notify_team_id, t.name AS notify_team_name, s.version \
+                s.notify_team_id, t.name AS notify_team_name, s.approval, s.approval_threshold, s.version \
            FROM storefront_settings s \
            LEFT JOIN users u ON u.id = s.default_owner_id \
            LEFT JOIN teams t ON t.id = s.notify_team_id",
@@ -200,9 +221,16 @@ pub async fn set_settings(
         }
     }
     check_clients(&mut *conn, "clientIds", &input.client_ids).await?;
+    if input.approval_threshold.is_some_and(|t| t < Decimal::ZERO) {
+        return Err(SalesError::invalid(
+            "approvalThreshold",
+            "can't be negative",
+        ));
+    }
     let done = sqlx::query(
         "UPDATE storefront_settings SET show_prices = $2, currency = $3, everyone_requests = $4, \
             allow_custom = $5, intro = $6, default_owner_id = $7, notify_team_id = $8, all_clients = $9, \
+            approval = $10, approval_threshold = $11, \
             version = version + 1, updated_at = now() WHERE version = $1",
     )
     .bind(input.version)
@@ -214,6 +242,8 @@ pub async fn set_settings(
     .bind(input.default_owner_id)
     .bind(input.notify_team_id)
     .bind(input.all_clients)
+    .bind(input.approval)
+    .bind(input.approval_threshold)
     .execute(&mut *conn)
     .await?;
     if done.rows_affected() == 0 {
@@ -237,6 +267,8 @@ pub async fn set_settings(
             "everyoneRequests": s.everyone_requests, "allowCustom": s.allow_custom,
             "allClients": s.all_clients, "clientIds": input.client_ids,
             "defaultOwnerId": s.default_owner_id, "notifyTeamId": s.notify_team_id,
+            "approval": s.approval,
+            "approvalThreshold": s.approval_threshold.map(|t| t.normalize().to_string()),
         })),
     )
     .await?;
@@ -453,6 +485,7 @@ pub struct ProductRef {
     pub sku: String,
     pub name: String,
     pub active: bool,
+    pub currency: String,
 }
 
 /// What the client sees of an item: its own values, else its product's.
@@ -475,6 +508,9 @@ pub struct Display {
     pub currency: String,
     /// Whether the client sees the price.
     pub price_shown: bool,
+    /// Whether it would show, were there a price.
+    #[serde(skip)]
+    pub(crate) shows: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -498,6 +534,9 @@ pub struct Item {
     pub unit: Option<String>,
     pub show_price: ShowPrice,
     pub has_image: bool,
+    /// The image's malware scan (ADR-094): `pending`, `clean`, `infected`
+    /// or `failed`; none when it was uploaded with scanning off.
+    pub image_scan: Option<String>,
     pub active: bool,
     pub position: i32,
     /// Shown only to these clients (and their sub-organizations); empty
@@ -580,6 +619,7 @@ struct ItemRow {
     unit: Option<String>,
     show_price: ShowPrice,
     image_type: Option<String>,
+    image_scan: Option<String>,
     active: bool,
     position: i32,
     version: i32,
@@ -597,7 +637,7 @@ struct ItemRow {
 }
 
 const ITEM_SELECT: &str = "SELECT i.id, i.category_id, i.product_id, i.name, i.description, \
-        i.price, i.price_max, i.currency, i.billing, i.unit, i.show_price, i.image_type, i.active, \
+        i.price, i.price_max, i.currency, i.billing, i.unit, i.show_price, i.image_type, fs.status AS image_scan, i.active, \
         i.position, i.version, i.created_at, i.updated_at, \
         p.sku AS p_sku, p.name AS p_name, p.description AS p_description, p.unit AS p_unit, \
         p.billing AS p_billing, \
@@ -608,7 +648,8 @@ const ITEM_SELECT: &str = "SELECT i.id, i.category_id, i.product_id, i.name, i.d
                    WHERE io.item_id = i.id), '{}') AS org_ids \
    FROM storefront_items i \
    LEFT JOIN catalog_products p ON p.id = i.product_id \
-   LEFT JOIN storefront_categories cat ON cat.id = i.category_id";
+   LEFT JOIN storefront_categories cat ON cat.id = i.category_id \
+   LEFT JOIN file_scans fs ON fs.storage_key = i.image_key";
 
 /// Shown to the client `$1`: active, its product (if any) active, and not
 /// limited to other clients.
@@ -628,6 +669,10 @@ impl ItemRow {
             sku: self.p_sku.clone().unwrap_or_default(),
             name: self.p_name.clone().unwrap_or_default(),
             active: self.p_active.unwrap_or(false),
+            currency: self
+                .p_currency
+                .clone()
+                .unwrap_or_else(|| s.currency.clone()),
         });
         let (price, price_max, currency) = if self.price.is_some() {
             (
@@ -676,6 +721,7 @@ impl ItemRow {
             price_max,
             currency,
             price_shown: shows && price.is_some(),
+            shows,
         };
         Item {
             id: self.id,
@@ -690,6 +736,7 @@ impl ItemRow {
             unit: self.unit,
             show_price: self.show_price,
             has_image: self.image_type.is_some(),
+            image_scan: self.image_scan,
             active: self.active,
             position: self.position,
             org_ids: self.org_ids,
@@ -982,6 +1029,16 @@ pub async fn set_image(
     Ok(old)
 }
 
+/// The item an image (by its storage key) belongs to.
+pub async fn item_with_image(conn: &mut PgConnection, key: &str) -> SalesResult<Option<Uuid>> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM storefront_items WHERE image_key = $1")
+            .bind(key)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
 /// The item's image: its storage key and type.
 pub async fn image_of(conn: &mut PgConnection, id: Uuid) -> SalesResult<(String, String)> {
     let row: Option<(Option<String>, Option<String>)> =
@@ -1054,20 +1111,43 @@ fn portal_item(i: Item) -> PortalStorefrontItem {
         price: i.display.price.filter(|_| shown),
         price_max: i.display.price_max.filter(|_| shown),
         currency: i.display.currency,
-        has_image: i.has_image,
+        // Only scanned-clean images (or ones from before scanning was on).
+        has_image: i.has_image && i.image_scan.as_deref().is_none_or(|s| s == "clean"),
     }
 }
 
-/// The items `org_id` may see, as `Item`s (with what's hidden still set).
+/// A product item as the client is priced (sc-327): its price book's own
+/// price for the product, else the book's discount off the list price
+/// (when the item has no estimate of its own).
+fn client_priced(mut i: Item, pricing: &Pricing) -> Item {
+    if let Some(p) = &i.product {
+        if let Some(price) = pricing.prices.get(&p.id) {
+            i.display.price = Some(*price);
+            i.display.price_max = None;
+            i.display.currency.clone_from(&p.currency);
+        } else if i.price.is_none() {
+            i.display.price = i.display.price.map(|v| pricing.discounted(v));
+        }
+        i.display.price_shown = i.display.shows && i.display.price.is_some();
+    }
+    i
+}
+
+/// The items `org_id` may see, as `Item`s (with what's hidden still set),
+/// priced for it.
 async fn visible_items(conn: &mut PgConnection, org_id: Uuid) -> SalesResult<Vec<Item>> {
     let s = settings(&mut *conn).await?;
+    let pricing = price_books::for_client(&mut *conn, org_id).await?;
     let rows: Vec<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{ITEM_SELECT} WHERE {VISIBLE_TO} {ITEM_ORDER}"
     )))
     .bind(org_id)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(rows.into_iter().map(|r| r.into_item(&s)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| client_priced(r.into_item(&s), &pricing))
+        .collect())
 }
 
 /// What the client `org_id` sees. `can_request` is the caller's answer for
@@ -1138,6 +1218,10 @@ pub async fn portal_image(
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = StorefrontRequestStatus)]
 pub enum RequestStatus {
+    /// Waiting for a client approver; sales hasn't seen it.
+    PendingApproval,
+    /// A client approver turned it down.
+    Rejected,
     /// Asked for; nothing sent yet.
     Requested,
     /// A quote was sent.
@@ -1146,6 +1230,26 @@ pub enum RequestStatus {
     Accepted,
     /// The opportunity was lost or removed.
     Closed,
+    /// The client cancelled it.
+    Cancelled,
+}
+
+impl RequestStatus {
+    /// Whether the client may still change or cancel it: until it's quoted.
+    pub fn open_to_changes(self) -> bool {
+        matches!(self, Self::PendingApproval | Self::Requested)
+    }
+}
+
+/// Where a request's approval stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = StorefrontApprovalStatus)]
+pub enum ApprovalStatus {
+    Pending,
+    Approved,
+    Rejected,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -1171,6 +1275,9 @@ pub struct RequestInput {
     pub custom_request: String,
     #[serde(default)]
     pub note: String,
+    /// The version you read (changes only).
+    #[serde(default)]
+    pub version: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
@@ -1229,13 +1336,40 @@ pub struct Request {
     pub custom_request: String,
     pub note: String,
     pub currency: String,
+    /// The estimate: one-time, in `currency` (staff only).
+    #[serde(serialize_with = "plain_opt")]
+    #[schema(value_type = Option<String>, required = false)]
+    pub amount: Option<Decimal>,
+    /// The estimate: per month (staff only).
+    #[serde(serialize_with = "plain_opt")]
+    #[schema(value_type = Option<String>, required = false)]
+    pub recurring: Option<Decimal>,
+    /// None when it needed no approval.
+    pub approval_status: Option<ApprovalStatus>,
+    /// The client approver who decided.
+    pub decided_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub decided_at: Option<OffsetDateTime>,
+    pub decision_note: String,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub cancelled_at: Option<OffsetDateTime>,
+    pub cancelled_by_name: Option<String>,
+    pub version: i32,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
     #[sqlx(skip)]
     pub lines: Vec<RequestLine>,
     /// Quotes made for it (in the portal: those sent that the viewer may see).
     #[sqlx(skip)]
     pub quotes: Vec<RequestQuote>,
+    /// In the portal: the viewer may change or cancel it.
+    #[sqlx(skip)]
+    pub can_edit: bool,
+    /// In the portal: the viewer may approve or reject it.
+    #[sqlx(skip)]
+    pub can_decide: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
@@ -1252,14 +1386,19 @@ pub struct RequestFilter {
 
 const REQUEST_SELECT: &str = "SELECT r.id, r.org_id, g.name AS org_name, r.number, r.contact_id, \
         r.requester_name, r.opportunity_id, o.number AS opportunity_number, \
-        CASE WHEN o.id IS NULL THEN 'closed' \
+        CASE WHEN r.cancelled_at IS NOT NULL THEN 'cancelled' \
+             WHEN r.approval_status = 'pending' THEN 'pending_approval' \
+             WHEN r.approval_status = 'rejected' THEN 'rejected' \
+             WHEN o.id IS NULL THEN 'closed' \
              WHEN o.status = 'won' OR EXISTS (SELECT 1 FROM sales_quotes q \
                   WHERE q.opportunity_id = o.id AND q.status = 'accepted') THEN 'accepted' \
              WHEN o.status = 'lost' THEN 'closed' \
              WHEN EXISTS (SELECT 1 FROM sales_quotes q WHERE q.opportunity_id = o.id \
                   AND q.status <> 'draft') THEN 'quoted' \
              ELSE 'requested' END AS status, \
-        r.custom_request, r.note, r.currency, r.created_at \
+        r.custom_request, r.note, r.currency, r.amount, r.recurring, r.approval_status, \
+        r.decided_by_name, r.decided_at, r.decision_note, r.cancelled_at, r.cancelled_by_name, \
+        r.version, r.created_at, r.updated_at \
    FROM storefront_requests r \
    JOIN organizations g ON g.id = r.org_id \
    LEFT JOIN sales_opportunities o ON o.id = r.opportunity_id";
@@ -1271,6 +1410,8 @@ pub struct Viewer {
     pub contact_id: Uuid,
     /// Sees the company's requests (and quotes), not only their own.
     pub all: bool,
+    /// Approves the company's requests (approvers and admins).
+    pub approver: bool,
 }
 
 async fn fill(conn: &mut PgConnection, r: &mut Request, viewer: Option<Viewer>) -> SalesResult<()> {
@@ -1295,14 +1436,19 @@ async fn fill(conn: &mut PgConnection, r: &mut Request, viewer: Option<Viewer>) 
         .fetch_all(&mut *conn)
         .await?;
     }
-    if viewer.is_some() {
+    if let Some(v) = viewer {
         r.opportunity_number = None;
+        // The estimate may include prices the client didn't see.
+        r.amount = None;
+        r.recurring = None;
         for l in &mut r.lines {
             if !l.price_shown {
                 l.price = None;
                 l.price_max = None;
             }
         }
+        r.can_edit = r.status.open_to_changes();
+        r.can_decide = r.status == RequestStatus::PendingApproval && v.approver;
     }
     Ok(())
 }
@@ -1392,6 +1538,25 @@ pub struct Requester {
     pub org_id: Uuid,
     pub contact_id: Uuid,
     pub name: String,
+    /// They approve the company's requests, so theirs need no approval.
+    pub approver: bool,
+}
+
+/// A portal account to email about a request.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Recipient {
+    pub account_id: Uuid,
+    pub email: String,
+}
+
+/// A request just sent, changed or decided, and whom to email about it.
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    pub request: Request,
+    /// The company's approvers, when it waits for one of them.
+    pub approvers: Vec<Recipient>,
+    /// The requester, when an approver decided.
+    pub requester: Option<Recipient>,
 }
 
 /// The client's account manager: the first holder of that role on its
@@ -1419,15 +1584,15 @@ fn per_month(billing: Billing, amount: Decimal) -> Option<Decimal> {
     }
 }
 
-fn opportunity_text(
-    n: i64,
-    lines: &[(Item, Decimal, String)],
-    custom: &str,
-    note: &str,
-) -> (String, String) {
+/// The first-year value of an estimate, as the pipeline counts it.
+fn first_year(amount: Decimal, recurring: Decimal) -> Decimal {
+    amount + recurring * Decimal::from(12)
+}
+
+fn opportunity_text(n: i64, lines: &[RequestLine], custom: &str, note: &str) -> (String, String) {
     let first = lines
         .first()
-        .map_or_else(|| "custom request".into(), |(i, ..)| i.display.name.clone());
+        .map_or_else(|| "custom request".into(), |l| l.name.clone());
     let more = match lines.len() {
         0 | 1 => String::new(),
         2 => " and 1 more".into(),
@@ -1438,10 +1603,10 @@ fn opportunity_text(
         name = name.chars().take(199).collect::<String>() + "…";
     }
     let mut description = String::new();
-    for (i, qty, line_note) in lines {
-        let _ = write!(description, "- {} × {}", qty.normalize(), i.display.name);
-        if !line_note.is_empty() {
-            let _ = write!(description, " ({line_note})");
+    for l in lines {
+        let _ = write!(description, "- {} × {}", l.quantity.normalize(), l.name);
+        if !l.note.is_empty() {
+            let _ = write!(description, " ({})", l.note);
         }
         description.push('\n');
     }
@@ -1454,16 +1619,21 @@ fn opportunity_text(
     (name, description.chars().take(8000).collect())
 }
 
-/// The client asks for what's in `input`: keeps the request and opens an
-/// opportunity for it.
-#[allow(clippy::too_many_lines)] // checks, the lines kept, the opportunity, who's told
-pub async fn submit(
+/// A request's content, checked, with its estimate.
+struct Prepared {
+    lines: Vec<(Item, Decimal, String)>,
+    custom: String,
+    note: String,
+    amount: Decimal,
+    recurring: Decimal,
+}
+
+async fn prepare(
     conn: &mut PgConnection,
-    ctx: &RequestContext,
-    who: &Requester,
+    s: &Settings,
+    org_id: Uuid,
     input: &RequestInput,
-) -> SalesResult<Request> {
-    let s = settings(&mut *conn).await?;
+) -> SalesResult<Prepared> {
     let custom = text("customRequest", Some(&input.custom_request), 4000)?.unwrap_or_default();
     if !custom.is_empty() && !s.allow_custom {
         return Err(SalesError::invalid(
@@ -1481,7 +1651,7 @@ pub async fn submit(
     if input.lines.len() > 100 {
         return Err(SalesError::invalid("lines", "at most 100 at once"));
     }
-    let visible = visible_items(&mut *conn, who.org_id).await?;
+    let visible = visible_items(&mut *conn, org_id).await?;
     let mut lines = Vec::with_capacity(input.lines.len());
     for (n, l) in input.lines.iter().enumerate() {
         let field = |f: &str| format!("lines/{n}/{f}");
@@ -1511,21 +1681,26 @@ pub async fn submit(
             Some(m) => recurring += m,
         }
     }
+    Ok(Prepared {
+        lines,
+        custom,
+        note,
+        amount: amount.round_dp(4),
+        recurring: recurring.round_dp(4),
+    })
+}
 
-    let id = huxley_core::new_id();
-    let number: i64 = sqlx::query_scalar(
-        "INSERT INTO storefront_requests (id, org_id, contact_id, requester_name, custom_request, note, currency) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING number",
-    )
-    .bind(id)
-    .bind(who.org_id)
-    .bind(who.contact_id)
-    .bind(who.name.chars().take(200).collect::<String>())
-    .bind(&custom)
-    .bind(&note)
-    .bind(&s.currency)
-    .fetch_one(&mut *conn)
-    .await?;
+/// Replaces the request's lines with `lines`, as the items are now.
+async fn put_lines(
+    conn: &mut PgConnection,
+    id: Uuid,
+    org_id: Uuid,
+    lines: &[(Item, Decimal, String)],
+) -> SalesResult<()> {
+    sqlx::query("DELETE FROM storefront_request_lines WHERE request_id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
     for (position, (i, qty, line_note)) in lines.iter().enumerate() {
         sqlx::query(
             "INSERT INTO storefront_request_lines (id, request_id, org_id, position, item_id, product_id, \
@@ -1534,7 +1709,7 @@ pub async fn submit(
         )
         .bind(huxley_core::new_id())
         .bind(id)
-        .bind(who.org_id)
+        .bind(org_id)
         .bind(i32::try_from(position).unwrap_or(i32::MAX))
         .bind(i.id)
         .bind(i.product.as_ref().map(|p| p.id))
@@ -1550,36 +1725,249 @@ pub async fn submit(
         .execute(&mut *conn)
         .await?;
     }
+    Ok(())
+}
 
-    // The opportunity: the requester as contact when they're the client's.
-    let contact_here: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM crm_contact_companies WHERE contact_id = $1 AND org_id = $2)",
+/// The company's active approvers (approvers and admins), but `except`.
+async fn approvers(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    except: Uuid,
+) -> SalesResult<Vec<Recipient>> {
+    Ok(sqlx::query_as(
+        "SELECT id AS account_id, email FROM portal_accounts \
+          WHERE org_id = $1 AND status = 'active' AND role IN ('client_approver', 'client_admin') \
+            AND contact_id <> $2 ORDER BY created_at",
     )
-    .bind(who.contact_id)
+    .bind(org_id)
+    .bind(except)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The requester's portal account, to tell them of a decision.
+async fn requester_account(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    contact_id: Option<Uuid>,
+) -> SalesResult<Option<Recipient>> {
+    let Some(contact) = contact_id else {
+        return Ok(None);
+    };
+    Ok(sqlx::query_as(
+        "SELECT id AS account_id, email FROM portal_accounts \
+          WHERE org_id = $1 AND contact_id = $2 AND status = 'active' LIMIT 1",
+    )
+    .bind(org_id)
+    .bind(contact)
+    .fetch_optional(conn)
+    .await?)
+}
+
+fn notify_err(e: huxley_notify::NotifyError) -> SalesError {
+    match e {
+        huxley_notify::NotifyError::Db(e) => SalesError::Sqlx(e),
+        other => SalesError::Conflict(other.to_string()),
+    }
+}
+
+/// Tells the opportunity's owner and the storefront's team.
+async fn tell_staff(
+    conn: &mut PgConnection,
+    owner: Option<Uuid>,
+    team: Option<Uuid>,
+    title: &str,
+    body: &str,
+    link: &str,
+) -> SalesResult<()> {
+    let mut to: Vec<Uuid> = owner.into_iter().collect();
+    if let Some(team) = team {
+        let members: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM team_members WHERE team_id = $1 AND user_id IS DISTINCT FROM $2",
+        )
+        .bind(team)
+        .bind(owner)
+        .fetch_all(&mut *conn)
+        .await?;
+        to.extend(members);
+    }
+    for user_id in to {
+        huxley_notify::notify(
+            &mut *conn,
+            Notice {
+                user_id,
+                kind: kinds::STOREFRONT_REQUEST,
+                title,
+                body,
+                link: Some(link),
+            },
+        )
+        .await
+        .map_err(notify_err)?;
+    }
+    Ok(())
+}
+
+/// The client asks for what's in `input`. The request is kept and, unless
+/// it waits for a client approver (see [`Settings::approval`]), opens an
+/// opportunity for it.
+pub async fn submit(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    who: &Requester,
+    input: &RequestInput,
+) -> SalesResult<Outcome> {
+    let s = settings(&mut *conn).await?;
+    let p = prepare(&mut *conn, &s, who.org_id, input).await?;
+    let id = huxley_core::new_id();
+    let number: i64 = sqlx::query_scalar(
+        "INSERT INTO storefront_requests (id, org_id, contact_id, requester_name, custom_request, note, \
+            currency, amount, recurring) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING number",
+    )
+    .bind(id)
     .bind(who.org_id)
+    .bind(who.contact_id)
+    .bind(who.name.chars().take(200).collect::<String>())
+    .bind(&p.custom)
+    .bind(&p.note)
+    .bind(&s.currency)
+    .bind(p.amount)
+    .bind(p.recurring)
     .fetch_one(&mut *conn)
     .await?;
-    let owner = match account_manager(&mut *conn, who.org_id).await? {
+    put_lines(&mut *conn, id, who.org_id, &p.lines).await?;
+
+    // Approval first? Only for client users, over the threshold, and only
+    // when someone at the company can approve.
+    let wants_approval = s.approval
+        && !who.approver
+        && s.approval_threshold
+            .is_none_or(|t| first_year(p.amount, p.recurring) >= t);
+    let approvers = if wants_approval {
+        approvers(&mut *conn, who.org_id, who.contact_id).await?
+    } else {
+        Vec::new()
+    };
+    let pending = !approvers.is_empty();
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("storefront.requested")
+            .org(who.org_id)
+            .target("storefront_request", id)
+            .details(json!({
+                "number": number, "requester": who.name, "contactId": who.contact_id,
+                "lines": p.lines.len(), "approval": pending.then_some("pending"),
+            })),
+    )
+    .await?;
+    if pending {
+        sqlx::query("UPDATE storefront_requests SET approval_status = 'pending' WHERE id = $1")
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+        let r = request(&mut *conn, id).await?;
+        emit_request(
+            &mut *conn,
+            "sales.storefront.approval_requested",
+            &r,
+            json!({}),
+        )
+        .await?;
+        return Ok(Outcome {
+            request: r,
+            approvers,
+            requester: None,
+        });
+    }
+    let r = to_sales(&mut *conn, ctx, id).await?;
+    Ok(Outcome {
+        request: r,
+        approvers: Vec::new(),
+        requester: None,
+    })
+}
+
+async fn emit_request(
+    conn: &mut PgConnection,
+    event_type: &'static str,
+    r: &Request,
+    extra: serde_json::Value,
+) -> SalesResult<()> {
+    let mut payload = json!({
+        "requestId": r.id,
+        "number": r.number,
+        "orgId": r.org_id,
+        "orgName": r.org_name,
+        "contactId": r.contact_id,
+        "requesterName": r.requester_name,
+        "opportunityId": r.opportunity_id,
+        "status": r.status,
+        "customRequest": r.custom_request,
+        "note": r.note,
+        "currency": r.currency,
+        "amount": r.amount.unwrap_or_default().normalize().to_string(),
+        "recurring": r.recurring.unwrap_or_default().normalize().to_string(),
+        "lines": r.lines.iter().map(|l| json!({
+            "itemId": l.item_id, "productId": l.product_id, "name": l.name,
+            "quantity": l.quantity.normalize().to_string(), "note": l.note,
+        })).collect::<Vec<_>>(),
+    });
+    if let (Some(map), serde_json::Value::Object(more)) = (payload.as_object_mut(), extra) {
+        map.extend(more);
+    }
+    outbox::emit(
+        conn,
+        DomainEvent {
+            event_type,
+            org_id: Some(r.org_id),
+            subject_type: "storefront_request",
+            subject_id: r.id,
+            payload,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Hands a request to sales: opens its opportunity, raises
+/// `sales.storefront.requested` and tells the owner and the team.
+async fn to_sales(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> SalesResult<Request> {
+    let s = settings(&mut *conn).await?;
+    let r = request(&mut *conn, id).await?;
+    // The opportunity: the requester as contact when they're the client's.
+    let contact_here = match r.contact_id {
+        Some(c) => sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM crm_contact_companies WHERE contact_id = $1 AND org_id = $2)",
+        )
+        .bind(c)
+        .bind(r.org_id)
+        .fetch_one(&mut *conn)
+        .await?,
+        None => false,
+    };
+    let owner = match account_manager(&mut *conn, r.org_id).await? {
         Some(u) => Some(u),
         None => s.default_owner_id,
     };
-    let (name, description) = opportunity_text(number, &lines, &custom, &note);
+    let (name, description) = opportunity_text(r.number, &r.lines, &r.custom_request, &r.note);
     let opportunity = opportunities::create(
         &mut *conn,
         ctx,
-        who.org_id,
+        r.org_id,
         &OpportunityInput {
             name,
             description,
             stage_id: None,
-            amount,
-            recurring,
-            currency: s.currency.clone(),
+            amount: r.amount.unwrap_or_default(),
+            recurring: r.recurring.unwrap_or_default(),
+            currency: r.currency.clone(),
             probability: None,
             close_date: None,
             forecast: opportunities::Forecast::Pipeline,
             owner_id: owner,
-            contact_id: contact_here.then_some(who.contact_id),
+            contact_id: r.contact_id.filter(|_| contact_here),
             source: Some(SOURCE.into()),
             // Storefront requests aren't attributed to a campaign.
             campaign_id: None,
@@ -1593,99 +1981,281 @@ pub async fn submit(
         .bind(opportunity.id)
         .execute(&mut *conn)
         .await?;
-
     let r = request(&mut *conn, id).await?;
+    emit_request(
+        &mut *conn,
+        "sales.storefront.requested",
+        &r,
+        json!({ "ownerId": owner }),
+    )
+    .await?;
+    let title = format!("{} asked for a quote", r.org_name);
+    let body = format!(
+        "{} sent storefront request {}: {}",
+        r.requester_name, r.number, opportunity.name
+    );
+    let link = format!("/sales/opportunities/{}", opportunity.id);
+    tell_staff(&mut *conn, owner, s.notify_team_id, &title, &body, &link).await?;
+    Ok(r)
+}
+
+type DecideRow = (
+    Uuid,
+    Option<ApprovalStatus>,
+    Option<OffsetDateTime>,
+    Option<Uuid>,
+);
+
+/// A client approver approves or rejects a request waiting for them.
+/// Approved, it goes to sales.
+pub async fn decide(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    who: &Requester,
+    id: Uuid,
+    approve: bool,
+    note: &str,
+) -> SalesResult<Outcome> {
+    let note = text("note", Some(note), 2000)?.unwrap_or_default();
+    let row: Option<DecideRow> = sqlx::query_as(
+        "SELECT org_id, approval_status, cancelled_at, contact_id FROM storefront_requests \
+              WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (org_id, status, cancelled, contact) = row.ok_or(SalesError::NotFound)?;
+    if org_id != who.org_id || !who.approver {
+        return Err(SalesError::NotFound);
+    }
+    if status != Some(ApprovalStatus::Pending) || cancelled.is_some() {
+        return Err(SalesError::Conflict(
+            "It's no longer waiting for approval.".into(),
+        ));
+    }
+    sqlx::query(
+        "UPDATE storefront_requests SET approval_status = $2, decided_by_contact_id = $3, \
+            decided_by_name = $4, decided_at = now(), decision_note = $5, version = version + 1, \
+            updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(if approve {
+        ApprovalStatus::Approved
+    } else {
+        ApprovalStatus::Rejected
+    })
+    .bind(who.contact_id)
+    .bind(who.name.chars().take(200).collect::<String>())
+    .bind(&note)
+    .execute(&mut *conn)
+    .await?;
     audit::record(
         &mut *conn,
         ctx,
-        AuditRecord::new("storefront.requested")
-            .org(who.org_id)
+        AuditRecord::new(if approve {
+            "storefront.request_approved"
+        } else {
+            "storefront.request_rejected"
+        })
+        .org(org_id)
+        .target("storefront_request", id)
+        .details(json!({ "by": who.name, "contactId": who.contact_id, "note": note })),
+    )
+    .await?;
+    let decided = request(&mut *conn, id).await?;
+    emit_request(
+        &mut *conn,
+        "sales.storefront.approval_decided",
+        &decided,
+        json!({
+            "decision": if approve { "approved" } else { "rejected" },
+            "decidedByContactId": who.contact_id,
+            "decidedByName": who.name,
+            "decisionNote": note,
+        }),
+    )
+    .await?;
+    let r = if approve {
+        to_sales(&mut *conn, ctx, id).await?
+    } else {
+        decided
+    };
+    let requester = requester_account(&mut *conn, org_id, contact)
+        .await?
+        .filter(|_| contact != Some(who.contact_id));
+    Ok(Outcome {
+        request: r,
+        approvers: Vec::new(),
+        requester,
+    })
+}
+
+/// The request as the viewer may change it: theirs (or the company's, for
+/// those who see them all), and not quoted yet.
+async fn changeable(conn: &mut PgConnection, who: Viewer, id: Uuid) -> SalesResult<Request> {
+    let r = portal_request(&mut *conn, who, id).await?;
+    if !r.status.open_to_changes() {
+        return Err(SalesError::Conflict(match r.status {
+            RequestStatus::Cancelled => "It was cancelled.".into(),
+            RequestStatus::Rejected => "It was rejected.".into(),
+            _ => "It's been quoted, so changes go through the quote.".into(),
+        }));
+    }
+    Ok(r)
+}
+
+/// The client changes a request before it's quoted. Its opportunity, if
+/// it has one, takes the new estimate and lines, and its owner is told.
+pub async fn edit(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    who: Viewer,
+    by: &str,
+    id: Uuid,
+    input: &RequestInput,
+) -> SalesResult<Request> {
+    let before = changeable(&mut *conn, who, id).await?;
+    let version = input
+        .version
+        .ok_or_else(|| SalesError::invalid("version", "send the version you read"))?;
+    let s = settings(&mut *conn).await?;
+    let p = prepare(&mut *conn, &s, before.org_id, input).await?;
+    let done = sqlx::query(
+        "UPDATE storefront_requests SET custom_request = $3, note = $4, amount = $5, recurring = $6, \
+            version = version + 1, updated_at = now() WHERE id = $1 AND version = $2",
+    )
+    .bind(id)
+    .bind(version)
+    .bind(&p.custom)
+    .bind(&p.note)
+    .bind(p.amount)
+    .bind(p.recurring)
+    .execute(&mut *conn)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(SalesError::VersionConflict);
+    }
+    put_lines(&mut *conn, id, before.org_id, &p.lines).await?;
+    let r = request(&mut *conn, id).await?;
+    if let Some(o) = r.opportunity_id {
+        let current = opportunities::get(&mut *conn, o).await?;
+        if current.status == opportunities::Status::Open && current.currency == r.currency {
+            let (name, description) =
+                opportunity_text(r.number, &r.lines, &r.custom_request, &r.note);
+            opportunities::update(
+                &mut *conn,
+                ctx,
+                o,
+                &OpportunityInput {
+                    name,
+                    description,
+                    stage_id: None,
+                    amount: p.amount,
+                    recurring: p.recurring,
+                    currency: current.currency.clone(),
+                    probability: current.probability_override,
+                    close_date: current.close_date,
+                    forecast: current.forecast,
+                    owner_id: current.owner_id,
+                    contact_id: current.contact_id,
+                    source: current.source.clone(),
+                    campaign_id: current.campaign_id,
+                    version: Some(current.version),
+                },
+            )
+            .await?;
+        }
+        let title = format!("{} changed a storefront request", r.org_name);
+        let body = format!("{by} changed storefront request {}.", r.number);
+        let link = format!("/sales/opportunities/{o}");
+        tell_staff(&mut *conn, current.owner_id, None, &title, &body, &link).await?;
+    }
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("storefront.request_changed")
+            .org(r.org_id)
             .target("storefront_request", id)
             .details(json!({
-                "number": number, "requester": who.name, "contactId": who.contact_id,
-                "opportunityId": opportunity.id, "lines": r.lines.len(),
+                "by": by, "lines": r.lines.len(),
+                "before": { "lines": before.lines.len(), "customRequest": before.custom_request },
             })),
     )
     .await?;
-    outbox::emit(
+    emit_request(
         &mut *conn,
-        DomainEvent {
-            event_type: "sales.storefront.requested",
-            org_id: Some(who.org_id),
-            subject_type: "storefront_request",
-            subject_id: id,
-            payload: json!({
-                "requestId": id,
-                "number": number,
-                "orgId": who.org_id,
-                "orgName": r.org_name,
-                "contactId": who.contact_id,
-                "requesterName": who.name,
-                "opportunityId": opportunity.id,
-                "ownerId": owner,
-                "customRequest": custom,
-                "note": note,
-                "currency": s.currency,
-                "amount": amount.normalize().to_string(),
-                "recurring": recurring.normalize().to_string(),
-                "lines": r.lines.iter().map(|l| json!({
-                    "itemId": l.item_id, "productId": l.product_id, "name": l.name,
-                    "quantity": l.quantity.normalize().to_string(), "note": l.note,
-                })).collect::<Vec<_>>(),
-            }),
-        },
+        "sales.storefront.request_changed",
+        &r,
+        json!({ "changedBy": by }),
     )
     .await?;
+    portal_request(conn, who, id).await
+}
 
-    // Tell the owner and the storefront's team.
-    let title = format!("{} asked for a quote", r.org_name);
-    let body = format!(
-        "{} sent storefront request {number}: {}",
-        who.name, opportunity.name
-    );
-    let link = format!("/sales/opportunities/{}", opportunity.id);
-    let notify_err = |e: huxley_notify::NotifyError| match e {
-        huxley_notify::NotifyError::Db(e) => SalesError::Sqlx(e),
-        other => SalesError::Conflict(other.to_string()),
-    };
-    if let Some(owner) = owner {
-        huxley_notify::notify(
-            &mut *conn,
-            Notice {
-                user_id: owner,
-                kind: kinds::STOREFRONT_REQUEST,
-                title: &title,
-                body: &body,
-                link: Some(&link),
-            },
-        )
-        .await
-        .map_err(notify_err)?;
-    }
-    if let Some(team) = s.notify_team_id {
-        let members: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT user_id FROM team_members WHERE team_id = $1 AND user_id IS DISTINCT FROM $2",
-        )
-        .bind(team)
-        .bind(owner)
-        .fetch_all(&mut *conn)
-        .await?;
-        for user_id in members {
-            huxley_notify::notify(
-                &mut *conn,
-                Notice {
-                    user_id,
-                    kind: kinds::STOREFRONT_REQUEST,
-                    title: &title,
-                    body: &body,
-                    link: Some(&link),
-                },
-            )
-            .await
-            .map_err(notify_err)?;
+/// The client cancels a request before it's quoted. An open opportunity
+/// for it is closed as lost (in the first lost stage), and its owner told.
+pub async fn cancel(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    who: Viewer,
+    by: &str,
+    id: Uuid,
+) -> SalesResult<Request> {
+    let r = changeable(&mut *conn, who, id).await?;
+    sqlx::query(
+        "UPDATE storefront_requests SET cancelled_at = now(), cancelled_by_name = $2, \
+            approval_status = CASE WHEN approval_status = 'pending' THEN NULL ELSE approval_status END, \
+            version = version + 1, updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(by.chars().take(200).collect::<String>())
+    .execute(&mut *conn)
+    .await?;
+    if let Some(o) = r.opportunity_id {
+        let current = opportunities::get(&mut *conn, o).await?;
+        if current.status == opportunities::Status::Open {
+            let lost = crate::stages::list(&mut *conn)
+                .await?
+                .into_iter()
+                .find(|s| s.kind == crate::stages::StageKind::Lost);
+            if let Some(stage) = lost {
+                opportunities::move_to(
+                    &mut *conn,
+                    ctx,
+                    o,
+                    &opportunities::MoveInput {
+                        stage_id: stage.id,
+                        reason_id: None,
+                        reason_note: Some(format!("Cancelled in the portal by {by}.")),
+                        version: current.version,
+                    },
+                )
+                .await?;
+            }
         }
+        let title = format!("{} cancelled a storefront request", r.org_name);
+        let body = format!("{by} cancelled storefront request {}.", r.number);
+        let link = format!("/sales/opportunities/{o}");
+        tell_staff(&mut *conn, current.owner_id, None, &title, &body, &link).await?;
     }
-    Ok(r)
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("storefront.request_cancelled")
+            .org(r.org_id)
+            .target("storefront_request", id)
+            .details(json!({ "by": by, "number": r.number })),
+    )
+    .await?;
+    let after = request(&mut *conn, id).await?;
+    emit_request(
+        &mut *conn,
+        "sales.storefront.request_cancelled",
+        &after,
+        json!({ "cancelledBy": by }),
+    )
+    .await?;
+    portal_request(conn, who, id).await
 }
 
 /// Drafts a quote for a request: its lines (products at their catalog
@@ -1697,6 +2267,14 @@ pub async fn draft_quote(
     id: Uuid,
 ) -> SalesResult<Quote> {
     let r = request(&mut *conn, id).await?;
+    if matches!(
+        r.status,
+        RequestStatus::PendingApproval | RequestStatus::Rejected | RequestStatus::Cancelled
+    ) {
+        return Err(SalesError::Conflict(
+            "It hasn't reached sales: it's waiting for approval, rejected or cancelled.".into(),
+        ));
+    }
     let mut lines: Vec<LineInput> = r
         .lines
         .iter()

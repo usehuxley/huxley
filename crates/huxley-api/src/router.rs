@@ -50,6 +50,7 @@ fn business_routes() -> Router<AppState> {
     crate::agreement_routes::routes()
         .merge(crate::sales_routes::routes())
         .nest("/storefront", crate::storefront_routes::routes())
+        .merge(crate::price_book_routes::routes())
         .merge(crate::inventory_routes::routes())
         .merge(crate::purchasing_routes::routes())
         .merge(crate::vendor_routes::routes())

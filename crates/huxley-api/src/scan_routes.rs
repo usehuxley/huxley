@@ -216,6 +216,24 @@ pub async fn remove(
                 let _ = state.storage.delete(&k).await;
             }
         }
+        "storefront_image" => {
+            let key: String =
+                sqlx::query_scalar("SELECT storage_key FROM file_scans WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            // Only if it's still the item's image.
+            let item = huxley_sales::storefront::item_with_image(&mut tx, &key)
+                .await
+                .map_err(crate::sales_routes::map)?;
+            if let Some(item) = item {
+                huxley_sales::storefront::set_image(&mut tx, ctx, item, None, None)
+                    .await
+                    .map_err(crate::sales_routes::map)?;
+            }
+            let _ = state.storage.delete(&key).await;
+        }
         _ => match huxley_expenses::entries::drop_receipt(
             &mut tx,
             &state.storage,

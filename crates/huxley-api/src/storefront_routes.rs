@@ -270,12 +270,39 @@ pub async fn delete_item(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The bytes of an image, for a response.
+/// Who an image is served to: staff see it unless the scan holds it back;
+/// clients only once it's scanned clean (or was uploaded with scanning off).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImageFor {
+    Staff,
+    Client,
+}
+
+/// The bytes of an image, for a response, if its malware scan lets it out
+/// (ADR-094).
 pub(crate) async fn image_response(
     state: &AppState,
     key: &str,
     kind: String,
+    to: ImageFor,
 ) -> ApiResult<impl IntoResponse + use<>> {
+    let mut tx = huxley_db::begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let scan = huxley_db::scans::status(&mut tx, key)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    let ok = match to {
+        ImageFor::Staff => scan.servable(state.storage.holds_unscanned()),
+        ImageFor::Client => matches!(
+            scan,
+            huxley_db::scans::Status::Unscanned | huxley_db::scans::Status::Clean
+        ),
+    };
+    if !ok {
+        return Err(ApiError::not_found());
+    }
     let data = state
         .storage
         .get(key)
@@ -307,10 +334,12 @@ pub async fn item_image(
         storefront::image_of(tx, id).await
     })
     .await?;
-    image_response(&state, &key, kind).await
+    image_response(&state, &key, kind, ImageFor::Staff).await
 }
 
-/// Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF, at most 5 MB).
+/// Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF,
+/// at most 5 MB). With upload scanning on, clients see it once it's
+/// scanned clean.
 #[utoipa::path(put, path = "/api/v1/storefront/items/{id}/image", operation_id = "put_storefront_item_image",
     tag = "sales", params(("id" = Uuid, Path)),
     request_body(content_type = "multipart/form-data", description = "A `file` part"),
@@ -353,14 +382,36 @@ pub async fn put_item_image(
     })
     .await?;
     let key = format!("storefront/{id}/{}", huxley_core::new_id());
+    let data_len = data.len();
     state
         .storage
         .put(&key, data)
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let ctx = authed.user.ctx.clone();
+    let scan = state.storage.scans_uploads();
+    let size = i64::try_from(data_len).unwrap_or(i64::MAX);
     let saved = scoped(&state, &OrgScope::System, async |tx| {
         let old = storefront::set_image(tx, &ctx, id, Some(&key), Some(kind)).await?;
+        if scan {
+            // Instance-wide items: the scan row sits at the root organization.
+            let root: Uuid =
+                sqlx::query_scalar("SELECT id FROM organizations WHERE parent_id IS NULL")
+                    .fetch_one(&mut *tx)
+                    .await?;
+            huxley_db::scans::queue(
+                tx,
+                huxley_db::scans::NewScan {
+                    storage_key: &key,
+                    org_id: root,
+                    source: huxley_db::scans::Source::StorefrontImage,
+                    record_id: id,
+                    filename: "image",
+                    size_bytes: size,
+                },
+            )
+            .await?;
+        }
         Ok((old, storefront::item(tx, id).await?))
     })
     .await;
