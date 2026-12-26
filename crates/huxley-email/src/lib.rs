@@ -119,6 +119,21 @@ pub struct Email {
     /// A `List-Unsubscribe` header (RFC 2369), for email people can turn
     /// off.
     pub list_unsubscribe: Option<ListUnsubscribe>,
+    /// Sent from another address than the instance's (campaign email's
+    /// marketing sender). Ignored for replies, which bring their own.
+    pub sender: Option<Sender>,
+}
+
+/// Who a message is from, in place of the instance's From.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sender {
+    /// `Name <address>` or a bare address.
+    pub from: String,
+    /// Where replies go, if not to `from`.
+    pub reply_to: Option<String>,
+    /// The envelope sender (`Return-Path`), where bounce reports go. SMTP
+    /// only: Microsoft Graph sends from the From mailbox.
+    pub return_path: Option<String>,
 }
 
 /// Where a recipient unsubscribes from the kind of email it is.
@@ -272,6 +287,16 @@ impl Mailer {
         (mailer, store)
     }
 
+    /// The address it sends from (a live mailer's current one); none when
+    /// it doesn't send.
+    pub fn from_address(&self) -> Option<String> {
+        match &self.transport {
+            Transport::Disabled => None,
+            Transport::Live(shared) => LiveMailer(shared.clone()).current().from_address(),
+            _ => Some(self.from.email.to_string()),
+        }
+    }
+
     pub fn enabled(&self) -> bool {
         match &self.transport {
             Transport::Disabled => false,
@@ -313,6 +338,10 @@ impl Mailer {
                 Ok(())
             }
             Transport::Graph(graph) => {
+                let mut email = email;
+                if let Some(sender) = email.sender.as_mut() {
+                    sender.return_path = None;
+                }
                 let message = build(&self.from, email)?;
                 let sender = message
                     .envelope()
@@ -553,10 +582,27 @@ fn without_url(e: &reqwest::Error) -> String {
 /// The message, from `from` (or the reply's mailbox).
 fn build(from: &Mailbox, email: Email) -> Result<Message, EmailError> {
     let to: Mailbox = email.to.parse().map_err(|_| EmailError::InvalidRecipient)?;
+    let to_address = to.email.clone();
     let mut builder = Message::builder().to(to).subject(&email.subject);
-    builder = match &email.reply {
-        None => builder.from(from.clone()),
-        Some(reply) => {
+    builder = match (&email.reply, &email.sender) {
+        (None, None) => builder.from(from.clone()),
+        (None, Some(sender)) => {
+            let from = parse_from(&sender.from)?;
+            let mut b = builder.from(from.clone());
+            if let Some(reply_to) = &sender.reply_to {
+                b = b.reply_to(parse_from(reply_to)?);
+            }
+            if let Some(path) = &sender.return_path {
+                let path: lettre::Address =
+                    path.trim().parse().map_err(|_| EmailError::InvalidFrom)?;
+                b = b.envelope(
+                    lettre::address::Envelope::new(Some(path), vec![to_address])
+                        .map_err(|e| EmailError::Send(e.to_string()))?,
+                );
+            }
+            b
+        }
+        (Some(reply), _) => {
             let from = Mailbox::new(
                 Some(reply.from_name.clone()),
                 reply
@@ -690,6 +736,7 @@ pub fn action_email(
         html,
         reply: None,
         attachments: Vec::new(),
+        sender: None,
         list_unsubscribe: None,
     }
 }
@@ -789,6 +836,33 @@ mod tests {
             one_click: false,
         });
         assert!(build(&from, bad).is_err());
+    }
+
+    #[test]
+    fn a_sender_replaces_the_from_and_sets_the_envelope() {
+        let from = parse_from("Huxley <huxley@example.com>").unwrap();
+        let mut e = action_email("a@example.org", "S", "Hi", "Body", "Go", "https://x/", "F");
+        e.sender = Some(Sender {
+            from: "\"Acme, News\" <news@acme.example>".into(),
+            reply_to: Some("hello@acme.example".into()),
+            return_path: Some("bounces@acme.example".into()),
+        });
+        let message = build(&from, e.clone()).unwrap();
+        assert_eq!(
+            message
+                .envelope()
+                .from()
+                .map(ToString::to_string)
+                .as_deref(),
+            Some("bounces@acme.example")
+        );
+        let mime = String::from_utf8(message.formatted()).unwrap();
+        assert!(mime.contains("news@acme.example"), "{mime}");
+        assert!(mime.contains("Reply-To: hello@acme.example"), "{mime}");
+        assert!(!mime.contains("huxley@example.com"), "{mime}");
+        // A bad address is refused, not sent from the instance's.
+        e.sender.as_mut().unwrap().from = "not an address".into();
+        assert!(build(&from, e).is_err());
     }
 
     // lettre's connection pool needs a runtime to drop in.

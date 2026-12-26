@@ -81,6 +81,7 @@ mod item_delete;
 pub mod kb_routes;
 pub mod link_routes;
 pub mod marketing_email_routes;
+pub mod marketing_form_routes;
 pub mod marketing_routes;
 pub mod mcp;
 pub mod metrics;

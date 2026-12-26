@@ -1023,6 +1023,37 @@
       },
       "type": "object"
     },
+    "MarketingAddToCampaign": {
+      "additionalProperties": false,
+      "description": "Contacts to add to a campaign (`core.marketing.add_to_campaign`):\n`campaign_id` (in the run's organization or below), and `contact_ids`\n(one id or a list) or a `list_id`, or both. With `status` (and `note`),\nit's set on them too, e.g. `registered` for a webinar sign-up. Contacts\nalready in it stay. Output: `{ added, already, changed }`.",
+      "properties": {
+        "campaign_id": true,
+        "contact_ids": true,
+        "list_id": true,
+        "note": true,
+        "status": true
+      },
+      "required": [
+        "campaign_id"
+      ],
+      "type": "object"
+    },
+    "MarketingSetMemberStatus": {
+      "additionalProperties": false,
+      "description": "Campaign members' status (`core.marketing.set_member_status`):\n`campaign_id`, `contact_ids` (one id or a list), `status` (`targeted`,\n`sent`, `responded`, `registered`, `attended`, `no_show`, `converted`,\n`unsubscribed` or `bounced`) and an optional `note`. Contacts who aren't members are\nskipped. Output: `{ changed }`.",
+      "properties": {
+        "campaign_id": true,
+        "contact_ids": true,
+        "note": true,
+        "status": true
+      },
+      "required": [
+        "campaign_id",
+        "contact_ids",
+        "status"
+      ],
+      "type": "object"
+    },
     "Metadata": {
       "additionalProperties": false,
       "properties": {
@@ -7876,6 +7907,140 @@
             },
             "with": {
               "$ref": "#/$defs/SalesLogEmail"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Add contacts to a marketing campaign (the `marketing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.marketing.add_to_campaign",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/MarketingAddToCampaign"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Set campaign members' status, e.g. attended (the `marketing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.marketing.set_member_status",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/MarketingSetMemberStatus"
             }
           },
           "required": [

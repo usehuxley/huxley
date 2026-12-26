@@ -530,6 +530,8 @@ impl<'a> Walker<'a> {
             | Step::AdvisoryRecordCheck(_)
             | Step::AdvisoryReviewsDue(_)
             | Step::SalesLogEmail(_)
+            | Step::MarketingAddToCampaign(_)
+            | Step::MarketingSetMemberStatus(_)
             | Step::SignSend(_)
             | Step::SignVoid(_)
             | Step::SignGet(_)
@@ -1169,6 +1171,8 @@ fn with_block(step: &Step) -> Json {
         Step::AdvisoryRecordCheck(s) => serde_json::to_value(&s.record),
         Step::AdvisoryReviewsDue(s) => serde_json::to_value(&s.reviews),
         Step::SalesLogEmail(s) => serde_json::to_value(&s.log),
+        Step::MarketingAddToCampaign(s) => serde_json::to_value(&s.add),
+        Step::MarketingSetMemberStatus(s) => serde_json::to_value(&s.set),
         Step::SignSend(s) => serde_json::to_value(&s.send),
         Step::SignVoid(s) => serde_json::to_value(&s.void),
         Step::SignGet(s) => serde_json::to_value(&s.get),

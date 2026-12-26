@@ -14,7 +14,11 @@ export const SECURITY = [
 
 export const PURPOSES = [
 	{ value: 'tickets', label: 'Tickets: each message opens or updates a ticket' },
-	{ value: 'sales_log', label: 'Sales email: log messages on contacts and leads' }
+	{ value: 'sales_log', label: 'Sales email: log messages on contacts and leads' },
+	{
+		value: 'marketing_bounces',
+		label: 'Bounce reports: read campaign email bounces (Settings → Marketing)'
+	}
 ] as const;
 
 export const UNKNOWN_SENDER = [
@@ -34,6 +38,7 @@ export const OUTCOMES: Record<
 	ignored_loop: { label: 'Mail loop', tone: 'warning' },
 	ignored_unknown_sender: { label: 'Unknown sender', tone: 'neutral' },
 	ignored_sales_log: { label: 'Sales email', tone: 'neutral' },
+	ignored_bounce_report: { label: 'Bounce report', tone: 'neutral' },
 	logged: { label: 'Logged on deals', tone: 'success' }
 };
 

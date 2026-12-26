@@ -479,6 +479,7 @@ async fn send_all(
                     content_type: content_type.to_owned(),
                     bytes: bytes.to_vec(),
                 }],
+                sender: None,
                 list_unsubscribe: None,
             })
             .await

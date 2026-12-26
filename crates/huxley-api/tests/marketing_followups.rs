@@ -1,0 +1,622 @@
+//! Marketing follow-ups (sc-330) over HTTP, against a real PostgreSQL: the
+//! marketing sender and its domain check, bounce reports read from a
+//! mailbox, and sign-up forms with their emailed confirmation.
+
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use http::{Request, StatusCode};
+use http_body_util::BodyExt as _;
+use huxley_api::{ApiConfig, AppState, router};
+use huxley_auth::AuthService;
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, isolated, pools, unique};
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_email::{Email, Mailer};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+use uuid::Uuid;
+
+const PASSWORD: &str = "marketing followups passphrase";
+
+struct Setup {
+    pools: TestPools,
+    app: axum::Router,
+    provider: Uuid,
+    acme: Uuid,
+    owner: String,
+    /// What the API sent (test sends).
+    sent: Arc<Mutex<Vec<Email>>>,
+}
+
+async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: &str) -> Uuid {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let id = huxley_orgs::create(&mut tx, &ctx, parent, kind, &unique(name))
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn setup(pools: TestPools) -> Setup {
+    let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let (mailer, sent) = Mailer::memory();
+    let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto())
+        .with_mailer(mailer);
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        ..ApiConfig::default()
+    };
+    let app = router(AppState::new(pools.app.clone(), auth, crypto(), config));
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "marketing", "servicedesk"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let provider = org(&pools, root, huxley_orgs::OrgKind::Provider, "Mail MSP").await;
+    let acme = org(&pools, provider, huxley_orgs::OrgKind::Client, "Acme").await;
+    let (_, owner_email) = user(&pools, None).await;
+    let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
+    Setup {
+        pools,
+        app,
+        provider,
+        acme,
+        owner,
+        sent,
+    }
+}
+
+async fn user(pools: &TestPools, role_at: Option<(&str, Uuid)>) -> (Uuid, String) {
+    let email = format!("{}@example.com", unique("mkm").replace(' ', "."));
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let u = huxley_auth::create_user(&mut tx, &ctx, &email, "Mail User", PASSWORD)
+        .await
+        .unwrap();
+    match role_at {
+        None => huxley_authz::grant_root_owner(&mut tx, &ctx, u.id)
+            .await
+            .unwrap(),
+        Some((role, org)) => {
+            sqlx::query(
+                "INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+                 SELECT $1, $2, id, $3 FROM roles WHERE key = $4 AND is_system",
+            )
+            .bind(Uuid::now_v7())
+            .bind(u.id)
+            .bind(org)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    (u.id, email)
+}
+
+/// A response: status and body.
+struct Answer {
+    status: StatusCode,
+    body: String,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or(Value::Null)
+    }
+}
+
+impl Setup {
+    async fn raw(&self, req: Request<Body>) -> Answer {
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        Answer {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+
+    async fn call(&self, cookie: &str, method: &str, uri: &str, body: Option<Value>) -> Answer {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-requested-with", "huxley")
+            .header("cookie", cookie);
+        let req = match body {
+            Some(b) => req
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        self.raw(req).await
+    }
+
+    async fn ok(&self, method: &str, uri: &str, body: Option<Value>) -> Value {
+        let a = self.call(&self.owner, method, uri, body).await;
+        assert!(
+            a.status.is_success(),
+            "{method} {uri}: {} {}",
+            a.status,
+            a.body
+        );
+        a.json()
+    }
+
+    /// What someone with no session sees at `uri` (a hook).
+    async fn hook(&self, method: &str, uri: &str, form: Option<&str>) -> Answer {
+        let req = Request::builder().method(method).uri(uri);
+        let req = match form {
+            Some(f) => req
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(f.to_owned())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        self.raw(req).await
+    }
+
+    async fn contact(&self, first: &str, email: Option<&str>) -> Uuid {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let input: huxley_crm::contacts::ContactInput = serde_json::from_value(
+            json!({ "firstName": first, "lastName": "Reader", "email": email }),
+        )
+        .unwrap();
+        let c = huxley_crm::contacts::create(&mut tx, &ctx, self.acme, &input)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        c.id
+    }
+
+    /// A campaign with these contacts in it.
+    async fn campaign(&self, contacts: &[Uuid]) -> String {
+        let c = self
+            .ok(
+                "POST",
+                "/api/v1/marketing/campaigns",
+                Some(json!({ "orgId": self.provider, "campaign": {
+                    "name": unique("Newsletter"), "kind": "email" } })),
+            )
+            .await;
+        let id = c["id"].as_str().unwrap().to_owned();
+        if !contacts.is_empty() {
+            self.ok(
+                "POST",
+                &format!("/api/v1/marketing/campaigns/{id}/members"),
+                Some(json!({ "contactIds": contacts })),
+            )
+            .await;
+        }
+        id
+    }
+
+    async fn draft(&self, campaign: &str, body: &str) -> Value {
+        self.ok(
+            "POST",
+            &format!("/api/v1/marketing/campaigns/{campaign}/emails"),
+            Some(json!({ "subject": "News for {{company.name}}", "body": body })),
+        )
+        .await
+    }
+
+    /// Runs the worker until nothing of `email` is pending; what it sent.
+    async fn deliver(&self, email: &str) -> Vec<Email> {
+        let (mailer, outbox) = Mailer::memory();
+        huxley_marketing::email::start_due(&self.pools.app)
+            .await
+            .unwrap();
+        for _ in 0..50 {
+            huxley_marketing::email::send_batch(
+                &self.pools.app,
+                &mailer,
+                huxley_testkit::ORIGIN,
+                60,
+            )
+            .await
+            .unwrap();
+            let e = self
+                .ok("GET", &format!("/api/v1/marketing/emails/{email}"), None)
+                .await;
+            if e["pending"] == 0 {
+                break;
+            }
+        }
+        huxley_marketing::email::finish(&self.pools.app)
+            .await
+            .unwrap();
+        outbox.lock().unwrap().clone()
+    }
+}
+
+fn dsn(to: &str, status: &str, action: &str) -> String {
+    format!(
+        "From: Mail Delivery System <MAILER-DAEMON@mx.acme.example>\r\n\
+To: bounces@msp.example\r\n\
+Subject: Undelivered Mail Returned to Sender\r\n\
+Message-ID: <{id}@mx.acme.example>\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/report; report-type=delivery-status; boundary=\"b\"\r\n\
+\r\n\
+--b\r\n\
+Content-Type: text/plain\r\n\
+\r\n\
+Your message could not be delivered.\r\n\
+--b\r\n\
+Content-Type: message/delivery-status\r\n\
+\r\n\
+Reporting-MTA: dns; mx.acme.example\r\n\
+\r\n\
+Final-Recipient: rfc822; {to}\r\n\
+Action: {action}\r\n\
+Status: {status}\r\n\
+Diagnostic-Code: smtp; 550 no such user\r\n\
+--b--\r\n",
+        id = Uuid::now_v7()
+    )
+}
+
+impl Setup {
+    async fn post_message(&self, mailbox: &str, raw: String) -> StatusCode {
+        let req = Request::post(format!("/api/v1/mailboxes/{mailbox}/messages"))
+            .header("x-requested-with", "huxley")
+            .header("cookie", &self.owner)
+            .header("content-type", "message/rfc822")
+            .body(Body::from(raw))
+            .unwrap();
+        self.raw(req).await.status
+    }
+
+    async fn settings(&self, change: Value) -> Answer {
+        let mut current = self.ok("GET", "/api/v1/marketing/settings", None).await;
+        for (k, v) in change.as_object().unwrap() {
+            current[k] = v.clone();
+        }
+        let body = json!({
+            "consentMode": current["consentMode"], "sendRate": current["sendRate"],
+            "trackOpens": current["trackOpens"], "trackClicks": current["trackClicks"],
+            "footer": current["footer"], "fromName": current["fromName"],
+            "fromAddress": current["fromAddress"], "replyTo": current["replyTo"],
+            "senderDomains": current["senderDomains"], "bounceMailboxId": current["bounceMailboxId"],
+            "version": current["version"],
+        });
+        self.call(&self.owner, "PUT", "/api/v1/marketing/settings", Some(body))
+            .await
+    }
+}
+
+/// The sender and the bounce mailbox are instance settings, so this runs
+/// in a database of its own.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
+    let Some(db) = isolated("mkt_sender").await else {
+        return;
+    };
+    let s = setup(db.pools.clone()).await;
+    let tag = unique("s").replace(' ', "");
+
+    // The From must be on a domain Huxley sends or receives for.
+    let a = s
+        .settings(json!({ "fromName": "Acme News", "fromAddress": "news@other.example" }))
+        .await;
+    assert_eq!(a.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", a.body);
+    assert!(a.body.contains("other.example"), "{}", a.body);
+    let a = s
+        .settings(
+            json!({ "fromName": "Acme News", "fromAddress": "News@Other.example",
+            "replyTo": "hello@other.example", "senderDomains": ["other.example"] }),
+        )
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(a.json()["fromAddress"], "news@other.example");
+
+    // A mailbox for bounce reports, set as the bounce mailbox.
+    let address = format!("bounces.{tag}@msp.example");
+    let mailbox = s
+        .ok(
+            "POST",
+            "/api/v1/mailboxes",
+            Some(
+                json!({ "orgId": s.provider, "name": unique("Bounces"), "address": address,
+                "purpose": "marketing_bounces" }),
+            ),
+        )
+        .await;
+    let mailbox_id = mailbox["id"].as_str().unwrap().to_owned();
+    let a = s.settings(json!({ "bounceMailboxId": mailbox_id })).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(a.json()["bounceMailboxAddress"], address);
+
+    let ada_address = format!("ada.{tag}@acme.example");
+    let ada = s.contact("Ada", Some(&ada_address)).await;
+    let bob = s
+        .contact("Bob", Some(&format!("bob.{tag}@acme.example")))
+        .await;
+    let campaign = s.campaign(&[ada, bob]).await;
+    let e = s.draft(&campaign, "Hello {{contact.firstName}}.").await;
+    let id = e["id"].as_str().unwrap().to_owned();
+    s.ok(
+        "POST",
+        &format!("/api/v1/marketing/emails/{id}/schedule"),
+        Some(json!({})),
+    )
+    .await;
+    let out = s.deliver(&id).await;
+    let mail = out.iter().find(|m| m.to == ada_address).unwrap();
+    let sender = mail.sender.as_ref().expect("the marketing sender");
+    assert_eq!(sender.from, "\"Acme News\" <news@other.example>");
+    assert_eq!(sender.reply_to.as_deref(), Some("hello@other.example"));
+    assert_eq!(sender.return_path.as_deref(), Some(address.as_str()));
+
+    // A delay changes nothing; a report for someone never emailed is ignored.
+    assert_eq!(
+        s.post_message(&mailbox_id, dsn(&ada_address, "4.4.1", "delayed"))
+            .await,
+        StatusCode::ACCEPTED
+    );
+    assert_eq!(
+        s.post_message(
+            &mailbox_id,
+            dsn(&format!("zed.{tag}@acme.example"), "5.1.1", "failed")
+        )
+        .await,
+        StatusCode::ACCEPTED
+    );
+    let consent = s
+        .ok("GET", &format!("/api/v1/contacts/{ada}/marketing"), None)
+        .await;
+    assert!(consent["consent"]["suppressed"].is_null(), "{consent}");
+
+    // A permanent failure suppresses the address and marks Ada bounced.
+    assert_eq!(
+        s.post_message(
+            &mailbox_id,
+            dsn(&ada_address.to_uppercase(), "5.1.1", "failed")
+        )
+        .await,
+        StatusCode::ACCEPTED
+    );
+    let consent = s
+        .ok("GET", &format!("/api/v1/contacts/{ada}/marketing"), None)
+        .await;
+    assert_eq!(consent["consent"]["suppressed"], "bounced", "{consent}");
+    let bounced = s
+        .ok(
+            "GET",
+            &format!("/api/v1/marketing/campaigns/{campaign}/members?status=bounced"),
+            None,
+        )
+        .await;
+    let bounced = bounced.as_array().unwrap();
+    assert_eq!(bounced.len(), 1);
+    assert_eq!(bounced[0]["contactId"], ada.to_string());
+    let outcomes: Vec<String> =
+        sqlx::query_scalar("SELECT outcome FROM marketing_bounce_reports ORDER BY processed_at")
+            .fetch_all(&s.pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(outcomes, ["delayed", "unmatched", "bounced"]);
+    // None of them opened ticket work.
+    let tickets: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT outcome FROM sd_inbound_emails WHERE mailbox_id = $1 AND outcome IS NOT NULL",
+    )
+    .bind(Uuid::parse_str(&mailbox_id).unwrap())
+    .fetch_all(&s.pools.owner)
+    .await
+    .unwrap();
+    assert!(
+        tickets.iter().all(|o| o.starts_with("ignored")),
+        "{tickets:?}"
+    );
+
+    // The bounce mailbox must be one kept for bounce reports.
+    let tickets_box = s
+        .ok(
+            "POST",
+            "/api/v1/mailboxes",
+            Some(json!({ "orgId": s.provider, "name": unique("Help"),
+                "address": format!("help.{tag}@msp.example") })),
+        )
+        .await;
+    let a = s
+        .settings(json!({ "bounceMailboxId": tickets_box["id"] }))
+        .await;
+    assert_eq!(a.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", a.body);
+}
+
+/// The confirmation link in a sent email.
+fn confirm_link(email: &Email) -> String {
+    let marker = "/hooks/marketing/confirm/";
+    let at = email.text.find(marker).expect("a confirmation link");
+    email.text[at..]
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_signup_form_records_consent_once_confirmed() {
+    let Some(pools) = pools().await else { return };
+    let s = setup(pools).await;
+    let tag = unique("f").replace(' ', "");
+
+    let list = s
+        .ok(
+            "POST",
+            "/api/v1/marketing/lists",
+            Some(json!({ "orgId": s.provider, "list": { "name": unique("Newsletter"), "kind": "static" } })),
+        )
+        .await;
+    let campaign = s.campaign(&[]).await;
+    let form = s
+        .ok(
+            "POST",
+            "/api/v1/marketing/forms",
+            Some(json!({ "orgId": s.provider, "form": {
+                "name": unique("Webinar sign-up"), "title": "Join the Webinar",
+                "intro": "Hear what's new.", "consentText": "Email me about events and news.",
+                "listId": list["id"], "campaignId": campaign, "thanks": "See you there." } })),
+        )
+        .await;
+    assert_eq!(form["confirm"], true);
+    let slug = form["slug"].as_str().unwrap().to_owned();
+    let form_id = form["id"].as_str().unwrap().to_owned();
+
+    // The page shows the consent text; the box must be ticked.
+    let page = s
+        .hook("GET", &format!("/hooks/marketing/forms/{slug}"), None)
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(
+        page.body.contains("Email me about events and news."),
+        "{}",
+        page.body
+    );
+    let email = format!("Kim.{tag}@Example.com");
+    let lower = email.to_lowercase();
+    let a = s
+        .hook(
+            "POST",
+            &format!("/hooks/marketing/forms/{slug}"),
+            Some(&format!(
+                "email={email}&first_name=Kim&last_name=Lee&company=Kim+Co"
+            )),
+        )
+        .await;
+    assert_eq!(a.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", a.body);
+
+    // A bot's filled-in honeypot keeps nothing.
+    let a = s
+        .hook(
+            "POST",
+            &format!("/hooks/marketing/forms/{slug}"),
+            Some(&format!(
+                "email=bot.{tag}%40example.com&consent=yes&website=spam"
+            )),
+        )
+        .await;
+    assert_eq!(a.status, StatusCode::OK);
+
+    let a = s
+        .hook(
+            "POST",
+            &format!("/hooks/marketing/forms/{slug}"),
+            Some(&format!(
+                "email={email}&first_name=Kim&last_name=Lee&company=Kim+Co&consent=yes"
+            )),
+        )
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert!(a.body.contains("Check Your Email"), "{}", a.body);
+    // Nothing is recorded until it's confirmed.
+    let signups = s
+        .ok(
+            "GET",
+            &format!("/api/v1/marketing/forms/{form_id}/signups"),
+            None,
+        )
+        .await;
+    let signups = signups.as_array().unwrap();
+    assert_eq!(signups.len(), 1, "{signups:?}");
+    assert_eq!(signups[0]["status"], "pending");
+    assert_eq!(signups[0]["email"], lower);
+
+    let mut mail = None;
+    for _ in 0..100 {
+        mail = s
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|m| m.to == lower)
+            .cloned();
+        if mail.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let mail = mail.expect("a confirmation email");
+    let link = confirm_link(&mail);
+    let path = &link[link.find("/hooks/").unwrap()..];
+    // Opening it changes nothing; the button confirms.
+    let a = s.hook("GET", path, None).await;
+    assert_eq!(a.status, StatusCode::OK);
+    assert!(a.body.contains("k•••@example.com"), "{}", a.body);
+    let a = s.hook("POST", path, Some("")).await;
+    assert_eq!(a.status, StatusCode::OK);
+    assert!(a.body.contains("See you there."), "{}", a.body);
+    let again = s.hook("POST", path, Some("")).await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
+
+    let signups = s
+        .ok(
+            "GET",
+            &format!("/api/v1/marketing/forms/{form_id}/signups"),
+            None,
+        )
+        .await;
+    let signup = &signups.as_array().unwrap()[0];
+    assert_eq!(signup["status"], "confirmed");
+    assert_eq!(signup["consentText"], "Email me about events and news.");
+    let contact = signup["contactIds"][0].as_str().unwrap().to_owned();
+    let consent = s
+        .ok(
+            "GET",
+            &format!("/api/v1/contacts/{contact}/marketing"),
+            None,
+        )
+        .await;
+    assert_eq!(consent["consent"]["status"], "opted_in", "{consent}");
+    assert_eq!(consent["consent"]["source"], "form");
+    let members = s
+        .ok(
+            "GET",
+            &format!("/api/v1/marketing/campaigns/{campaign}/members?status=registered"),
+            None,
+        )
+        .await;
+    assert_eq!(members.as_array().unwrap().len(), 1);
+    let on_list = s
+        .ok(
+            "GET",
+            &format!(
+                "/api/v1/marketing/lists/{}/contacts",
+                list["id"].as_str().unwrap()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(on_list.as_array().unwrap().len(), 1);
+
+    // Turned off, the page is gone.
+    let current = s
+        .ok("GET", &format!("/api/v1/marketing/forms/{form_id}"), None)
+        .await;
+    s.ok(
+        "PUT",
+        &format!("/api/v1/marketing/forms/{form_id}"),
+        Some(json!({ "name": current["name"], "title": current["title"],
+            "consentText": current["consentText"], "active": false, "version": current["version"] })),
+    )
+    .await;
+    let page = s
+        .hook("GET", &format!("/hooks/marketing/forms/{slug}"), None)
+        .await;
+    assert_eq!(page.status, StatusCode::NOT_FOUND);
+}

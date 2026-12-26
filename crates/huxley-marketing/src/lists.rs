@@ -528,7 +528,9 @@ pub(crate) fn dedup(ids: &[Uuid]) -> Vec<Uuid> {
 }
 
 /// Every contact id on a list now (for adding a list to a campaign).
-pub(crate) async fn all_ids(conn: &mut PgConnection, id: Uuid) -> MarketingResult<Vec<Uuid>> {
+/// Everyone on a list now (a static list's members, or a dynamic list's
+/// matches).
+pub async fn all_ids(conn: &mut PgConnection, id: Uuid) -> MarketingResult<Vec<Uuid>> {
     Ok(contacts(
         conn,
         id,

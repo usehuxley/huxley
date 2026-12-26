@@ -1124,6 +1124,39 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.email_id', label: 'Email', kind: 'expression' }]
 	},
 	{
+		type: 'core.marketing.add_to_campaign',
+		label: 'Add to campaign',
+		description:
+			'Add contacts, or everyone on a list, to a marketing campaign. Give a status to set it too, such as registered for a webinar sign-up.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { campaign_id: '', contact_ids: '{{ trigger.contact_id }}' } },
+		fields: [
+			{ path: 'with.campaign_id', label: 'Campaign', kind: 'expression' },
+			{ path: 'with.contact_ids', label: 'Contacts', kind: 'expression' },
+			{ path: 'with.list_id', label: 'List', kind: 'expression' },
+			{ path: 'with.status', label: 'Status', kind: 'expression' },
+			{ path: 'with.note', label: 'Note', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.marketing.set_member_status',
+		label: 'Set campaign member status',
+		description:
+			"Record how campaign members responded: registered, attended, no-show, converted and so on. Contacts who aren't members are skipped.",
+		group: 'Actions',
+		module: 'marketing',
+		template: {
+			with: { campaign_id: '', contact_ids: '{{ trigger.contact_id }}', status: 'attended' }
+		},
+		fields: [
+			{ path: 'with.campaign_id', label: 'Campaign', kind: 'expression' },
+			{ path: 'with.contact_ids', label: 'Contacts', kind: 'expression' },
+			{ path: 'with.status', label: 'Status', kind: 'expression' },
+			{ path: 'with.note', label: 'Note', kind: 'expression' }
+		]
+	},
+	{
 		type: 'core.sign.send',
 		label: 'Send for signature',
 		description:

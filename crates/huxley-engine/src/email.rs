@@ -83,6 +83,7 @@ impl Engine {
                 html: html.clone(),
                 reply: None,
                 attachments: Vec::new(),
+                sender: None,
                 list_unsubscribe: None,
             };
             if let Err(e) = mailer.send(email).await {

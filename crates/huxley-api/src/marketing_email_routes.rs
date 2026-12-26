@@ -291,7 +291,7 @@ pub async fn cancel_email(
 
 // ---------- the recipient's links (no sign-in) ----------
 
-fn page(status: StatusCode, title: &str, body: &str) -> Response {
+pub(crate) fn page(status: StatusCode, title: &str, body: &str) -> Response {
     let esc = huxley_email::escape_html;
     (
         status,
