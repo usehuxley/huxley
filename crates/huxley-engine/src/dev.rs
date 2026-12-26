@@ -88,9 +88,15 @@ impl Engine {
             .await
             .map_err(internal)?;
         let story = stories::get(&mut tx, story).await.map_err(map)?;
-        let on = huxley_modules::is_active_at(&mut tx, huxley_dev::MODULE, story.org_id)
+        // Module settings live on the top organization, outside a client
+        // run's scope: check them in system scope.
+        let mut system = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(internal)?;
+        let on = huxley_modules::is_active_at(&mut system, huxley_dev::MODULE, story.org_id)
+            .await
+            .map_err(internal)?;
+        system.commit().await.map_err(internal)?;
         if !on {
             return Err(error("module_disabled", "Development is turned off"));
         }
