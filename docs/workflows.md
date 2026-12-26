@@ -766,7 +766,7 @@ Feed text you already have, such as an `http.request` body, reads the same way w
 
 ### Watching an MCP resource
 
-An [MCP server](integrations.md#add-an-mcp-server) may offer resources: documents or data at a URI, such as a status page or a configuration file. To start a run when one changes, add a **Poll** trigger of the kind **MCP resource** (in the editor's trigger list), with the server's integration key and the resource's URI:
+An [MCP server](integrations.md#add-an-mcp-server) may offer resources: documents or data at a URI, such as a status page or a configuration file. To start a run when one changes, add a **Poll** trigger of the kind **MCP resource** (in the editor's trigger list). Pick the **MCP server** and, optionally, its **Connection** from the lists, then the **Resource** from those the server lists (Refresh lists them again). To type a URI instead, such as a resource template with its parts filled in, choose **Another URI…** (a server that lists no resources shows the box straight away). In YAML, `server` is the server's integration key and `resource` the URI:
 
 ```yaml
 triggers:
