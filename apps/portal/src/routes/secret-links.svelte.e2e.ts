@@ -1,6 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Secret links (sc-319, ADR-148), full stack: a link made through the API
 // with a payload encrypted as the browser does opens once on the portal,
@@ -77,7 +77,7 @@ test.describe('secret links', () => {
 		const path = new URL(made.url).pathname;
 		expect(path).toMatch(/^\/s\/hxl_/);
 
-		await page.goto(`${baseURL}${path}#${key}`);
+		await gotoHydrated(page, `${baseURL}${path}#${key}`);
 		await expect(page.getByRole('heading', { name: /A Secret from/ })).toBeVisible();
 		// The key is taken out of the address bar.
 		await expect.poll(() => new URL(page.url()).hash).toBe('');
@@ -88,7 +88,7 @@ test.describe('secret links', () => {
 
 		// Loaded again (the address no longer has the key, so this isn't a
 		// hash change): the link is used up.
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByText(/expired or was already used/)).toBeVisible();
 		await api.dispose();
 	});
@@ -125,7 +125,7 @@ test.describe('secret links', () => {
 		const path = new URL(made.url).pathname;
 		expect(path).toMatch(/^\/r\/hxr_/);
 
-		await page.goto(`${baseURL}${path}`);
+		await gotoHydrated(page, `${baseURL}${path}`);
 		await expect(page.getByRole('heading', { name: /Asks for a Secret/ })).toBeVisible();
 		await expect(page.getByTestId('secret-request-message')).toHaveText('The new Wi-Fi password');
 		const secret = `wifi-${stamp}`;
@@ -141,7 +141,7 @@ test.describe('secret links', () => {
 		);
 		expect(revealed.text).toBe(secret);
 
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByText(/expired or was already answered/)).toBeVisible();
 		await api.dispose();
 	});

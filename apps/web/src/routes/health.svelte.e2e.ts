@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: with the customer experience module, a workflow at a new
 // client scores its health; the client page shows the card (not enough
@@ -74,14 +74,14 @@ test.describe('client health', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/clients/${clientId}`);
+		await gotoHydrated(page, `/clients/${clientId}`);
 		await expect(page.getByText('Not enough data')).toBeVisible();
 		await page.getByText('All factors').click();
 		const factors = page.getByRole('list', { name: 'Factors' });
 		await expect(factors).toContainText('SLA targets met');
 		await expect(factors).toContainText('too few to tell');
 
-		await page.goto(`/settings/organizations/${clientId}`);
+		await gotoHydrated(page, `/settings/organizations/${clientId}`);
 		// Typing before the page hydrates is undone when it does: the field
 		// went back to 3 and the 6 was added to it, so the browser refused
 		// to submit 36 (max 10) and no message came.

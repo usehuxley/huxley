@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { expect, test, type Page } from '@playwright/test';
 
 // Full-stack: needs the API with a bootstrapped owner (see page.svelte.e2e.ts).
@@ -87,7 +87,7 @@ test.describe('settings (as the bootstrap owner)', () => {
 		await signIn(page);
 		await expect(page.getByText('Operational')).toHaveCount(0);
 
-		await page.goto('/settings/modules');
+		await gotoHydrated(page, '/settings/modules');
 		const menu = page.getByRole('complementary', { name: 'Settings menu' });
 		await menu.getByRole('link', { name: 'Platform Status' }).click();
 		await expect(page).toHaveURL(/\/settings\/status$/);
@@ -103,7 +103,7 @@ test.describe('settings (as the bootstrap owner)', () => {
 			'modules are on in this run'
 		);
 		await signIn(page);
-		await page.goto('/settings/modules');
+		await gotoHydrated(page, '/settings/modules');
 		await expect(page.getByText('No modules on: automation engine only.')).toBeVisible();
 
 		const row = page.getByRole('listitem').filter({ hasText: 'Invoicing' });

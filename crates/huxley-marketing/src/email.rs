@@ -943,6 +943,18 @@ pub async fn send_batch(
     public_url: &str,
     every_secs: i64,
 ) -> MarketingResult<usize> {
+    send_batch_of(db, mailer, public_url, every_secs, None).await
+}
+
+/// [`send_batch`], only for `email`'s sends when one is given. Tests use it
+/// so that, on a shared database, they send only their own email's sends.
+pub async fn send_batch_of(
+    db: &PgPool,
+    mailer: &huxley_email::Mailer,
+    public_url: &str,
+    every_secs: i64,
+    email: Option<Uuid>,
+) -> MarketingResult<usize> {
     let mut tx = begin_scoped(db, &OrgScope::System).await.map_err(db_err)?;
     let s = settings::get(&mut tx).await?;
     let limit = ((i64::from(s.send_rate) * every_secs + 59) / 60).max(1);
@@ -950,9 +962,11 @@ pub async fn send_batch(
         "SELECT s.email_id, s.contact_id, s.address, s.attempts FROM marketing_email_sends s \
            JOIN marketing_emails e ON e.id = s.email_id \
           WHERE s.status = 'pending' AND s.next_at <= now() AND e.status = 'sending' \
+            AND ($2::uuid IS NULL OR s.email_id = $2) \
           ORDER BY s.next_at LIMIT $1 FOR UPDATE OF s SKIP LOCKED",
     )
     .bind(limit)
+    .bind(email)
     .fetch_all(&mut *tx)
     .await?;
     let mut sent = 0;

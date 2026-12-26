@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the service-desk preset (Clients). The
 // vault module is optional: the test turns it on.
@@ -52,7 +52,7 @@ test.describe('credential vault', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const client = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/clients/${client}?tab=vault`);
+		await gotoHydrated(page, `/clients/${client}?tab=vault`);
 		const panel = page.getByRole('tabpanel');
 		await expect(panel.getByText('No passwords yet')).toBeVisible();
 
@@ -79,7 +79,7 @@ test.describe('credential vault', () => {
 		await expect(page.getByTestId('vault-secret')).toContainText(`Hunter2-${stamp}`);
 		await list.getByRole('button', { name: 'Hide the secret of Firewall admin' }).click();
 		await expect(page.locator('body')).not.toContainText(`Hunter2-${stamp}`);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('list', { name: 'Passwords' })).toContainText('Last revealed');
 
 		// A new secret replaces the old.
@@ -101,7 +101,7 @@ test.describe('credential vault', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const client = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/clients/${client}?tab=documentation`);
+		await gotoHydrated(page, `/clients/${client}?tab=documentation`);
 		await expect(page.getByRole('tabpanel').getByText('No documentation yet.')).toBeVisible();
 		await page.getByRole('link', { name: 'New Document' }).click();
 		await page.getByLabel('Title').fill(`Network ${stamp}`);
@@ -109,7 +109,7 @@ test.describe('credential vault', () => {
 		await expect(page.getByLabel('Organization', { exact: true })).toHaveValue(client);
 		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Network ${stamp}`);
-		await page.goto(`/clients/${client}?tab=documentation`);
+		await gotoHydrated(page, `/clients/${client}?tab=documentation`);
 		await expect(page.getByRole('list', { name: 'Documentation' })).toContainText(
 			`Network ${stamp}`
 		);

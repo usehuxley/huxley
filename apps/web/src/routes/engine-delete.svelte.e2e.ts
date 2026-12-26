@@ -6,7 +6,7 @@ import {
 	type Locator,
 	type Page
 } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -112,8 +112,7 @@ test.describe('deleting engine items', () => {
 
 		// The script a workflow runs: the list's ⋮ menu asks, and the API
 		// refuses, naming the workflow.
-		await page.goto('/scripts');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/scripts');
 		const row = page.getByRole('table', { name: 'Scripts' }).getByRole('row').filter({
 			hasText: scriptName
 		});
@@ -138,8 +137,7 @@ test.describe('deleting engine items', () => {
 		await expect(row).toBeVisible();
 
 		// Delete the workflow from its editor: back to the list, gone.
-		await page.goto(`/workflows/${runner}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/workflows/${runner}`);
 		await page.getByRole('button', { name: 'More' }).click();
 		await expectTones(
 			page,
@@ -155,8 +153,7 @@ test.describe('deleting engine items', () => {
 		await expect(page.getByRole('link', { name: runnerName })).toHaveCount(0);
 
 		// Now nothing runs the script: it goes.
-		await page.goto('/scripts');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/scripts');
 		await row.getByRole('button', { name: `Actions for ${scriptName}` }).click();
 		await page
 			.getByRole('menu', { name: `Actions for ${scriptName}` })
@@ -167,8 +164,7 @@ test.describe('deleting engine items', () => {
 		await expect(row).toHaveCount(0);
 
 		// A form a workflow starts from stays, from its editor too.
-		await page.goto(`/forms/${form}/edit`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/forms/${form}/edit`);
 		await page.getByRole('button', { name: 'More' }).click();
 		await page.getByRole('button', { name: 'Delete…' }).click();
 		const confirmForm = page.getByRole('dialog', { name: `Delete ${formName}?` });
@@ -178,8 +174,7 @@ test.describe('deleting engine items', () => {
 		await expect(confirmForm).toContainText('Starts from it (a form trigger)');
 
 		// An unused snippet goes from its editor.
-		await page.goto(`/snippets/${snippet}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/snippets/${snippet}`);
 		await page.getByRole('button', { name: 'More' }).click();
 		await page.getByRole('button', { name: 'Delete…' }).click();
 		await page

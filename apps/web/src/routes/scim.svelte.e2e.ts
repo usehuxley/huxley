@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // Turns SCIM on for a provider in the UI, then provisions a person with the
@@ -41,7 +41,7 @@ test.describe('SCIM provisioning', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/settings/sso/${provider.id}`);
+		await gotoHydrated(page, `/settings/sso/${provider.id}`);
 		await page.getByRole('button', { name: 'Turn On Provisioning' }).click();
 		const token = (await page.getByTestId('scim-token').textContent())!.trim();
 		expect(token).toMatch(/^hxscim_/);
@@ -76,15 +76,15 @@ test.describe('SCIM provisioning', () => {
 		await idp.dispose();
 
 		// They're a Huxley user now, in the synced team.
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByTestId('scim-status')).toContainText('1 person and 1 team provisioned');
-		await page.goto('/settings/users');
+		await gotoHydrated(page, '/settings/users');
 		await expect(page.getByText(`Grace ${suffix}`)).toBeVisible();
-		await page.goto('/settings/teams');
+		await gotoHydrated(page, '/settings/teams');
 		await expect(page.getByText(`Engineering ${suffix}`)).toBeVisible();
 
 		// Turned off, the token stops working.
-		await page.goto(`/settings/sso/${provider.id}`);
+		await gotoHydrated(page, `/settings/sso/${provider.id}`);
 		await page.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByText('Provisioning is off.')).toBeVisible();
 		const refused = await (

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -71,7 +71,7 @@ test.describe('the TypeScript SDK', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/workflows/${id}`);
+		await gotoHydrated(page, `/workflows/${id}`);
 		await expect(page.getByRole('heading', { level: 1 })).toContainText(`SDK reminders ${stamp}`);
 		for (const step of ['find', 'remind', 'tell', 'late', 'tell_leads']) {
 			await expect(page.getByRole('button', { name: new RegExp(`^Step ${step},`) })).toBeAttached();

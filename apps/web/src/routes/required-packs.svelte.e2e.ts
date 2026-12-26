@@ -1,5 +1,5 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { gotoHydrated, signInApi, signInPage } from '@usehuxley/e2e';
 
 // Full-stack (ADR-079): the service desk, secret links and signing send
 // their notices from required packs (sc-333). Each page says when its pack
@@ -79,8 +79,7 @@ test.describe('required packs', () => {
 			await api.dispose();
 
 			await signIn(page);
-			await page.goto(c.path);
-			await page.locator('html[data-hydrated]').waitFor();
+			await gotoHydrated(page, c.path);
 			const banner = page.getByRole('alert', { name: `${c.name} isn't set up` });
 			await expect(banner).toContainText(c.says);
 			await banner.getByRole('button', { name: `Install ${c.name}` }).click();

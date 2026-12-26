@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack with real email: a workflow at a client asks the client's
 // approvers; a client approver is emailed, approves in the portal, and the
@@ -131,7 +131,7 @@ test.describe('portal approvals', () => {
 		await expect
 			.poll(
 				async () => {
-					await page.goto('/');
+					await gotoHydrated(page, '/');
 					return page.getByText('One request is waiting for your approval.').isVisible();
 				},
 				{ timeout: 20_000 }
