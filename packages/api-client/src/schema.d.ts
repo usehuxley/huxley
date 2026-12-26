@@ -1766,7 +1766,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Approves or rejects a colleague's request waiting for approval
-		 *     (approvers and admins).
+		 *     (approvers and admins). When the Storefront pack's approval workflow is
+		 *     waiting on it, this decides that approval (the caller must be one of
+		 *     its approvers) and the workflow applies it: the request comes back
+		 *     still waiting, and changes moments later. Otherwise it's decided here.
 		 */
 		post: operations['portal_storefront_request_decide'];
 		delete?: never;

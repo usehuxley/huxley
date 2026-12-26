@@ -136,7 +136,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Sales notifications (`huxley/sales-notifications`) | Tells people about sales tasks they're given, and a quote's owner when the client accepts or declines it |
 | Secret links (`huxley/secret-links`) | Tells whoever asked a client for a secret when it comes (never the secret) |
 | Signing (`huxley/signing`) | Tells an envelope's sender, or its quote's owner, account manager or administrators, how it ended |
-| Storefront (`huxley/storefront`) | Tells sales about storefront requests, and emails client approvers and requesters about approvals |
+| Storefront (`huxley/storefront`) | Tells sales about storefront requests, asks client approvers to approve requests that wait for approval (approval step), and emails requesters the decision |
 | Presales scoping (`huxley/presales-scoping`) | Drafts an opportunity's scope of work with AI |
 | Sales email logging (`huxley/sales-email-logging`) | Logs sales mailbox email as activities on deals |
 | Invoice review (`huxley/invoice-review`) | Sends invoices submitted for review to their reviewers, and tells the submitter the outcome |

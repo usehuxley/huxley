@@ -1,0 +1,33 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: approve-storefront-request
+  name: Approve storefront requests
+  description: >-
+    When a client user's storefront request waits for approval, asks the
+    company's client approvers and admins (in the portal, and by email
+    when email and the portal's address are set up), and applies the
+    first decision: approved, the request goes to sales; rejected, it
+    never does. Add a step to approve small requests automatically, or to
+    ask only some of the approvers. Whoever decides must still be a client
+    approver or admin at the company, other than whoever asked.
+spec:
+  triggers:
+    - type: event
+      event: sales.storefront.approval_requested
+  steps:
+    - id: review
+      type: approval
+      title: "Storefront request {{ inputs.number }}"
+      message: >-
+        {{ inputs.requesterName }} asked for a quote from the storefront. It goes to
+        your IT provider once someone approves it.
+      approvers: "{{ inputs.approvers }}"
+      expires: 30d
+    - id: decide
+      type: core.storefront.decide
+      with:
+        request_id: "{{ inputs.requestId }}"
+        approval: review
+  outputs:
+    decision: "{{ steps.review.output.decision }}"

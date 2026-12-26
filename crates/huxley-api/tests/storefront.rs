@@ -11,6 +11,8 @@ use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, isolated};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_engine::RunStatus;
+use huxley_engine::approval::Verdict;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -22,6 +24,8 @@ const NOTIFY: &str =
     include_str!("../../huxley-packs/builtin/storefront/workflows/notify-storefront-request.yaml");
 const EMAIL: &str =
     include_str!("../../huxley-packs/builtin/storefront/workflows/email-storefront-approvals.yaml");
+const APPROVE: &str =
+    include_str!("../../huxley-packs/builtin/storefront/workflows/approve-storefront-request.yaml");
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
 struct Setup {
@@ -768,6 +772,207 @@ fn price_of<'a>(store: &'a Value, name: &str) -> &'a Value {
         .unwrap()["price"]
 }
 
+/// The approval workflow in front of a request (sc-350): whoever its
+/// approval step names, only the company's client approvers can approve.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // each way of widening it, then an automatic approval
+async fn a_workflow_cant_widen_who_approves_a_storefront_request() {
+    let Some(db) = isolated("storefront_widen").await else {
+        return;
+    };
+    let s = setup(&db.pools, false).await;
+    s.settings(json!({ "approval": true })).await;
+    let (ada, _) = s.portal_user(s.acme, "Ada", "client_user").await;
+    let (bob, bob_contact) = s.portal_user(s.acme, "Bob", "client_approver").await;
+    let (engine, mail) = support::engine(&s.pools);
+    let owner = &s.pools.owner;
+    let ask = async || -> Uuid {
+        let (status, r) = s
+            .call(
+                &ada,
+                "POST",
+                "/api/portal/v1/storefront/requests",
+                json!({ "customRequest": "A label printer" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{r}");
+        assert_eq!(r["status"], "pending_approval", "{r}");
+        r["id"].as_str().unwrap().parse().unwrap()
+    };
+    let seen = async |id: Uuid| {
+        s.ok(
+            "GET",
+            &format!("/api/v1/storefront/requests/{id}"),
+            Value::Null,
+        )
+        .await
+    };
+    let workflow = |steps: &str| {
+        format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata:\n  key: widened\n  name: Widened\n\
+             spec:\n  triggers:\n    - type: event\n      event: sales.storefront.approval_requested\n\
+             \x20 steps:\n{steps}"
+        )
+    };
+    let decide = "    - id: decide\n      type: core.storefront.decide\n      with:\n\
+                  \x20       request_id: \"{{ inputs.requestId }}\"\n        approval: review\n";
+    let failed = |(status, error): (RunStatus, Option<Value>), code: &str| {
+        assert_eq!(status, RunStatus::Failed, "{error:?}");
+        let error = error.unwrap().to_string();
+        assert!(error.contains(code), "{error}");
+    };
+    let approval_of = async |run: Uuid| -> Uuid {
+        sqlx::query_scalar("SELECT id FROM approvals WHERE run_id = $1")
+            .bind(run)
+            .fetch_one(owner)
+            .await
+            .unwrap()
+    };
+
+    // A workflow that asks staff too: staff can't approve for the client.
+    let staffed = workflow(&format!(
+        "    - id: review\n      type: approval\n      title: Approve it\n      \
+         approvers: [\"user:{}\", client_approvers]\n      expires: 1d\n{decide}",
+        s.staff_id
+    ));
+    let first = ask().await;
+    let run = support::start_on_latest_event(&engine, s.acme, &staffed, first, owner)
+        .await
+        .unwrap();
+    support::waiting(&engine, owner, run).await;
+    engine
+        .decide_approval_as(
+            &RequestContext::system(Via::System),
+            approval_of(run).await,
+            s.staff_id,
+            Verdict::Approve,
+            None,
+        )
+        .await
+        .unwrap();
+    failed(support::settle(&engine, owner, run).await, "forbidden");
+    assert_eq!(seen(first).await["status"], "pending_approval");
+    // With no workflow waiting on it, Bob decides it in the portal himself.
+    let (status, decided) = s
+        .call(
+            &bob,
+            "POST",
+            &format!("/api/portal/v1/storefront/requests/{first}/decision"),
+            json!({ "approve": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided["status"], "requested");
+
+    // Bob loses the approver role before the workflow applies his
+    // decision: it's refused.
+    let second = ask().await;
+    let run = support::start_on_latest_event(&engine, s.acme, APPROVE, second, owner)
+        .await
+        .unwrap();
+    support::waiting(&engine, owner, run).await;
+    let uri = format!("/api/portal/v1/storefront/requests/{second}");
+    // Ada isn't one of its approvers.
+    let (status, _) = s
+        .call(
+            &ada,
+            "POST",
+            &format!("{uri}/decision"),
+            json!({ "approve": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, recorded) = s
+        .call(
+            &bob,
+            "POST",
+            &format!("{uri}/decision"),
+            json!({ "approve": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{recorded}");
+    assert_eq!(recorded["status"], "pending_approval");
+    // Until the workflow applies it, nobody decides around it.
+    let (status, _) = s
+        .call(
+            &bob,
+            "POST",
+            &format!("{uri}/decision"),
+            json!({ "approve": false }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let role = async |role: &str| {
+        sqlx::query("UPDATE portal_accounts SET role = $2 WHERE contact_id = $1")
+            .bind(bob_contact.parse::<Uuid>().unwrap())
+            .bind(role)
+            .execute(owner)
+            .await
+            .unwrap();
+    };
+    role("client_user").await;
+    failed(support::settle(&engine, owner, run).await, "forbidden");
+    role("client_approver").await;
+    assert_eq!(seen(second).await["status"], "pending_approval");
+
+    // A workflow at another company can't decide Acme's requests.
+    let globex = workflow(
+        "    - id: decide\n      type: core.storefront.decide\n      with:\n\
+         \x20       request_id: \"{{ inputs.requestId }}\"\n        decision: approved\n",
+    );
+    let run = support::start_on_latest_event(&engine, s.globex, &globex, second, owner)
+        .await
+        .unwrap();
+    failed(support::settle(&engine, owner, run).await, "not_found");
+
+    // But a workflow may approve it by itself (a small request, say).
+    let run = support::start_on_latest_event(&engine, s.acme, &globex, second, owner)
+        .await
+        .unwrap();
+    support::finish(&engine, owner, run).await;
+    let approved = seen(second).await;
+    assert_eq!(approved["status"], "requested", "{approved}");
+    assert_eq!(approved["approvalStatus"], "approved");
+    assert_eq!(approved["decidedByName"], Value::Null);
+    assert!(support::on_latest_event(&engine, owner, s.acme, EMAIL, second).await);
+    {
+        let sent = mail.lock().unwrap();
+        let last = sent.last().unwrap();
+        assert!(last.to.starts_with("ada@"), "{}", last.to);
+        assert!(
+            last.text.contains(
+                "It was approved automatically, and it's gone to your IT provider for a quote."
+            ),
+            "{}",
+            last.text
+        );
+    }
+
+    // A cancelled request's approval closes, and its run stops.
+    let third = ask().await;
+    let run = support::start_on_latest_event(&engine, s.acme, APPROVE, third, owner)
+        .await
+        .unwrap();
+    support::waiting(&engine, owner, run).await;
+    let (status, _) = s
+        .call(
+            &ada,
+            "POST",
+            &format!("/api/portal/v1/storefront/requests/{third}/cancel"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = support::settle(&engine, owner, run).await;
+    assert_eq!(status, RunStatus::Cancelled);
+    let closed: String = sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
+        .bind(run)
+        .fetch_one(owner)
+        .await
+        .unwrap();
+    assert_eq!(closed, "expired");
+}
+
 #[tokio::test]
 #[allow(clippy::too_many_lines)] // price books, approval, changes and images, end to end
 async fn price_books_approval_changes_and_scanned_images() {
@@ -834,7 +1039,7 @@ async fn price_books_approval_changes_and_scanned_images() {
 
     // The storefront prices each client from its book.
     let (ada, _) = s.portal_user(s.acme, "Ada", "client_user").await;
-    let (bob, _) = s.portal_user(s.acme, "Bob", "client_approver").await;
+    let (bob, bob_contact) = s.portal_user(s.acme, "Bob", "client_approver").await;
     let (gil, _) = s.portal_user(s.globex, "Gil", "client_user").await;
     let (_, store) = s
         .call(&ada, "GET", "/api/portal/v1/storefront", Value::Null)
@@ -891,25 +1096,38 @@ async fn price_books_approval_changes_and_scanned_images() {
     let big_id = big["id"].as_str().unwrap().to_owned();
     let asked = s.events("sales.storefront.approval_requested").await;
     assert_eq!(asked.len(), 1);
-    // The Storefront pack emails Bob, the approver, a link to it.
+    // Bob, the company's approver, is who may approve it.
+    assert_eq!(
+        asked[0]["approvers"],
+        json!([format!("contact:{bob_contact}")])
+    );
+    // The Storefront pack asks him on the approval step, by email too.
     let (engine, mail) = support::engine(&s.pools);
     let big_uuid: Uuid = big_id.parse().unwrap();
-    assert!(support::on_latest_event(&engine, &s.pools.owner, s.acme, EMAIL, big_uuid).await);
+    let review = support::start_on_latest_event(&engine, s.acme, APPROVE, big_uuid, &s.pools.owner)
+        .await
+        .unwrap();
+    support::waiting(&engine, &s.pools.owner, review).await;
     {
         let sent = mail.lock().unwrap();
         assert_eq!(sent.len(), 1);
         assert!(sent[0].to.starts_with("bob@"), "{}", sent[0].to);
         assert_eq!(
             sent[0].subject,
-            format!("Approval needed: storefront request {}", big["number"])
+            format!("Approval needed: Storefront request {}", big["number"])
         );
-        assert_eq!(
-            sent[0].text,
-            format!(
-                "Hello,\n\nAda Client asked for a quote from the storefront. It goes to your IT provider \
-                 once someone approves it.\n\nReview It: https://portal.example/storefront/requests/{big_id}\n\n\
-                 You're getting this because you approve requests for your organization.\n"
-            )
+        assert!(
+            sent[0].text.contains(
+                "Ada Client asked for a quote from the storefront. It goes to your IT provider \
+                 once someone approves it."
+            ),
+            "{}",
+            sent[0].text
+        );
+        assert!(
+            sent[0].text.contains("https://portal.example/approvals/"),
+            "{}",
+            sent[0].text
         );
     }
     assert_eq!(s.events("sales.storefront.requested").await.len(), 1);
@@ -968,6 +1186,10 @@ async fn price_books_approval_changes_and_scanned_images() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{approved}");
+    // The workflow applies it.
+    assert_eq!(approved["status"], "pending_approval");
+    support::finish(&engine, &s.pools.owner, review).await;
+    let (_, approved) = s.call(&bob, "GET", &uri, Value::Null).await;
     assert_eq!(approved["status"], "requested");
     assert_eq!(approved["approvalStatus"], "approved");
     assert_eq!(approved["decidedByName"], "Bob Client");

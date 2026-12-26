@@ -1,13 +1,15 @@
 //! `decide` steps for approvals that people otherwise make in the app
 //! (sc-333 slice 4, ADR-011): publishing a dashboard
-//! (`core.dashboard.decide`), timesheets (`core.timesheet.decide`) and
-//! time off (`core.time_off.decide`). Each applies a decision an
+//! (`core.dashboard.decide`), timesheets (`core.timesheet.decide`), time
+//! off (`core.time_off.decide`) and a client's approval of a storefront
+//! request (`core.storefront.decide`, sc-350). Each applies a decision an
 //! approval step made, or the workflow's own; whoever decided an approval
 //! must be allowed to by the same rules as the app's buttons.
 
 use huxley_analytics::publishing;
 use huxley_core::{Actor, RequestContext, Via};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_sales::{SalesError, storefront};
 use huxley_workforce::{WorkforceError, availability, timesheets};
 use serde_json::{Value as Json, json};
 use sqlx::PgConnection;
@@ -280,5 +282,74 @@ impl Engine {
         .map_err(|e| workforce_error(e, "time off"))?;
         tx.commit().await.map_err(internal)?;
         Ok(json!(decided))
+    }
+
+    /// `core.storefront.decide`: a storefront request's client approval
+    /// (in the run's organization or below). Decided through an approval
+    /// step, the approver must be a client approver or client admin at the
+    /// request's company, and not whoever asked: the same people the
+    /// request's `approvers` names. Staff can't approve for the client.
+    /// Output: the request.
+    pub(crate) async fn storefront_decide(
+        &self,
+        org_id: Uuid,
+        run: (Uuid, &str),
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let request =
+            id(input, "request_id")?.ok_or_else(|| error("input", "request_id is required"))?;
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let d = step_decision(&mut tx, run, input).await?;
+        let not_here = || error("not_found", "no such storefront request here");
+        let org = storefront::request_org(&mut tx, request)
+            .await
+            .map_err(internal)?
+            .filter(|o| subtree.contains(o))
+            .ok_or_else(not_here)?;
+        if !huxley_modules::is_active_at(&mut tx, storefront::MODULE, org)
+            .await
+            .map_err(internal)?
+        {
+            return Err(error("module_disabled", "The storefront is turned off"));
+        }
+        let name = d.name.clone().unwrap_or_default();
+        if d.user.is_some() {
+            return Err(error(
+                "forbidden",
+                format!("{name} can't approve for the client: only its client approvers can"),
+            ));
+        }
+        let by = match d.portal {
+            Some(account) => storefront::approver_for(&mut tx, request, account)
+                .await
+                .map_err(internal)?
+                .ok_or_else(|| {
+                    error(
+                        "forbidden",
+                        format!(
+                            "{name} can't approve this request (a client approver or admin at its \
+                             company, other than whoever asked)"
+                        ),
+                    )
+                })?,
+            None => storefront::DecidedBy::default(),
+        };
+        let ctx = RequestContext::system(Via::Workflow);
+        let comment = d.comment.clone().unwrap_or_default();
+        let out = storefront::decide_by(&mut tx, &ctx, request, &by, d.approved(), &comment)
+            .await
+            .map_err(|e| match e {
+                SalesError::NotFound => not_here(),
+                SalesError::Conflict(m) => error("conflict", m),
+                SalesError::Invalid { field, message } => {
+                    error("input", format!("{field}: {message}"))
+                }
+                other => internal(other),
+            })?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!(out.request))
     }
 }

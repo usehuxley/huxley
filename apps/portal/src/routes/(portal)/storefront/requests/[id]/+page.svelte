@@ -49,7 +49,11 @@
 
 	{#if r.status === 'pending_approval'}
 		<Card title="Approval">
-			{#if r.canDecide}
+			{#if form && 'decided' in form}
+				<p class="text-sm text-fg" role="status">
+					Thanks — your decision is recorded. The request updates in a moment.
+				</p>
+			{:else if r.canDecide}
 				<form method="POST" action="?/decide" use:enhance class="flex flex-col gap-3">
 					<p class="text-sm text-fg">
 						{r.requesterName} asked for this. Approve it to send it to us for a quote.
@@ -76,8 +80,10 @@
 		</Card>
 	{:else if r.approvalStatus === 'approved' || r.approvalStatus === 'rejected'}
 		<p class="text-sm text-fg-muted">
-			{r.approvalStatus === 'approved' ? 'Approved' : 'Not approved'} by {r.decidedByName ??
-				'an approver'}{r.decidedAt ? ` on ${when(r.decidedAt)}` : ''}.{#if r.decisionNote}
+			{r.approvalStatus === 'approved' ? 'Approved' : 'Not approved'}
+			{r.decidedByName ? `by ${r.decidedByName}` : 'automatically'}{r.decidedAt
+				? ` on ${when(r.decidedAt)}`
+				: ''}.{#if r.decisionNote}
 				“{r.decisionNote}”{/if}
 		</p>
 	{/if}

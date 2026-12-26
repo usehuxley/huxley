@@ -8,8 +8,9 @@
 //!   company's quotes) see the company's.
 //! - When the storefront asks for approval, a client user's request waits
 //!   for one of the company's approvers, and the requester hears the
-//!   decision (sc-327). The emails are the Storefront pack's workflow
-//!   (`email-storefront-approvals`, sc-333).
+//!   decision (sc-327). The Storefront pack asks the approvers on the
+//!   engine's approval step (`approve-storefront-request`, sc-350) and
+//!   emails the requester (`email-storefront-approvals`, sc-333).
 //! - Until it's quoted, a request can be changed or cancelled.
 
 use axum::extract::{Path, State};
@@ -18,6 +19,7 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_engine::approval::{self, Verdict};
 use huxley_portal::Perm;
 use huxley_sales::storefront::{self, PortalStorefront, Request, RequestInput, Requester, Viewer};
 use serde::Deserialize;
@@ -204,12 +206,21 @@ pub async fn cancel_request(
     let who = viewer(&authed);
     let by = authed.principal.name.clone();
     let ctx = authed.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            storefront::cancel(tx, &ctx, who, &by, id).await
-        })
-        .await?,
-    ))
+    let out = scoped(&state, &OrgScope::System, async |tx| {
+        storefront::cancel(tx, &ctx, who, &by, id).await
+    })
+    .await?;
+    // Nobody needs to approve it now.
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    state
+        .engine
+        .withdraw_approvals(&mut tx, "requestId", id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    Ok(Json(out))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -223,7 +234,10 @@ pub struct StorefrontDecision {
 }
 
 /// Approves or rejects a colleague's request waiting for approval
-/// (approvers and admins).
+/// (approvers and admins). When the Storefront pack's approval workflow is
+/// waiting on it, this decides that approval (the caller must be one of
+/// its approvers) and the workflow applies it: the request comes back
+/// still waiting, and changes moments later. Otherwise it's decided here.
 #[utoipa::path(post, path = "/api/portal/v1/storefront/requests/{id}/decision", operation_id = "portal_storefront_request_decide",
     tag = "portal", params(("id" = Uuid, Path)), request_body = StorefrontDecision,
     responses((status = 200, body = Request), (status = 409, body = ApiError, content_type = "application/problem+json")))]
@@ -240,6 +254,14 @@ pub async fn decide_request(
     let who = requester(&authed);
     let view = viewer(&authed);
     let ctx = authed.ctx.clone();
+    if through_open_approval(&state, &authed, id, body.approve, &body.note).await? {
+        return Ok(Json(
+            scoped(&state, &OrgScope::System, async |tx| {
+                storefront::portal_request(tx, view, id).await
+            })
+            .await?,
+        ));
+    }
     let out = scoped(&state, &OrgScope::System, async |tx| {
         let mut out = storefront::decide(tx, &ctx, &who, id, body.approve, &body.note).await?;
         out.request = storefront::portal_request(tx, view, id).await?;
@@ -247,6 +269,52 @@ pub async fn decide_request(
     })
     .await?;
     Ok(Json(out.request))
+}
+
+/// Decides the open approval of the approval workflow waiting on request
+/// `id`, as the caller. False when no workflow run for it is going; a
+/// conflict while the run applies a decision.
+async fn through_open_approval(
+    state: &AppState,
+    authed: &PortalAuthed,
+    id: Uuid,
+    approve: bool,
+    note: &str,
+) -> ApiResult<bool> {
+    let account = authed.principal.account_id;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let open = approval::open_for_portal(&mut tx, "requestId", id, account)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    let Some(open) = open else {
+        return Ok(false);
+    };
+    let approval = open.id;
+    if !open.pending {
+        return Err(crate::approval_routes::applying());
+    }
+    if !open.mine {
+        return Err(crate::approval_routes::not_an_approver());
+    }
+    state
+        .engine
+        .decide_portal_approval(
+            &authed.ctx,
+            approval,
+            account,
+            if approve {
+                Verdict::Approve
+            } else {
+                Verdict::Reject
+            },
+            Some(note),
+        )
+        .await
+        .map_err(crate::approval_routes::open_decision_error)?;
+    Ok(true)
 }
 
 /// Your requests (the company's, for approvers and admins), newest first.

@@ -875,3 +875,52 @@ pub async fn open_for(
     .fetch_optional(conn)
     .await
 }
+
+/// The [`OpenApproval`] for a record, with whether portal account
+/// `account` (a client contact's) is one of its approvers.
+pub async fn open_for_portal(
+    conn: &mut sqlx::PgConnection,
+    key: &str,
+    id: Uuid,
+    account: Uuid,
+) -> sqlx::Result<Option<OpenApproval>> {
+    sqlx::query_as(
+        "SELECT a.id, a.status = 'pending' AND a.expires_at > now() AS pending, \
+                $3 = ANY(a.portal_approvers) AS mine \
+           FROM approvals a JOIN runs r ON r.id = a.run_id \
+          WHERE r.status IN ('queued', 'running') AND r.inputs->>$1 = $2::text \
+          ORDER BY a.created_at DESC LIMIT 1",
+    )
+    .bind(key)
+    .bind(id)
+    .bind(account)
+    .fetch_optional(conn)
+    .await
+}
+
+impl Engine {
+    /// Closes the open approvals waiting on a record (in runs whose input
+    /// `key` is `id`) and cancels their runs, for a record withdrawn before
+    /// anyone decided (a cancelled storefront request). Returns how many.
+    pub async fn withdraw_approvals(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        key: &str,
+        id: Uuid,
+    ) -> EngineResult<usize> {
+        let runs: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE approvals a SET status = 'expired' FROM runs r \
+              WHERE r.id = a.run_id AND a.status = 'pending' \
+                AND r.status IN ('queued', 'running') AND r.inputs->>$1 = $2::text \
+              RETURNING a.run_id",
+        )
+        .bind(key)
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+        for run in &runs {
+            self.cancel_run(&mut *conn, *run).await?;
+        }
+        Ok(runs.len())
+    }
+}
