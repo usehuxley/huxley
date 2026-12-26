@@ -78,6 +78,8 @@ The tables below give the environment name. Lower-case it and turn `__` into dot
 | `HUXLEY_AUTH__LOCKOUT_THRESHOLD` | `5` | Failed sign-ins in a row before an account locks for a while |
 | `HUXLEY_AUTH__LOCKOUT_BASE_SECONDS` | `60` | The first lockout's length; it doubles with each further failure |
 | `HUXLEY_AUTH__LOCKOUT_MAX_SECONDS` | `3600` | The longest a single lockout lasts |
+| `HUXLEY_AUTH__IMPERSONATION_MINUTES` | `30` | How long impersonating someone lasts (5 to 240), however busy it is ([ADR-144](adr/0144-impersonation.md)) |
+| `HUXLEY_AUTH__IMPERSONATION_NOTIFY` | `true` | Send staff a security notice when someone impersonates them |
 
 ## Secrets at rest
 
@@ -178,6 +180,7 @@ See [Malware scanning](attachment-scanning.md).
 | `HUXLEY_ENGINE__EGRESS__DENIED_HOSTS` | `[]` | Host names workflows may never reach (same patterns) |
 | `HUXLEY_ENGINE__EGRESS__MAX_RESPONSE_BYTES` | `1048576` | The largest response body an HTTP step reads |
 | `HUXLEY_ENGINE__EGRESS__MAX_REDIRECTS` | `5` | Redirects an HTTP step follows |
+| `HUXLEY_ENGINE__EGRESS__MAX_TRANSFER_BYTES` | `5368709120` | The largest object a `storage.put` step copies from a URL (`from_url`), sent in parts (5 GiB by default) |
 | `HUXLEY_ENGINE__AI__AWS__SERVER_ROLE` | `false` | Let Amazon Bedrock connections with no credentials use this server's own AWS role: EKS IRSA, ECS or EKS Pod Identity, or the EC2 instance profile (IMDSv2). Only connections owned by an MSP organization can use it. Turn it on only if everyone who can manage connections there may spend from that AWS account. The metadata endpoints are reached directly, not through the egress policy, which still blocks them for workflows. |
 | `HUXLEY_ENGINE__AI__AWS__STS_ENDPOINT` | `https://sts.<region>.amazonaws.com` | The STS endpoint Bedrock connections assume roles through, for example a VPC endpoint |
 | `HUXLEY_ENGINE__AI__AWS__IMDS_ENDPOINT` | `http://169.254.169.254` | The EC2 instance metadata endpoint, for example `http://[fd00:ec2::254]` on IPv6-only instances |

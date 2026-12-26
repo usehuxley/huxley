@@ -300,6 +300,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/auth/impersonate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Opens the portal as a client's contact with a staff member's one-time
+		 *     impersonation link (ADR-144, from `POST /api/v1/impersonation`). Sets
+		 *     a portal session cookie that lasts as long as the impersonation; the
+		 *     session is read-only.
+		 */
+		post: operations['portal_redeem_impersonation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/auth/link': {
 		parameters: {
 			query?: never;
@@ -3596,8 +3618,9 @@ export interface paths {
 		 */
 		get: operations['list_ai_budgets'];
 		/**
-		 * Sets (or removes) a connection's monthly token budget. Needs `ai:manage`
-		 *     at the connection's organization.
+		 * Sets (or removes) a connection's monthly token budget, its alerts and
+		 *     whether it stops calls. Needs `ai:manage` at the connection's
+		 *     organization.
 		 */
 		put: operations['set_ai_budget'];
 		post?: never;
@@ -5427,7 +5450,8 @@ export interface paths {
 		/**
 		 * Every client's sites on one map (sc-295): those with a location, in
 		 *     the organizations where you hold `crm:read` (with the module on), at
-		 *     most 5000, and how many have no location yet.
+		 *     most 20,000 (with each client's own directions link), and how many have
+		 *     no location yet.
 		 */
 		get: operations['client_site_map'];
 		put?: never;
@@ -9225,6 +9249,70 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/impersonation': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts impersonating, with the passkey check's answer and a reason. For
+		 *     a staff member it sets the impersonation cookie (`hx_impersonation`),
+		 *     which works beside your session cookie: requests run as them until you
+		 *     end it (`POST /api/v1/impersonation/end`), sign out, or it expires. For
+		 *     a portal contact it returns `portalUrl`: open it to see the portal as
+		 *     them (read-only).
+		 */
+		post: operations['start_impersonation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/impersonation/end': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Ends the session's impersonation and drops its cookie: back to your own
+		 *     session. Does nothing when there's none.
+		 */
+		post: operations['end_impersonation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/impersonation/options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts the passkey check for impersonating someone, after checking you
+		 *     may. Answer it with `POST /api/v1/impersonation`.
+		 */
+		post: operations['impersonation_options'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations': {
 		parameters: {
 			query?: never;
@@ -9521,6 +9609,29 @@ export interface paths {
 		 *     there.
 		 */
 		get: operations['list_storage_integrations'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/storage/buckets': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The buckets or containers a storage integration's connection can see
+		 *     from an organization, for the workflow editor's picker (sc-306). Asks
+		 *     the service with the connection's credentials, so it needs
+		 *     `workflow:write` there. A refusal (a SAS token for one container, say)
+		 *     is a 422 with the service's reason.
+		 */
+		get: operations['list_storage_buckets'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -14689,6 +14800,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/security/sso/providers/{id}/sso-only-users': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The active people who sign in only with this provider (no password):
+		 *     those a one-time passkey grant is for when the provider doesn't send
+		 *     `auth_time` (ADR-124). Needs `security_policy:manage` and `user:read`.
+		 */
+		get: operations['sso_only_users'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/service-accounts': {
 		parameters: {
 			query?: never;
@@ -19506,6 +19638,12 @@ export interface components {
 		};
 		/** @description A connection to an AI provider, its budget and this month's use. */
 		AiBudget: {
+			/** @description Alert when use goes over the budget. */
+			alertExceeded: boolean;
+			/** @description Percentages of the budget that alert the people who manage AI here. */
+			alertPercents: number[];
+			/** @description The levels alerted this month: percentages, and `exceeded`. */
+			alertedThisMonth: string[];
 			connection: string;
 			/** Format: uuid */
 			connectionId: string;
@@ -19514,12 +19652,14 @@ export interface components {
 			integrationName: string;
 			/**
 			 * Format: int64
-			 * @description Tokens (in and out) a calendar month may use; none: no limit.
+			 * @description Tokens (in and out) a calendar month may use; none: no budget.
 			 */
 			monthlyTokenBudget?: number | null;
 			/** Format: uuid */
 			orgId: string;
 			shared: boolean;
+			/** @description Refuse calls once the budget is used up (otherwise it only alerts). */
+			stopAtBudget: boolean;
 			/**
 			 * Format: int64
 			 * @description Tokens used this month, by every organization calling through it.
@@ -21897,6 +22037,11 @@ export interface components {
 			parentId?: string | null;
 		};
 		Company: {
+			/**
+			 * @description This client's directions link (`{lat}`, `{lon}`), used instead of
+			 *     the one in Settings → Maps; none uses that one (sc-308).
+			 */
+			directionsUrl?: string | null;
 			notes?: string | null;
 			/** Format: uuid */
 			orgId: string;
@@ -21915,6 +22060,11 @@ export interface components {
 			website?: string | null;
 		};
 		CompanyInput: {
+			/**
+			 * @description A directions link for this client, with `{lat}` and `{lon}`;
+			 *     empty or none uses the one in Settings → Maps.
+			 */
+			directionsUrl?: string | null;
 			notes?: string | null;
 			phone?: string | null;
 			relationship: string;
@@ -25953,6 +26103,36 @@ export interface components {
 			viaKind: string;
 			viaName: string;
 		};
+		/** @description Whom to impersonate: exactly one. */
+		ImpersonationTarget: {
+			/**
+			 * Format: uuid
+			 * @description A client contact's portal account.
+			 */
+			portalAccountId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description A staff member.
+			 */
+			userId?: string | null;
+		};
+		/** @description The impersonation a session is in, for the banner. */
+		ImpersonationView: {
+			adminEmail: string;
+			/**
+			 * Format: uuid
+			 * @description The administrator.
+			 */
+			adminId: string;
+			adminName: string;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			reason: string;
+			/** Format: date-time */
+			startedAt: string;
+		};
 		ImplementationInput: {
 			notes?: string | null;
 			/** Format: uuid */
@@ -27477,6 +27657,11 @@ export interface components {
 			addressLine1?: string | null;
 			city?: string | null;
 			country?: string | null;
+			/**
+			 * @description The client's own directions link, if it has one (sc-308): use it
+			 *     instead of the one in Settings → Maps.
+			 */
+			directionsUrl?: string | null;
 			/** Format: uuid */
 			id: string;
 			isPrimary: boolean;
@@ -27677,6 +27862,7 @@ export interface components {
 			 *     the API enforces permissions on every request regardless.
 			 */
 			grantedPermissions: string[];
+			impersonation?: components['schemas']['ImpersonationView'] | null;
 			/** @description Holds the Owner role at the root organization. */
 			isOwner: boolean;
 			/**
@@ -29821,6 +30007,13 @@ export interface components {
 			/** Format: uuid */
 			contactId: string;
 			email: string;
+			/** @description Their name, for the portal's banner. */
+			impersonatedBy?: string | null;
+			/**
+			 * Format: date-time
+			 * @description When the impersonation ends.
+			 */
+			impersonationExpiresAt?: string | null;
 			/**
 			 * @description They signed in with a link or password and have no second factor
 			 *     yet (ADR-124): only setting one up is open to them.
@@ -33645,13 +33838,23 @@ export interface components {
 			orgId: string;
 		};
 		SetAiBudgetRequest: {
+			/** @description Alert when use goes over the budget. Default: on. */
+			alertExceeded?: boolean | null;
+			/**
+			 * @description Percentages of the budget (1 to 100, at most ten) to alert at.
+			 *     Default: 50, 80 and 100.
+			 */
+			alertPercents?: number[] | null;
 			/** Format: uuid */
 			connectionId: string;
 			/**
 			 * Format: int64
-			 * @description Tokens (in and out) per calendar month; none removes the limit.
+			 * @description Tokens (in and out) per calendar month; none removes the budget
+			 *     (and its alerts).
 			 */
 			monthlyTokenBudget?: number | null;
+			/** @description Refuse calls once the budget is used up. Default: off (alerts only). */
+			stopAtBudget?: boolean | null;
 		};
 		SetAiSettingRequest: {
 			choice: components['schemas']['AiModelChoice'];
@@ -34627,6 +34830,27 @@ export interface components {
 			code: string;
 			state: string;
 		};
+		/** @description Someone who signs in only with this provider (sc-309). */
+		SsoOnlyUser: {
+			displayName: string;
+			email: string;
+			/**
+			 * Format: date-time
+			 * @description When the passkey grant they're waiting on expires, if one is.
+			 */
+			grantExpiresAt?: string | null;
+			/** Format: uuid */
+			id: string;
+		};
+		SsoOnlyUsers: {
+			/**
+			 * Format: int64
+			 * @description How many there are in all.
+			 */
+			total: number;
+			/** @description At most 100, by name. */
+			users: components['schemas']['SsoOnlyUser'][];
+		};
 		/** @description Staff to reach. Anyone matching any of these. */
 		StaffAudience: {
 			/** @description Every active person. */
@@ -34743,6 +34967,21 @@ export interface components {
 			orgId: string;
 			text: string;
 		};
+		StartImpersonationRequest: {
+			/**
+			 * Format: uuid
+			 * @description From `POST /api/v1/impersonation/options`.
+			 */
+			ceremony: string;
+			/** @description `credential.toJSON()` from `navigator.credentials.get`. */
+			credential: Record<string, never>;
+			/** Format: uuid */
+			portalAccountId?: string | null;
+			/** @description Why: kept in the audit log. 5 to 500 characters. */
+			reason: string;
+			/** Format: uuid */
+			userId?: string | null;
+		};
 		/**
 		 * @description Starts a review, optionally running the client's checks again first
 		 *     (`runChecks`; their results land as the runs finish).
@@ -34795,6 +35034,20 @@ export interface components {
 			 *     `state` the provider returns before calling `/callback`.
 			 */
 			state: string;
+		};
+		/** @description A started impersonation. */
+		StartedImpersonation: {
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Whom it's for. */
+			name: string;
+			/**
+			 * @description Portal contacts: open this (once, within 2 minutes) to see the
+			 *     portal as them. Staff: the impersonation cookie is set instead.
+			 */
+			portalUrl?: string | null;
 		};
 		/**
 		 * @description Where a state is in the work: stories in a `done` state are finished.
@@ -34865,6 +35118,10 @@ export interface components {
 		};
 		/** @enum {string} */
 		StepStatus: 'running' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+		StorageBuckets: {
+			/** @description Bucket (S3) or container (Azure) names, sorted; at most 1000. */
+			buckets: string[];
+		};
 		StorageConnectionOption: {
 			authScheme?: string | null;
 			/** Format: uuid */
@@ -37704,6 +37961,37 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['PortalArticle'];
+				};
+			};
+		};
+	};
+	portal_redeem_impersonation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PortalRedeemRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalMe'];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -54830,6 +55118,115 @@ export interface operations {
 			};
 		};
 	};
+	start_impersonation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StartImpersonationRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StartedImpersonation'];
+				};
+			};
+			/** @description The passkey didn't verify */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not allowed, or `impersonation-refused` with why */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description No reason */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	end_impersonation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Ended (or there was none) */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	impersonation_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ImpersonationTarget'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CeremonyView'];
+				};
+			};
+			/** @description Not allowed, or `impersonation-refused` with why */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description You have no passkey */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_integrations: {
 		parameters: {
 			query?: never;
@@ -55311,6 +55708,40 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['StorageOption'][];
+				};
+			};
+		};
+	};
+	list_storage_buckets: {
+		parameters: {
+			query: {
+				/** @description The organization whose workflow would use them. */
+				orgId: string;
+				/** @description The storage integration's key. */
+				storage: string;
+				/** @description A connection key; default: the nearest usable one. */
+				connection?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorageBuckets'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -65664,6 +66095,36 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ScimToken'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	sso_only_users: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Provider id */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SsoOnlyUsers'];
 				};
 			};
 			404: {

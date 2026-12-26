@@ -1,7 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
 import { ORG_COOKIE } from '#lib/orgContext.ts';
-import { SESSION_COOKIE } from '#lib/session.ts';
+import { IMPERSONATION_COOKIE, SESSION_COOKIE } from '#lib/session.ts';
 import type { LayoutServerLoad } from './$types';
 
 /** Every page in the app requires a signed-in user. */
@@ -13,6 +13,12 @@ export const load: LayoutServerLoad = async (event) => {
 		error(503, 'The Huxley API is unavailable. Try again shortly.');
 	}
 
+	if (result.response.status === 401 && event.cookies.get(IMPERSONATION_COOKIE)) {
+		// The impersonation ended (or expired): back to the administrator's
+		// own session (ADR-144).
+		event.cookies.delete(IMPERSONATION_COOKIE, { path: '/' });
+		redirect(303, '/?impersonation=ended');
+	}
 	if (result.response.status === 401) {
 		event.cookies.delete(SESSION_COOKIE, { path: '/' });
 		const next = event.url.pathname + event.url.search;

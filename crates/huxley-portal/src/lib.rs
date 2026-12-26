@@ -180,11 +180,39 @@ pub struct PortalPrincipal {
     /// They signed in with a link or password and have no second factor
     /// yet (ADR-124): only setting one up is open to them.
     pub mfa_setup_required: bool,
+    /// The impersonation this session belongs to (ADR-144): staff opened
+    /// the portal as this contact.
+    #[serde(skip)]
+    pub impersonation_id: Option<Uuid>,
+    /// The staff member impersonating them.
+    #[serde(skip)]
+    pub impersonator_id: Option<Uuid>,
+    /// Their name, for the portal's banner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub impersonated_by: Option<String>,
+    /// When the impersonation ends.
+    #[serde(
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub impersonation_expires_at: Option<time::OffsetDateTime>,
 }
 
 impl PortalPrincipal {
     pub fn can(&self, perm: Perm) -> bool {
         self.role.can(perm)
+    }
+
+    /// The impersonation, for audit records (ADR-144): the staff member
+    /// acts, for this account.
+    pub fn impersonation(&self) -> Option<huxley_core::Impersonation> {
+        Some(huxley_core::Impersonation {
+            id: self.impersonation_id?,
+            by: self.impersonator_id?,
+            subject_type: "portal_account",
+            subject_id: self.account_id,
+        })
     }
 }
 

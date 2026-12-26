@@ -146,4 +146,5 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [141](0141-mcp-client-oauth-sessions-resources.md) | MCP servers: OAuth discovery and client registration, reused sessions, resources and prompts | Accepted |
 | [142](0142-storage-integrations.md) | Storage buckets and blobs: storage integrations and `storage.*` steps | Accepted |
 | [143](0143-external-databases.md) | External databases (SQL, NoSQL, Redis) are integrations; steps bind values as parameters | Accepted |
+| [144](0144-impersonation.md) | Impersonating staff and client contacts | Accepted |
 | [147](0147-storefront.md) | A portal storefront whose requests become opportunities | Accepted |

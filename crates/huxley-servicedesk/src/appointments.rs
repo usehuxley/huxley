@@ -101,6 +101,7 @@ struct Checked {
 /// scope (a clash may be on another client's ticket).
 async fn check(
     conn: &mut PgConnection,
+    ticket_id: Uuid,
     input: &AppointmentInput,
     except: Option<Uuid>,
 ) -> DeskResult<Checked> {
@@ -119,21 +120,28 @@ async fn check(
     let Some(person) = person else {
         return Err(DeskError::invalid("userId", "there's no such person"));
     };
-    let clash: Option<String> = sqlx::query_scalar(
-        "SELECT t.number_prefix || '-' || t.number FROM sd_appointments a JOIN sd_tickets t ON t.id = a.ticket_id \
+    // The other booking's ticket isn't named: it may be one the booker
+    // can't read (sc-309). Only "this ticket" is safe to say.
+    let clash: Option<Uuid> = sqlx::query_scalar(
+        "SELECT a.ticket_id FROM sd_appointments a \
           WHERE a.user_id = $1 AND a.starts_at < $3 AND a.ends_at > $2 AND ($4::uuid IS NULL OR a.id <> $4) \
-          ORDER BY a.starts_at LIMIT 1",
+          ORDER BY a.ticket_id = $5 DESC, a.starts_at LIMIT 1",
     )
     .bind(input.user_id)
     .bind(input.starts_at)
     .bind(input.ends_at)
     .bind(except)
+    .bind(ticket_id)
     .fetch_optional(&mut *conn)
     .await?;
-    if let Some(reference) = clash {
+    if let Some(other) = clash {
         return Err(DeskError::invalid(
             "startsAt",
-            format!("{person} is booked on {reference} then"),
+            if other == ticket_id {
+                format!("{person} is already booked on this ticket then")
+            } else {
+                format!("{person} has another ticket appointment then")
+            },
         ));
     }
     // A sales meeting takes their time too (sc-278). What it's about isn't
@@ -174,7 +182,7 @@ pub async fn book(
     ticket: &Ticket,
     input: &AppointmentInput,
 ) -> DeskResult<Appointment> {
-    let c = check(conn, input, None).await?;
+    let c = check(conn, ticket.id, input, None).await?;
     let id = huxley_core::new_id();
     sqlx::query(
         "INSERT INTO sd_appointments (id, ticket_id, org_id, user_id, starts_at, ends_at, notes, created_by) \
@@ -243,7 +251,7 @@ pub async fn reschedule(
     input: &AppointmentInput,
 ) -> DeskResult<Appointment> {
     let before = get(conn, id).await?;
-    let c = check(conn, input, Some(id)).await?;
+    let c = check(conn, before.ticket_id, input, Some(id)).await?;
     let rows = sqlx::query(
         "UPDATE sd_appointments SET user_id = $3, starts_at = $4, ends_at = $5, notes = $6, version = version + 1 \
           WHERE id = $1 AND version = $2",

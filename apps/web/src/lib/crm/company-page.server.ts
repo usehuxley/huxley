@@ -529,6 +529,7 @@ export const companyActions = {
 				website: formString(form, 'website') || null,
 				phone: formString(form, 'phone') || null,
 				notes: formString(form, 'notes') || null,
+				directionsUrl: formString(form, 'directionsUrl').trim() || null,
 				version: Number(formString(form, 'version'))
 			}
 		});

@@ -71,6 +71,9 @@ test.describe('Storage', () => {
 		await settings.getByLabel('Storage', { exact: true }).selectOption(key);
 		await expect(settings).toContainText('default bucket acme-backups');
 		await expect(settings.getByLabel('Connection')).toContainText('The nearest one');
+		// The bucket picker asks the service on demand (sc-306); the engine's
+		// tests cover the listing itself.
+		await expect(settings.getByRole('button', { name: 'List Buckets' })).toBeVisible();
 		const objectKey = settings.getByRole('textbox', { name: 'Key', exact: true });
 		await objectKey.click();
 		await page.keyboard.type('greetings/{{ run.id }}.txt');

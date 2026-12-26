@@ -162,6 +162,20 @@ impl Ai {
         .execute(&mut *tx)
         .await
         .map_err(|e| internal(&e))?;
+        if input + output > 0 {
+            // A failed alert mustn't lose the call's log line.
+            sqlx::query("SAVEPOINT budget_alerts")
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| internal(&e))?;
+            if let Err(e) = crate::budget::check_alerts(&mut tx, billing.connection_id).await {
+                tracing::warn!(error = %e, connection = %billing.connection_id, "checking AI budget alerts failed");
+                sqlx::query("ROLLBACK TO SAVEPOINT budget_alerts")
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|e| internal(&e))?;
+            }
+        }
         tx.commit().await.map_err(|e| internal(&e))?;
         Ok(())
     }

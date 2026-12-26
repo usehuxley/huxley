@@ -163,7 +163,8 @@ pub async fn list_companies(
 
 /// Every client's sites on one map (sc-295): those with a location, in
 /// the organizations where you hold `crm:read` (with the module on), at
-/// most 5000, and how many have no location yet.
+/// most 20,000 (with each client's own directions link), and how many have
+/// no location yet.
 #[utoipa::path(get, path = "/api/v1/companies/sites", tag = "crm",
     responses((status = 200, body = huxley_crm::sites::SiteMap)))]
 pub async fn client_site_map(

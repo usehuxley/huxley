@@ -124,3 +124,23 @@
 		{@render children()}
 	</AppShell>
 </div>
+
+{#if data.me.impersonatedBy}
+	<!-- Always in view while staff view the portal as this contact (ADR-144). -->
+	<div
+		class="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-full bg-warning py-1.5 pr-1.5 pl-4 text-sm font-medium text-white shadow-overlay"
+		role="status"
+		data-testid="impersonation-banner"
+		title="Opened by {data.me.impersonatedBy}. Read-only."
+	>
+		<span class="truncate">Viewing as {data.me.name} (read-only)</span>
+		<form method="POST" action="/logout?impersonation=1">
+			<button
+				type="submit"
+				class="rounded-full bg-white/20 px-3 py-1 font-semibold hover:bg-white/30"
+			>
+				End
+			</button>
+		</form>
+	</div>
+{/if}

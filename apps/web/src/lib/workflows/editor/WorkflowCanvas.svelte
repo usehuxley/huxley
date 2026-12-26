@@ -15,6 +15,7 @@
 	import AddEdge from './AddEdge.svelte';
 	import LoopEdge from './LoopEdge.svelte';
 	import MarkerNode from './MarkerNode.svelte';
+	import DoubleClickZoom from './DoubleClickZoom.svelte';
 	import Follow from './Follow.svelte';
 	import Opening from './Opening.svelte';
 	import StepNode from './StepNode.svelte';
@@ -254,6 +255,7 @@
 		{/if}
 		<Opening {width} {height} {bounds} {direction} />
 		<Follow selected={selectedAt} {width} {height} {container} {direction} />
+		<DoubleClickZoom {container} minZoom={0.2} maxZoom={1.5} />
 		{#if !editor.readonly && addable.length > 0}
 			<Panel position="top-left">
 				<div class="relative">

@@ -532,7 +532,22 @@ async fn ai_providers_are_added_as_integrations() {
             &s.owner,
             "PUT",
             "/api/v1/ai/budgets",
-            Some(json!({ "connectionId": connection, "monthlyTokenBudget": 10 })),
+            Some(
+                json!({ "connectionId": connection, "monthlyTokenBudget": 10,
+                         "alertPercents": [101] }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/ai/budgets",
+            Some(
+                json!({ "connectionId": connection, "monthlyTokenBudget": 10,
+                         "alertPercents": [80, 50, 80], "stopAtBudget": true }),
+            ),
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -546,6 +561,10 @@ async fn ai_providers_are_added_as_integrations() {
         .await;
     assert_eq!(budgets[0]["monthlyTokenBudget"], 10);
     assert_eq!(budgets[0]["usedThisMonth"], 10);
+    assert_eq!(budgets[0]["alertPercents"], json!([50, 80]));
+    assert_eq!(budgets[0]["alertExceeded"], true);
+    assert_eq!(budgets[0]["stopAtBudget"], true);
+    assert_eq!(budgets[0]["alertedThisMonth"], json!([]));
     // Spent: the next test fails without reaching the provider.
     let (_, test) = s
         .call(
@@ -557,6 +576,60 @@ async fn ai_providers_are_added_as_integrations() {
         .await;
     assert_eq!(test["ok"], false);
     assert!(test["message"].as_str().unwrap().contains("budget"));
+
+    // sc-312: a budget that only alerts lets the call through, and the
+    // call that crosses its levels tells the owner, once.
+    for _ in 0..2 {
+        let (status, _) = s
+            .call(
+                &s.owner,
+                "PUT",
+                "/api/v1/ai/budgets",
+                Some(json!({ "connectionId": connection, "monthlyTokenBudget": 15 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, test) = s
+            .call(
+                &s.owner,
+                "POST",
+                "/api/v1/ai/test",
+                Some(json!({ "orgId": s.org, "choice": { "integration": "anthropic" } })),
+            )
+            .await;
+        assert_eq!(test["ok"], true, "{test}");
+    }
+    let (_, budgets) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/ai/budgets?orgId={}", s.org),
+            None,
+        )
+        .await;
+    assert_eq!(budgets[0]["stopAtBudget"], false);
+    assert_eq!(budgets[0]["usedThisMonth"], 30);
+    assert_eq!(
+        budgets[0]["alertedThisMonth"].as_array().unwrap().len(),
+        4,
+        "{budgets}"
+    );
+    let (_, feed) = s.call(&s.owner, "GET", "/api/v1/notifications", None).await;
+    let alerts: Vec<&serde_json::Value> = feed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["kind"] == "ai.budget_alert")
+        .collect();
+    assert_eq!(alerts.len(), 1, "{feed}");
+    assert!(
+        alerts[0]["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("AI budget exceeded"),
+        "{feed}"
+    );
+    assert_eq!(alerts[0]["link"], format!("/settings/ai?org={}", s.org));
 
     // Someone without ai:manage or workflow access sees none of it.
     let nobody = login(&s.app, &user(&s.pools, false).await).await;

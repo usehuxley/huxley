@@ -1,0 +1,89 @@
+import { expect, test } from '@playwright/test';
+import { apiAs, pageAs } from '@usehuxley/e2e';
+
+// Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
+const ownerEmail = process.env.E2E_EMAIL;
+const ownerPassword = process.env.E2E_PASSWORD;
+const apiUrl = process.env.HUXLEY_API_URL;
+const PASSWORD = 'impersonation e2e passphrase';
+
+/** A person with a custom role of `permissions` at the root. */
+async function person(stamp: string, name: string, permissions: string[]) {
+	const owner = await apiAs();
+	const orgs = (await (await owner.get('/api/v1/orgs')).json()) as {
+		id: string;
+		parentId: string | null;
+	}[];
+	const root = orgs.find((o) => o.parentId === null)!.id;
+	const email = `${name.toLowerCase()}-${stamp}@example.com`;
+	const created = await owner.post('/api/v1/users', {
+		data: { email, displayName: `${name} ${stamp}`, password: PASSWORD }
+	});
+	expect(created.status(), await created.text()).toBe(201);
+	const id = ((await created.json()) as { user: { id: string } }).user.id;
+	const role = await owner.post('/api/v1/roles', {
+		data: { name: `${name} ${stamp}`, permissions }
+	});
+	expect(role.status(), await role.text()).toBe(201);
+	const granted = await owner.post('/api/v1/role-assignments', {
+		data: {
+			userId: id,
+			roleId: ((await role.json()) as { id: string }).id,
+			orgId: root,
+			inherit: true
+		}
+	});
+	expect(granted.status(), await granted.text()).toBe(201);
+	await owner.dispose();
+	return { id, email, name: `${name} ${stamp}` };
+}
+
+test.describe('impersonation', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+
+	test('an administrator impersonates someone with a reason and their passkey, then ends it', async ({
+		browser
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		// Their own users, so the passkey's signature counter stays theirs.
+		const admin = await person(stamp, 'Avery', [
+			'org:read',
+			'user:read',
+			'user:impersonate',
+			'audit:read'
+		]);
+		const target = await person(stamp, 'Tess', ['org:read', 'user:read']);
+		const page = await pageAs(browser, admin.email, PASSWORD);
+
+		await page.goto(`/settings/users/${target.id}`);
+		await page.getByRole('button', { name: 'Impersonate' }).click();
+		const dialog = page.getByRole('dialog', { name: `Impersonate ${target.name}` });
+		await dialog.getByRole('button', { name: 'Continue With Passkey' }).click();
+		await expect(dialog.getByRole('alert')).toContainText('Say why');
+		await dialog.getByLabel('Reason').fill(`e2e ${stamp}: checking what Tess sees`);
+		await dialog.getByRole('button', { name: 'Continue With Passkey' }).click();
+
+		const banner = page.getByTestId('impersonation-banner');
+		await expect(banner).toContainText(`Viewing as ${target.name}`);
+		// Their account security isn't open to the administrator.
+		await page.goto(`/settings/users/${admin.id}`);
+		await expect(page.getByRole('button', { name: 'Impersonate' })).toHaveCount(0);
+
+		await banner.getByRole('button', { name: 'End' }).click();
+		await expect(banner).toHaveCount(0);
+		await page.goto(`/settings/users/${target.id}`);
+		await expect(page.getByRole('button', { name: 'Impersonate' })).toBeVisible();
+
+		// The start, with the reason, is in the audit log as the administrator's.
+		const owner = await apiAs();
+		const audit = (await (
+			await owner.get('/api/v1/audit?action=impersonation.started')
+		).json()) as { items: { actorId?: string; details: { reason?: string } }[] };
+		expect(audit.items.some((e) => e.details.reason?.includes(stamp))).toBe(true);
+		await owner.dispose();
+		await page.context().close();
+	});
+});
