@@ -857,12 +857,54 @@ pub async fn step(
     Ok(after)
 }
 
+/// Who may approve `o`, as approval step targets (`user:<id>`): the active
+/// people who hold `procurement:approve` at its organization, but not
+/// whoever submitted it where submitters may not approve their own. Read
+/// unscoped: the holders' grants are often above the caller's view.
+pub async fn approvers(conn: &mut PgConnection, o: &Order) -> InventoryResult<Vec<String>> {
+    let submitted_by: Option<Uuid> =
+        sqlx::query_scalar("SELECT submitted_by FROM procurement_orders WHERE id = $1")
+            .bind(o.id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten();
+    let excluded = if submitter_may_approve(&mut *conn, o.org_id).await? {
+        None
+    } else {
+        submitted_by
+    };
+    let prev = huxley_db::widen_scope(&mut *conn).await?;
+    let found = huxley_authz::holders(
+        &mut *conn,
+        huxley_authz::permissions::PROCUREMENT_APPROVE,
+        o.org_id,
+    )
+    .await;
+    huxley_db::restore_scope(&mut *conn, &prev).await?;
+    let holders = found.map_err(|e| match e {
+        huxley_authz::AuthzError::Db(db) => InventoryError::Db(db),
+        other => InventoryError::Conflict(other.to_string()),
+    })?;
+    Ok(holders
+        .into_iter()
+        .filter(|u| Some(*u) != excluded)
+        .map(|u| format!("user:{u}"))
+        .collect())
+}
+
 async fn emit(
     conn: &mut PgConnection,
     event: &'static str,
     o: &Order,
     comment: Option<&str>,
 ) -> InventoryResult<()> {
+    let (submitted_by, approved_by): (Option<Uuid>, Option<Uuid>) =
+        sqlx::query_as("SELECT submitted_by, approved_by FROM procurement_orders WHERE id = $1")
+            .bind(o.id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .unwrap_or_default();
+    let approvers = approvers(&mut *conn, o).await?;
     outbox::emit(
         conn,
         DomainEvent {
@@ -875,6 +917,7 @@ async fn emit(
                 "vendorId": o.vendor_id, "vendor": o.vendor_name, "status": o.status,
                 "currency": o.currency, "total": o.total.normalize().to_string(),
                 "comment": comment, "link": format!("/purchasing/{}", o.id),
+                "submittedBy": submitted_by, "approvedBy": approved_by, "approvers": approvers,
             }),
         },
     )

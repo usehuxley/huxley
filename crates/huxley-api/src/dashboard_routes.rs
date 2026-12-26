@@ -1103,6 +1103,19 @@ async fn decide(
             "Someone else has to decide your own submission",
         ));
     }
+    // An approval workflow asking about it decides it (sc-333).
+    if crate::approval_routes::through_open_approval(
+        state,
+        authed,
+        "submission_id",
+        id,
+        approve,
+        comment,
+    )
+    .await?
+    {
+        return Ok(Json(found));
+    }
     let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![found.org_id]))
         .await
         .map_err(db_err)?;

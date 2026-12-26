@@ -216,10 +216,23 @@ pub async fn decide_timesheet(
     if !reviews(&state, &authed, sheet.user_id).await? {
         return Err(ApiError::forbidden());
     }
+    // An approval workflow asking about it decides it (sc-333).
+    if crate::approval_routes::through_open_approval(
+        &state,
+        &authed,
+        "timesheet_id",
+        id,
+        body.approve,
+        body.note.as_deref(),
+    )
+    .await?
+    {
+        return Ok(Json(sheet));
+    }
     let (by, ctx) = (me(&authed), authed.user.ctx.clone());
     Ok(Json(
         system(&state, async |tx| {
-            timesheets::decide(tx, &ctx, id, body.approve, by, body.note.as_deref()).await
+            timesheets::decide(tx, &ctx, id, body.approve, Some(by), body.note.as_deref()).await
         })
         .await?,
     ))

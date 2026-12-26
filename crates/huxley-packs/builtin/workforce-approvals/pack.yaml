@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/workforce-approvals
+name: Workforce approvals
+version: 1.0.0
+publisher: Huxley
+description: Tells team leads when someone submits a timesheet, and workforce managers when someone asks for time off, and tells the person when either is decided. Deciding stays on the Timesheets and People pages; add an approval step with core.timesheet.decide or core.time_off.decide to decide in a workflow.
+contents:
+  workflows: [notify-timesheet-submitted, notify-timesheet-decided, notify-time-off-requested, notify-time-off-decided]

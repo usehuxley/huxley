@@ -137,3 +137,65 @@ pub async fn decide(
         })?;
     Ok(Json(view))
 }
+
+/// For in-app Approve and Reject buttons on records an approval workflow
+/// may decide (sc-333): when a workflow run started for the record (its
+/// inputs' `key` holds the record's id) has an open approval, the button
+/// decides that approval as the caller, who must be one of its approvers,
+/// and the workflow applies the decision. `Ok(true)`: it did. `Ok(false)`:
+/// there's no open approval, so the button decides directly, as it does
+/// without the workflow.
+pub(crate) async fn through_open_approval(
+    state: &AppState,
+    authed: &Authed,
+    key: &str,
+    id: Uuid,
+    approve: bool,
+    comment: Option<&str>,
+) -> ApiResult<bool> {
+    let me = authed.user.auth.user.id;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let open = approval::open_for(&mut tx, key, id, me)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let Some((approval, mine)) = open else {
+        return Ok(false);
+    };
+    if !mine {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "not-an-approver",
+            "It's waiting in an approval workflow, for its approvers.",
+        ));
+    }
+    state
+        .engine
+        .decide_approval_as(
+            &authed.user.ctx,
+            approval,
+            me,
+            if approve {
+                Verdict::Approve
+            } else {
+                Verdict::Reject
+            },
+            comment,
+        )
+        .await
+        .map_err(|e| match e {
+            DecisionError::NotFound => ApiError::not_found(),
+            DecisionError::NotAnApprover => ApiError::new(
+                StatusCode::FORBIDDEN,
+                "not-an-approver",
+                "Only its approvers can decide",
+            ),
+            DecisionError::Closed | DecisionError::ChangesNotAllowed => {
+                ApiError::conflict(e.to_string())
+            }
+            DecisionError::Engine(e) => ApiError::internal(&e),
+        })?;
+    Ok(true)
+}

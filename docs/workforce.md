@@ -177,6 +177,15 @@ The built-in **Timesheet reminders** pack (`huxley/timesheet-reminders`) adds th
 - **Remind people about days logged short**: every morning, for people who logged less yesterday than their hours expect, unless they were on time off.
 - **Remind people to add notes to their time**: on Fridays, with how many of this period's entries have no notes.
 
+The built-in **Workforce approvals** pack (`huxley/workforce-approvals`) tells people about approvals. Huxley installs it when the workforce module is turned on:
+
+- **Tell leads about submitted timesheets**: the person's team leads, or the people who manage the workforce if they have none.
+- **Tell people how their timesheet went**: when it's approved, rejected or reopened, with the reviewer's note.
+- **Tell managers about time off requests**: the people who manage the workforce, and the person's team leads.
+- **Tell people how their time off request went**: when it's approved or declined.
+
+Deciding stays on the **Timesheets** page and people's records. To decide in a workflow instead, for example to approve time off of a day or less automatically, or to ask in an approval step, use the `core.timesheet.decide` and `core.time_off.decide` steps. Whoever approves through an approval step must be allowed to in the app (a lead with `timesheet:approve`, or `workforce:manage`). While such a workflow waits, the app's **Approve** and **Reject** (or **Decline**) buttons decide its approval.
+
 ### Connect work calendars {#availability}
 
 Huxley can read people's work calendars so dispatch, the dispatch board and capacity know when they're actually free. Set it up under **Settings → Calendars** (needs `workforce:manage`):
@@ -218,11 +227,11 @@ Everyone can keep their own skills, certifications, hours and time off.
 Workflows can react to these events, for example to remind someone or update a calendar:
 
 - `certification.expiring` (once, as many days before as the workflow that looks asks: `core.workforce.expiring_certifications`, 30 in the Certification reminders pack) and `certification.expired` (once, when it lapses, checked hourly). Both carry `user_id`, `person`, `held_id`, `vendor`, `certification`, `expires_on`, `days_left` and `lead_recipients` (the person's team leads, for `core.notify`). Renewing a certification re-arms both.
-- `time_off.requested`, `time_off.approved`, `time_off.declined`, `time_off.cancelled`.
-- `timesheet.submitted`, `timesheet.approved`, `timesheet.rejected`, `timesheet.reopened`, `timesheet.withdrawn`.
+- `time_off.requested`, `time_off.approved`, `time_off.declined`, `time_off.cancelled`, with `time_off_id`, `user_id`, `person`, `starts_on`, `ends_on`, `kind`, `status`, `decided_by` (a name) and `lead_recipients`.
+- `timesheet.submitted`, `timesheet.approved`, `timesheet.rejected`, `timesheet.reopened`, `timesheet.withdrawn`, with `timesheet_id`, `user_id`, `person`, `period_start`, `period_end`, `status`, `total_minutes`, `note`, `by` (who acted, if a person did) and `lead_recipients`.
 - `calendar.conflict`, with `ticketId`, `userId`, `appointmentStartsAt`, `appointmentEndsAt`, `busyStartsAt`, `busyEndsAt` and `busyStatus`.
 
-Workflow steps: `core.timesheet.check` finds whom to remind about timesheets, and `core.workforce.insights` (with `days`) returns the skill-gap findings. See [the step reference](workflows.md).
+Workflow steps: `core.timesheet.check` finds whom to remind about timesheets, `core.timesheet.decide` and `core.time_off.decide` decide them (with an approval step's decision, `approval: <step id>`, or the workflow's own, `decision`), and `core.workforce.insights` (with `days`) returns the skill-gap findings. See [the step reference](workflows.md).
 
 ### API
 

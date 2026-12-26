@@ -1126,6 +1126,122 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.purchase_order.decide',
+		label: 'Decide a purchase order',
+		description:
+			'Approve a submitted purchase order or send it back, with an approval step’s decision or the workflow’s own. Whoever approved must be able to approve purchase orders there.',
+		group: 'Actions',
+		module: 'inventory',
+		template: { with: { purchase_order_id: '{{ inputs.purchaseOrderId }}', approval: 'review' } },
+		fields: [
+			{ path: 'with.purchase_order_id', label: 'Purchase order', kind: 'expression' },
+			{
+				path: 'with.approval',
+				label: 'Approval step',
+				kind: 'text',
+				hint: 'The ID of an approval step before this one; its decision is used'
+			},
+			{
+				path: 'with.decision',
+				label: 'Decision',
+				kind: 'expression',
+				hint: 'Without an approval step: approved or rejected'
+			},
+			{ path: 'with.comment', label: 'Comment', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.purchase_order.reorder',
+		label: 'Reorder low stock',
+		description:
+			'Draft a purchase order per vendor for what’s at or under its reorder point at an organization’s locations.',
+		group: 'Actions',
+		module: 'inventory',
+		template: { with: {} },
+		fields: [
+			{
+				path: 'with.org_id',
+				label: 'Organization',
+				kind: 'expression',
+				hint: 'Default: the run’s organization'
+			}
+		]
+	},
+	{
+		type: 'core.dashboard.decide',
+		label: 'Decide a dashboard submission',
+		description:
+			'Publish a submitted dashboard or send it back to its author, with an approval step’s decision or the workflow’s own.',
+		group: 'Actions',
+		template: { with: { submission_id: '{{ inputs.submission_id }}', approval: 'review' } },
+		fields: [
+			{ path: 'with.submission_id', label: 'Submission', kind: 'expression' },
+			{
+				path: 'with.approval',
+				label: 'Approval step',
+				kind: 'text',
+				hint: 'The ID of an approval step before this one; its decision is used'
+			},
+			{
+				path: 'with.decision',
+				label: 'Decision',
+				kind: 'expression',
+				hint: 'Without an approval step: approved or rejected'
+			},
+			{ path: 'with.comment', label: 'Comment', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.timesheet.decide',
+		label: 'Decide a timesheet',
+		description:
+			'Approve or reject a submitted timesheet, with an approval step’s decision or the workflow’s own. Whoever approved must review the person’s timesheets.',
+		group: 'Actions',
+		module: 'workforce',
+		template: { with: { timesheet_id: '{{ inputs.timesheet_id }}', approval: 'review' } },
+		fields: [
+			{ path: 'with.timesheet_id', label: 'Timesheet', kind: 'expression' },
+			{
+				path: 'with.approval',
+				label: 'Approval step',
+				kind: 'text',
+				hint: 'The ID of an approval step before this one; its decision is used'
+			},
+			{
+				path: 'with.decision',
+				label: 'Decision',
+				kind: 'expression',
+				hint: 'Without an approval step: approved or rejected'
+			},
+			{ path: 'with.comment', label: 'Comment', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.time_off.decide',
+		label: 'Decide time off',
+		description:
+			'Approve or decline requested time off, with an approval step’s decision or the workflow’s own. Whoever approved must manage the workforce.',
+		group: 'Actions',
+		module: 'workforce',
+		template: { with: { time_off_id: '{{ inputs.time_off_id }}', approval: 'review' } },
+		fields: [
+			{ path: 'with.time_off_id', label: 'Time off', kind: 'expression' },
+			{
+				path: 'with.approval',
+				label: 'Approval step',
+				kind: 'text',
+				hint: 'The ID of an approval step before this one; its decision is used'
+			},
+			{
+				path: 'with.decision',
+				label: 'Decision',
+				kind: 'expression',
+				hint: 'Without an approval step: approved or declined'
+			},
+			{ path: 'with.comment', label: 'Comment', kind: 'expression' }
+		]
+	},
+	{
 		type: 'core.grc.record_test',
 		label: 'Record a control test',
 		description:

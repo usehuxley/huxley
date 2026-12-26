@@ -1,0 +1,31 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: approve-dashboard
+  name: Approve dashboards in a workflow
+  description: >-
+    Off until you turn its trigger on (then turn off "Ask administrators to
+    review a dashboard", which would tell them twice). When someone submits
+    a dashboard for publishing, asks the people who may publish it
+    (dashboard:manage there, not its author) to approve it or send it back,
+    and applies the decision. Add steps before it, say a second approval
+    for dashboards shown in the client portal.
+spec:
+  triggers:
+    - type: event
+      event: dashboard.submitted
+      disabled: true
+  steps:
+    - id: review
+      type: approval
+      title: "Publish \"{{ inputs.name }}\""
+      message: "{{ 'It asks to be shown in the client portal too.' if inputs.portal else 'Approve it to publish it, or send it back saying what to change.' }}"
+      approvers: "{{ inputs.approvers }}"
+      expires: 14d
+    - id: decide
+      type: core.dashboard.decide
+      with:
+        submission_id: "{{ inputs.submission_id }}"
+        approval: review
+  outputs:
+    decision: "{{ steps.review.output.decision }}"

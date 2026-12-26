@@ -299,6 +299,30 @@ pub async fn extend_scope(conn: &mut PgConnection, org_id: Uuid) -> Result<(), D
     Ok(())
 }
 
+/// Widens the current transaction's scope to every organization and
+/// returns the scope it had, for [`restore_scope`]. For reading what a
+/// scoped caller can't see but must act on, such as who holds a
+/// permission above them; nothing written meanwhile should depend on it.
+pub async fn widen_scope(conn: &mut PgConnection) -> Result<String, DbError> {
+    let prev: Option<String> =
+        sqlx::query_scalar("SELECT current_setting('huxley.org_scope', true)")
+            .fetch_one(&mut *conn)
+            .await?;
+    sqlx::query("SELECT set_config('huxley.org_scope', '*', true)")
+        .execute(conn)
+        .await?;
+    Ok(prev.unwrap_or_default())
+}
+
+/// Puts back the scope [`widen_scope`] returned.
+pub async fn restore_scope(conn: &mut PgConnection, prev: &str) -> Result<(), DbError> {
+    sqlx::query("SELECT set_config('huxley.org_scope', $1, true)")
+        .bind(prev)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Name of the constraint a database error violated, if any. Used to map
 /// constraint violations to domain errors.
 pub fn violated_constraint(error: &sqlx::Error) -> Option<&str> {

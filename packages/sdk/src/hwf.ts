@@ -2891,6 +2891,161 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.purchase_order.decide';
+			with: PurchaseOrderDecide;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.purchase_order.reorder';
+			with?: PurchaseOrderReorder;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.dashboard.decide';
+			with: DashboardDecide;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.timesheet.decide';
+			with: TimesheetDecide;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.time_off.decide';
+			with: TimeOffDecide;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.grc.record_test';
 			with: GrcRecordTest;
 	  }
@@ -5639,6 +5794,95 @@ export interface ExpenseSyncResult {
 	report_id: unknown;
 }
 /**
+ * A submitted purchase order's decision (`core.purchase_order.decide`),
+ * in the run's organization or below: `purchase_order_id` (from
+ * `purchase_order.submitted`), then either `approval`, the id of an
+ * approval step earlier in the run, whose decision, approver and comment
+ * it takes, or `decision` (`approved` or `rejected`, or a boolean) made
+ * by the workflow, with an optional `comment`. An approver must hold
+ * `procurement:approve` at the order's organization and, where
+ * submitters may not approve their own orders, not have submitted it.
+ * Approved, the order can be sent; otherwise it goes back to draft with
+ * the comment. Raises `purchase_order.approved` or `.rejected`. Output:
+ * the order.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "PurchaseOrderDecide".
+ */
+export interface PurchaseOrderDecide {
+	approval?: unknown;
+	comment?: unknown;
+	decision?: unknown;
+	purchase_order_id: unknown;
+}
+/**
+ * Purchase orders for low stock (`core.purchase_order.reorder`): drafts
+ * one per vendor for what's at or under its reorder point at `org_id`'s
+ * locations (the run's organization or one below it; default the run's),
+ * as Reorder Low Stock does. Output: `{ orders, noVendor }`, the drafts
+ * and what couldn't be ordered and why.
+ */
+export interface PurchaseOrderReorder {
+	org_id?: unknown;
+}
+/**
+ * A dashboard submission's decision (`core.dashboard.decide`), in the
+ * run's organization or below: `submission_id` (from
+ * `dashboard.submitted`), then either `approval` (an approval step's id,
+ * whose decision, approver and comment it takes) or `decision`
+ * (`approved` or `rejected`, or a boolean) with an optional `comment`.
+ * An approver must hold `dashboard:manage` at the submission's
+ * organization and not be its author. Approved, the dashboard is
+ * published to the audience asked for; otherwise it goes back to its
+ * author. Raises `dashboard.published` or `dashboard.rejected`. Output:
+ * the submission.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DashboardDecide".
+ */
+export interface DashboardDecide {
+	approval?: unknown;
+	comment?: unknown;
+	decision?: unknown;
+	submission_id: unknown;
+}
+/**
+ * A submitted timesheet's decision (`core.timesheet.decide`):
+ * `timesheet_id` (from `timesheet.submitted`), then either `approval` (an
+ * approval step's id, whose decision, approver and comment it takes) or
+ * `decision` (`approved` or `rejected`, or a boolean) with an optional
+ * `comment`. An approver must be able to review the person's timesheets
+ * in the app: lead a team they're in (with `timesheet:approve`), or hold
+ * `workforce:manage` when they have no lead; never their own. Raises
+ * `timesheet.approved` or `.rejected`. Output: the timesheet.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "TimesheetDecide".
+ */
+export interface TimesheetDecide {
+	approval?: unknown;
+	comment?: unknown;
+	decision?: unknown;
+	timesheet_id: unknown;
+}
+/**
+ * Requested time off's decision (`core.time_off.decide`): `time_off_id`
+ * (from `time_off.requested`), then either `approval` (an approval step's
+ * id, whose decision, approver and comment it takes) or `decision`
+ * (`approved` or `declined`, or a boolean) with an optional `comment`. An
+ * approver must hold `workforce:manage`, and not be the person asking.
+ * Raises `time_off.approved` or `.declined`. Output: the time off.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "TimeOffDecide".
+ */
+export interface TimeOffDecide {
+	approval?: unknown;
+	comment?: unknown;
+	decision?: unknown;
+	time_off_id: unknown;
+}
+/**
  * What a compliance control test found (`core.grc.record_test`):
  * `test_id` (the control test this workflow runs for), `passed` (true or
  * false), and optionally a `summary` and the `data` behind the result.
@@ -6471,6 +6715,19 @@ export interface MailFetch1 {
 export interface NpsSend1 {
 	campaign?: unknown;
 	limit?: unknown;
+}
+/**
+ * Purchase orders for low stock (`core.purchase_order.reorder`): drafts
+ * one per vendor for what's at or under its reorder point at `org_id`'s
+ * locations (the run's organization or one below it; default the run's),
+ * as Reorder Low Stock does. Output: `{ orders, noVendor }`, the drafts
+ * and what couldn't be ordered and why.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "PurchaseOrderReorder".
+ */
+export interface PurchaseOrderReorder1 {
+	org_id?: unknown;
 }
 /**
  * What a storage step lists (`storage.list`, ADR-142): objects in

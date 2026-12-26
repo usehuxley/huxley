@@ -42,6 +42,9 @@ pub const PACKS: &[(&str, &str)] = &[
     ("projects", "huxley/project-budget-alerts"),
     ("billing", "huxley/billing-credit-hold"),
     ("inventory", "huxley/inventory-stock-alerts"),
+    // Approvals on the approval step (sc-333 slice 4).
+    ("inventory", "huxley/purchase-approvals"),
+    ("workforce", "huxley/workforce-approvals"),
     ("knowledge", "huxley/knowledge-reviews"),
 ];
 

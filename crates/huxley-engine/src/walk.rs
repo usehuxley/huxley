@@ -522,6 +522,11 @@ impl<'a> Walker<'a> {
             | Step::ExpenseReadReceipt(_)
             | Step::ExpenseReportDecide(_)
             | Step::ExpenseSyncResult(_)
+            | Step::PurchaseOrderDecide(_)
+            | Step::PurchaseOrderReorder(_)
+            | Step::DashboardDecide(_)
+            | Step::TimesheetDecide(_)
+            | Step::TimeOffDecide(_)
             | Step::GrcRecordTest(_)
             | Step::GrcExpiringEvidence(_)
             | Step::GrcRiskReviews(_)
@@ -1167,6 +1172,11 @@ fn with_block(step: &Step) -> Json {
         Step::ExpenseReadReceipt(s) => serde_json::to_value(&s.read),
         Step::ExpenseReportDecide(s) => serde_json::to_value(&s.decide),
         Step::ExpenseSyncResult(s) => serde_json::to_value(&s.result),
+        Step::PurchaseOrderDecide(s) => serde_json::to_value(&s.decide),
+        Step::PurchaseOrderReorder(s) => serde_json::to_value(&s.reorder),
+        Step::DashboardDecide(s) => serde_json::to_value(&s.decide),
+        Step::TimesheetDecide(s) => serde_json::to_value(&s.decide),
+        Step::TimeOffDecide(s) => serde_json::to_value(&s.decide),
         Step::GrcRecordTest(s) => serde_json::to_value(&s.record),
         Step::GrcExpiringEvidence(s) => serde_json::to_value(&s.expiring),
         Step::GrcRiskReviews(s) => serde_json::to_value(&s.reviews),
