@@ -7,6 +7,11 @@
 //! in the last 30 days suppresses the address and marks the contact
 //! bounced on that campaign. Reports for other addresses change nothing,
 //! so a forged report can only suppress someone Huxley recently emailed.
+//! Each suppressed address raises `marketing.email.bounced`.
+//!
+//! The built-in Marketing bounces pack runs this, through
+//! `core.marketing.process_bounce`, on `email.received` from the bounce
+//! mailbox (ADR-011, sc-333); mail fetching doesn't call it itself.
 
 use huxley_core::{RequestContext, Via};
 use serde::Serialize;
@@ -83,7 +88,7 @@ pub async fn process(
             Some(why.trim()),
         )
         .await?;
-        for (campaign, contact) in sends {
+        for &(campaign, contact) in &sends {
             sqlx::query(
                 "UPDATE marketing_email_sends s SET status = 'bounced', error = $3 \
                    FROM marketing_emails e \
@@ -104,6 +109,7 @@ pub async fn process(
             )
             .await?;
         }
+        announce(&mut *conn, email_id, org_id, r, &sends).await?;
         bounced.push(r.address.clone());
     }
     let outcome = match (&recipients, bounced.is_empty()) {
@@ -141,4 +147,32 @@ pub async fn is_bounce_mailbox(conn: &mut PgConnection, mailbox_id: Uuid) -> Mar
     .bind(mailbox_id)
     .fetch_one(conn)
     .await?)
+}
+
+/// `marketing.email.bounced`, for an address a report suppressed.
+async fn announce(
+    conn: &mut PgConnection,
+    email_id: Uuid,
+    org_id: Uuid,
+    r: &huxley_mail::DsnRecipient,
+    sends: &[(Uuid, Uuid)],
+) -> MarketingResult<()> {
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "marketing.email.bounced",
+            org_id: Some(org_id),
+            subject_type: "email",
+            subject_id: email_id,
+            payload: json!({
+                "address": r.address,
+                "status": r.status,
+                "diagnostic": r.diagnostic,
+                "campaignIds": sends.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+                "contactIds": sends.iter().map(|(_, c)| *c).collect::<Vec<_>>(),
+            }),
+        },
+    )
+    .await?;
+    Ok(())
 }

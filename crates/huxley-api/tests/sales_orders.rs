@@ -281,11 +281,26 @@ impl Setup {
                 StatusCode::OK,
             )
             .await;
-        let so = accepted["salesOrderId"]
-            .as_str()
-            .expect("an order on acceptance")
-            .to_owned();
+        // Accepting doesn't make the order (the Sales fulfilment pack's
+        // workflow does, on sales.quote.accepted); here it's made by hand.
+        assert!(accepted["salesOrderId"].is_null(), "{accepted}");
+        let so = self.order_of(id).await;
         self.order(&so).await
+    }
+
+    /// Makes the sales order of an accepted quote, as the Sales fulfilment
+    /// pack's `core.sales_order.from_quote` would; returns its id.
+    async fn order_of(&self, quote: &str) -> String {
+        let made = self
+            .ok(
+                &self.owner,
+                "POST",
+                "/api/v1/sales-orders",
+                json!({ "quoteId": quote }),
+                StatusCode::CREATED,
+            )
+            .await;
+        made["id"].as_str().unwrap().to_owned()
     }
 
     async fn order(&self, id: &str) -> Value {
@@ -623,6 +638,77 @@ impl Setup {
                 StatusCode::OK,
             )
             .await;
-        self.order(accepted["salesOrderId"].as_str().unwrap()).await
+        assert!(accepted["salesOrderId"].is_null(), "{accepted}");
+        let so = self.order_of(id).await;
+        self.order(&so).await
     }
+}
+
+/// sc-333: the Sales fulfilment pack makes an accepted quote's order (its
+/// workflow on sales.quote.accepted runs `core.sales_order.from_quote`).
+#[tokio::test]
+async fn the_sales_fulfilment_pack_makes_the_order_when_a_quote_is_accepted() {
+    let Some(s) = setup().await else { return };
+    let crypto = Crypto::new(s.pools.app.clone(), huxley_crypto::testing::key_ring());
+    let engine = huxley_engine::Engine::new(s.pools.app.clone(), crypto.clone());
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_api::required_packs::install_at_root(
+        &mut tx,
+        &RequestContext::system(Via::System),
+        engine.expr(),
+        "huxley/sales-fulfilment",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let q = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/quotes",
+            json!({ "orgId": s.acme, "quote": { "title": unique("Fulfilled"), "lines": [
+                { "name": "Setup", "quantity": 2, "unitPrice": "100" }
+            ] } }),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = q["id"].as_str().unwrap();
+    let sent = s
+        .ok(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/quotes/{id}/send"),
+            json!({ "version": q["version"] }),
+            StatusCode::OK,
+        )
+        .await;
+    let accepted = s
+        .ok(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/quotes/{id}/decision"),
+            json!({ "accept": true, "name": "Rosa Park", "version": sent["version"] }),
+            StatusCode::OK,
+        )
+        .await;
+    assert!(accepted["salesOrderId"].is_null(), "{accepted}");
+
+    // Other tests' events may be waiting too; run until this one's done.
+    let mut order = Value::Null;
+    for _ in 0..50 {
+        huxley_triggers::events::dispatch(&engine, &crypto)
+            .await
+            .unwrap();
+        engine.drain("so-test", 50).await.unwrap();
+        let (_, quote) = s
+            .call(&s.owner, "GET", &format!("/api/v1/quotes/{id}"), None)
+            .await;
+        if let Some(so) = quote["salesOrderId"].as_str() {
+            order = s.order(so).await;
+            break;
+        }
+    }
+    assert_eq!(order["quoteId"], id, "{order}");
+    assert_eq!(order["lines"].as_array().map(Vec::len), Some(1), "{order}");
 }

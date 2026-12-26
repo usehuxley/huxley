@@ -1,0 +1,22 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: make-sales-order
+  name: Make the sales order for an accepted quote
+  description: >-
+    When a client accepts a quote (in Huxley, in the portal or by signing
+    it), makes its sales order with the lines agreed to: the options taken,
+    not the rest. Put a step before it to wait for a deposit or an approval,
+    or add steps after it to start the project or agreement.
+spec:
+  triggers:
+    - type: event
+      event: sales.quote.accepted
+  steps:
+    - id: order
+      type: core.sales_order.from_quote
+      with:
+        quote_id: "{{ trigger.subject_id }}"
+  outputs:
+    sales_order_id: "{{ steps.order.output.id }}"
+    number: "{{ steps.order.output.number }}"

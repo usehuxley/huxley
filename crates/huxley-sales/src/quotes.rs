@@ -986,8 +986,10 @@ pub async fn decide_via(
     .execute(&mut *conn)
     .await?;
     if input.accept {
+        // The sales order is the Sales fulfilment pack's (on
+        // sales.quote.accepted, `core.sales_order.from_quote`), so an MSP
+        // can wait for a deposit or hand off first (ADR-011, sc-333).
         win_opportunity(&mut *conn, ctx, current.opportunity_id).await?;
-        crate::orders::from_quote(&mut *conn, ctx, id).await?;
     }
     let q = get(&mut *conn, id).await?;
     audit::record(

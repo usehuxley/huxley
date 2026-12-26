@@ -952,14 +952,11 @@ pub async fn post_message(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
+    // A bounce report is read by the Marketing bounces pack, on the
+    // email.received this raises (sc-333).
     let (stored, new) = mail::store(&mut tx, &mailbox, email_id, &parsed, body.len())
         .await
         .map_err(map)?;
-    if new && mailbox.purpose == "marketing_bounces" {
-        huxley_marketing::bounces::process(&mut tx, stored, mailbox.org_id, &body)
-            .await
-            .map_err(crate::marketing_routes::map)?;
-    }
     tx.commit().await.map_err(db_err)?;
     if !new {
         // Kept once: drop the copy just stored.

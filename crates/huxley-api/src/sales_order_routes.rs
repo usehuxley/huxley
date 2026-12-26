@@ -88,8 +88,8 @@ pub struct CreateSalesOrderRequest {
     pub quote_id: Uuid,
 }
 
-/// The sales order for an accepted quote (made if it hasn't one; accepting
-/// a quote makes it anyway).
+/// The sales order for an accepted quote (made if it hasn't one; the Sales
+/// fulfilment pack makes it when a quote is accepted).
 #[utoipa::path(post, path = "/api/v1/sales-orders", operation_id = "create_sales_order", tag = "sales",
     request_body = CreateSalesOrderRequest,
     responses((status = 201, body = Order), (status = 409, body = ApiError, content_type = "application/problem+json")))]

@@ -230,6 +230,10 @@ impl Engine {
             Step::AgentSyncInventory(_) => self.agent_sync_inventory(org_id, input).await.into(),
             Step::StoryMove(_) => self.story_move(org_id, input).await.into(),
             Step::StoryUpdate(_) => self.story_update(org_id, input).await.into(),
+            Step::SalesOrderFromQuote(_) => self.sales_order_from_quote(org_id, input).await.into(),
+            Step::MarketingProcessBounce(_) => {
+                self.marketing_process_bounce(org_id, input).await.into()
+            }
             Step::AgentGetEvidence(_) => self.agent_get_evidence(org_id, input).await.into(),
             Step::HttpRequest(_) => crate::pages::request_step(&self.egress, input, false)
                 .await

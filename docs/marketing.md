@@ -96,7 +96,7 @@ When a receiving server can't deliver an email after accepting it, it sends a bo
 
 Campaign email then goes out with that address as its return address (the envelope sender, over SMTP), so bounce reports arrive there. With Microsoft Graph the return address is always the sending mailbox; forward bounce reports from it to the bounce mailbox with a mail rule.
 
-Each report is read once. A permanent failure (status 5.x.x) for an address a campaign email went to in the last 30 days suppresses the address, marks those members **Bounced**, and sets the email's recipient to **Bounced**. Temporary failures (4.x.x) change nothing. Reports about other addresses are ignored, so a forged report can only affect an address Huxley emailed recently. Messages in a bounce mailbox never open tickets.
+The built-in **Marketing bounces** pack reads them: its workflow, _Read bounce reports_, runs `core.marketing.process_bounce` on each message the bounce mailbox receives (`email.received`). Huxley installs it when **Marketing** is turned on. Each report is read once. A permanent failure (status 5.x.x) for an address a campaign email went to in the last 30 days suppresses the address, marks those members **Bounced**, and sets the email's recipient to **Bounced**. Temporary failures (4.x.x) change nothing. Reports about other addresses are ignored, so a forged report can only affect an address Huxley emailed recently. Each suppressed address raises `marketing.email.bounced` (with `address`, `status`, `diagnostic`, `campaignIds` and `contactIds`), for workflows that should also tell someone. Messages in a bounce mailbox never open tickets.
 
 ### Sign-up forms {#signup-forms}
 
@@ -137,13 +137,14 @@ Widgets and reports can use two sources: **Campaigns** (type, status, dates, bud
 
 Campaigns raise events workflows can start on with an **event** trigger:
 
-| Event                               | When                                                                                               |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `marketing.campaign.created`        | A campaign is added.                                                                               |
-| `marketing.campaign.updated`        | It's changed.                                                                                      |
-| `marketing.campaign.status_changed` | Its status changes (`previousStatus` and `status`).                                                |
-| `marketing.member.added`            | A contact is added to it (`contactId`).                                                            |
-| `marketing.member.status_changed`   | A member's status changes, by hand or by campaign email (`contactId`, `previousStatus`, `status`). |
+| Event                               | When                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `marketing.campaign.created`        | A campaign is added.                                                                                    |
+| `marketing.campaign.updated`        | It's changed.                                                                                           |
+| `marketing.campaign.status_changed` | Its status changes (`previousStatus` and `status`).                                                     |
+| `marketing.member.added`            | A contact is added to it (`contactId`).                                                                 |
+| `marketing.member.status_changed`   | A member's status changes, by hand or by campaign email (`contactId`, `previousStatus`, `status`).      |
+| `marketing.email.bounced`           | A bounce report suppresses an address (`address`, `status`, `diagnostic`, `campaignIds`, `contactIds`). |
 
 For example, when a member becomes **Registered** for a webinar, send them the joining link; when they **Attended**, create a follow-up task for their account manager.
 

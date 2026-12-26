@@ -574,14 +574,11 @@ impl Engine {
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(|e| e.to_string())?;
-        let (stored, fresh) = mail::store(&mut tx, &m.mailbox, id, &parsed, raw.len())
+        // Bounce reports are read by the Marketing bounces pack, on the
+        // email.received this raises (sc-333).
+        let (_, fresh) = mail::store(&mut tx, &m.mailbox, id, &parsed, raw.len())
             .await
             .map_err(|e| e.to_string())?;
-        if fresh && m.mailbox.purpose == "marketing_bounces" {
-            huxley_marketing::bounces::process(&mut tx, stored, m.mailbox.org_id, raw)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
         tx.commit().await.map_err(|e| e.to_string())?;
         if !fresh {
             let _ = storage.delete(&key).await;

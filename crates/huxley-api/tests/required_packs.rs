@@ -131,13 +131,14 @@ async fn sales_relies_on_quote_review_and_its_notice() {
         [
             "huxley/quote-review",
             "huxley/sales-notifications",
-            "huxley/contract-renewals"
+            "huxley/contract-renewals",
+            "huxley/sales-fulfilment"
         ]
     );
     let sales = huxley_api::required_packs::status(&mut tx, "sales")
         .await
         .unwrap();
-    assert_eq!(sales.len(), 2);
+    assert_eq!(sales.len(), 3);
     assert!(sales.iter().all(|p| p.active), "{sales:?}");
     let workflows: Vec<String> = sqlx::query_scalar(
         "SELECT k FROM pack_installs p CROSS JOIN LATERAL jsonb_object_keys(p.items->'workflows') AS k \

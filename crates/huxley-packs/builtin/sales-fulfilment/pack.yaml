@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/sales-fulfilment
+name: Sales fulfilment
+version: 1.0.0
+publisher: Huxley
+description: Makes the sales order for a quote as soon as the client accepts it, with the lines they agreed to. Change it to wait for a deposit, or to hand off to a project or agreement first.
+contents:
+  workflows: [make-sales-order]

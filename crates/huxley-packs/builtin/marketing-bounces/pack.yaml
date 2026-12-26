@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/marketing-bounces
+name: Marketing bounces
+version: 1.0.0
+publisher: Huxley
+description: Reads each message the bounce reports mailbox receives, and stops emailing addresses that bounce for good (only addresses a campaign emailed in the last 30 days).
+contents:
+  workflows: [read-bounce-report]
