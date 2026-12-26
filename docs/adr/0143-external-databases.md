@@ -48,7 +48,7 @@ A connection may override the document's URL (`baseUrl`, a URL with the engine's
 | `azure_tables` | Azure Table storage, Cosmos DB for Table | 443 | `https://<account>.table.core.windows.net` | account name and key | REST, signed (SharedKey) |
 | `redis` | Redis, Valkey, Amazon ElastiCache and MemoryDB, Azure Cache for Redis | 6379 | `redis://` (`rediss://` for TLS) | user name (`default` for password-only) and password | Huxley's own RESP client (below) |
 
-- **AWS variants are the same engines.** RDS and Aurora speak PostgreSQL or MySQL; DocumentDB speaks MongoDB; ElastiCache and MemoryDB speak Redis. Their CA bundles go in `tls.ca`. IAM database authentication (short-lived tokens instead of a password) is a follow-up.
+- **AWS variants are the same engines.** RDS and Aurora speak PostgreSQL or MySQL; DocumentDB speaks MongoDB; ElastiCache and MemoryDB speak Redis. Their CA bundles go in `tls.ca`. IAM database authentication (short-lived tokens instead of a password) is `auth: iam` (sc-331, below).
 - **Windows (integrated) authentication** for SQL Server and named instances (SQL Browser) aren't offered: use a SQL login and the instance's port.
 - The REST engines (`cosmos`, `dynamodb`, `azure_tables`) go through the engine's egress **HTTP** client, like any HTTP step. The others make TCP connections, under the rules below.
 
@@ -136,12 +136,23 @@ The stores are reached over HTTPS through a client whose resolver checks every a
 |---|---|---|---|
 | `cosmos` | `https://<account>.documents.azure.com/<database>` | `key` (default): `type=master` HMAC signature | anything / the account key |
 | | | `entra`: an app's token (`type=aad`) for `https://<host>/.default` | client ID / client secret, `tenant` setting |
-| `dynamodb` | `https://dynamodb.<region>.amazonaws.com`, or `?region=` for another endpoint | `key`: SigV4 (`aws-sigv4`) | access key ID / secret access key |
+| `dynamodb` | `https://dynamodb.<region>.amazonaws.com`, or `?region=` for another endpoint | `key`: SigV4 (`aws-sigv4`), or with a `role_arn` (and `external_id`) setting, the role assumed with the key through STS | access key ID / secret access key, or `secret:session-token` |
 | `azure_tables` | `https://<account>.table.core.windows.net` (or an emulator's `http://host:port/<account>`) | `key` (default): `SharedKeyLite` | account (optional) / the account key |
 | | | `sas`: appended to each request | anything / the SAS token |
 | | | `entra`: a token for `https://storage.azure.com/.default` | client ID / client secret, `tenant` setting |
 
 Entra tokens come from the client-credentials flow at `https://login.microsoftonline.com/<tenant>` (or the connection's `authority`, for national clouds) and are cached until five minutes before they expire, per connection and organization like pooled connections. `http://` URLs (emulators) need TLS set to disable, and `https://` ones TLS on. MongoDB (and DocumentDB, Cosmos DB for MongoDB) is a separate engine behind the same steps, through its driver (sc-305's MongoDB PR).
+
+**Token sign-in for servers (sc-331).** SQL databases and Redis sign in with their password unless the connection's `auth` says otherwise:
+
+| Engine | `auth` | User name / password | Sent as |
+|---|---|---|---|
+| `postgres`, `mysql` | `iam` (Amazon RDS, Aurora) | access key ID / secret access key (or `secret:session-token`), `db_user`, optional `role_arn`/`external_id`, `region` when the host isn't `*.<region>.rds.amazonaws.com` | the `db_user`'s password: a SigV4-presigned `connect` URL for `rds-db`, good for 15 minutes, made for each new connection |
+| `postgres`, `mysql` | `entra` (Azure Database for PostgreSQL / MySQL) | client ID / client secret, `tenant`, `db_user` (the role made for the app) | the password: a token for `https://ossrdbms-aad.database.windows.net/.default` |
+| `mssql` | `entra` (Azure SQL) | client ID / client secret, `tenant` | a TDS access token (`database.windows.net`) |
+| `redis` | `entra` (Azure Cache for Redis) | client ID / client secret, `tenant`, `db_user` (the app's object ID) | `HELLO 3 AUTH <db_user> <token>` for `https://redis.azure.com/.default`; a pooled connection isn't reused past its token's end, since the cache closes it then |
+
+Tokens need TLS (a token over plain text is refused before connecting), and MySQL sends them with the clear-text plugin, which is only turned on for tokens. Entra tokens are asked for through the engine's egress-checked client, not the database's (whose CA may be its own). Roles are assumed with `huxley_ai::aws::assume`, the same STS code and cache Amazon Bedrock uses (ADR-140), with the STS endpoint from `[engine.ai.aws]`; it lives in `huxley-ai` rather than a crate of its own because the engine already depends on it. The server's own AWS role and Azure managed identities aren't offered to database connections yet: a connection always holds its credentials.
 
 For MongoDB, `nosql.get`, `nosql.update` and `nosql.delete` also take `id` (an `ObjectId` when it looks like one) instead of or with `filter`; `nosql.find` takes `skip`. An update must be update operators (no whole-document replacement), `many` deletes need a non-empty filter, and `$where`, `$function` and `$accumulator` are refused anywhere in a step, since they run JavaScript on the server. URL options are an allowlist (`replicaSet`, `authSource`, `authMechanism` limited to SCRAM, `readPreference`, `retryWrites`, `directConnection`, …): options naming files (`tlsCAFile`, `tlsCertificateKeyFile`) or other mechanisms are refused, and Unix-socket hosts too. The driver reads a custom CA from a file, so Huxley writes the database's PEM to a file named by its SHA-256 under the server's temporary directory.
 
@@ -205,7 +216,7 @@ This is not built here.
 - `Definition` gains one optional field; database integrations have no actions, so code that walks actions sees none.
 - The engine holds long-lived TCP connections (pooled, bounded) for the first time; the pool's caps bound the file descriptors and memory they use.
 - Read only is enforced by the server where it can be (PostgreSQL, MySQL), by refusal for writes everywhere, and is best effort for SQL Server queries: a read-only login remains the real guarantee.
-- Follow-ups: agent tunnels (above); IAM authentication for RDS and Aurora; Entra ID authentication for Azure SQL and Cosmos; client certificates; Redis Sentinel; schema browsing (tables and columns) for the editor's autocomplete; a database Poll trigger (new rows since the last run).
+- Follow-ups: agent tunnels (above, and ADR-151); the Huxley server's own AWS role or Azure managed identity for database connections; client certificates; Redis Sentinel; schema browsing (tables and columns) for the editor's autocomplete; a database Poll trigger (new rows since the last run).
 
 ## Implementation
 

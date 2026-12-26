@@ -24405,10 +24405,11 @@ export interface components {
 			integration: components['schemas']['IntegrationDetail'];
 		};
 		/**
-		 * @description How a connection to a cloud store signs in (its `auth` setting).
+		 * @description How a connection signs in (its `auth` setting). Without one, a cloud
+		 *     store's connection uses its key and a server's its password.
 		 * @enum {string}
 		 */
-		DatabaseCredential: 'key' | 'sas' | 'entra';
+		DatabaseCredential: 'key' | 'sas' | 'entra' | 'iam';
 		/** @description What Add Database asks for. */
 		DatabaseDocument: {
 			database?: string | null;
@@ -24500,6 +24501,11 @@ export interface components {
 			auth?: components['schemas']['DatabaseCredential'] | null;
 			connection?: components['schemas']['DatabaseFirstConnection'] | null;
 			/**
+			 * @description The database user to sign in as, for `auth: iam`, and `auth:
+			 *     entra` on PostgreSQL, MySQL and Redis.
+			 */
+			dbUser?: string | null;
+			/**
 			 * @description The integration's key. Default: one made from the title (or the
 			 *     host).
 			 */
@@ -24507,6 +24513,8 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			password?: string | null;
+			/** @description An IAM role to assume with the access key (`DynamoDB`, `auth: iam`). */
+			roleArn?: string | null;
 			/** @description The Entra tenant (directory) ID, for `auth: entra`. */
 			tenant?: string | null;
 			/**

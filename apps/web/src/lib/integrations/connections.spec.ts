@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { connectionFromForm, fieldsFor } from './connections.ts';
+import { credentialsFor, needsDbUser, takesRole } from './databases.ts';
 
 describe('connections', () => {
 	it('asks for the fields each auth kind needs', () => {
@@ -18,6 +19,21 @@ describe('connections', () => {
 		expect(fieldsFor({ type: 'oAuth2AuthorizationCode' })[0].hint).toBeUndefined();
 		const documents = { type: 'oAuth2AuthorizationCode', clientIdMetadataDocument: true };
 		expect(fieldsFor(documents).find((f) => f.name === 'client_id')?.hint).toMatch(/own client ID/);
+	});
+
+	it('asks databases for token sign-in settings (sc-331)', () => {
+		const names = (engine: string) => fieldsFor({ type: 'basic' }, { engine }).map((f) => f.name);
+		expect(names('postgres')).toEqual(
+			expect.arrayContaining(['auth', 'db_user', 'tenant', 'role_arn', 'region', 'tls_mode'])
+		);
+		expect(names('mssql')).toContain('tenant');
+		expect(names('mssql')).not.toContain('db_user');
+		expect(names('redis')).toContain('db_user');
+		expect(names('dynamodb')).toContain('role_arn');
+		expect(names('mongodb')).toEqual(['username', 'password', 'tls_mode', 'tls_ca']);
+		expect(credentialsFor('mysql').map((c) => c.value)).toEqual(['key', 'iam', 'entra']);
+		expect(needsDbUser('postgres', 'entra') && !needsDbUser('mssql', 'entra')).toBe(true);
+		expect(takesRole('postgres', 'iam') && !takesRole('postgres', 'entra')).toBe(true);
 	});
 
 	it('asks Amazon Bedrock for an AWS access key', () => {

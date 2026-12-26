@@ -86,8 +86,17 @@ async fn request(
             None
         }
         Credential::Entra => {
-            let token = azure::entra_token(ctx, "https://storage.azure.com/.default").await?;
+            let token =
+                azure::entra_token(ctx.engine, ctx.target, "https://storage.azure.com/.default")
+                    .await?
+                    .0;
             Some(format!("Bearer {}", token.as_str()))
+        }
+        Credential::Iam => {
+            return Err(error(
+                "connection",
+                "Table Storage signs in with auth key, sas or entra",
+            ));
         }
         Credential::Key => {
             let key = azure::account_key(ctx)?;

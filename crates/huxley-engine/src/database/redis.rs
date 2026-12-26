@@ -19,17 +19,22 @@
 //!   followed (a few at most); every node is connected to like the first,
 //!   its address checked against the egress policy and signed in the same
 //!   way, so a cluster can't send Huxley somewhere the policy refuses.
+//! - `auth: entra` (Azure Cache for Redis): the connection's `db_user`
+//!   (the app's object ID, as the cache's access policy names it) signs in
+//!   with an Entra token as the password. The cache closes a connection
+//!   when its token expires, so one isn't reused past that.
 
 use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use huxley_hwf::{DatabaseFamily, RedisAccess, RedisReply, redis_command};
-use huxley_integrations::database::{Profile, TlsMode};
+use huxley_integrations::database::{self as db, Credential, Profile, TlsMode};
 use serde_json::{Map, Number, Value as Json, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufStream};
 use tokio_rustls::rustls::{self, pki_types::ServerName};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::{Target, checked_addrs, connect_tcp, scrub, statement_timeout};
 use crate::walk::error;
@@ -52,6 +57,8 @@ pub(crate) struct RedisConn {
     server: String,
     /// Whether the server said it's a cluster node.
     cluster: bool,
+    /// When the token it signed in with expires (`auth: entra`).
+    expires: Option<std::time::Instant>,
 }
 
 /// How many `MOVED` or `ASK` redirects a step follows.
@@ -199,6 +206,15 @@ fn owner(map: &Json, slot: u16) -> Option<Node> {
             })
         })?
     })
+}
+
+impl RedisConn {
+    /// Whether it may still be used for a step: not near its token's end.
+    fn usable(&self) -> bool {
+        self.expires.is_none_or(|until| {
+            until > std::time::Instant::now() + std::time::Duration::from_secs(60)
+        })
+    }
 }
 
 /// A reply, as read.
@@ -605,6 +621,7 @@ async fn connect_at(engine: &Engine, target: &Target, node: &Node) -> Result<Red
         resp3: false,
         server: "Redis".into(),
         cluster: false,
+        expires: None,
     };
     tokio::time::timeout(super::CONNECT_TIMEOUT, sign_in(&mut conn, target, engine))
         .await
@@ -612,13 +629,52 @@ async fn connect_at(engine: &Engine, target: &Target, node: &Node) -> Result<Red
     Ok(conn)
 }
 
+/// The user and password to sign in with: the connection's, or (`auth:
+/// entra`) its `db_user` and an Entra token, with when that expires.
+async fn credentials(
+    engine: &Engine,
+    target: &Target,
+) -> Result<(String, Zeroizing<String>, Option<std::time::Instant>), Json> {
+    match super::azure::chosen(target)? {
+        None => Ok((target.username.clone(), target.password.clone(), None)),
+        Some(Credential::Entra) => {
+            if !uses_tls(target) {
+                return Err(error(
+                    "connection",
+                    "signing in with a token needs TLS: set TLS to Verify (or Require)",
+                ));
+            }
+            let user = target.settings[db::DB_USER_SETTING]
+                .as_str()
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+                .ok_or_else(|| {
+                    error(
+                        "connection",
+                        "auth entra needs the user to sign in as: the app's object (principal) ID, in the connection's db_user setting",
+                    )
+                })?
+                .to_owned();
+            let (token, until) =
+                super::azure::entra_token(engine, target, super::azure::REDIS_SCOPE).await?;
+            Ok((user, token, Some(until)))
+        }
+        Some(other) => Err(error(
+            "connection",
+            format!("Redis doesn't sign in with auth {other:?}"),
+        )),
+    }
+}
+
 async fn sign_in(conn: &mut RedisConn, target: &Target, engine: &Engine) -> Result<(), Json> {
     let max = engine.egress.max_response_bytes();
-    let password = target.password.as_str();
-    let user = if target.username.is_empty() {
+    let (user, password, expires) = credentials(engine, target).await?;
+    conn.expires = expires;
+    let password = password.as_str();
+    let user = if user.is_empty() {
         "default"
     } else {
-        target.username.as_str()
+        user.as_str()
     };
     let mut hello = vec![b"HELLO".to_vec(), b"3".to_vec()];
     if !password.is_empty() {
@@ -655,8 +711,8 @@ async fn sign_in(conn: &mut RedisConn, target: &Target, engine: &Engine) -> Resu
         Reply::Error(e) if e.contains("unknown command") || e.contains("ERR unknown") => {
             if !password.is_empty() {
                 let mut auth = vec![b"AUTH".to_vec()];
-                if !target.username.is_empty() && target.username != "default" {
-                    auth.push(target.username.as_bytes().to_vec());
+                if user != "default" {
+                    auth.push(user.as_bytes().to_vec());
                 }
                 auth.push(password.as_bytes().to_vec());
                 if let Reply::Error(e) = conn
@@ -944,7 +1000,12 @@ impl Engine {
 
     /// A pooled connection to `node` of the target, or a new one.
     async fn redis_conn(&self, target: &Target, node: &Node) -> Result<RedisConn, Json> {
-        match self.databases.redis.take(&node_key(target, node)) {
+        match self
+            .databases
+            .redis
+            .take(&node_key(target, node))
+            .filter(RedisConn::usable)
+        {
             Some(conn) => Ok(conn),
             None => Box::pin(connect_at(self, target, node)).await,
         }

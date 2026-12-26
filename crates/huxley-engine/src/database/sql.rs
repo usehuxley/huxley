@@ -5,6 +5,11 @@
 //! (validation refuses expressions in it), and `params` are sent apart from
 //! it. On PostgreSQL the statement is prepared first so each value can be
 //! converted to the type the server expects for it.
+//!
+//! Besides a password, a connection may sign in with a token made for each
+//! new connection: an RDS IAM token (`auth: iam`, PostgreSQL and MySQL on
+//! Amazon RDS and Aurora) or a Microsoft Entra token (`auth: entra`, Azure
+//! SQL and Azure Database for PostgreSQL and MySQL). Tokens need TLS.
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -13,7 +18,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use huxley_hwf::DatabaseFamily;
-use huxley_integrations::database::{Engine as DbEngine, TlsMode};
+use huxley_integrations::database::{self as db, Credential, Engine as DbEngine, TlsMode};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 use serde_json::{Map, Number, Value as Json, json};
@@ -27,6 +32,7 @@ use time::{Date, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 use tokio::net::TcpStream;
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt as _};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::{Target, checked_addrs, connect_tcp, scrub, statement_timeout};
 use crate::walk::error;
@@ -74,10 +80,88 @@ fn is_ip(host: &str) -> bool {
     host.parse::<std::net::IpAddr>().is_ok()
 }
 
+/// Who a new connection signs in as, and with what.
+struct Login {
+    user: String,
+    password: Zeroizing<String>,
+    /// The password is a token (`auth: iam` or `entra`).
+    token: bool,
+}
+
+/// The connection's `db_user` setting, which token sign-ins need.
+fn db_user(target: &Target, auth: &str) -> Result<String, Json> {
+    target.settings[db::DB_USER_SETTING]
+        .as_str()
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            error(
+                "connection",
+                format!("auth {auth} needs the database user to sign in as (the connection's db_user setting)"),
+            )
+        })
+}
+
+/// The login for a new connection: the connection's user name and
+/// password, or a fresh token.
+async fn login(engine: &Engine, target: &Target) -> Result<Login, Json> {
+    let chosen = super::azure::chosen(target)?;
+    if chosen.is_some() && target.profile.tls == TlsMode::Disable {
+        return Err(error(
+            "connection",
+            "signing in with a token needs TLS: set TLS to Verify (or Require)",
+        ));
+    }
+    match chosen {
+        None => Ok(Login {
+            user: target.username.clone(),
+            password: target.password.clone(),
+            token: false,
+        }),
+        Some(Credential::Iam) => {
+            let user = db_user(target, "iam")?;
+            let region = super::aws::rds_region(target)?;
+            let keys = super::aws::keys(engine, target, &region).await?;
+            let token = super::aws::rds_token(
+                &target.at.host,
+                target.at.port,
+                &user,
+                &region,
+                &keys,
+                std::time::SystemTime::now(),
+            )
+            .map_err(|e| error("connection", format!("signing the RDS token: {e}")))?;
+            Ok(Login {
+                user,
+                password: Zeroizing::new(token),
+                token: true,
+            })
+        }
+        Some(Credential::Entra) => {
+            let (scope, user) = match target.profile.engine {
+                DbEngine::Mssql => (super::azure::SQL_SCOPE, String::new()),
+                _ => (super::azure::OSS_RDBMS_SCOPE, db_user(target, "entra")?),
+            };
+            let (token, _) = super::azure::entra_token(engine, target, scope).await?;
+            Ok(Login {
+                user,
+                password: token,
+                token: true,
+            })
+        }
+        Some(other) => Err(error(
+            "connection",
+            format!("SQL databases don't sign in with auth {other:?}"),
+        )),
+    }
+}
+
 /// Connects to the target: to a checked address, with TLS verifying the
 /// host name.
 pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn, Json> {
     let addrs = checked_addrs(engine, &target.at).await?;
+    let login = login(engine, target).await?;
     match target.profile.engine {
         DbEngine::Postgres => {
             let mut last = None;
@@ -86,8 +170,8 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
                     .host(&target.at.host)
                     .hostaddr(addr.ip())
                     .port(addr.port())
-                    .username(&target.username)
-                    .password(&target.password)
+                    .username(&login.user)
+                    .password(&login.password)
                     .application_name("Huxley")
                     .ssl_mode(match target.profile.tls {
                         TlsMode::Disable => PgSslMode::Disable,
@@ -118,8 +202,10 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
                 let mut options = MySqlConnectOptions::new()
                     .host(&addr.ip().to_string())
                     .port(addr.port())
-                    .username(&target.username)
-                    .password(&target.password)
+                    .username(&login.user)
+                    .password(&login.password)
+                    // RDS and Azure take tokens as clear text (over TLS).
+                    .enable_cleartext_plugin(login.token)
                     .ssl_mode(match target.profile.tls {
                         TlsMode::Disable => MySqlSslMode::Disabled,
                         TlsMode::Require => MySqlSslMode::Required,
@@ -146,7 +232,7 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
             }
             Err(last.unwrap_or_else(|| error("connection", "no address to connect to")))
         }
-        DbEngine::Mssql => Box::pin(connect_mssql(engine, target, &addrs)).await,
+        DbEngine::Mssql => Box::pin(connect_mssql(engine, target, &addrs, &login)).await,
         DbEngine::Redis | DbEngine::Mongodb => Err(error(
             "definition",
             "this database runs its own steps, not SQL",
@@ -158,7 +244,7 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
     }
 }
 
-fn mssql_config(target: &Target, host: &str, port: u16) -> tiberius::Config {
+fn mssql_config(target: &Target, login: &Login, host: &str, port: u16) -> tiberius::Config {
     let mut config = tiberius::Config::new();
     config.host(host);
     config.port(port);
@@ -166,10 +252,11 @@ fn mssql_config(target: &Target, host: &str, port: u16) -> tiberius::Config {
         config.database(db);
     }
     config.application_name("Huxley");
-    config.authentication(tiberius::AuthMethod::sql_server(
-        &target.username,
-        target.password.as_str(),
-    ));
+    config.authentication(if login.token {
+        tiberius::AuthMethod::aad_token(login.password.as_str())
+    } else {
+        tiberius::AuthMethod::sql_server(&login.user, login.password.as_str())
+    });
     match target.profile.tls {
         TlsMode::Disable => config.encryption(tiberius::EncryptionLevel::NotSupported),
         TlsMode::Require => {
@@ -192,6 +279,7 @@ async fn connect_mssql(
     engine: &Engine,
     target: &Target,
     addrs: &[std::net::SocketAddr],
+    login: &Login,
 ) -> Result<SqlConn, Json> {
     let mut host = target.at.host.clone();
     let mut port = target.at.port;
@@ -199,7 +287,7 @@ async fn connect_mssql(
     // Azure SQL may send the client on to another address (once).
     for _ in 0..2 {
         let tcp = connect_tcp(&addrs).await?;
-        let config = mssql_config(target, &host, port);
+        let config = mssql_config(target, login, &host, port);
         match tokio::time::timeout(
             super::CONNECT_TIMEOUT,
             Box::pin(tiberius::Client::connect(config, tcp.compat_write())),

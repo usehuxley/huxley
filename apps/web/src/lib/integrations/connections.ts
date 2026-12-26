@@ -67,11 +67,111 @@ const ENTRA_FIELDS: ConnectionField[] = [
 	}
 ];
 
+/** An IAM role to assume with a database connection's AWS access key. */
+const DATABASE_ROLE_FIELDS: ConnectionField[] = [
+	{
+		name: 'role_arn',
+		label: 'Role ARN',
+		secret: false,
+		hint: 'Optional; an IAM role to assume with the key (STS AssumeRole)'
+	},
+	{
+		name: 'external_id',
+		label: 'External ID',
+		secret: false,
+		hint: "Optional; if the role's trust policy asks for one"
+	}
+];
+
+/** The database user for token sign-ins (auth iam or entra). */
+const DB_USER_FIELD: ConnectionField = {
+	name: 'db_user',
+	label: 'Database user',
+	secret: false,
+	hint: 'For auth iam or entra: the database user (Redis: the app’s object ID) to sign in as'
+};
+
+/** PostgreSQL's and MySQL's login fields: a password, RDS IAM or Entra. */
+const SQL_FIELDS: ConnectionField[] = [
+	{
+		name: 'auth',
+		label: 'Sign in with',
+		secret: false,
+		hint: 'Empty for a password; iam (Amazon RDS, Aurora) or entra (Azure)'
+	},
+	{
+		name: 'username',
+		label: 'User name, access key ID or client ID',
+		secret: false,
+		hint: "The database user for a password; the AWS access key ID for iam; the app's client ID for entra"
+	},
+	{
+		name: 'password',
+		label: 'Password or secret',
+		secret: true,
+		hint: 'For iam: the secret access key (secret:session-token for temporary keys)'
+	},
+	DB_USER_FIELD,
+	...ENTRA_FIELDS,
+	...DATABASE_ROLE_FIELDS,
+	{
+		name: 'region',
+		label: 'AWS region',
+		secret: false,
+		hint: "For iam, when the host isn't an rds.amazonaws.com name"
+	}
+];
+
+/** A SQL database's or Redis's login fields (ADR-143), by engine. */
+const SERVER_FIELDS: Record<string, ConnectionField[]> = {
+	postgres: SQL_FIELDS,
+	mysql: SQL_FIELDS,
+	mssql: [
+		{
+			name: 'auth',
+			label: 'Sign in with',
+			secret: false,
+			hint: 'Empty for a SQL login; entra (Azure SQL)'
+		},
+		{
+			name: 'username',
+			label: 'User name or client ID',
+			secret: false,
+			hint: "The SQL login; the app's client ID for entra"
+		},
+		{ name: 'password', label: 'Password or client secret', secret: true },
+		...ENTRA_FIELDS
+	],
+	redis: [
+		{
+			name: 'auth',
+			label: 'Sign in with',
+			secret: false,
+			hint: 'Empty for a password; entra (Azure Cache for Redis)'
+		},
+		{
+			name: 'username',
+			label: 'User name or client ID',
+			secret: false,
+			hint: "The ACL user (default for a password only); the app's client ID for entra"
+		},
+		{ name: 'password', label: 'Password or client secret', secret: true },
+		DB_USER_FIELD,
+		...ENTRA_FIELDS
+	]
+};
+
 /** A cloud store's login fields (ADR-143), by engine. */
 const CLOUD_STORE_FIELDS: Record<string, ConnectionField[]> = {
 	dynamodb: [
 		{ name: 'username', label: 'Access Key ID', secret: false },
-		{ name: 'password', label: 'Secret Access Key', secret: true }
+		{
+			name: 'password',
+			label: 'Secret Access Key',
+			secret: true,
+			hint: 'For temporary keys: secret:session-token'
+		},
+		...DATABASE_ROLE_FIELDS
 	],
 	cosmos: [
 		{
@@ -220,6 +320,9 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 		const engine = ai?.engine ?? '';
 		if (CLOUD_STORE_FIELDS[engine]) {
 			return [...CLOUD_STORE_FIELDS[engine], ...DATABASE_TLS_FIELDS];
+		}
+		if (SERVER_FIELDS[engine]) {
+			return [...SERVER_FIELDS[engine], ...DATABASE_TLS_FIELDS];
 		}
 		return [
 			{ name: 'username', label: 'User name', secret: false },
