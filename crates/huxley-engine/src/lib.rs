@@ -58,6 +58,7 @@ pub mod runs;
 pub mod scan;
 pub mod script;
 mod script_credentials;
+mod secret_links;
 mod sign;
 mod step;
 mod storage;

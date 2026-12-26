@@ -25,7 +25,13 @@
 	let databaseKey = $derived(text(step.database));
 	let connectionKey = $derived(text(step.connection));
 	let id = $derived(`db-${text(step.id) || 'step'}`);
-	let family = $derived(step.type === 'redis.command' ? 'redis' : 'sql');
+	let family = $derived(
+		step.type === 'redis.command'
+			? 'redis'
+			: String(step.type).startsWith('nosql.')
+				? 'nosql'
+				: 'sql'
+	);
 
 	let databases: DatabaseOption[] = $state([]);
 	let loadedFor = $state('');
@@ -66,9 +72,13 @@
 			<option value={databaseKey}>{databaseKey} (not found)</option>
 		{/if}
 	</select>
-	{#if chosen && family === 'redis'}
+	{#if chosen && family !== 'sql'}
 		<p class="text-xs text-fg-muted">
-			{chosen.profile.readOnly ? 'Read only: only commands that read run.' : ''}
+			{chosen.profile.readOnly
+				? family === 'redis'
+					? 'Read only: only commands that read run.'
+					: 'Read only: only finds and gets run.'
+				: ''}
 		</p>
 	{:else if chosen}
 		<p class="text-xs text-fg-muted">

@@ -794,6 +794,25 @@ mod tests {
             "/api/v1/users/{id}/passkey-grants",
             "who may add a passkey, not a credential",
         ),
+        // Secret links (ADR-148): the link's state and who opened it. The
+        // secret is never there: Huxley keeps only ciphertext (and never
+        // returns it to staff), the token only as a hash, and the key is
+        // in the link's fragment. Making, expiring and deleting are blocked.
+        (
+            "get",
+            "/api/v1/secret-links",
+            "link states only, never the secret, token or ciphertext",
+        ),
+        (
+            "get",
+            "/api/v1/secret-links/{id}",
+            "a link's state and opens, never the secret, token or ciphertext",
+        ),
+        (
+            "get",
+            "/api/v1/secret-links/settings",
+            "defaults and limits",
+        ),
         ("get", "/api/portal/v1/me/mfa", "whether MFA is on"),
         (
             "get",
@@ -860,6 +879,25 @@ mod tests {
             "allowed while impersonating: block these in `blocked` or list them, \
              with a reason, in SECRET_LOOKING_BUT_SAFE:\n{}",
             missed.join("\n")
+        );
+    }
+
+    #[test]
+    fn secret_links_are_read_only_while_impersonating() {
+        for (method, path) in [
+            (Method::POST, "/api/v1/secret-links"),
+            (Method::POST, "/api/v1/secret-links/x/expire"),
+            (Method::DELETE, "/api/v1/secret-links/x"),
+            (Method::PUT, "/api/v1/secret-links/settings"),
+        ] {
+            assert!(blocked(&method, path).is_some(), "{method} {path}");
+        }
+        assert_eq!(blocked(&Method::GET, "/api/v1/secret-links/x"), None);
+        // Opening a link uses up a view on the contact's behalf.
+        assert!(portal_blocked(&Method::POST, "/api/portal/v1/secret-links/x/open").is_some());
+        assert_eq!(
+            portal_blocked(&Method::GET, "/api/portal/v1/secret-links/x"),
+            None
         );
     }
 

@@ -291,6 +291,35 @@ impl Egress {
     pub(crate) fn config(&self) -> &EgressConfig {
         &self.policy.config
     }
+
+    /// An HTTP client for a cloud database's API under the same policy:
+    /// no redirects, and the database's TLS settings (`ca`: PEM roots to
+    /// trust instead of the public ones; `verify` false: any certificate).
+    pub(crate) fn database_client(
+        &self,
+        verify: bool,
+        ca: Option<&str>,
+        timeout: Duration,
+    ) -> Result<reqwest::Client, String> {
+        let mut builder = reqwest::Client::builder()
+            .dns_resolver(Arc::new(GuardedResolver {
+                policy: self.policy.clone(),
+            }))
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(timeout)
+            .user_agent(concat!("Huxley/", env!("CARGO_PKG_VERSION")));
+        if let Some(pem) = ca {
+            let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
+                .map_err(|e| format!("the CA certificates don't parse: {e}"))?;
+            builder = builder.tls_certs_only(certs);
+        }
+        if !verify {
+            builder = builder.tls_danger_accept_invalid_certs(true);
+        }
+        builder.build().map_err(|e| e.to_string())
+    }
 }
 
 /// Whether an error (or anything it wraps) was the egress policy.

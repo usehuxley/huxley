@@ -13,6 +13,7 @@
 		CircleCheck,
 		CirclePlus,
 		Headset,
+		KeyRound,
 		Pencil,
 		UserRound,
 		Zap,
@@ -85,6 +86,7 @@
 	import SearchField from '#lib/search/SearchField.svelte';
 	import { STATUSES as PROJECT_STATUSES, label as labelOf } from '#lib/projects/labels.ts';
 	import EscalateDialog from '#lib/tickets/EscalateDialog.svelte';
+	import SecretLinkDialog from '#lib/secret-links/SecretLinkDialog.svelte';
 	import { escalationMode } from '#lib/tickets/escalation.ts';
 	import { menuItem } from '#lib/lists/menu.ts';
 	import { DropdownMenu } from 'bits-ui';
@@ -152,6 +154,18 @@
 		const written = noteBox.value.trimEnd();
 		noteBox.value = written ? `${written}\n\n${response.body}` : response.body;
 		noteKind = response.kind;
+		noteBox.focus();
+	}
+	let secretOpen = $state(false);
+	/** Puts a secret link in the reply, where the cursor is. */
+	function insertLink(url: string) {
+		if (!noteBox) return;
+		const at = noteBox.selectionStart ?? noteBox.value.length;
+		const before = noteBox.value.slice(0, at);
+		const after = noteBox.value.slice(noteBox.selectionEnd ?? at);
+		const pad = before && !/\s$/.test(before) ? ' ' : '';
+		noteBox.value = `${before}${pad}${url}${after && !/^\s/.test(after) ? ' ' : ''}${after}`;
+		if (noteKind === 'internal') noteKind = 'public';
 		noteBox.focus();
 	}
 	let editing = $state(false);
@@ -839,7 +853,10 @@
 			{#if errorsOf('note').body}
 				<p class="text-sm text-danger">{errorsOf('note').body}</p>
 			{/if}
-			<div class="flex justify-end">
+			<div class="flex justify-end gap-2">
+				{#if data.secretLinks}
+					<Button onclick={() => (secretOpen = true)}><KeyRound size={16} /> Secret Link</Button>
+				{/if}
 				<Button type="submit" variant="primary">
 					{#if noteKind === 'internal'}<Lock size={16} /> Add Note{:else}<MessageSquare size={16} /> Reply{/if}
 				</Button>
@@ -847,6 +864,21 @@
 		</form>
 	{/if}
 {/snippet}
+
+{#if data.secretLinks}
+	<SecretLinkDialog
+		bind:open={secretOpen}
+		settings={data.secretLinks}
+		orgId={ticket.orgId}
+		ticketId={ticket.id}
+		contact={ticket.requesterId
+			? { id: ticket.requesterId, name: ticket.requesterName ?? 'the requester' }
+			: undefined}
+		initialLabel={ticket.reference}
+		insertLabel="Insert Link"
+		onCreated={insertLink}
+	/>
+{/if}
 
 {#snippet messageCard(note: Note)}
 	{@const voice = voiceOf(note)}
