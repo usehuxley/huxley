@@ -1,0 +1,855 @@
+//! Tunnels through an agent (ADR-151), end to end: a real gateway with its
+//! tunnel broker, an agent's core and network process with `[tunnels]` in
+//! its config, and the server's broker client opening tunnels signed with
+//! the provider's dispatch key to a TCP echo server standing in for a
+//! database on the device's LAN.
+//!
+//! And the refusals: a target outside the allowlist, a replayed or expired
+//! request, another organization's device, a request signed by a key the
+//! policy doesn't list, tunnels switched off in Huxley, a device that's
+//! gone offline, and a caller without the server's broker certificate.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use huxley_agent::config::AgentConfig;
+use huxley_agent::core::{self, Core};
+use huxley_agent::ipc::{Request, Response};
+use huxley_agent::net::{self, Timing};
+use huxley_agent_crypto::{SignatureSuite, SigningKey};
+use huxley_agent_gateway::registry::{self, NewToken};
+use huxley_agent_gateway::tunnels::{self, BrokerClient};
+use huxley_agent_gateway::{dispatch, policy, service, tls};
+use huxley_agent_proto::tunnels::{Code, TunnelRequest};
+use huxley_core::{RequestContext, Via};
+use huxley_crypto::Crypto;
+use huxley_db::testing::{TestPools, ensure_root, pools};
+use huxley_db::{OrgScope, begin_scoped};
+use sqlx::Executor as _;
+use sqlx::postgres::PgPoolOptions;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+fn gateway_pool() -> sqlx::PgPool {
+    let url = std::env::var("HUXLEY_TEST_DATABASE_URL").expect("checked by pools()");
+    PgPoolOptions::new()
+        .max_connections(6)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                conn.execute("SET ROLE huxley_agent_gateway").await?;
+                Ok(())
+            })
+        })
+        .connect_lazy(&url)
+        .unwrap()
+}
+
+/// The agent CAs, as the server loads them.
+async fn cas(pools: &TestPools) -> registry::Cas {
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::ensure_ca(&mut tx, &crypto).await.unwrap();
+    let cas = registry::cas(&mut tx, &crypto).await.unwrap();
+    tx.commit().await.unwrap();
+    cas
+}
+
+/// Starts a gateway with a tunnel broker; returns the gateway's address,
+/// its CA bundle, and the broker's address.
+async fn gateway(pools: &TestPools, stop: &CancellationToken) -> (String, String, String) {
+    let _ = cas(pools).await;
+    let db = gateway_pool();
+    let crypto = Crypto::new(db.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&db, &OrgScope::System).await.unwrap();
+    let cas = registry::cas(&mut tx, &crypto).await.unwrap();
+    tx.commit().await.unwrap();
+    let material = tls::gateway_tls(&cas, &["localhost".to_owned()]).unwrap();
+    let broker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let broker = format!("localhost:{}", broker_listener.local_addr().unwrap().port());
+    let hub = tunnels::Hub::new(db.clone(), broker.clone());
+    let (broker_tx, broker_config) = tokio::sync::watch::channel(
+        tunnels::broker_server_config(&cas, &["localhost".to_owned()]).unwrap(),
+    );
+    tokio::spawn(tunnels::serve_broker(
+        hub.clone(),
+        broker_listener,
+        broker_config,
+        stop.clone(),
+    ));
+    let (config_tx, config) = tokio::sync::watch::channel(tls::server_config(&material).unwrap());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(service::serve(
+        service::Gateway::new(db, cas).with_tunnels(hub),
+        listener,
+        config,
+        stop.clone(),
+    ));
+    std::mem::forget((config_tx, broker_tx));
+    (address, material.ca_bundle_pem, broker)
+}
+
+async fn token(pools: &TestPools, org: Uuid) -> (Uuid, String) {
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let (view, secret) = registry::create_token(
+        &mut tx,
+        &RequestContext::system(Via::System),
+        org,
+        &NewToken {
+            name: "tunnel e2e".into(),
+            expires_in: time::Duration::hours(1),
+            max_uses: 2,
+            auto_approve_max: None,
+            hostname_pattern: None,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (view.id, secret)
+}
+
+fn config(
+    dir: &Path,
+    gateway: &str,
+    ca_pem: &str,
+    token: &str,
+    root: &huxley_agent_crypto::PublicKey,
+    tunnels: &str,
+) -> AgentConfig {
+    let text = format!(
+        "gateway = \"{gateway}\"\nserver_name = \"localhost\"\nenrollment_token = \"{token}\"\n\
+         root_key = \"{}\"\nstate_dir = \"{}\"\nsocket = \"{}\"\nca_pem = \"\"\"\n{ca_pem}\"\"\"\n{tunnels}\n",
+        root.to_text(),
+        dir.join("state").display(),
+        dir.join("run/core.sock").display(),
+    );
+    AgentConfig::parse(&text).unwrap()
+}
+
+fn fast() -> Timing {
+    Timing {
+        poll: Duration::from_millis(150),
+        heartbeat: Duration::from_millis(150),
+        renew_before: Duration::ZERO,
+        backoff_min: Duration::from_millis(100),
+        backoff_max: Duration::from_millis(500),
+        inventory_check: Duration::from_secs(3600),
+        inventory_resend: Duration::from_secs(3600),
+        policy_check: Duration::from_millis(150),
+        update_check: Duration::from_secs(3600),
+    }
+}
+
+async fn wait_for<F, Fut, T>(what: &str, mut check: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<T>>,
+{
+    for _ in 0..300 {
+        if let Some(v) = check().await {
+            return v;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+fn test_device() -> core::FactSource {
+    let id = Uuid::now_v7().to_string();
+    Box::new(move || huxley_agent::facts::Facts {
+        hostname: format!("tun-{}", &id[24..]),
+        os: "linux".into(),
+        os_version: "Test Linux".into(),
+        arch: "x86_64".into(),
+        serial: String::new(),
+        hardware: [("machine_id".to_owned(), id.clone())].into(),
+    })
+}
+
+fn test_inventory() -> core::InventorySource {
+    use huxley_agent_proto::inventory::{Hardware, Inventory, Os};
+    let serial = Uuid::now_v7().to_string();
+    Box::new(move |hostname| Inventory {
+        version: 1,
+        role: "server".into(),
+        hostname: hostname.to_owned(),
+        os: Os {
+            family: "linux".into(),
+            name: "Test Linux 1.0".into(),
+            arch: "x86_64".into(),
+            ..Os::default()
+        },
+        hardware: Hardware {
+            serial: Some(serial.clone()),
+            ..Hardware::default()
+        },
+        ..Inventory::default()
+    })
+}
+
+/// A TCP echo server standing in for a database; returns its port.
+async fn echo() -> u16 {
+    echo_on("127.0.0.1").await
+}
+
+async fn echo_on(ip: &str) -> u16 {
+    let listener = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let (mut r, mut w) = s.split();
+                let _ = tokio::io::copy(&mut r, &mut w).await;
+            });
+        }
+    });
+    port
+}
+
+struct World {
+    pools: TestPools,
+    crypto: Crypto,
+    provider: Uuid,
+    client: Uuid,
+    other_client: Uuid,
+    device: Uuid,
+    broker: String,
+    echo_port: u16,
+    stop: CancellationToken,
+    net_stop: CancellationToken,
+    root: SigningKey,
+}
+
+impl World {
+    fn request(&self, target: &str) -> TunnelRequest {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        TunnelRequest {
+            v: 1,
+            tunnel_id: Uuid::now_v7(),
+            nonce: Uuid::now_v7().simple().to_string(),
+            org_id: self.client,
+            device_id: self.device,
+            for_org_id: self.client,
+            run_id: None,
+            step_id: None,
+            connection_id: Uuid::now_v7(),
+            target: target.into(),
+            not_before: now,
+            expires_at: now + 60,
+        }
+    }
+
+    async fn sign(&self, request: &TunnelRequest) -> huxley_agent_crypto::Signed {
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let signed = dispatch::sign_tunnel(&mut tx, &self.crypto, self.provider, request)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        signed
+    }
+}
+
+#[allow(clippy::too_many_lines)] // the whole world a tunnel lives in
+async fn world(tunnels_section: impl FnOnce(u16) -> String) -> Option<World> {
+    let pools = pools().await?;
+    let root_org = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let provider = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root_org,
+        huxley_orgs::OrgKind::Provider,
+        &huxley_db::testing::unique("Tunnel MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    let client = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        provider,
+        huxley_orgs::OrgKind::Client,
+        &huxley_db::testing::unique("Tunnel client"),
+    )
+    .await
+    .unwrap()
+    .id;
+    let other_client = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        provider,
+        huxley_orgs::OrgKind::Client,
+        &huxley_db::testing::unique("Other client"),
+    )
+    .await
+    .unwrap()
+    .id;
+    // Committed first: the dispatch key's data key is written in a
+    // transaction of its own.
+    tx.commit().await.unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    policy::register_root(&mut tx, &ctx, provider, &root.public().to_text(), "offline")
+        .await
+        .unwrap();
+    dispatch::ensure_key(&mut tx, &crypto, &ctx, provider)
+        .await
+        .unwrap();
+    let draft = policy::draft(
+        &mut tx,
+        provider,
+        "huxley.example.com",
+        vec!["https://huxley.example.com".into()],
+        None,
+    )
+    .await
+    .unwrap();
+    policy::upload_policy(&mut tx, &ctx, provider, &draft.sign(&[&root]).unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let stop = CancellationToken::new();
+    let (address, ca_pem, broker) = gateway(&pools, &stop).await;
+    let echo_port = echo().await;
+    let (token_id, secret) = token(&pools, client).await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(
+        dir.path(),
+        &address,
+        &ca_pem,
+        &secret,
+        &root.public(),
+        &tunnels_section(echo_port),
+    );
+    let socket = config.socket.clone();
+    let core = Arc::new(
+        Core::open(config)
+            .unwrap()
+            .with_facts(test_device())
+            .with_inventory(test_inventory()),
+    );
+    let listener = core::bind(&socket, core.net_uid(), core.net_gid()).unwrap();
+    tokio::spawn(core::serve(core.clone(), listener, stop.clone()));
+    let net_stop = stop.child_token();
+    tokio::spawn(net::run(socket, fast(), net_stop.clone()));
+    std::mem::forget(dir);
+    let device: Uuid = wait_for("enrolment", || async {
+        sqlx::query_scalar("SELECT id FROM agent_devices WHERE enrollment_token_id = $1")
+            .bind(token_id)
+            .fetch_optional(&pools.owner)
+            .await
+            .unwrap()
+    })
+    .await;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    registry::approve_device(&mut tx, &ctx, device)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    Some(World {
+        pools,
+        crypto,
+        provider,
+        client,
+        other_client,
+        device,
+        broker,
+        echo_port,
+        stop,
+        net_stop,
+        root,
+    })
+}
+
+fn broker_client(cas: registry::Cas) -> BrokerClient {
+    let cas = std::sync::Mutex::new(cas);
+    BrokerClient::new(move || tunnels::broker_client_config(&cas.lock().unwrap()))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // one device, every way a tunnel opens or doesn't
+async fn tunnels_open_only_as_signed_and_allowed() {
+    // Loopback needs an IP-literal entry: the echo server is on 127.0.0.1.
+    let Some(w) = world(|port| format!("[tunnels]\nallow = [\"127.0.0.1:{port}\"]\n")).await else {
+        return;
+    };
+    // The device reports [tunnels] and holds a control stream.
+    wait_for("the device's tunnels and control stream", || async {
+        let present: Option<String> =
+            sqlx::query_scalar("SELECT replica FROM agent_tunnel_presence WHERE device_id = $1")
+                .bind(w.device)
+                .fetch_optional(&w.pools.owner)
+                .await
+                .unwrap();
+        let reported: Option<bool> =
+            sqlx::query_scalar("SELECT allows_any FROM agent_tunnels WHERE device_id = $1")
+                .bind(w.device)
+                .fetch_optional(&w.pools.owner)
+                .await
+                .unwrap();
+        (present.is_some() && reported == Some(true)).then_some(())
+    })
+    .await;
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    assert_eq!(
+        tunnels::presence(&mut tx, w.device)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(w.broker.as_str())
+    );
+    tx.commit().await.unwrap();
+    let client = broker_client(cas(&w.pools).await);
+
+    // An allowed target: bytes go there and back, and the close is counted.
+    let allowed = format!("127.0.0.1:{}", w.echo_port);
+    let opened = client
+        .open(&w.broker, &w.sign(&w.request(&allowed)).await)
+        .await
+        .unwrap();
+    assert_eq!(opened.peer, allowed);
+    let mut stream = opened.stream;
+    stream.write_all(b"SELECT 1").await.unwrap();
+    let mut back = [0u8; 8];
+    stream.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"SELECT 1");
+    // A large write comes back whole (frames of at most 32 KiB, with flow
+    // control in between).
+    let big: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let (mut r, mut wr) = tokio::io::split(stream);
+    let sent = big.clone();
+    let writer = tokio::spawn(async move {
+        wr.write_all(&sent).await.unwrap();
+        wr
+    });
+    let mut got = vec![0u8; big.len()];
+    r.read_exact(&mut got).await.unwrap();
+    assert_eq!(got, big);
+    drop((r, writer.await.unwrap()));
+    let closed = tokio::time::timeout(Duration::from_secs(10), opened.closed)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(closed.bytes_out, 8 + 300_000);
+    assert_eq!(closed.bytes_in, 8 + 300_000);
+    wait_for("the gateway records the closed tunnel", || async {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM agent_device_events WHERE device_id = $1 AND kind = 'agent.tunnel_closed'",
+        )
+        .bind(w.device)
+        .fetch_one(&w.pools.owner)
+        .await
+        .unwrap();
+        (n == 1).then_some(())
+    })
+    .await;
+
+    let refused = |code: Code| {
+        move |r: Result<tunnels::Opened, tunnels::OpenFailure>| match r {
+            Ok(_) => panic!("opened, expected {code}"),
+            Err(f) => assert_eq!(f.code, code, "{}", f.message),
+        }
+    };
+
+    // Not in the allowlist: another port on the same host, or another
+    // host. The agent refuses; nothing connects.
+    let other = echo().await;
+    refused(Code::NotAllowed)(
+        client
+            .open(
+                &w.broker,
+                &w.sign(&w.request(&format!("127.0.0.1:{other}"))).await,
+            )
+            .await,
+    );
+    refused(Code::NotAllowed)(
+        client
+            .open(&w.broker, &w.sign(&w.request("10.255.255.1:5432")).await)
+            .await,
+    );
+
+    // A replayed request: refused, even though it was valid once.
+    let once = w.sign(&w.request(&allowed)).await;
+    drop(client.open(&w.broker, &once).await.unwrap());
+    refused(Code::BadRequest)(client.open(&w.broker, &once).await);
+
+    // Expired.
+    let mut stale = w.request(&allowed);
+    stale.not_before -= 120;
+    stale.expires_at -= 120;
+    refused(Code::BadRequest)(client.open(&w.broker, &w.sign(&stale).await).await);
+
+    // Signed by a key the policy doesn't list.
+    let stranger = SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap();
+    refused(Code::BadRequest)(
+        client
+            .open(&w.broker, &w.request(&allowed).sign(&stranger).unwrap())
+            .await,
+    );
+
+    // For a step in another client: the device's organization isn't that
+    // one or above it.
+    let mut cross = w.request(&allowed);
+    cross.for_org_id = w.other_client;
+    refused(Code::Forbidden)(client.open(&w.broker, &w.sign(&cross).await).await);
+    // Claiming the device is in another organization.
+    let mut lying = w.request(&allowed);
+    lying.org_id = w.other_client;
+    lying.for_org_id = w.other_client;
+    refused(Code::Forbidden)(client.open(&w.broker, &w.sign(&lying).await).await);
+    // The provider's steps may use its clients' devices? No: the device
+    // must be the step's organization or above it, and a client is below
+    // its provider.
+    let mut upward = w.request(&allowed);
+    upward.for_org_id = w.provider;
+    refused(Code::Forbidden)(client.open(&w.broker, &w.sign(&upward).await).await);
+
+    // Switched off in Huxley: refused at the gateway; and the device
+    // refuses too once its heartbeat says so.
+    sqlx::query("UPDATE agent_tunnels SET enabled = false WHERE device_id = $1")
+        .bind(w.device)
+        .execute(&w.pools.owner)
+        .await
+        .unwrap();
+    refused(Code::Disabled)(
+        client
+            .open(&w.broker, &w.sign(&w.request(&allowed)).await)
+            .await,
+    );
+    sqlx::query("UPDATE agent_tunnels SET enabled = true WHERE device_id = $1")
+        .bind(w.device)
+        .execute(&w.pools.owner)
+        .await
+        .unwrap();
+
+    // Without the server's broker certificate: a device's certificate from
+    // the same CA isn't enough.
+    let cas = cas(&w.pools).await;
+    let (key, csr) = huxley_agent_gateway::ca::device_key_and_csr().unwrap();
+    let issued = cas
+        .issuer
+        .issue_device(
+            huxley_agent_gateway::ca::parse_csr(&csr).unwrap(),
+            w.client,
+            w.device,
+        )
+        .unwrap();
+    let bundle = cas.bundle_pem.clone();
+    let impostor = BrokerClient::new(move || {
+        tls::client_config(&bundle, Some((&issued.cert_pem, &key))).map_err(|e| e.to_string())
+    });
+    let r = impostor
+        .open(&w.broker, &w.sign(&w.request(&allowed)).await)
+        .await;
+    assert!(
+        matches!(&r, Err(f) if f.code == Code::Offline && f.message.contains("only")),
+        "{r:?}"
+    );
+
+    // The device goes away: its control stream closes, and opens fail
+    // fast instead of hanging.
+    w.net_stop.cancel();
+    wait_for("the control stream to close", || async {
+        let n: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM agent_tunnel_presence WHERE device_id = $1")
+                .bind(w.device)
+                .fetch_one(&w.pools.owner)
+                .await
+                .unwrap();
+        (n == 0).then_some(())
+    })
+    .await;
+    let started = std::time::Instant::now();
+    refused(Code::Offline)(
+        client
+            .open(&w.broker, &w.sign(&w.request(&allowed)).await)
+            .await,
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    w.stop.cancel();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_tunnels_in_the_config_nothing_opens() {
+    let Some(w) = world(|_| String::new()).await else {
+        return;
+    };
+    // Checked in, but never reports tunnels or opens a control stream.
+    wait_for("check-in", || async {
+        let seen: Option<time::OffsetDateTime> = sqlx::query_scalar(
+            "SELECT last_seen_at FROM agent_devices WHERE id = $1 AND status = 'active'",
+        )
+        .bind(w.device)
+        .fetch_optional(&w.pools.owner)
+        .await
+        .unwrap()
+        .flatten();
+        seen.map(|_| ())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let n: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM agent_tunnels WHERE device_id = $1) \
+              + (SELECT count(*) FROM agent_tunnel_presence WHERE device_id = $1)",
+    )
+    .bind(w.device)
+    .fetch_one(&w.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(n, 0);
+    let client = broker_client(cas(&w.pools).await);
+    let r = client
+        .open(
+            &w.broker,
+            &w.sign(&w.request(&format!("127.0.0.1:{}", w.echo_port)))
+                .await,
+        )
+        .await;
+    assert!(matches!(&r, Err(f) if f.code == Code::Disabled), "{r:?}");
+    w.stop.cancel();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // the pushed list, from draft to the device and back
+async fn a_pushed_allowlist_signed_by_the_root_narrows_the_local_one() {
+    use huxley_agent_gateway::tunnel_allowlists;
+    let second = echo_on("127.0.0.2").await;
+    let Some(w) = world(move |port| {
+        format!("[tunnels]\nallow = [\"127.0.0.1:{port}\", \"127.0.0.2:{second}\"]\n")
+    })
+    .await
+    else {
+        return;
+    };
+    let first = format!("127.0.0.1:{}", w.echo_port);
+    let other = format!("127.0.0.2:{second}");
+    let ctx = RequestContext::system(Via::System);
+    let draft = |allow: Option<Vec<String>>| {
+        let (pools, ctx, org) = (w.pools.app.clone(), ctx.clone(), w.client);
+        async move {
+            let mut tx = begin_scoped(&pools, &OrgScope::System).await.unwrap();
+            let d = tunnel_allowlists::set_draft(&mut tx, &ctx, org, allow)
+                .await
+                .unwrap()
+                .draft
+                .unwrap();
+            tx.commit().await.unwrap();
+            d
+        }
+    };
+    let upload = |signed: huxley_agent_crypto::Signed| {
+        let (pools, ctx) = (w.pools.app.clone(), ctx.clone());
+        async move {
+            let mut tx = begin_scoped(&pools, &OrgScope::System).await.unwrap();
+            let r = tunnel_allowlists::upload(&mut tx, &ctx, &signed).await;
+            tx.commit().await.unwrap();
+            r
+        }
+    };
+    let pushed_version = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT pushed_version FROM agent_tunnels WHERE device_id = $1",
+        )
+        .bind(w.device)
+        .fetch_optional(&w.pools.owner)
+        .await
+        .unwrap()
+    };
+    wait_for("the device's control stream and tunnels report", || async {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT p.device_id FROM agent_tunnel_presence p \
+               JOIN agent_tunnels t ON t.device_id = p.device_id \
+              WHERE p.device_id = $1 AND t.allows_any",
+        )
+        .bind(w.device)
+        .fetch_optional(&w.pools.owner)
+        .await
+        .unwrap()
+    })
+    .await;
+    let client = broker_client(cas(&w.pools).await);
+    let open = |target: String| {
+        let w = &w;
+        let client = &client;
+        async move {
+            client
+                .open(&w.broker, &w.sign(&w.request(&target)).await)
+                .await
+        }
+    };
+    // Both local entries open, before any pushed list.
+    drop(open(first.clone()).await.unwrap());
+    drop(open(other.clone()).await.unwrap());
+
+    // Only the provider's registered root can sign a pushed list.
+    let d = draft(Some(vec![other.clone()])).await;
+    assert_eq!(
+        (d.version, d.provider_org_id, d.org_id),
+        (1, w.provider, w.client)
+    );
+    let wrong = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    assert!(upload(d.sign(&[&wrong]).unwrap()).await.is_err());
+    // (Root signatures are slow in debug builds: each is made once.)
+    let signed = d.sign(&[&w.root]).unwrap();
+    let state = upload(signed.clone()).await.unwrap();
+    assert_eq!(
+        (state.version, state.allow.clone()),
+        (1, Some(vec![other.clone()]))
+    );
+    // The same version again isn't newer.
+    assert!(upload(signed).await.is_err());
+
+    // The device takes it, and from then a target must be in both lists.
+    wait_for("the device to take the pushed list", || async {
+        (pushed_version().await == Some(1)).then_some(())
+    })
+    .await;
+    let r = open(first.clone()).await;
+    assert!(matches!(&r, Err(f) if f.code == Code::NotAllowed), "{r:?}");
+    drop(open(other.clone()).await.unwrap());
+    // A pushed entry the local list doesn't have doesn't widen it.
+    let third = echo_on("127.0.0.3").await;
+    let d = draft(Some(vec![other.clone(), format!("127.0.0.3:{third}")])).await;
+    upload(d.sign(&[&w.root]).unwrap()).await.unwrap();
+    wait_for("version 2", || async {
+        (pushed_version().await == Some(2)).then_some(())
+    })
+    .await;
+    let r = open(format!("127.0.0.3:{third}")).await;
+    assert!(matches!(&r, Err(f) if f.code == Code::NotAllowed), "{r:?}");
+
+    // Lifting the pushed list (signed too) leaves the local list alone.
+    let d = draft(None).await;
+    upload(d.sign(&[&w.root]).unwrap()).await.unwrap();
+    wait_for("version 3", || async {
+        (pushed_version().await == Some(3)).then_some(())
+    })
+    .await;
+    drop(open(first).await.unwrap());
+    w.stop.cancel();
+}
+
+/// The core's own checks, without a gateway: a request opens once, for
+/// this device, while its tunnels are on in the config.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // a policy to check against, then each case
+async fn the_core_takes_a_tunnel_request_once() {
+    use huxley_agent::state::{State, Store};
+    use huxley_agent_proto::policy::{
+        AdHoc, ApprovalRules, Ceilings, DispatchKey, Policy, Quorum, Suites,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = SigningKey::generate(SignatureSuite::Ed25519SlhDsaSha2_256s).unwrap();
+    let dispatch = SigningKey::generate(SignatureSuite::Ed25519MlDsa87).unwrap();
+    let ca = rcgen::generate_simple_self_signed(vec!["localhost".into()])
+        .unwrap()
+        .cert
+        .pem();
+    let config = config(
+        dir.path(),
+        "127.0.0.1:1",
+        &ca,
+        "t",
+        &root.public(),
+        "[tunnels]\nallow = [\"10.1.2.0/24:5432\"]",
+    );
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let (device, org) = (Uuid::now_v7(), Uuid::now_v7());
+    let policy = Policy {
+        version: 1,
+        org_id: Uuid::now_v7(),
+        root: root.public(),
+        next_root: None,
+        issued_at: now,
+        suites: Suites::default(),
+        dispatch_keys: vec![DispatchKey {
+            key: dispatch.public(),
+            not_after: now + 3600,
+        }],
+        approvers: Vec::new(),
+        approvals: ApprovalRules {
+            require_post_quantum: true,
+            origins: Vec::new(),
+            rp_id: "x".into(),
+            quorum: Quorum::default(),
+            cli_only_scripts: Vec::new(),
+            cli_only_adhoc: false,
+            client_quorum: std::collections::BTreeMap::new(),
+            client_rp: None,
+        },
+        revoked_approvals: Vec::new(),
+        ceilings: Ceilings::default(),
+        adhoc: AdHoc::default(),
+    };
+    let store = Store::open(&config.state_dir).unwrap();
+    store
+        .save(&State {
+            device_id: Some(device),
+            org_id: Some(org),
+            status: Some("active".into()),
+            cert_pem: Some(ca.clone()),
+            policy: Some(policy.sign(&[&root]).unwrap()),
+            policy_version: Some(1),
+            ..State::default()
+        })
+        .unwrap();
+    let core = Core::open(config).unwrap();
+    let request = |device_id: Uuid| TunnelRequest {
+        v: 1,
+        tunnel_id: Uuid::now_v7(),
+        nonce: Uuid::now_v7().simple().to_string(),
+        org_id: org,
+        device_id,
+        for_org_id: org,
+        run_id: None,
+        step_id: None,
+        connection_id: Uuid::now_v7(),
+        target: "10.1.2.3:5432".into(),
+        not_before: now,
+        expires_at: now + 60,
+    };
+    let json = |r: &TunnelRequest| serde_json::to_string(&r.sign(&dispatch).unwrap()).unwrap();
+    let good = json(&request(device));
+    let first = core
+        .handle(Request::TunnelOpen {
+            request_json: good.clone(),
+        })
+        .await;
+    assert!(
+        matches!(&first, Response::TunnelVerified { target, .. } if target == "10.1.2.3:5432"),
+        "{first:?}"
+    );
+    // The same request again: a replay.
+    let again = core
+        .handle(Request::TunnelOpen { request_json: good })
+        .await;
+    assert!(
+        matches!(&again, Response::TunnelRefused { reason, .. } if reason.contains("replay")),
+        "{again:?}"
+    );
+    // Another device's request.
+    let theirs = core
+        .handle(Request::TunnelOpen {
+            request_json: json(&request(Uuid::now_v7())),
+        })
+        .await;
+    assert!(
+        matches!(&theirs, Response::TunnelRefused { reason, .. } if reason.contains("another device")),
+        "{theirs:?}"
+    );
+    // Each verdict is in the local log.
+    let log = std::fs::read_to_string(store.path("audit.log")).unwrap();
+    assert_eq!(log.matches("tunnel.allowed").count(), 1);
+    assert_eq!(log.matches("tunnel.refused").count(), 2);
+}

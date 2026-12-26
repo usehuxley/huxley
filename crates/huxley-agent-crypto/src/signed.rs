@@ -33,6 +33,11 @@ pub enum Label {
     TufTimestamp,
     TufSnapshot,
     TufTargets,
+    /// A request to open a tunnel to the client's network, signed by the
+    /// dispatch key (ADR-151).
+    Tunnel,
+    /// A client's tunnel allowlist, signed by the org root (ADR-151).
+    TunnelAllowlist,
 }
 
 impl Label {
@@ -45,6 +50,8 @@ impl Label {
             Self::TufTimestamp => "tuf timestamp v1",
             Self::TufSnapshot => "tuf snapshot v1",
             Self::TufTargets => "tuf targets v1",
+            Self::Tunnel => "tunnel v1",
+            Self::TunnelAllowlist => "tunnel-allowlist v1",
         }
     }
 }

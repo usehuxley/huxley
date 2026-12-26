@@ -213,6 +213,9 @@ Off by default. See [The Huxley Agent](agents.md).
 | `HUXLEY_AGENTS__GATEWAY__MAX_CONNECTIONS` | `10` | Database connections the gateway keeps |
 | `HUXLEY_AGENTS__GATEWAY__PUBLIC_ADDRESS` | The first host and the bind port | Where devices connect, `host:port`, written into install configs |
 | `HUXLEY_AGENTS__GATEWAY__UPDATES_DIR` | (unset) | The agent release repository to serve updates from. Unset: no updates are served. |
+| `HUXLEY_AGENTS__GATEWAY__BROKER_BIND` | `127.0.0.1:8446` | Where the gateway's internal tunnel broker listens, for database steps through agents. Only the Huxley server connects to it (mutual TLS with a certificate only the server can get). Never publish it. |
+| `HUXLEY_AGENTS__GATEWAY__BROKER_HOSTS` | `[localhost]` | Names the server uses to reach this replica's broker; its certificate covers them |
+| `HUXLEY_AGENTS__GATEWAY__BROKER_ADDRESS` | The first broker host and the bind port | Where the server dials this replica's broker, `host:port`. With several replicas, each needs its own (for example its pod's name). |
 
 ## Packs and datasets
 

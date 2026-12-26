@@ -32,6 +32,115 @@ service AgentGateway {
   rpc GetUpdate(GetUpdateRequest) returns (GetUpdateResponse);
   // A piece of a release file.
   rpc GetUpdateChunk(GetUpdateChunkRequest) returns (GetUpdateChunkResponse);
+  // Opened by an agent with [tunnels] in its local config while it runs
+  // (ADR-151). The gateway sends tunnel open requests down it; the agent
+  // sends nothing but keepalives up.
+  rpc TunnelControl(stream TunnelControlUp) returns (stream TunnelOpen);
+  // One per tunnel, opened by the agent after a TunnelOpen. The first
+  // message up says whether it connected; then bytes both ways.
+  rpc Tunnel(stream TunnelUp) returns (stream TunnelDown);
+  // The client's tunnel allowlist signed by the org root, if newer than
+  // the device's.
+  rpc GetTunnelAllowlist(GetTunnelAllowlistRequest) returns (GetTunnelAllowlistResponse);
+}
+
+// The Huxley server's side of tunnels (ADR-151), on the gateway's internal
+// listener: never reachable by agents, and mutual TLS with a certificate
+// only the server holds.
+service TunnelBroker {
+  // One tunnel: the first message up carries the signed open request,
+  // then bytes both ways.
+  rpc Open(stream BrokerUp) returns (stream BrokerDown);
+}
+
+message TunnelControlUp {}
+
+message TunnelOpen {
+  // A huxley_agent_crypto::Signed `tunnel v1` object, as JSON. The core
+  // checks it against the policy before the network process does anything.
+  bytes request_json = 1;
+}
+
+message TunnelOpened {
+  string tunnel_id = 1;
+  // The address the agent connected to, as ip:port.
+  string peer = 2;
+}
+
+message TunnelRefused {
+  string tunnel_id = 1;
+  // not_allowed, bad_request, busy, unreachable, dns, timeout; from the
+  // gateway also offline, disabled or forbidden.
+  string code = 2;
+  string message = 3;
+}
+
+message TunnelClose {
+  string reason = 1;
+}
+
+message TunnelUp {
+  oneof msg {
+    TunnelOpened opened = 1;
+    TunnelRefused refused = 2;
+    // At most 32 KiB.
+    bytes data = 3;
+    TunnelClose close = 4;
+  }
+}
+
+message TunnelDown {
+  oneof msg {
+    bytes data = 1;
+    TunnelClose close = 2;
+  }
+}
+
+message BrokerUp {
+  oneof msg {
+    // The signed `tunnel v1` request, as JSON: first, and only once.
+    bytes open_json = 1;
+    bytes data = 2;
+    TunnelClose close = 3;
+  }
+}
+
+message BrokerDown {
+  oneof msg {
+    TunnelOpened opened = 1;
+    TunnelRefused refused = 2;
+    bytes data = 3;
+    TunnelClose close = 4;
+  }
+}
+
+message GetTunnelAllowlistRequest {
+  // The version the device holds (0 for none).
+  uint64 known_version = 1;
+}
+
+message GetTunnelAllowlistResponse {
+  // The signed allowlist as JSON (huxley_agent_crypto::Signed), empty when
+  // there's nothing newer. The core verifies it against its pinned root.
+  bytes signed_json = 1;
+  uint64 version = 2;
+}
+
+// What an agent's tunnels are doing (ADR-151). The allowlist itself isn't
+// sent: it's the client's network layout. Only its size.
+message TunnelStatus {
+  // Whether the local config turns tunnels on and some target is allowed.
+  bool enabled = 1;
+  // Entries in the local allowlist and in the pushed one.
+  uint32 local_entries = 2;
+  uint32 pushed_entries = 3;
+  // The pushed allowlist's version (0: none).
+  uint64 pushed_version = 4;
+  uint32 max_tunnels = 5;
+  uint32 open = 6;
+  // Since the network process started.
+  uint64 opened = 7;
+  uint64 refused = 8;
 }
 
 message EnrollRequest {
@@ -103,6 +212,8 @@ message HeartbeatRequest {
   // The relay this connection came through, as it named itself (its device
   // ID); empty for a direct or proxied connection. Attribution only.
   string via_relay = 7;
+  // Set when the local config has [tunnels] (ADR-151).
+  TunnelStatus tunnels = 8;
 }
 
 message RelayStatus {
@@ -130,6 +241,11 @@ message HeartbeatResponse {
   // Relays to try after the ones in the device's own config (sc-249): its
   // client's list in Huxley, in order. Empty: none (and never for a relay).
   repeated string relays = 5;
+  // Whether Huxley lets this device open tunnels (it reported [tunnels],
+  // and an administrator hasn't switched them off).
+  bool tunnels_enabled = 6;
+  // The newest signed tunnel allowlist for this device's client (0: none).
+  uint64 tunnel_allowlist_version = 7;
 }
 
 message InventoryRequest {

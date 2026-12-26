@@ -30,6 +30,7 @@ time.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
 tokio-util.workspace = true
+tokio-stream.workspace = true
 tonic = { workspace = true, features = ["tls-connect-info"] }
 tonic-prost.workspace = true
 tracing.workspace = true

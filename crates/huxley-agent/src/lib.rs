@@ -33,6 +33,7 @@ pub mod signer;
 pub mod state;
 pub mod tpm;
 pub mod transport;
+pub mod tunnels;
 pub mod update;
 #[cfg(windows)]
 pub mod winsvc;

@@ -1,0 +1,505 @@
+//! Tunnels to this device's network, for database steps (ADR-151), in the
+//! network process. It holds no keys: the core checks every open request's
+//! signature first. Then this module checks the target against the
+//! allowlists (the local config's, and the one Huxley pushes signed by the
+//! org root, both when both exist), resolves it on the LAN, connects, and
+//! copies bytes between the LAN socket and a gRPC stream on the gateway
+//! connection. Nothing is parsed: with TLS on, it's ciphertext.
+
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
+use huxley_agent_proto::proto::{
+    TunnelClose, TunnelControlUp, TunnelOpened, TunnelRefused, TunnelStatus, TunnelUp, tunnel_down,
+    tunnel_up,
+};
+use huxley_agent_proto::tunnels::{self, Allowlist, Code, HostPort};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
+use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
+use tonic::transport::Channel;
+use uuid::Uuid;
+
+use crate::config::TunnelSettings;
+use crate::ipc::{CoreClient, PushedTunnels, Request, Response};
+
+/// How often the control stream says it's still there.
+pub const KEEPALIVE: Duration = Duration::from_secs(30);
+/// How long resolving and connecting to the target may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const DNS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The tunnels' settings, switch and counters, shared with the heartbeat.
+#[derive(Debug)]
+pub struct TunnelLink {
+    settings: TunnelSettings,
+    local: Allowlist,
+    pushed: Mutex<Option<(u64, Option<Allowlist>)>>,
+    /// Whether Huxley last said this device may open tunnels. Starts off.
+    enabled: AtomicBool,
+    permits: Arc<Semaphore>,
+    opened: AtomicU64,
+    refused: AtomicU64,
+}
+
+impl TunnelLink {
+    pub fn new(settings: TunnelSettings, pushed: Option<&PushedTunnels>) -> Arc<Self> {
+        let link = Arc::new(Self {
+            local: settings.local(),
+            permits: Arc::new(Semaphore::new(settings.max_tunnels as usize)),
+            settings,
+            pushed: Mutex::new(None),
+            enabled: AtomicBool::new(false),
+            opened: AtomicU64::new(0),
+            refused: AtomicU64::new(0),
+        });
+        link.set_pushed(pushed);
+        link
+    }
+
+    /// Takes the pushed allowlist the core holds (ignored unless the config
+    /// accepts pushed lists; the core only hands it out then).
+    pub fn set_pushed(&self, pushed: Option<&PushedTunnels>) {
+        let value = pushed.filter(|_| self.settings.accept_pushed).map(|p| {
+            (
+                p.version,
+                p.allow
+                    .as_ref()
+                    .map(|a| Allowlist::parse(a).unwrap_or_default()),
+            )
+        });
+        if let Ok(mut held) = self.pushed.lock() {
+            *held = value;
+        }
+    }
+
+    pub fn pushed_version(&self) -> u64 {
+        self.pushed
+            .lock()
+            .ok()
+            .and_then(|p| p.as_ref().map(|(v, _)| *v))
+            .unwrap_or(0)
+    }
+
+    pub fn set_enabled(&self, enabled: bool) {
+        let was = self.enabled.swap(enabled, Ordering::SeqCst);
+        if was != enabled {
+            tracing::info!(enabled, "Huxley switched this device's tunnels");
+        }
+    }
+
+    pub fn accepts_pushed(&self) -> bool {
+        self.settings.accept_pushed
+    }
+
+    /// The lists a target must be allowed by: the local one if it has
+    /// entries, and the pushed one if there is one (lifted: none). No
+    /// lists: nothing is allowed.
+    fn lists(&self) -> Vec<Allowlist> {
+        let mut lists = Vec::new();
+        if !self.local.is_empty() {
+            lists.push(self.local.clone());
+        }
+        if let Ok(held) = self.pushed.lock()
+            && let Some((_, Some(pushed))) = held.as_ref()
+        {
+            lists.push(pushed.clone());
+        }
+        lists
+    }
+
+    /// Whether some target could be allowed now.
+    pub fn may_open(&self) -> bool {
+        !self.lists().is_empty()
+    }
+
+    pub fn status(&self) -> TunnelStatus {
+        let (pushed_version, pushed_entries) = self
+            .pushed
+            .lock()
+            .ok()
+            .and_then(|p| p.clone())
+            .map_or((0, 0), |(v, l)| (v, l.map_or(0, |l| l.len())));
+        let max = self.settings.max_tunnels;
+        let available = u32::try_from(self.permits.available_permits()).unwrap_or(max);
+        TunnelStatus {
+            enabled: self.may_open(),
+            local_entries: u32::try_from(self.local.len()).unwrap_or(u32::MAX),
+            pushed_entries: u32::try_from(pushed_entries).unwrap_or(u32::MAX),
+            pushed_version,
+            max_tunnels: max,
+            open: max.saturating_sub(available),
+            opened: self.opened.load(Ordering::Relaxed),
+            refused: self.refused.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// Whether `ip` is one of this device's own addresses: only a local
+/// address can be bound.
+fn own(ip: IpAddr) -> bool {
+    std::net::UdpSocket::bind(SocketAddr::new(ip, 0)).is_ok()
+}
+
+/// What only an IP-literal entry may allow: loopback, link-local, this
+/// device's own addresses.
+pub fn special(ip: IpAddr) -> bool {
+    tunnels::special(ip) || own(tunnels::canonical(ip))
+}
+
+/// Why a tunnel didn't open, for the gateway and the local log.
+struct Refusal {
+    code: Code,
+    message: String,
+}
+
+fn refusal(code: Code, message: impl Into<String>) -> Refusal {
+    Refusal {
+        code,
+        message: message.into(),
+    }
+}
+
+/// Resolves the target on this device's network.
+async fn resolve(target: &HostPort) -> Result<Vec<IpAddr>, Refusal> {
+    match &target.host {
+        tunnels::Host::Ip(ip) => Ok(vec![*ip]),
+        tunnels::Host::Name(name) => {
+            let found = tokio::time::timeout(
+                DNS_TIMEOUT,
+                tokio::net::lookup_host((name.as_str(), target.port)),
+            )
+            .await
+            .map_err(|_| refusal(Code::Dns, format!("resolving {name} timed out")))?
+            .map_err(|e| refusal(Code::Dns, format!("can't resolve {name}: {e}")))?;
+            let addrs: Vec<IpAddr> = found.map(|a| a.ip()).collect();
+            if addrs.is_empty() {
+                return Err(refusal(Code::Dns, format!("{name} has no addresses")));
+            }
+            Ok(addrs)
+        }
+    }
+}
+
+/// Checks the target against the allowlists and connects to the first
+/// allowed address that answers.
+async fn connect(link: &TunnelLink, target: &str) -> Result<TcpStream, Refusal> {
+    let target = HostPort::parse(target).map_err(|e| refusal(Code::BadRequest, e))?;
+    let lists = link.lists();
+    if lists.is_empty() {
+        return Err(refusal(Code::NotAllowed, "no allowlist allows any target"));
+    }
+    let resolved = resolve(&target).await?;
+    let refs: Vec<&Allowlist> = lists.iter().collect();
+    let allowed = tunnels::permitted(&refs, &target, &resolved, special).ok_or_else(|| {
+        refusal(
+            Code::NotAllowed,
+            format!("{target} isn't in this device's tunnel allowlist"),
+        )
+    })?;
+    let mut last = refusal(Code::Unreachable, "no address to connect to");
+    for ip in allowed {
+        let addr = SocketAddr::new(ip, target.port);
+        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => {
+                let _ = stream.set_nodelay(true);
+                return Ok(stream);
+            }
+            Ok(Err(e)) => {
+                last = refusal(Code::Unreachable, format!("can't connect to {addr}: {e}"));
+            }
+            Err(_) => last = refusal(Code::Timeout, format!("connecting to {addr} timed out")),
+        }
+    }
+    Err(last)
+}
+
+/// Keeps the control stream open while `stop` isn't cancelled, handling
+/// each open request it brings. Reconnects with backoff.
+pub async fn control(
+    client: AgentGatewayClient<Channel>,
+    socket: PathBuf,
+    link: Arc<TunnelLink>,
+    stop: CancellationToken,
+) {
+    let mut backoff = Duration::from_secs(1);
+    while !stop.is_cancelled() {
+        if !link.may_open() {
+            // Nothing could be allowed (no local list, no pushed one yet):
+            // don't offer the gateway a way in at all.
+            if crate::net::sleep_or_stop(KEEPALIVE, &stop).await {
+                return;
+            }
+            continue;
+        }
+        let started = Instant::now();
+        match control_once(client.clone(), &socket, &link, &stop).await {
+            Ok(()) => {}
+            Err(e) => tracing::warn!(error = %e, "the tunnel control stream ended"),
+        }
+        if started.elapsed() > Duration::from_secs(60) {
+            backoff = Duration::from_secs(1);
+        }
+        if crate::net::sleep_or_stop(backoff, &stop).await {
+            return;
+        }
+        backoff = (backoff * 2).min(Duration::from_secs(60));
+    }
+}
+
+async fn control_once(
+    mut client: AgentGatewayClient<Channel>,
+    socket: &std::path::Path,
+    link: &Arc<TunnelLink>,
+    stop: &CancellationToken,
+) -> anyhow::Result<()> {
+    let (tx, rx) = tokio::sync::mpsc::channel::<TunnelControlUp>(1);
+    let keepalive = {
+        let stop = stop.clone();
+        tokio::spawn(async move {
+            loop {
+                if tx.send(TunnelControlUp {}).await.is_err() {
+                    return;
+                }
+                if crate::net::sleep_or_stop(KEEPALIVE, &stop).await {
+                    return;
+                }
+            }
+        })
+    };
+    let result = async {
+        let mut opens = client
+            .tunnel_control(tokio_stream::wrappers::ReceiverStream::new(rx))
+            .await?
+            .into_inner();
+        tracing::info!("tunnels: waiting for open requests");
+        loop {
+            let next = tokio::select! {
+                () = stop.cancelled() => return Ok(()),
+                next = opens.message() => next?,
+            };
+            let Some(open) = next else { return Ok(()) };
+            let Ok(request_json) = String::from_utf8(open.request_json) else {
+                continue;
+            };
+            tokio::spawn(handle(
+                client.clone(),
+                socket.to_owned(),
+                link.clone(),
+                request_json,
+                stop.clone(),
+            ));
+        }
+    }
+    .await;
+    keepalive.abort();
+    result
+}
+
+/// Tells the gateway a tunnel didn't open (on a `Tunnel` call of its own,
+/// so the engine waiting for it hears why).
+async fn refuse(client: &mut AgentGatewayClient<Channel>, tunnel_id: Uuid, r: &Refusal) {
+    let message = TunnelUp {
+        msg: Some(tunnel_up::Msg::Refused(TunnelRefused {
+            tunnel_id: tunnel_id.to_string(),
+            code: r.code.as_str().into(),
+            message: r.message.chars().take(300).collect(),
+        })),
+    };
+    let _ = client
+        .tunnel(tokio_stream::iter([message]))
+        .await
+        .map(|r| drop(r.into_inner()));
+}
+
+async fn ended(socket: &std::path::Path, request: Request) {
+    match CoreClient::connect(socket).await {
+        Ok(mut core) => {
+            let _ = core.call(&request).await;
+        }
+        Err(e) => tracing::warn!(error = %e, "couldn't log a tunnel in the core"),
+    }
+}
+
+/// One open request: the core's check, the allowlists, the connection,
+/// then bytes until either side closes, the tunnel idles or lives too
+/// long, or the agent stops.
+async fn handle(
+    mut client: AgentGatewayClient<Channel>,
+    socket: PathBuf,
+    link: Arc<TunnelLink>,
+    request_json: String,
+    stop: CancellationToken,
+) {
+    let started = Instant::now();
+    let verdict = match CoreClient::connect(&socket).await {
+        Ok(mut core) => core.call(&Request::TunnelOpen { request_json }).await.ok(),
+        Err(_) => None,
+    };
+    let (tunnel_id, target) = match verdict {
+        Some(Response::TunnelVerified { tunnel_id, target }) => (tunnel_id, target),
+        Some(Response::TunnelRefused {
+            tunnel_id,
+            code,
+            reason,
+        }) => {
+            link.refused.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(?tunnel_id, code, reason, "the core refused a tunnel");
+            if let Some(id) = tunnel_id {
+                refuse(&mut client, id, &refusal(Code::parse(&code), reason)).await;
+            }
+            return;
+        }
+        other => {
+            tracing::warn!(answer = ?other, "the core couldn't check a tunnel request");
+            return;
+        }
+    };
+    let outcome = async {
+        if !link.enabled.load(Ordering::SeqCst) {
+            return Err(refusal(
+                Code::Disabled,
+                "Huxley has switched this device's tunnels off",
+            ));
+        }
+        let permit = link
+            .permits
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| refusal(Code::Busy, "too many tunnels are open on this device"))?;
+        let stream = connect(&link, &target).await?;
+        Ok((permit, stream))
+    }
+    .await;
+    let (permit, stream) = match outcome {
+        Ok(v) => v,
+        Err(r) => {
+            link.refused.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(%tunnel_id, %target, code = %r.code, reason = r.message, "tunnel refused");
+            refuse(&mut client, tunnel_id, &r).await;
+            ended(
+                &socket,
+                Request::TunnelEnded {
+                    tunnel_id,
+                    outcome: r.code.as_str().into(),
+                    peer: None,
+                    bytes_up: 0,
+                    bytes_down: 0,
+                    millis: millis(started),
+                    reason: r.message,
+                },
+            )
+            .await;
+            return;
+        }
+    };
+    link.opened.fetch_add(1, Ordering::Relaxed);
+    let peer = stream
+        .peer_addr()
+        .map_or_else(|_| String::new(), |a| a.to_string());
+    tracing::info!(%tunnel_id, %target, %peer, "tunnel open");
+    let idle = Duration::from_secs(u64::from(link.settings.idle_timeout_secs));
+    let lifetime = Duration::from_secs(u64::from(link.settings.max_lifetime_secs));
+    let (up, down, reason) =
+        pipe(&mut client, tunnel_id, &peer, stream, idle, lifetime, &stop).await;
+    drop(permit);
+    tracing::info!(%tunnel_id, up, down, reason, "tunnel closed");
+    ended(
+        &socket,
+        Request::TunnelEnded {
+            tunnel_id,
+            outcome: "closed".into(),
+            peer: Some(peer),
+            bytes_up: up,
+            bytes_down: down,
+            millis: millis(started),
+            reason: reason.into(),
+        },
+    )
+    .await;
+}
+
+fn millis(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Copies bytes between the LAN socket and the gateway stream. Returns
+/// the bytes sent up (to Huxley) and down, and why it ended. Reads from
+/// either side only as fast as the other takes them, so a slow reader
+/// slows the database instead of filling memory.
+async fn pipe(
+    client: &mut AgentGatewayClient<Channel>,
+    tunnel_id: Uuid,
+    peer: &str,
+    stream: TcpStream,
+    idle: Duration,
+    lifetime: Duration,
+    stop: &CancellationToken,
+) -> (u64, u64, &'static str) {
+    let (tx, rx) = tokio::sync::mpsc::channel::<TunnelUp>(2);
+    let _ = tx
+        .send(TunnelUp {
+            msg: Some(tunnel_up::Msg::Opened(TunnelOpened {
+                tunnel_id: tunnel_id.to_string(),
+                peer: peer.to_owned(),
+            })),
+        })
+        .await;
+    let mut down = match client
+        .tunnel(tokio_stream::wrappers::ReceiverStream::new(rx))
+        .await
+    {
+        Ok(r) => r.into_inner(),
+        Err(_) => return (0, 0, "the gateway refused the tunnel stream"),
+    };
+    let (mut read, mut write) = stream.into_split();
+    let (mut sent_up, mut sent_down) = (0u64, 0u64);
+    let deadline = tokio::time::sleep(lifetime);
+    tokio::pin!(deadline);
+    let mut buf = vec![0u8; tunnels::MAX_FRAME];
+    let reason = loop {
+        let idle_timer = tokio::time::sleep(idle);
+        tokio::select! {
+            () = stop.cancelled() => break "the agent stopped",
+            () = &mut deadline => break "the tunnel reached its longest lifetime",
+            () = idle_timer => break "idle",
+            n = read.read(&mut buf) => match n {
+                Ok(0) | Err(_) => {
+                    let _ = tx.send(TunnelUp { msg: Some(tunnel_up::Msg::Close(TunnelClose {
+                        reason: "the target closed the connection".into(),
+                    })) }).await;
+                    break "the target closed the connection";
+                }
+                Ok(n) => {
+                    sent_up += n as u64;
+                    if tx.send(TunnelUp { msg: Some(tunnel_up::Msg::Data(buf[..n].to_vec())) }).await.is_err() {
+                        break "the gateway stream closed";
+                    }
+                }
+            },
+            m = down.message() => match m {
+                Ok(Some(msg)) => match msg.msg {
+                    Some(tunnel_down::Msg::Data(bytes)) => {
+                        if bytes.len() > tunnels::MAX_FRAME {
+                            break "a frame was too large";
+                        }
+                        sent_down += bytes.len() as u64;
+                        if write.write_all(&bytes).await.is_err() {
+                            break "the target closed the connection";
+                        }
+                    }
+                    Some(tunnel_down::Msg::Close(_)) => break "Huxley closed the tunnel",
+                    None => {}
+                },
+                Ok(None) | Err(_) => break "the gateway stream closed",
+            },
+        }
+    };
+    let _ = write.shutdown().await;
+    (sent_up, sent_down, reason)
+}

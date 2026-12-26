@@ -1,6 +1,6 @@
 # ADR-151: Database steps through a Huxley Agent: signed TCP tunnels, drivers stay in the engine
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-26, product owner's answers below)
 - **Date:** 2026-12-25
 - **Extends:** ADR-143 (§6), ADR-117, ADR-123, ADR-138
 
@@ -79,18 +79,42 @@ max_lifetime_secs = 900    # longest a tunnel lives
 
 - An entry is `name:port`, `ip:port` or `cidr:port`. A name entry matches only the same name requested (case-insensitive); the agent resolves it with the LAN's DNS. An IP or CIDR entry matches the request's literal address, or every address a requested name resolves to.
 - Resolved addresses that are loopback, link-local or the agent's own addresses are refused unless an entry names them as an IP literal, so a broad name entry can't reach services on the device itself.
-- No `[tunnels]` section, or an empty `allow`, means no tunnels: the agent doesn't open the control stream at all.
+- No `[tunnels]` section means no tunnels: the agent doesn't open the control stream at all, and ignores any pushed allowlist.
+
+### A pushed allowlist, signed by the org root (decided)
+
+Huxley may also push an allowlist for a client's devices, so an MSP can narrow or manage the targets centrally. It's a `tunnel-allowlist v1` object signed by the **provider's org root key** (offline, `huxley-root tunnel-sign`, like the policy), one per client organization, with a version that only goes up:
+
+```json
+{ "kind": "tunnel-allowlist", "v": 1, "providerOrgId": "…", "orgId": "…",
+  "version": 3, "issuedAt": 1796000000,
+  "allow": ["10.1.2.0/24:5432", "sql.acme.local:1433"] | null }   // null lifts it
+```
+
+It's a separate object, not part of the policy, so one client's network layout never reaches another client's devices. The heartbeat answer carries the current version; a device that holds an older one fetches it (`GetTunnelAllowlist`), and `core` takes it only if the root it pinned at enrolment signed it, for its own organization, with a higher version than it holds. It's kept in the device's state, so a gateway can't roll it back by serving an old one.
+
+**How the two lists combine: the intersection.** The effective list is:
+
+| Local `allow` | Pushed list held | Effective |
+|---|---|---|
+| set | none (or lifted) | local |
+| set | set | **local ∩ pushed**: a target must be allowed by both |
+| empty | set | pushed |
+| empty | none | nothing |
+| no `[tunnels]` | any | nothing (tunnels off) |
+
+`accept_pushed = false` in `[tunnels]` ignores pushed lists. A union was rejected: it would let anyone holding the org root (or a mistake in a pushed list) widen what a device's administrator allowed, and the local list is the client's consent. With the intersection, the pushed list can only narrow a local list, and it opens anything only on a device whose administrator turned tunnels on and chose to leave the local list empty. Matching uses the same rules for both lists (a name entry matches only that name; an IP or CIDR entry must cover every resolved address).
 
 `net` opens the LAN socket. It holds no keys, and it's already the process that handles untrusted network input. Bytes are copied without parsing.
 
 ### The signed open request
 
-The engine asks the server's dispatch signer for a `tunnel v1` object, with the same hybrid signature as task envelopes (Ed25519 + ML-DSA-65, ADR-120):
+The engine asks the server's dispatch signer for a `tunnel v1` object, with the same hybrid signature as task envelopes (Ed25519 + ML-DSA, ADR-120), and with the request's `forOrgId` (the step's organization) too:
 
 ```json
 { "v": 1,
   "tunnelId": "…", "nonce": "<base64url>",        // single use
-  "orgId": "…", "deviceId": "…",
+  "orgId": "…", "deviceId": "…", "forOrgId": "…",
   "runId": "…", "stepId": "…", "connectionId": "…",  // for the device's log
   "target": "sql.acme.local:1433",
   "notBefore": 1796000000, "expiresAt": 1796000060 }  // at most 60 seconds apart
@@ -114,6 +138,7 @@ rpc Tunnel(stream TunnelUp) returns (stream TunnelDown);
 - `TunnelOpen` carries the signed `tunnel v1` object. The agent answers by opening a `Tunnel` call whose first message is `Opened { tunnel_id, peer }` or `Refused { tunnel_id, code }` (`not_allowed`, `bad_request`, `busy`, `unreachable`, `dns`, `timeout`). Then `Data { bytes }` frames of at most 32 KiB go both ways, and either side can end with `Close { reason }`.
 - **Multiplexing and backpressure come from HTTP/2**: each tunnel is its own gRPC stream, with HTTP/2's per-stream flow-control windows. Neither side reads more from its socket than the stream can send, so a slow reader slows the database, never fills memory. No framing of our own beyond `Data`.
 - **Cancellation:** cancelling the call (a step's timeout, a run cancelled, an engine shutting down) resets the stream, and the agent closes the LAN socket at once. A closed LAN socket or a lost gateway connection ends the stream, and the driver sees a broken connection, which the pools already drop.
+- **Allowlist:** `rpc GetTunnelAllowlist(GetTunnelAllowlistRequest) returns (GetTunnelAllowlistResponse)` serves the pushed list for the device's organization.
 - **Control stream:** the agent keeps `TunnelControl` open while tunnels are on, reconnecting with backoff as for polling, and sends a keepalive every 30 seconds. The heartbeat reports `tunnels: { enabled, allow_count, open, opened, refused }` so Huxley can show the state; the allowlist itself isn't sent (it's the client's network layout), only its size.
 
 **Engine to gateway.** The gateway gets an internal listener (`TunnelBroker`, mTLS with a server-internal certificate, not reachable by agents), with one bidirectional `Open` RPC: the engine sends the signed request, then bytes. Each gateway replica records which devices hold a control stream on it (`agent_tunnel_presence`: device, replica's internal address, since), so the engine dials the replica that has the device. The gateway checks the request's signature and device, forwards `TunnelOpen` down the control stream, pairs the agent's `Tunnel` call with the engine's `Open` call by `tunnelId`, and copies frames between them. The gateway can see the bytes, but they are database TLS when TLS is on, and it can't open a tunnel on its own (it has no dispatch key). In a one-binary install (ADR-001) the broker is in-process.
@@ -122,7 +147,7 @@ rpc Tunnel(stream TunnelUp) returns (stream TunnelDown);
 
 - **The seam:** `database_target` gains `route` (`Direct` or `Agent { device_id }`). For a routed target, the egress check is skipped (the target is on the client's network; the agent's allowlist plays that role) and `connect_tcp` is replaced by `connect_routed`, which returns a stream over the broker. SQL Server and Redis use that stream directly.
 - **`sqlx` (PostgreSQL, MySQL)** can't take a stream. The engine binds a one-shot listener on `127.0.0.1` on a random port per new connection, points the driver at it (`hostaddr=127.0.0.1` with the real host name kept for TLS verification and SNI), accepts exactly one connection and closes the listener. Any process on the server host could race that connection in the moment before the driver connects. It would still need the database's credentials, and with TLS `verify` it couldn't see the engine's session. A Unix socket in a private directory would close that window if `sqlx` keeps TLS over Unix sockets. To check in slice T3, before choosing.
-- **MongoDB** first only with `directConnection=true` (one host, one tunnel), since the driver discovers and dials replica-set members itself. **HTTP stores** (Cosmos DB, DynamoDB, Table Storage) are public cloud services, so they aren't routed at first. A `reqwest` connector over the broker can come later if an MSP asks (for private endpoints).
+- **MongoDB replica sets and private-endpoint cloud stores are in the first release (decided).** The MongoDB driver discovers and dials replica-set members itself, and the HTTP stores use `reqwest`; both take a SOCKS5 proxy. The engine runs a local SOCKS5 server on `127.0.0.1` per routed connection, with a random user name and password only that connection's driver knows, and turns each SOCKS `CONNECT` (with the name unresolved, `socks5h`) into a tunnel to that host and port. So each replica-set member and each private endpoint (Cosmos DB, DynamoDB, Table Storage, Azure SQL or RDS behind a private link) is its own tunnel, checked against the allowlist like any other. TLS stays end to end (the driver's TLS runs inside the tunnel).
 - **Pools:** the route is part of `PoolKey` (`via` is a setting, so it's already in the fingerprint; the device ID chosen for a site route is added). A pooled session through one device is never reused directly, or through another device. A pooled routed session holds its tunnel open, so the agent's `idle_timeout_secs` must exceed the pool's 60-second idle time (the default 120 does).
 - **Limits:** the step's statement timeout still applies end to end. Tunnel setup has its own 15-second limit (signing, broker, control stream, LAN connect) inside `CONNECT_TIMEOUT`'s role. At most `max_tunnels` per device; the engine also caps tunnels per device across the server (16) so one busy workflow can't take all of a site's capacity.
 
@@ -159,7 +184,8 @@ A LAN connection the agent couldn't make is `connection` (`unreachable`, `dns`),
 2. **T2 engine:** the `via` setting and its checks, the dispatch signer for `tunnel v1`, `connect_routed`, routing for SQL Server and Redis, the `route` failure kind, pools, audit.
 3. **T3 PostgreSQL and MySQL:** the local seam (Unix socket or one-shot loopback listener, decided by testing `sqlx`).
 4. **T4 web and docs:** **Route** on database connections (Direct, Via an Agent, Via a Site), the device page's Tunnels card and switch, `docs/integrations.md` and `docs/agents.md`.
-5. **Later, if asked:** MongoDB replica sets, HTTP stores over private endpoints, runners as a tunnel far end, a pushed allowlist signed by the org root.
+5. **In T1–T3 (decided):** the pushed allowlist (T1); MongoDB replica sets and HTTP stores over private endpoints, through the SOCKS5 seam (T3).
+6. **Later, if asked:** runners as a tunnel far end.
 
 ## Consequences
 
@@ -169,9 +195,9 @@ A LAN connection the agent couldn't make is `connection` (`unreachable`, `dns`),
 - A new live byte path (engine → broker → gateway → agent) and a new internal listener to deploy, monitor and secure.
 - Every statement pays the extra round trips. Steps that run many small statements are slower through an agent than directly.
 
-## Open questions for the product owner
+## Decisions by the product owner (2026-12-26)
 
-- Route per **device**, per **site**, or both? (Proposed: both, site for failover.)
-- Should the allowlist stay local-only, like relays (proposed), or may Huxley also push one, signed by the org root?
-- Should tunnels need anything like the approval quorum scripts need, given the trust note above? (Proposed: no. The local allowlist is the client's consent, and the database's own credentials still apply.)
-- Are MongoDB replica sets and private-endpoint cloud stores needed in the first release, or only SQL and Redis?
+- **Route:** both a device and a site; the site is for failover (`via: agent:<id>` or `site:<id>`).
+- **Allowlist:** both a local list and a list Huxley pushes, signed by the org root and checked by the device against the root it already trusts. They combine as the intersection (above): restrictive by design.
+- **Approval quorum:** none. Each open is signed by the dispatch key, single use, valid for at most 60 seconds, checked against the organization, and audited.
+- **First release:** includes MongoDB replica sets and private-endpoint cloud stores (Cosmos DB, Azure SQL, RDS behind a private link), as well as SQL and Redis.

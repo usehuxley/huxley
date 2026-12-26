@@ -606,6 +606,7 @@ async fn the_gateway_process_serves_and_events_reach_the_audit_log() {
         vec!["localhost".into()],
         None,
         listener,
+        None,
         stop.clone(),
     ));
     let mut tx = begin_scoped(&db, &OrgScope::System).await.unwrap();
@@ -743,6 +744,7 @@ async fn quiet_devices_are_announced_offline_once_and_online_again() {
             os_version: String::new(),
             relay: None,
             via_relay: String::new(),
+            tunnels: None,
         },
         None,
     )

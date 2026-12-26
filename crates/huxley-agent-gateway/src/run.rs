@@ -27,15 +27,26 @@ async fn load_cas(db: &PgPool, crypto: &Crypto) -> Result<registry::Cas, Registr
     Ok(cas)
 }
 
+/// The gateway's internal tunnel broker (ADR-151): where it listens, the
+/// address the Huxley server dials it at, and the names its certificate
+/// covers.
+#[derive(Debug)]
+pub struct BrokerListener {
+    pub listener: tokio::net::TcpListener,
+    pub address: String,
+    pub hosts: Vec<String>,
+}
+
 /// Runs the gateway on `listener` until `shutdown`. `db` must run as
 /// `huxley_agent_gateway`. Waits for the Huxley server to make the agent CA
-/// if there isn't one yet.
+/// if there isn't one yet. With `broker`, it also carries tunnels.
 pub async fn run(
     db: PgPool,
     crypto: Crypto,
     hosts: Vec<String>,
     updates_dir: Option<std::path::PathBuf>,
     listener: tokio::net::TcpListener,
+    broker: Option<BrokerListener>,
     shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
     let cas = loop {
@@ -53,7 +64,28 @@ pub async fn run(
     };
     let mut material = tls::gateway_tls(&cas, &hosts)?;
     let (config_tx, config_rx) = tokio::sync::watch::channel(tls::server_config(&material)?);
-    let gateway = service::Gateway::new(db.clone(), cas).with_updates(updates_dir);
+    let broker = match broker {
+        Some(b) => {
+            let config = crate::tunnels::broker_server_config(&cas, &b.hosts)?;
+            Some((b, config))
+        }
+        None => None,
+    };
+    let mut gateway = service::Gateway::new(db.clone(), cas).with_updates(updates_dir);
+    let mut broker_config: Option<(Vec<String>, tokio::sync::watch::Sender<_>)> = None;
+    if let Some((b, config)) = broker {
+        let hub = crate::tunnels::Hub::new(db.clone(), b.address.clone());
+        gateway = gateway.with_tunnels(hub.clone());
+        let (tx, rx) = tokio::sync::watch::channel(config);
+        tracing::info!(addr = ?b.listener.local_addr().ok(), address = %b.address, "agent tunnel broker listening (mutual TLS)");
+        tokio::spawn(crate::tunnels::serve_broker(
+            hub,
+            b.listener,
+            rx,
+            shutdown.clone(),
+        ));
+        broker_config = Some((b.hosts, tx));
+    }
     tracing::info!(addr = ?listener.local_addr().ok(), "agent gateway listening (TLS 1.3, X25519MLKEM768 only)");
 
     let refresher = {
@@ -88,6 +120,18 @@ pub async fn run(
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "couldn't refresh the agent gateway's certificate");
+                        }
+                    }
+                }
+                // The broker's certificate and trusted CAs, refreshed with
+                // the gateway's.
+                if let Some((hosts, tx)) = &broker_config {
+                    match crate::tunnels::broker_server_config(&cas, hosts) {
+                        Ok(config) => {
+                            let _ = tx.send(config);
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "couldn't refresh the tunnel broker's certificate");
                         }
                     }
                 }

@@ -206,7 +206,7 @@ fn supported(role: &str, id: &str) -> bool {
 }
 
 /// Root suites this build verifies.
-const ROOT_SUITES: &[SignatureSuite] = &[
+pub const ROOT_SUITES: &[SignatureSuite] = &[
     SignatureSuite::Ed25519SlhDsaSha2_256s,
     SignatureSuite::P384SlhDsaSha2_256s,
 ];

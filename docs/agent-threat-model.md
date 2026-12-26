@@ -33,6 +33,8 @@ The trust boundaries are:
 6. **net ↔ core** on the endpoint: a local socket or named pipe with peer credentials checked. Core trusts nothing net says.
 7. **core ↔ exec** on the endpoint: a root-only socket (a SYSTEM-only pipe on Windows) that net can't open.
 8. **Agent ↔ relay** (LAN, optional, ADR-138): plain HTTP `CONNECT` to a relay, an enrolled agent with relaying switched on in its local config, whose relay process (its own account, sc-251) takes the connection. The agent's TLS to the gateway (boundary 1) runs inside the tunnel unchanged, so the relay sees only ciphertext.
+9. **Server ↔ gateway tunnel broker** (internal network, ADR-151): mutual TLS 1.3 with X25519MLKEM768, the server presenting a short-lived certificate from the agent CA with the URI `urn:huxley:tunnel-broker-client`, which no device certificate carries. Each call carries a `tunnel v1` request signed by the dispatch key.
+10. **Agent ↔ LAN target** (optional, ADR-151): a TCP connection the network process makes on its LAN **on Huxley's request**, for a database step. It's a new kind of boundary: the device acts as a door into its network. It opens only when the local config has `[tunnels]`, the core has checked the signed request, and the target is in the allowlists.
 
 ## STRIDE per component
 
@@ -96,6 +98,27 @@ A relay (ADR-138) is an enrolled agent with `[relay]` in its `agent.toml`: its r
 | | Negotiate and NTLM on the relay's route (sc-300) | Only for the configured `proxy` (never a system proxy, never with `proxy_negotiate = false`), as for the network process. With `proxy_username`/`proxy_password`, the relay process gets them, so it can make NTLM and Kerberos tokens as that account (on Linux and macOS, a ticket from the password, sc-320): no new secret, since it already holds the same password as the Basic header, but a compromised relay process could use the account wherever it's valid on the network. Use an account that can only use the proxy. Without them it authenticates as its own account: the computer account on a Windows domain (any service on the machine can already do that), or the Kerberos identity given to the relay's user on Linux and macOS (give it a principal of its own, not the network service's keytab) |
 | | Turning any device into a relay remotely | Relaying is switched on only in the local `agent.toml`; Huxley can switch a relay off but never on. A revoked, quarantined or disabled relay stops forwarding at its next heartbeat |
 | | A pushed relay list (sc-249, or a site's, sc-288) that points devices at an attacker's relay, set by a compromised server or a rogue administrator | A list is only an order to try connections in: TLS inside the tunnel still checks the pinned CA, so the attacker's relay gets what any relay gets (ciphertext, timing, source addresses). The config's own relays and the direct route come first, the core accepts at most 16 `host:port` entries, setting or removing a list needs `agent:manage` at that organization (the site's, for a site list) and is audited, and `pushed_relays = false` opts a device out |
+
+### Tunnels to the LAN (ADR-151)
+
+An agent with `[tunnels]` in its `agent.toml` keeps a control stream open on its gateway connection. The Huxley server opens a database step's connection through it: the server signs a `tunnel v1` request with the provider's dispatch key, sends it to the gateway replica holding the device's control stream, and the agent's network process connects to the target on its LAN and copies bytes. The engine keeps its drivers and the database credentials; with the database's TLS on (it should be), the gateway and the agent see only ciphertext.
+
+| Threat | Example | Control |
+|---|---|---|
+| **S**poofing | Someone on the internal network calling the broker as the server | The broker requires a client certificate from the agent CA with the server's URI (`urn:huxley:tunnel-broker-client`); device certificates can't carry it (the gateway sets every device certificate's names). And each call needs a request signed by a dispatch key the gateway can't sign with |
+| | A device answering another device's tunnel | The gateway pairs an agent's `Tunnel` call with a waiting open only if the request named that device (from its certificate); others are refused and logged |
+| **T**ampering | A gateway changing a request's target | The target is inside the signed request; the core checks the signature before the network process sees the target. The gateway can drop or delay a tunnel, never redirect it |
+| | Changing bytes in the tunnel | With database TLS, the TLS records fail; without it, the gateway could change them: use `tls: verify` for routed databases |
+| **R**epudiation | "Huxley never reached that server" | The server audits each tunnel (`database.tunnel_opened`, `database.tunnel_closed`: run, step, connection, device, target, bytes, duration); the gateway records `agent.tunnel_closed` and `agent.tunnel_refused` itself; the core logs every request it allows or refuses, and how each tunnel ended, never payload |
+| **I**nformation disclosure | The allowlist revealing the client's network | Heartbeats carry only the allowlists' sizes. A pushed allowlist is per client: only that client's devices get it |
+| | A gateway reading database traffic | Ciphertext with database TLS (`verify` or `require`); in clear without it. Credentials go only inside the database protocol, never to the device |
+| **D**enial of service | A busy workflow taking every tunnel | `max_tunnels` (8) per device, an engine-wide cap per device, a 15-second open limit, the idle timeout (120 seconds) and the longest lifetime (900 seconds). HTTP/2 flow control on each tunnel's stream bounds memory: nobody reads faster than the other side takes |
+| **E**levation | Reaching arbitrary hosts through a device | Tunnels open only with `[tunnels]` in the local config. The target must be allowed by the local `allow` list and by the pushed list when there is one (both, never either). A name entry matches only that name; an address entry must cover every address a name resolves to; loopback, link-local and the device's own addresses need an IP-literal entry; unspecified, multicast and broadcast addresses never open. The name is resolved once, and only the checked addresses are dialled |
+| | Replaying a captured open request | Each request is valid for at most 60 seconds, names one device and organization, and carries a nonce the core keeps until it expires (in its state, so across restarts); the gateway keeps its own nonce list too |
+| | Using another client's device | The request names the step's organization; the server and the gateway both refuse a device whose organization isn't that one or above it. The core refuses a request for another device or organization |
+| | A compromised server holding the dispatch key | It can reach every allowlisted target on every device with `[tunnels]`, without an approval quorum (decided for ADR-151: the local allowlist is the client's consent, and the database's own credentials still apply). It can't widen an allowlist: a pushed list needs the offline root, and only ever narrows a local one |
+| | A pushed allowlist widening access | The core takes a pushed list only if the pinned root signed it, for this device's organization, with a higher version than the one it holds. With a local list, the pushed one only narrows it. A device with `[tunnels]` and no local `allow` follows the pushed list alone (the local administrator chose that by leaving `allow` out); `accept_pushed = false` ignores pushed lists |
+| | Huxley switching tunnels on remotely | It can't: only `[tunnels]` in the local config turns them on. Huxley can switch a device's tunnels off (`agent:manage`, audited), and the agent then refuses opens too |
 
 ### Agent gateway
 
@@ -168,6 +191,8 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 - Proxy authentication is tested against a real Squid with Basic in CI, and with Kerberos (`negotiate_kerberos_auth`) against a throwaway MIT KDC as an opt-in local test (sc-300). It isn't yet tested against Active Directory or a Windows-domain proxy, NTLM is tested against pyspnego's acceptor rather than a proxy, and macOS is tested only in CI.
 - On Linux and macOS, `proxy_username` and `proxy_password` work for Basic and NTLM (sc-300), not for Kerberos: Negotiate there uses GSSAPI's default credentials only.
 - Linux doesn't evaluate PAC files, and macOS doesn't do WPAD: set `proxy` there.
+- Tunnels (ADR-151) give a server holding the dispatch key a way to every allowlisted target on a device with `[tunnels]`, without an approval quorum. Keep allowlists narrow, and use database TLS with `verify`.
+- A tunnel to a database without TLS crosses the gateway in clear (inside the gateway's own TLS hops).
 - A compromised relay that ignores being disabled keeps forwarding. It gains nothing by it (it still sees only ciphertext it can't change), but Huxley can't force it to stop: revoke the device and remove the relay from the agents' config.
 
 ## Protocol
@@ -287,6 +312,28 @@ The WebAuthn challenge is SHA-384(`huxley-agent\napproval v1\n` ‖ statement by
 ```
 
 A task is capped at 900 KiB and its source at 256 KiB. Core runs it only if every check in design §6.10.3.4 holds (listed in [What a device checks before running anything](agents.md#what-a-device-checks-before-running-anything)), including that the nonce hasn't been used before `expiresAt`, and the local log records the result either way.
+
+### Tunnel request (payload of a `tunnel v1` object, signed by a dispatch key)
+
+```json
+{ "v": 1,
+  "tunnelId": "…", "nonce": "<base64url>",      // single use; the core keeps it until expiresAt
+  "orgId": "…", "deviceId": "…",                // the device's own organization
+  "forOrgId": "…",                              // the step's organization: the device's or below it
+  "runId": "…" | null, "stepId": "…" | null, "connectionId": "…",
+  "target": "sql.acme.local:1433",
+  "notBefore": 1796000000, "expiresAt": 1796000060 }   // at most 60 seconds apart
+```
+
+### Pushed tunnel allowlist (payload of a `tunnel-allowlist v1` object, signed by the org root)
+
+```json
+{ "kind": "tunnel-allowlist", "v": 1,
+  "providerOrgId": "…", "orgId": "…",          // for the devices of orgId only
+  "version": 3,                                // only goes up
+  "issuedAt": 1796000000,
+  "allow": ["10.1.2.0/24:5432", "sql.acme.local:1433"] | null }   // null lifts the pushed list
+```
 
 ### Sealed secret
 

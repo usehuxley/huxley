@@ -73,6 +73,27 @@ pub enum Request {
         offset: u64,
         data: String,
     },
+    /// A tunnel open request from the gateway (a signed `tunnel v1` as
+    /// JSON, ADR-151). The core checks it before the network process does
+    /// anything with it, and records it.
+    TunnelOpen { request_json: String },
+    /// How a tunnel the core allowed ended (or why the network process
+    /// didn't open it), for the local log. Never any bytes.
+    TunnelEnded {
+        tunnel_id: Uuid,
+        /// `closed`, or a refusal code (`not_allowed`, `dns`, …).
+        outcome: String,
+        #[serde(default)]
+        peer: Option<String>,
+        bytes_up: u64,
+        bytes_down: u64,
+        millis: u64,
+        #[serde(default)]
+        reason: String,
+    },
+    /// The client's tunnel allowlist Huxley pushed, signed by the org root:
+    /// the core verifies it against its pinned root before keeping it.
+    TunnelAllowlist { signed_json: String },
 }
 
 const fn yes() -> bool {
@@ -150,6 +171,12 @@ pub enum Response {
         /// connect to it.
         #[serde(default)]
         relay_uid: Option<u32>,
+        /// Set when the local config has `[tunnels]` (ADR-151).
+        #[serde(default)]
+        tunnels: Option<crate::config::TunnelSettings>,
+        /// The pushed allowlist the core holds, when the config takes it.
+        #[serde(default)]
+        pushed_tunnels: Option<PushedTunnels>,
     },
     EnrollRequest {
         token: String,
@@ -226,6 +253,28 @@ pub enum Response {
     UpdateReady {
         version: String,
     },
+    /// The tunnel request passed the core's checks: connect, if the
+    /// allowlists allow the target.
+    TunnelVerified {
+        tunnel_id: Uuid,
+        target: String,
+    },
+    /// The tunnel request was refused, and why.
+    TunnelRefused {
+        tunnel_id: Option<Uuid>,
+        /// A `huxley_agent_proto::tunnels::Code`.
+        code: String,
+        reason: String,
+    },
+}
+
+/// The tunnel allowlist Huxley pushed, as the core verified it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PushedTunnels {
+    pub version: u64,
+    /// None: the pushed list was lifted (the local one alone applies).
+    pub allow: Option<Vec<String>>,
 }
 
 /// What happened to a task, for the gateway.

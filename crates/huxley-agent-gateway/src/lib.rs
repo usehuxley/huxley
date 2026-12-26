@@ -29,6 +29,8 @@ pub mod service;
 pub mod standing;
 pub mod tasks;
 pub mod tls;
+pub mod tunnel_allowlists;
+pub mod tunnels;
 pub mod updates;
 
 pub use huxley_agent_proto::{client, proto};

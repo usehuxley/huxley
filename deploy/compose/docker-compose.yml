@@ -91,6 +91,9 @@ services:
     restart: unless-stopped
     environment: *huxley-env
     secrets: [db_url, kek]
+    # `tunnels`: to the agent gateway's tunnel broker (ADR-151), for
+    # database steps through agents.
+    networks: [default, tunnels]
     volumes:
       # Attachments. Back this up with the database (or set
       # HUXLEY_STORAGE__URL to an s3:// or az:// bucket instead).
@@ -213,6 +216,10 @@ services:
       HUXLEY_AGENTS__GATEWAY__DATABASE_URL_FILE: /run/secrets/agent_gateway_db_url
       HUXLEY_AGENTS__GATEWAY__HOSTS: "[${HUXLEY_AGENT_DOMAIN:-agents.localhost}]"
       HUXLEY_AGENTS__GATEWAY__UPDATES_DIR: /var/lib/huxley/agent-updates
+      # The tunnel broker (ADR-151): only the server reaches it, on the
+      # `tunnels` network, with mutual TLS.
+      HUXLEY_AGENTS__GATEWAY__BROKER_BIND: 0.0.0.0:8446
+      HUXLEY_AGENTS__GATEWAY__BROKER_HOSTS: "[agent-gateway]"
       HUXLEY_CRYPTO__KEK_FILE: /run/secrets/kek
       HUXLEY_TELEMETRY__LOG_FORMAT: json
       HUXLEY_TELEMETRY__ENVIRONMENT: ${HUXLEY_ENVIRONMENT:-production}
@@ -221,7 +228,7 @@ services:
       - ./agent-updates:/var/lib/huxley/agent-updates:ro
     ports:
       - "8444:8444"
-    networks: [agents]
+    networks: [agents, tunnels]
     depends_on:
       agent-gateway-login: { condition: service_completed_successfully }
 
@@ -252,6 +259,8 @@ networks:
   default:
   # PostgreSQL and the agent gateway only.
   agents:
+  # The server and the agent gateway's tunnel broker only.
+  tunnels:
 
 volumes:
   postgres-data:
