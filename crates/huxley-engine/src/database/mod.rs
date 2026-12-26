@@ -22,6 +22,8 @@ pub(crate) mod dynamodb;
 pub(crate) mod mongodb;
 pub(crate) mod nosql;
 pub(crate) mod redis;
+pub(crate) mod route;
+pub(crate) mod seam;
 pub(crate) mod sql;
 pub(crate) mod tables;
 
@@ -58,6 +60,9 @@ pub(crate) struct Target {
     /// The organization the step runs for: pooled connections are never
     /// shared between organizations, even through a shared connection.
     pub(crate) for_org: Uuid,
+    /// The run the step is in (none for Test Connection), for a routed
+    /// connection's tunnel request and audit.
+    pub(crate) run_id: Option<Uuid>,
     /// The document's settings, with the connection's TLS overrides.
     pub(crate) profile: Profile,
     pub(crate) url: String,
@@ -225,6 +230,8 @@ pub(crate) struct Pools {
     pub(crate) tokens: nosql::Cache<azure::Token>,
     pub(crate) schemas: nosql::Cache<Json>,
     pub(crate) mongo: Pool<mongodb::MongoConn>,
+    /// Tunnels through agents (ADR-151).
+    pub(crate) routes: route::Routes,
 }
 
 /// The addresses a connection to the target may use, under the egress
@@ -252,6 +259,78 @@ pub(crate) async fn connect_tcp(addrs: &[SocketAddr]) -> Result<TcpStream, Json>
         }
     }
     Err(last.unwrap_or_else(|| error("connection", "no address to connect to")))
+}
+
+/// A byte stream to a database: a TCP connection from the server, or a
+/// tunnel through an agent.
+#[derive(Debug)]
+pub(crate) enum DbStream {
+    Tcp(TcpStream),
+    Tunnel(route::Tunnel),
+}
+
+impl tokio::io::AsyncRead for DbStream {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Tcp(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+            Self::Tunnel(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+        }
+    }
+}
+
+impl tokio::io::AsyncWrite for DbStream {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        match self.get_mut() {
+            Self::Tcp(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+            Self::Tunnel(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Tcp(s) => std::pin::Pin::new(s).poll_flush(cx),
+            Self::Tunnel(s) => std::pin::Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Tcp(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+            Self::Tunnel(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+        }
+    }
+}
+
+/// Connects to `at` for `target`: through its route's agent when it has
+/// one (no egress check: the target is on the client's network, and the
+/// agent's allowlist plays that role), else directly to a checked address.
+pub(crate) async fn connect_stream(
+    engine: &Engine,
+    target: &Target,
+    at: &db::Target,
+) -> Result<DbStream, Json> {
+    if let Some(route) = route::Route::of(target)? {
+        return engine
+            .open_tunnel(&route, &at.host, at.port)
+            .await
+            .map(DbStream::Tunnel);
+    }
+    let addrs = checked_addrs(engine, at).await?;
+    connect_tcp(&addrs).await.map(DbStream::Tcp)
 }
 
 /// How long a statement may take: the database's limit, or the step's
@@ -396,6 +475,7 @@ impl Engine {
             connection_id,
             connection_key: view.key,
             for_org: org_id,
+            run_id,
             profile,
             url: resolved.base_url,
             at,

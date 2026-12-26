@@ -61,8 +61,11 @@ pub const EXTERNAL_ID_SETTING: &str = "external_id";
 /// The AWS region RDS IAM tokens are signed for, when the host doesn't
 /// name it (`<name>.<id>.<region>.rds.amazonaws.com`).
 pub const REGION_SETTING: &str = "region";
+/// How the engine reaches the database (ADR-151): absent for directly,
+/// `agent:<device id>` or `site:<site id>` through Huxley Agents.
+pub const VIA_SETTING: &str = "via";
 /// Every setting a database connection may have besides its login.
-pub const SETTINGS: [&str; 9] = [
+pub const SETTINGS: [&str; 10] = [
     TLS_MODE_SETTING,
     TLS_CA_SETTING,
     AUTH_SETTING,
@@ -72,7 +75,55 @@ pub const SETTINGS: [&str; 9] = [
     ROLE_ARN_SETTING,
     EXTERNAL_ID_SETTING,
     REGION_SETTING,
+    VIA_SETTING,
 ];
+
+/// A connection's route to its database (ADR-151).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Via {
+    /// Through this enrolled agent device.
+    Agent(uuid::Uuid),
+    /// Through this site's devices with tunnels, newest heartbeat first.
+    Site(uuid::Uuid),
+}
+
+impl Via {
+    /// Parses `agent:<uuid>` or `site:<uuid>`.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let (kind, id) = text.trim().split_once(':')?;
+        let id = uuid::Uuid::parse_str(id).ok()?;
+        match kind {
+            "agent" => Some(Self::Agent(id)),
+            "site" => Some(Self::Site(id)),
+            _ => None,
+        }
+    }
+
+    /// The connection's route from its settings: `Ok(None)` for direct.
+    ///
+    /// # Errors
+    /// A `via` that doesn't parse.
+    pub fn from_settings(settings: &serde_json::Value) -> Result<Option<Self>, String> {
+        match &settings[VIA_SETTING] {
+            serde_json::Value::Null => Ok(None),
+            serde_json::Value::String(s) if s.trim().is_empty() => Ok(None),
+            serde_json::Value::String(s) => Self::parse(s)
+                .map(Some)
+                .ok_or_else(|| "agent:<device id> or site:<site id>".to_owned()),
+            _ => Err("agent:<device id> or site:<site id>".to_owned()),
+        }
+    }
+}
+
+impl std::fmt::Display for Via {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Agent(id) => write!(f, "agent:{id}"),
+            Self::Site(id) => write!(f, "site:{id}"),
+        }
+    }
+}
 
 /// Default and largest row limits.
 pub const DEFAULT_MAX_ROWS: u32 = 1000;

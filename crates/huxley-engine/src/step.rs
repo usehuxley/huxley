@@ -706,6 +706,16 @@ fn should_retry(policy: &RetryPolicy, failure: &Json, attempt: i32) -> bool {
     ) {
         return false;
     }
+    // A tunnel refused for good (ADR-151); an offline or busy agent may
+    // come back.
+    if kind == "route"
+        && matches!(
+            failure["code"].as_str(),
+            Some("forbidden" | "not_allowed" | "disabled" | "bad_request")
+        )
+    {
+        return false;
+    }
     if policy.on.is_empty() {
         return true;
     }

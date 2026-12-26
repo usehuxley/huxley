@@ -227,6 +227,7 @@ pub fn scheme_fields(scheme: &AuthScheme) -> Fields {
 
 /// Checks the input against the scheme: settings and secrets it knows
 /// about, every secret present (counting ones already stored).
+#[allow(clippy::too_many_lines)] // each database setting, in turn
 fn check(
     definition: &Definition,
     input: &ConnectionInput,
@@ -320,6 +321,19 @@ fn check(
             return Err(invalid(
                 &format!("settings.{}", crate::database::AUTHORITY_SETTING),
                 "an https:// URL, e.g. https://login.microsoftonline.us",
+            ));
+        }
+        let via_field = format!("settings.{}", crate::database::VIA_SETTING);
+        let via = crate::database::Via::from_settings(&Json::Object(input.settings.clone()))
+            .map_err(|m| invalid(&via_field, m))?;
+        if via.is_some()
+            && profile.engine.is_http()
+            && definition.servers.is_empty()
+            && input.base_url.is_none()
+        {
+            return Err(invalid(
+                &via_field,
+                "a routed connection names its endpoint: give the URL as the agent reaches it",
             ));
         }
         let mut rest = input.clone();
@@ -547,6 +561,7 @@ pub async fn create(
 ) -> ConnectionResult<ConnectionView> {
     let integration = store::get(&mut *conn, integration_id).await?;
     check(&integration.definition, input, &[])?;
+    check_via(&mut *conn, org_id, input).await?;
     let key = input
         .key
         .clone()
@@ -600,11 +615,73 @@ pub async fn create(
                 "key": key,
                 "authScheme": input.auth_scheme,
                 "shared": input.shared,
+                "via": via_of(input),
             })),
     )
     .await
     .map_err(db)?;
     get(conn, id).await
+}
+
+/// The input's `via`, for the audit record.
+fn via_of(input: &ConnectionInput) -> Json {
+    input
+        .settings
+        .get(crate::database::VIA_SETTING)
+        .cloned()
+        .unwrap_or(Json::Null)
+}
+
+/// A routed connection's device or site must exist and belong to the
+/// connection's organization or one above it (ADR-151): a connection
+/// never names another client's agents. Run time checks the step's
+/// organization again.
+async fn check_via(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    input: &ConnectionInput,
+) -> ConnectionResult<()> {
+    let field = format!("settings.{}", crate::database::VIA_SETTING);
+    let Ok(Some(via)) = crate::database::Via::from_settings(&Json::Object(input.settings.clone()))
+    else {
+        return Ok(());
+    };
+    let (sql, what) = match via {
+        crate::database::Via::Agent(_) => (
+            "SELECT d.org_id FROM agent_devices d WHERE d.id = $1 AND d.status <> 'revoked'",
+            "agent device",
+        ),
+        crate::database::Via::Site(_) => {
+            ("SELECT s.org_id FROM crm_sites s WHERE s.id = $1", "site")
+        }
+    };
+    let id = match via {
+        crate::database::Via::Agent(id) | crate::database::Via::Site(id) => id,
+    };
+    let owner: Option<Uuid> = sqlx::query_scalar(sql)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let Some(owner) = owner else {
+        return Err(invalid(&field, format!("no {what} {id} here")));
+    };
+    let above: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM organizations o, organizations a \
+                        WHERE o.id = $1 AND a.id = $2 AND a.path @> o.path)",
+    )
+    .bind(org_id)
+    .bind(owner)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !above {
+        return Err(invalid(
+            &field,
+            format!(
+                "the {what} belongs to another organization: use one of this organization's or above it"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Changes a connection. Secret fields left out of the input keep their
@@ -625,6 +702,7 @@ pub async fn update(
         Vec::new()
     };
     check(&integration.definition, input, &kept)?;
+    check_via(&mut *conn, current.org_id, input).await?;
     let mut secrets = BTreeMap::new();
     if same_scheme && !current.secret_fields.is_empty() {
         let (sealed,): (Option<Vec<u8>>,) =
@@ -684,6 +762,10 @@ pub async fn update(
                 "shared": input.shared,
                 // Which secrets were replaced, never their values.
                 "secretsChanged": changed,
+                "via": via_of(input),
+                "viaChanged": current.settings.get(crate::database::VIA_SETTING)
+                    .cloned()
+                    .unwrap_or(Json::Null) != via_of(input),
             })),
     )
     .await
