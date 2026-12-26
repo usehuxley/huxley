@@ -32,6 +32,16 @@ describe('triggers', () => {
 		).toBe('Feed, Poll');
 	});
 
+	it('tells an MCP resource poll from the others', () => {
+		const watch = newTrigger('poll_mcp_resource', []);
+		expect(watch).toEqual({ type: 'poll', server: '', resource: '', interval: '15m' });
+		expect(specOf(watch)?.label).toBe('MCP resource');
+		expect(specOf({ type: 'poll', server: 'docs', resource: 'file:///a' })?.key).toBe(
+			'poll_mcp_resource'
+		);
+		expect(newTrigger('poll_feed', [watch]).id).toBe('poll_2');
+	});
+
 	it('gives a second trigger of a type its own id', () => {
 		const first = newTrigger('schedule', []);
 		expect(first).toEqual({ type: 'schedule', cron: '0 8 * * 1-5' });

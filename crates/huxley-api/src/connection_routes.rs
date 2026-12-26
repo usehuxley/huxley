@@ -224,14 +224,17 @@ pub async fn remove(
     let registered = huxley_integrations::client_registration::get(&mut tx, &state.crypto, id)
         .await
         .map_err(map_err)?;
-    connections::delete(&mut tx, &authed.user.ctx, id)
+    let org_id = connections::delete(&mut tx, &authed.user.ctx, id)
         .await
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     // Best effort (RFC 7592), after the connection is gone: a provider
-    // that's down or refuses doesn't keep it.
+    // that's down or refuses doesn't keep it (a refusal is audited).
     if let Some(registered) = registered {
-        state.engine.delete_registered_client(id, &registered).await;
+        state
+            .engine
+            .delete_registered_client(&authed.user.ctx, org_id, id, &registered)
+            .await;
     }
     Ok(StatusCode::NO_CONTENT)
 }

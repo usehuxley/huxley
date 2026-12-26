@@ -10,8 +10,8 @@ export const TRIGGERS_PATH: Path = ['spec', 'triggers'];
 export interface TriggerSpec {
 	type: string;
 	/**
-	 * What the Add list offers it as, when one HWF type has two kinds
-	 * (a poll of an action, or of a feed). Default: its type.
+	 * What the Add list offers it as, when one HWF type has several kinds
+	 * (a poll of an action, a feed or an MCP resource). Default: its type.
 	 */
 	key?: string;
 	label: string;
@@ -172,6 +172,33 @@ export const TRIGGERS: TriggerSpec[] = [
 		switchable: true
 	},
 	{
+		type: 'poll',
+		key: 'poll_mcp_resource',
+		label: 'MCP resource',
+		description:
+			'An MCP server’s resource, read at an interval. A run starts each time its content changes, with the resource in trigger.item.',
+		template: { server: '', resource: '', interval: '15m' },
+		fields: [
+			{
+				path: 'server',
+				label: 'MCP server',
+				kind: 'text',
+				kept: true,
+				hint: 'Its integration key, from Integrations'
+			},
+			{
+				path: 'resource',
+				label: 'Resource URI',
+				kind: 'text',
+				kept: true,
+				hint: 'e.g. file:///status.json. The server’s resources are listed on an mcp.call step.'
+			},
+			{ path: 'interval', label: 'Check every', kind: 'text', hint: 'e.g. 15m (at least 1m)' },
+			{ path: 'connection', label: 'Connection', kind: 'text', hint: 'Default: the nearest one' }
+		],
+		switchable: true
+	},
+	{
 		type: 'integration_event',
 		label: 'Integration event',
 		description:
@@ -240,9 +267,14 @@ export function triggerSpec(key: unknown): TriggerSpec | undefined {
 	return TRIGGERS.find((t) => triggerKey(t) === key);
 }
 
-/** The kind a trigger is: a poll with `feed` is a feed poll. */
+/**
+ * The kind a trigger is: a poll with `feed` is a feed poll, one with
+ * `resource` (or `server`) an MCP resource poll.
+ */
 export function specOf(trigger: Record<string, unknown>): TriggerSpec | undefined {
 	if (trigger.type === 'poll' && 'feed' in trigger) return triggerSpec('poll_feed');
+	if (trigger.type === 'poll' && ('resource' in trigger || 'server' in trigger))
+		return triggerSpec('poll_mcp_resource');
 	return triggerSpec(trigger.type);
 }
 

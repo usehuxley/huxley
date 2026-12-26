@@ -377,8 +377,8 @@ pub struct PollTrigger {
     /// Keep the trigger but start no runs from it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
-    /// The list action: `<integration key>/<action key>`. Set this or
-    /// `feed`.
+    /// The list action: `<integration key>/<action key>`. Set this,
+    /// `feed`, or `server` and `resource`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
     /// A feed to read instead of an action: its address, e.g.
@@ -389,6 +389,17 @@ pub struct PollTrigger {
     /// feed isn't downloaded again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feed: Option<String>,
+    /// An MCP server's integration key, with `resource`: read that
+    /// resource at each check instead of calling an action, and start a
+    /// run when its content changes (its hash differs from the last
+    /// check's). The resource as read is in `trigger.item` (`uri`,
+    /// `contents`, `text`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// The URI of the MCP resource to watch, e.g. `file:///status.json`.
+    /// Only with `server`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
     /// A connection key; default: the nearest one, as for action steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,

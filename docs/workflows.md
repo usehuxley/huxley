@@ -347,7 +347,7 @@ spec:
 | `schedule` | A five-field `cron` (in `timezone`, else the organization's time zone, else UTC) or an `interval` like `15m` comes round. `inputs` are given to each run. Missed times run once, then the schedule continues. |
 | `webhook` | `POST /hooks/{id}` arrives (the address is in the workflow's Overview and stays the same across versions). Auth: `hmac` (signature header, SHA-256/512/1, optional prefix and signed timestamp), `bearer`, or `basic`. The body becomes the inputs. `response: sync` waits (up to `timeout`, at most 5m) and answers with the outputs; `async` answers 202 with the run id. With a signed timestamp (`timestamp_header`), requests more than 5 minutes old are refused, and a request already received in that window starts no run: it gets `200 {"duplicate": true}`. Without one, a captured request can be replayed, so use a timestamp when the sender supports it. The run gets the request's headers (`trigger.headers`, without `Authorization` and cookies) and query (`trigger.query`); values whose names look like credentials are kept as `«redacted»`. |
 | `event` | A domain event matches `event` (e.g. `org.created`, or `org.*`) in the workflow's organization or below, and the `filter` expression is true. The run happens in the event's organization. |
-| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the Overview's triggers. Or `feed` (an http(s) address) instead of `action`: each new item of that RSS, Atom or JSON feed starts a run, keyed on its `id`, with the feed's details in `trigger.feed`; see [Feeds](#feeds). |
+| `poll` | At each `interval` (at least `1m`), calls an integration's list action (`action`, optional `connection`, `with` passed as-is) and starts a run for each item it hasn't seen: `on: new` (default) or `new_or_changed`. `items` is where the list is in the response (e.g. `value`), `item_id` what identifies an item (default `id`). The first check only records what's there. The item is `trigger.item`, and `trigger.change` is `new` or `changed`. A failing check shows in the Overview's triggers. Or `feed` (an http(s) address) instead of `action`: each new item of that RSS, Atom or JSON feed starts a run, keyed on its `id`, with the feed's details in `trigger.feed`; see [Feeds](#feeds). Or `server` (an MCP server's integration key) and `resource` (a resource URI), with optional `connection`: the resource is read at each check and a run starts when its content changes; see [Watching an MCP resource](#watching-an-mcp-resource). |
 | `integration_event` | A callback from an integration's vendor arrives on a connection's address (see [Integrations](integrations.md)): `integration` (its key), `event` (a type, `prefix.*`, `*`, or a list), optional `connection` (default: any connection to it in the workflow's organization or below) and `filter`. The run happens in the connection's organization. `trigger` holds `type`, `payload`, `connection` (`id`, `key`, `name`), `integration`, `id` and `received_at`. The workflow can't need inputs. Only events received after the trigger was first published count; **Replay Event** in the connection's inbox sends an older one again. |
 | `form` | Someone submits the form with this `form` key, in the workflow's organization. The answers are the inputs (`inputs.<name>`), the run happens in the organization the form was submitted for, and it acts as the person who submitted it. `trigger` holds `form`, `submission` and `context` (the record, for a form run as an Action). A submission that doesn't fit the workflow's inputs doesn't start it. See [Forms](forms.md). |
 | `mcp_tool` | Offers the published workflow as a tool to the [MCP server](mcp.md) and [the assistant](assistant.md), named `run_<key>`, with its inputs as the tool's input schema. Optional `description` (default: the workflow's). |
@@ -724,7 +724,7 @@ steps:
 - **Unchanged feeds** aren't downloaded again: the feed's `etag` and `last_modified` are kept between checks and sent back, and a `304 Not Modified` ends the check.
 - **Headers:** `headers` are sent with each request. Their values are expressions over `vars`, `secrets` and `org`, so a token stays in a [secret variable](#variables-and-secrets) rather than in the document: `headers: { Authorization: "Bearer {{ secrets.feed_token }}" }`. A header that looks like a credential (`Authorization`, `Cookie`, or a name with `token`, `key`, `secret`, `password` or `auth`) must be an expression. Secret values are masked in the trigger's error and in each run's `trigger`.
 - **Limits:** a check reads up to 500 items. The feed is fetched with the same address rules and size limit as `http.request`.
-- **What's remembered:** an item that's dropped out of the feed (or the action's list) is forgotten after 30 days, and a trigger remembers at most 5,000 items, forgetting the longest unseen first. An item still in the latest check is never forgotten, so it doesn't start a second run. One that comes back after it's forgotten counts as new.
+- **What's remembered:** an item that's dropped out of the feed (or the action's list) is forgotten after 30 days, and a trigger remembers at most 5,000 items, forgetting the longest unseen first. An item still in the latest check is never forgotten, so it doesn't start a second run. One that comes back after it's forgotten counts as new. Both limits are server settings, `HUXLEY_ENGINE__POLLS__FORGET_AFTER_DAYS` and `HUXLEY_ENGINE__POLLS__KEEP_ITEMS` (see [Configuration](configuration.md#workflows)).
 
 To read a feed in a step instead (for example to send a digest), run the workflow on a **Schedule** and keep what the last run saw in a [dataset](datasets.md) (here `feed-state`, keyed by `feed`, with text columns `latest` and `etag`):
 
@@ -763,6 +763,31 @@ steps:
 The first run, with nothing stored, takes every item (up to `limit`). For a feed whose items have no dates, keep the ids you've seen instead: write each item to a dataset keyed by `id`, and skip those `lookup()` already finds.
 
 Feed text you already have, such as an `http.request` body, reads the same way with the `parse_feed` filter: `{{ steps.get.output.body | parse_feed }}` gives `{feed, items}` (see [Expressions](expressions.md)).
+
+### Watching an MCP resource
+
+An [MCP server](integrations.md#add-an-mcp-server) may offer resources: documents or data at a URI, such as a status page or a configuration file. To start a run when one changes, add a **Poll** trigger of the kind **MCP resource** (in the editor's trigger list), with the server's integration key and the resource's URI:
+
+```yaml
+triggers:
+  - type: poll
+    server: vendor-docs
+    resource: docs://status
+    interval: 15m
+steps:
+  - id: tell
+    type: core.notify
+    with:
+      to: role:admin
+      title: Vendor status changed
+      message: "{{ trigger.item.text }}"
+```
+
+- **Each check** reads the resource as an `mcp.call` step would, through `connection` (or the nearest connection, as for steps).
+- **A run starts** each time the content differs from the last check's: `trigger.item` has `uri`, `text` (the text parts) and `contents` (everything the server sent), and `trigger.change` is `changed`. The first check only records what's there.
+- **A failed read** (the server is down, or doesn't have the resource) shows as the trigger's error in the Overview, and the next check tries again.
+- A resource that changes on every read (for example one with the time in it) starts a run at every check. For those, run the workflow on a **Schedule** and compare the part that matters with what a [dataset](datasets.md) kept.
+- Servers that support `resources/subscribe` aren't subscribed to: Huxley polls instead (ADR-141).
 
 ### Storage
 

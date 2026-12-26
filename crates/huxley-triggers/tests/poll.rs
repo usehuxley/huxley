@@ -9,7 +9,7 @@ use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{IsolatedDb, TestPools, ensure_root, isolated};
 use huxley_db::{OrgScope, begin_scoped};
-use huxley_engine::{EgressConfig, Engine, EngineConfig};
+use huxley_engine::{EgressConfig, Engine, EngineConfig, PollConfig};
 use huxley_integrations::connections::{self, ConnectionInput};
 use huxley_integrations::store;
 use huxley_triggers::poll::poll_due;
@@ -31,6 +31,10 @@ struct Harness {
 }
 
 async fn harness() -> Option<Harness> {
+    harness_with(PollConfig::default()).await
+}
+
+async fn harness_with(limits: PollConfig) -> Option<Harness> {
     let db = isolated("poll").await?;
     let pools = db.pools.clone();
     let org = ensure_root(&pools).await;
@@ -74,6 +78,7 @@ paths:
             private_hosts: vec!["localhost".into()],
             ..EgressConfig::default()
         },
+        polls: limits,
         ..EngineConfig::default()
     };
     let engine = Engine::with_config(pools.app.clone(), crypto, &config);
@@ -314,14 +319,21 @@ async fn item_keys(h: &Harness, workflow: Uuid) -> Vec<String> {
 
 #[tokio::test]
 async fn seen_items_are_pruned_but_never_those_still_listed() {
-    let Some(h) = harness().await else { return };
+    // Smaller than the defaults (30 days, 5,000 items): engine.polls.
+    let limits = PollConfig {
+        forget_after_days: 7,
+        keep_items: 100,
+    };
+    let Some(h) = harness_with(limits).await else {
+        return;
+    };
     let workflow = h.publish("pruned", "new", "value").await;
     assert_eq!(h.poll().await, 0);
     assert_eq!(item_keys(&h, workflow).await, ["d1", "d2"]);
 
     // d2 leaves the list; everything was last seen long ago.
     h.devices.lock().unwrap().retain(|d| d["id"] != "d2");
-    sqlx::query("UPDATE poll_items SET last_seen = now() - interval '40 days'")
+    sqlx::query("UPDATE poll_items SET last_seen = now() - interval '10 days'")
         .execute(&h.pools.owner)
         .await
         .unwrap();
@@ -338,19 +350,16 @@ async fn seen_items_are_pruned_but_never_those_still_listed() {
           WHERE t.workflow_id = $1",
     )
     .bind(workflow)
-    .bind(i32::try_from(huxley_triggers::poll::KEEP_ITEMS).unwrap())
+    .bind(i32::try_from(limits.keep_items).unwrap())
     .execute(&h.pools.owner)
     .await
     .unwrap();
     assert_eq!(h.poll().await, 0);
     let keys = item_keys(&h, workflow).await;
-    assert_eq!(
-        keys.len(),
-        usize::try_from(huxley_triggers::poll::KEEP_ITEMS).unwrap()
-    );
+    assert_eq!(keys.len(), usize::try_from(limits.keep_items).unwrap());
     assert!(keys.contains(&"d1".to_owned()));
     assert!(keys.contains(&"old-00001".to_owned()));
-    assert!(!keys.contains(&"old-05010".to_owned()));
+    assert!(!keys.contains(&"old-00110".to_owned()));
     assert_eq!(h.runs(workflow).await.len(), 0);
 }
 
@@ -461,4 +470,115 @@ spec:
         "{}",
         runs[0]
     );
+}
+
+/// A tiny MCP server (no sessions, no credentials) with one resource whose
+/// text the test changes.
+type Status = Arc<Mutex<String>>;
+
+async fn mcp(
+    State(status): State<Status>,
+    AxumJson(message): AxumJson<Json>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let id = message["id"].clone();
+    if id.is_null() {
+        return axum::http::StatusCode::ACCEPTED.into_response();
+    }
+    let result = match message["method"].as_str().unwrap_or_default() {
+        "initialize" => json!({
+            "protocolVersion": message["params"]["protocolVersion"],
+            "capabilities": { "resources": {} },
+            "serverInfo": { "name": "status", "version": "1" }
+        }),
+        "resources/read" if message["params"]["uri"] == "status://now" => json!({
+            "contents": [{ "uri": "status://now", "mimeType": "text/plain",
+                           "text": *status.lock().unwrap() }]
+        }),
+        _ => {
+            return AxumJson(json!({ "jsonrpc": "2.0", "id": id,
+                "error": { "code": -32002, "message": "Resource not found" } }))
+            .into_response();
+        }
+    };
+    AxumJson(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
+}
+
+#[tokio::test]
+async fn an_mcp_resource_poll_starts_a_run_when_the_resource_changes() {
+    let Some(h) = harness().await else { return };
+    let status: Status = Arc::new(Mutex::new("all good".to_owned()));
+    let app = axum::Router::new()
+        .route("/mcp", axum::routing::post(mcp))
+        .with_state(status.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let ctx = RequestContext::system(Via::System);
+    let crypto = Crypto::new(h.pools.app.clone(), huxley_crypto::testing::key_ring());
+    let doc = huxley_integrations::mcp::document(
+        &format!("http://localhost:{port}/mcp"),
+        "Status",
+        None,
+        &huxley_integrations::mcp::McpAuth::None,
+    );
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let integration = store::create(&mut tx, &ctx, h.org, Some("status"), &doc.to_string())
+        .await
+        .unwrap();
+    let open = ConnectionInput {
+        name: "Status".into(),
+        key: Some("main".into()),
+        ..ConnectionInput::default()
+    };
+    connections::create(&mut tx, &crypto, &ctx, h.org, integration.summary.id, &open)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let publish = |key: &'static str, uri: &'static str| {
+        let (h, ctx) = (&h, &ctx);
+        async move {
+            let document = serde_json::to_value(
+                huxley_hwf::parse_yaml(&format!(
+                    "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: {key}, name: {key} }}\nspec:\n  triggers:\n    - {{ type: poll, server: status, resource: \"{uri}\", connection: main, interval: 1m }}\n  steps:\n    - {{ id: seen, type: transform, output: \"{{{{ trigger.item.text }}}}\" }}\n"
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+            let expr = huxley_expr::Engine::new();
+            let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+            let created = huxley_workflows::create(&mut tx, ctx, &expr, h.org, document)
+                .await
+                .unwrap();
+            huxley_workflows::publish(&mut tx, ctx, &expr, created.summary.id, None)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            created.summary.id
+        }
+    };
+    let workflow = publish("watch", "status://now").await;
+
+    // The first check is the baseline; the same content again starts nothing.
+    assert_eq!(h.poll().await, 0);
+    assert_eq!(h.poll().await, 0);
+    assert_eq!(h.last_error(workflow).await, None);
+    assert_eq!(h.runs(workflow).await.len(), 0);
+
+    *status.lock().unwrap() = "degraded".to_owned();
+    assert_eq!(h.poll().await, 1);
+    let runs = h.runs(workflow).await;
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0]["change"], "changed");
+    assert_eq!(runs[0]["item"]["uri"], "status://now");
+    assert_eq!(runs[0]["item"]["text"], "degraded");
+    assert_eq!(runs[0]["item"]["contents"][0]["mimeType"], "text/plain");
+    assert_eq!(h.poll().await, 0);
+
+    // A resource the server doesn't have is the trigger's error.
+    let missing = publish("missing", "status://gone").await;
+    assert_eq!(h.poll().await, 0);
+    let error = h.last_error(missing).await.unwrap();
+    assert!(error.contains("Resource not found"), "{error}");
 }

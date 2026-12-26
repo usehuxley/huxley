@@ -14,13 +14,20 @@
 //!   are expressions over the organization's variables and secrets,
 //!   evaluated for each check; secret values are masked in what's kept
 //!   (the trigger's error, the runs' `trigger`).
+//! - An MCP resource poll (`server` and `resource`, sc-307) reads that
+//!   resource (`resources/read`) at each check, as an `mcp.call` step
+//!   would, and starts a run when its content changes: it's one item,
+//!   keyed on its URI, whose hash is compared as for `new_or_changed`.
+//!   This is the cheap alternative to `resources/subscribe` in ADR-141,
+//!   with no long-lived connections.
 //! - `poll_items` is pruned after each check: rows not in that check's
-//!   result and not seen for [`PRUNE_AFTER_DAYS`], and beyond the newest
-//!   [`KEEP_ITEMS`]. An item in the latest result is never pruned, so it
-//!   can't start a second run.
+//!   result and not seen for `engine.polls.forget_after_days` (default
+//!   30), and beyond the newest `engine.polls.keep_items` (default
+//!   5,000). An item in the latest result is never pruned, so it can't
+//!   start a second run.
 
 use huxley_db::{OrgScope, begin_scoped};
-use huxley_engine::{Engine, StartRun};
+use huxley_engine::{Engine, PollConfig, StartRun};
 use huxley_hwf::{PollOn, PollTrigger, Trigger};
 use ring::digest::{SHA256, digest};
 use serde_json::{Value as Json, json};
@@ -34,11 +41,6 @@ use crate::TriggerResult;
 pub const MAX_ITEMS: usize = 500;
 /// Most polls one pass checks.
 const BATCH: usize = 20;
-/// Seen items not in the latest result are forgotten after this many days
-/// (if one comes back after that, it counts as new).
-pub const PRUNE_AFTER_DAYS: i32 = 30;
-/// Most seen items kept per trigger; the longest unseen go first.
-pub const KEEP_ITEMS: i64 = 5000;
 
 #[derive(sqlx::FromRow)]
 struct DuePoll {
@@ -133,13 +135,19 @@ async fn check(engine: &Engine, poll: &DuePoll) -> TriggerResult<usize> {
     ) else {
         return Ok(0);
     };
-    let (items, feed, state) = match &config.feed {
-        Some(url) => match read_feed(engine, poll, &config, url).await? {
+    let (items, feed, state) = match (&config.feed, &config.server, &config.resource) {
+        (Some(url), _, _) => match read_feed(engine, poll, &config, url).await? {
             Some(read) => read,
             // Unchanged since the last check, or failed (recorded).
             None => return Ok(0),
         },
-        None => match list(engine, poll, &config).await? {
+        (None, Some(server), Some(uri)) => {
+            match read_resource(engine, poll, &config, server, uri).await? {
+                Some(item) => (vec![item], None, None),
+                None => return Ok(0),
+            }
+        }
+        _ => match list(engine, poll, &config).await? {
             Some(items) => (items, None, None),
             None => return Ok(0),
         },
@@ -164,16 +172,16 @@ async fn check(engine: &Engine, poll: &DuePoll) -> TriggerResult<usize> {
     .bind(state)
     .execute(&mut *tx)
     .await?;
-    prune(&mut tx, poll.id).await?;
+    prune(&mut tx, poll.id, engine.poll_config()).await?;
     tx.commit().await?;
     Ok(started)
 }
 
 /// Forgets seen items that left the result long ago, or past the newest
-/// [`KEEP_ITEMS`]. Runs in the check's transaction, where every item of
-/// the result was just stamped `last_seen = now()`: those are never
+/// `limits.keep_items`. Runs in the check's transaction, where every item
+/// of the result was just stamped `last_seen = now()`: those are never
 /// pruned, so dedupe still holds for everything the source still lists.
-async fn prune(tx: &mut PgConnection, trigger: Uuid) -> TriggerResult<()> {
+async fn prune(tx: &mut PgConnection, trigger: Uuid, limits: PollConfig) -> TriggerResult<()> {
     sqlx::query(
         "DELETE FROM poll_items p \
           WHERE p.trigger_id = $1 AND p.last_seen < now() \
@@ -183,8 +191,8 @@ async fn prune(tx: &mut PgConnection, trigger: Uuid) -> TriggerResult<()> {
                      ORDER BY last_seen DESC, item_key OFFSET $3))",
     )
     .bind(trigger)
-    .bind(PRUNE_AFTER_DAYS)
-    .bind(KEEP_ITEMS)
+    .bind(i32::try_from(limits.forget_after_days).unwrap_or(i32::MAX))
+    .bind(i64::from(limits.keep_items))
     .execute(&mut *tx)
     .await?;
     Ok(())
@@ -223,6 +231,36 @@ async fn list(
         return Ok(None);
     };
     Ok(Some(items.clone()))
+}
+
+/// Reads the poll's MCP resource: the item to compare (`{uri, contents,
+/// text}`), or `None` once a failure is recorded.
+async fn read_resource(
+    engine: &Engine,
+    poll: &DuePoll,
+    config: &PollTrigger,
+    server: &str,
+    uri: &str,
+) -> TriggerResult<Option<Json>> {
+    match engine
+        .poll_mcp_resource(
+            poll.org_id,
+            poll.workflow_id,
+            server,
+            config.connection.as_deref(),
+            uri,
+        )
+        .await?
+    {
+        Ok(read) => Ok(Some(read)),
+        Err(failure) => {
+            let message = failure["message"]
+                .as_str()
+                .unwrap_or("the resource couldn't be read");
+            record_error(engine, poll.id, message).await?;
+            Ok(None)
+        }
+    }
 }
 
 /// What one read of a feed gives: its items, the feed's details, and the
@@ -343,7 +381,19 @@ async fn take_items(
 ) -> TriggerResult<usize> {
     // The first check (or the first after a change) is the baseline.
     let baseline = poll.last_run_at.is_none();
-    let id_path = config.item_id.as_deref().unwrap_or("id");
+    // A resource poll is one item, keyed on its URI, that starts a run
+    // when it changes.
+    let resource = config.resource.is_some();
+    let id_path = if resource {
+        "uri"
+    } else {
+        config.item_id.as_deref().unwrap_or("id")
+    };
+    let on = if resource {
+        PollOn::NewOrChanged
+    } else {
+        config.on
+    };
     // Checked on the first item that would start a run.
     let mut runnable: Option<Option<Option<Uuid>>> = None;
     let mut started = 0;
@@ -373,7 +423,7 @@ async fn take_items(
         .await?;
         let change = match &old {
             None => "new",
-            Some(old) if *old != hash && config.on == PollOn::NewOrChanged => "changed",
+            Some(old) if *old != hash && on == PollOn::NewOrChanged => "changed",
             Some(_) => continue,
         };
         if baseline {

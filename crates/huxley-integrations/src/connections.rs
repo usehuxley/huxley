@@ -680,11 +680,12 @@ pub async fn update(
     get(conn, id).await
 }
 
+/// Deletes a connection. Returns the organization it belonged to.
 pub async fn delete(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
-) -> ConnectionResult<()> {
+) -> ConnectionResult<Uuid> {
     let row: Option<(Uuid, String)> =
         sqlx::query_as("DELETE FROM connections WHERE id = $1 RETURNING org_id, key")
             .bind(id)
@@ -701,7 +702,7 @@ pub async fn delete(
     )
     .await
     .map_err(db)?;
-    Ok(())
+    Ok(org_id)
 }
 
 /// Sets (or, with `None`, clears) the tenant a connection works in.

@@ -35,6 +35,8 @@ struct Fake {
     metadata_documents: bool,
     /// Clients deleted (RFC 7592): their id and the `Authorization` sent.
     deleted: Vec<(String, String)>,
+    /// What a delete is answered with instead of `204`.
+    refuse_deletes: Option<StatusCode>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -120,7 +122,11 @@ async fn unregister(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    f.lock().unwrap().deleted.push((id, auth));
+    let mut f = f.lock().unwrap();
+    if let Some(status) = f.refuse_deletes {
+        return status;
+    }
+    f.deleted.push((id, auth));
     StatusCode::NO_CONTENT
 }
 
@@ -406,17 +412,65 @@ async fn each_connection_registers_its_own_client_and_signs_in_with_it() {
         h.fake.lock().unwrap().deleted,
         [("dyn-1".to_owned(), "Bearer rat-1".to_owned())]
     );
-    // So does deleting a connection's client.
+}
+
+#[tokio::test]
+async fn a_refused_client_delete_is_audited() {
+    let Some(h) = harness().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let id = h.server_and_connection("refusing").await;
+    h.engine
+        .register_connection_client(&ctx, id, REDIRECT, None)
+        .await
+        .unwrap();
     let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
-    let registered = huxley_integrations::client_registration::get(&mut tx, &h.crypto, other)
+    let registered = huxley_integrations::client_registration::get(&mut tx, &h.crypto, id)
         .await
         .unwrap()
         .unwrap();
     tx.commit().await.unwrap();
-    assert!(h.engine.delete_registered_client(other, &registered).await);
+    // Deleting a connection's client, with its registration access token.
+    assert!(
+        h.engine
+            .delete_registered_client(&ctx, h.org, id, &registered)
+            .await
+    );
     assert_eq!(
-        h.fake.lock().unwrap().deleted[1],
-        ("dyn-3".to_owned(), "Bearer rat-3".to_owned())
+        h.fake.lock().unwrap().deleted,
+        [("dyn-1".to_owned(), "Bearer rat-1".to_owned())]
+    );
+    // A provider that refuses: nothing changes, but the audit log says so,
+    // for an admin to clean up at the vendor (sc-307).
+    h.fake.lock().unwrap().refuse_deletes = Some(StatusCode::FORBIDDEN);
+    assert!(
+        !h.engine
+            .delete_registered_client(&ctx, h.org, id, &registered)
+            .await
+    );
+    let (org_id, details): (Option<Uuid>, Json) = sqlx::query_as(
+        "SELECT org_id, details FROM audit_events \
+          WHERE action = 'connection.client_delete_failed' AND target_id = $1",
+    )
+    .bind(id)
+    .fetch_one(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(org_id, Some(h.org));
+    assert_eq!(details["clientId"], "dyn-1");
+    assert!(
+        details["registrationClientUri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/auth/register/dyn-1"),
+        "{details}"
+    );
+    assert!(
+        details["reason"].as_str().unwrap().contains("403"),
+        "{details}"
+    );
+    assert!(
+        !details.to_string().contains("rat-1"),
+        "the token is audited"
     );
 }
 
