@@ -5,7 +5,7 @@ use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
-use huxley_vault::{Filter, ItemChanges, ItemInput, VaultError};
+use huxley_vault::{Filter, ItemChanges, ItemInput, NewFile, VaultError};
 use uuid::Uuid;
 
 async fn client(pools: &TestPools, crypto: &Crypto) -> Uuid {
@@ -252,5 +252,130 @@ async fn items_are_scoped_to_their_organization() {
     .await
     .unwrap();
     assert!(all.iter().all(|i| i.org_id == other));
+    tx.commit().await.unwrap();
+}
+
+/// A file on an item (sc-344): sealed, listed by name and size only,
+/// downloaded with a trail like a secret, refused when too large, and
+/// removable.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one file through its whole life
+async fn files_are_sealed_and_revealed_with_a_trail() {
+    let Some(pools) = pools().await else { return };
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let org = client(&pools, &crypto).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let item = huxley_vault::create(&mut tx, &ctx, &crypto, &input(org, "VPN cert", None))
+        .await
+        .unwrap();
+    assert!(item.file_name.is_none());
+    assert!(matches!(
+        huxley_vault::reveal_file(&mut tx, &ctx, &crypto, item.id, None).await,
+        Err(VaultError::NoFile)
+    ));
+    let data = b"-----BEGIN PRIVATE KEY----- very secret".to_vec();
+    let file = NewFile {
+        name: "C:\\Users\\pat\\vpn.pem",
+        content_type: "application/x-pem-file",
+        data: &data,
+    };
+    let item = huxley_vault::set_file(&mut tx, &ctx, &crypto, item.id, file)
+        .await
+        .unwrap();
+    assert_eq!(item.file_name.as_deref(), Some("vpn.pem"));
+    assert_eq!(item.file_size, Some(i32::try_from(data.len()).unwrap()));
+    assert!(!item.has_secret && item.file_changed_at.is_some());
+    assert!(
+        !serde_json::to_string(&item)
+            .unwrap()
+            .contains("very secret")
+    );
+    let sealed: Vec<u8> = sqlx::query_scalar("SELECT file_sealed FROM vault_items WHERE id = $1")
+        .bind(item.id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&sealed).contains("very secret"));
+
+    let got = huxley_vault::reveal_file(&mut tx, &ctx, &crypto, item.id, Some("T-7"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            got.name.as_str(),
+            got.content_type.as_str(),
+            got.data.as_slice()
+        ),
+        ("vpn.pem", "application/x-pem-file", data.as_slice())
+    );
+    let log = huxley_vault::reveals(&mut tx, Some(item.id), 10)
+        .await
+        .unwrap();
+    assert_eq!(
+        (log[0].what.as_str(), log[0].reason.as_str()),
+        ("file", "T-7")
+    );
+    let trail: Vec<String> = sqlx::query_scalar(
+        "SELECT details::text FROM audit_events WHERE target_id = $1 \
+         UNION ALL SELECT payload::text FROM events_outbox WHERE subject_id = $1",
+    )
+    .bind(item.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert!(trail.iter().any(|t| t.contains("vpn.pem")));
+    assert!(
+        trail.iter().all(|t| !t.contains("very secret")),
+        "{trail:?}"
+    );
+
+    // Too large is refused.
+    let big = vec![0_u8; huxley_vault::MAX_FILE_BYTES + 1];
+    assert!(matches!(
+        huxley_vault::set_file(
+            &mut tx,
+            &ctx,
+            &crypto,
+            item.id,
+            NewFile {
+                name: "big.bin",
+                content_type: "",
+                data: &big
+            }
+        )
+        .await,
+        Err(VaultError::Invalid { .. })
+    ));
+
+    // Removed by an update; other fields keep it otherwise.
+    let item = huxley_vault::update(
+        &mut tx,
+        &ctx,
+        &crypto,
+        item.id,
+        &ItemChanges {
+            version: item.version,
+            notes: Some("Renewed yearly".into()),
+            ..ItemChanges::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(item.file_name.as_deref(), Some("vpn.pem"));
+    let item = huxley_vault::update(
+        &mut tx,
+        &ctx,
+        &crypto,
+        item.id,
+        &ItemChanges {
+            version: item.version,
+            clear_file: true,
+            ..ItemChanges::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(item.file_name.is_none() && item.file_size.is_none());
     tx.commit().await.unwrap();
 }

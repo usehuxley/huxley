@@ -15521,7 +15521,7 @@ export interface paths {
 		/**
 		 * Reveals what the client sent (audited as `secret_request.revealed`).
 		 *     It stays until it's saved to the vault, the request is closed or
-		 *     deleted, or 30 days pass.
+		 *     deleted, or the settings' `keepReceivedDays` pass (30 by default).
 		 */
 		post: operations['reveal_secret_request'];
 		delete?: never;
@@ -15540,11 +15540,12 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Saves the text the client sent to the vault, then deletes it from the
-		 *     request (which ends). A request made for a vault item replaces that
-		 *     item's secret; any other makes a new item at the request's
-		 *     organization. Takes `vault:manage` there. Files can't go to the vault:
-		 *     reveal and download them instead.
+		 * Saves what the client sent to the vault, then deletes it from the
+		 *     request (which ends). Text becomes the item's secret; a file becomes
+		 *     the item's file (sc-344), sealed the same way. A request made for a
+		 *     vault item replaces what that item holds; any other makes a new item
+		 *     at the request's organization. Takes `vault:manage` there, and a
+		 *     person: workflows can't save answers.
 		 */
 		post: operations['save_secret_request'];
 		delete?: never;
@@ -18293,6 +18294,27 @@ export interface paths {
 		 *     the current one; `clearSecret` removes it.
 		 */
 		patch: operations['update_vault_item'];
+		trace?: never;
+	};
+	'/api/v1/vault/items/{id}/file/reveal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Reveals an item's file to download (`vault:reveal`, sc-344). Logged with
+		 *     who, when and the reason like a secret's reveal, audited and raised as
+		 *     `vault.file_revealed`. The response isn't cached.
+		 */
+		post: operations['reveal_vault_file'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/v1/vault/items/{id}/reveal': {
@@ -34107,6 +34129,13 @@ export interface components {
 			file?: components['schemas']['RevealedFile'] | null;
 			text?: string | null;
 		};
+		/** @description An item's file, revealed. */
+		RevealedVaultFile: {
+			contentType: string;
+			/** @description The file, base64. */
+			data: string;
+			name: string;
+		};
 		/** @description What a pack would add, for an admin to approve. */
 		Review: {
 			/**
@@ -35751,6 +35780,13 @@ export interface components {
 			defaultViews: number;
 			/**
 			 * Format: int32
+			 * @description Days an answered secret request keeps what the client sent, unless
+			 *     it's saved to the vault or the request is closed first (1 to
+			 *     [`requests::MAX_KEEP_RECEIVED_DAYS`], sc-344).
+			 */
+			keepReceivedDays: number;
+			/**
+			 * Format: int32
 			 * @description The longest a link may last, in days (1 to 90).
 			 */
 			maxDays: number;
@@ -35802,6 +35838,13 @@ export interface components {
 			hasFile: boolean;
 			/** Format: uuid */
 			id: string;
+			/**
+			 * Format: date-time
+			 * @description When an answer waiting here is deleted, unless it's saved to the
+			 *     vault or the request is closed first (the settings'
+			 *     `keepReceivedDays` after it came).
+			 */
+			keepUntil?: string | null;
 			label: string;
 			message: string;
 			/** Format: uuid */
@@ -39239,6 +39282,16 @@ export interface components {
 		};
 		/** @description An item as shown: never with its secret. */
 		VaultItem: {
+			/** Format: date-time */
+			fileChangedAt?: string | null;
+			fileContentType?: string | null;
+			/**
+			 * @description The file it holds, if any (sc-344): its name, type and size in
+			 *     bytes. The file itself comes out only through a reveal.
+			 */
+			fileName?: string | null;
+			/** Format: int32 */
+			fileSize?: number | null;
 			/** @description Whether it holds a secret to reveal. */
 			hasSecret: boolean;
 			/** Format: uuid */
@@ -39267,6 +39320,8 @@ export interface components {
 		};
 		/** @description Changes to an item: what's given changes. */
 		VaultItemChanges: {
+			/** @description Remove the file. */
+			clearFile?: boolean;
 			/** @description Remove the secret. */
 			clearSecret?: boolean;
 			kind?: string | null;
@@ -39312,6 +39367,8 @@ export interface components {
 			/** Format: date-time */
 			revealedAt: string;
 			userName?: string | null;
+			/** @description `secret` or `file` (a file downloaded). */
+			what: string;
 		};
 		Vendor: {
 			accountNumber?: string | null;
@@ -69970,7 +70027,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
-			/** @description No text to save */
+			/** @description Nothing to save */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -75698,6 +75755,39 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reveal_vault_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RevealRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RevealedVaultFile'];
+				};
+			};
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

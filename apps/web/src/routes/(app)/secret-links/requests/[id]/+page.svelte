@@ -128,13 +128,14 @@
 					Sent {request.receivedAt ? when(request.receivedAt) : ''}{request.hasFile
 						? ', with a file'
 						: ''}. It’s kept encrypted until you save it to the vault or close the request, and
-					deleted after 30 days. Revealing it is logged.
+					deleted {request.keepUntil ? `on ${when(request.keepUntil)}` : 'after a while'} if you don’t.
+					Revealing it is logged.
 				</p>
 				<form method="POST" action="?/reveal" use:enhance={revealing}>
 					<Button type="submit" variant="primary"><Eye size={16} /> Reveal</Button>
 				</form>
 			{/if}
-			{#if request.canSave && (!revealed || revealed.text)}
+			{#if request.canSave}
 				<form
 					method="POST"
 					action="?/save"
@@ -143,8 +144,10 @@
 				>
 					{#if request.vaultItemId}
 						<p class="text-sm text-fg">
-							Save the text they sent as the new secret of
-							<strong>{request.vaultItemName ?? 'the vault item'}</strong>.
+							Save what they sent to
+							<strong>{request.vaultItemName ?? 'the vault item'}</strong>: text replaces its secret{request.allowFile
+								? ', and a file its file'
+								: ''}.
 						</p>
 					{:else}
 						<Field label="Vault item name" for="sr-name" class="min-w-64">
