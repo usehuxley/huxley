@@ -1,5 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: unsaved edits in an engine editor survive leaving the page
 // (switching tabs in the tab bar) and come back; Discard drops them.
@@ -66,10 +66,8 @@ test.describe('unsaved edits', () => {
 		const unsaved = page.getByText('Unsaved changes', { exact: true });
 
 		// Both open as tabs.
-		await page.goto(`/snippets/${ids.snippet}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-		await page.goto(`/workflows/${ids.workflow}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/snippets/${ids.snippet}`);
+		await gotoHydrated(page, `/workflows/${ids.workflow}`);
 
 		// A YAML edit to the workflow, then over to the snippet's tab and back.
 		await page.getByRole('radio', { name: 'Code' }).click();
@@ -90,7 +88,7 @@ test.describe('unsaved edits', () => {
 		await page.keyboard.press('ControlOrMeta+End');
 		await page.keyboard.type(` again ${stamp}`);
 		await expect(unsaved).toBeVisible();
-		await page.goto(`/workflows/${ids.workflow}`);
+		await gotoHydrated(page, `/workflows/${ids.workflow}`);
 		await expect(page.getByText('Your unsaved changes are back.')).toBeVisible();
 		await expect(yaml).toContainText(`# kept ${stamp}`);
 		await expect(unsaved).toBeVisible();
@@ -101,13 +99,13 @@ test.describe('unsaved edits', () => {
 		await expect(yaml).not.toContainText(`# kept ${stamp}`);
 
 		// The snippet's edit is still kept; saving it clears it.
-		await page.goto(`/snippets/${ids.snippet}`);
+		await gotoHydrated(page, `/snippets/${ids.snippet}`);
 		await expect(content).toContainText(`again ${stamp}`);
 		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
-		await page.goto(`/workflows/${ids.workflow}`);
+		await gotoHydrated(page, `/workflows/${ids.workflow}`);
 		await expect(unsaved).toHaveCount(0);
-		await page.goto(`/snippets/${ids.snippet}`);
+		await gotoHydrated(page, `/snippets/${ids.snippet}`);
 		await expect(content).toContainText(`again ${stamp}`);
 		await expect(unsaved).toHaveCount(0);
 		await expect(page.getByText('Your unsaved changes are back.')).toHaveCount(0);
@@ -122,15 +120,14 @@ test.describe('unsaved edits', () => {
 			bar.locator('[role=presentation]').filter({ has: page.locator(`a[href="${href}"]`) });
 		const workflowTab = tab(`/workflows/${ids.workflow}`);
 
-		await page.goto(`/workflows/${ids.workflow}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/workflows/${ids.workflow}`);
 		await page.getByRole('radio', { name: 'Code' }).click();
 		await page.getByRole('textbox', { name: 'Workflow YAML' }).click();
 		await page.keyboard.press('ControlOrMeta+End');
 		await page.keyboard.type(`\n# kept ${stamp}`);
 		// Its tab is marked, and stays marked from another page.
 		await expect(workflowTab.getByRole('img', { name: 'Unsaved changes' })).toBeVisible();
-		await page.goto(`/snippets/${ids.snippet}`);
+		await gotoHydrated(page, `/snippets/${ids.snippet}`);
 		await expect(workflowTab.getByRole('img', { name: 'Unsaved changes' })).toBeVisible();
 
 		// Closing it asks: saying no keeps it open, with its edits.
@@ -145,7 +142,7 @@ test.describe('unsaved edits', () => {
 		page.once('dialog', (d) => void d.accept());
 		await workflowTab.getByRole('button', { name: 'Close tab' }).click();
 		await expect(workflowTab).toHaveCount(0);
-		await page.goto(`/workflows/${ids.workflow}`);
+		await gotoHydrated(page, `/workflows/${ids.workflow}`);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Keep ${stamp}`);
 		await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
 		await expect(page.getByText('Your unsaved changes are back.')).toHaveCount(0);

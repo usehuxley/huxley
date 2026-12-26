@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the service-desk preset (crm). The contracts
@@ -40,7 +40,7 @@ test.describe('sales pipeline', () => {
 		await signIn(page);
 		// Sources are a list kept in Settings.
 		const source = `Trade show ${stamp}`;
-		await page.goto('/settings/sales');
+		await gotoHydrated(page, '/settings/sales');
 		const sources = page.getByRole('list', { name: 'Lead and Opportunity Sources' });
 		await expect(sources).toContainText('Referral');
 		await page.getByLabel('Add to Lead and Opportunity Sources').fill(source);
@@ -105,12 +105,12 @@ test.describe('sales pipeline', () => {
 		await expect(row).toContainText('$5,000');
 
 		// Renaming a source renames it where it's used.
-		await page.goto('/settings/sales');
+		await gotoHydrated(page, '/settings/sales');
 		await page.getByRole('button', { name: `Rename ${source}` }).click();
 		await page.getByLabel(`New name for ${source}`).fill(`Expo ${stamp}`);
 		await page.getByLabel(`New name for ${source}`).press('Enter');
 		await expect(sources).toContainText(`Expo ${stamp}`);
-		await page.goto(opportunity);
+		await gotoHydrated(page, opportunity);
 		await expect(page.getByLabel('Source')).toHaveValue(`Expo ${stamp}`);
 	});
 });
@@ -165,7 +165,7 @@ test.describe('quotes', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/sales/opportunities/${opp.id}`);
+		await gotoHydrated(page, `/sales/opportunities/${opp.id}`);
 		await page.getByRole('link', { name: 'New Quote' }).click();
 		await page.getByRole('button', { name: 'Start the Quote' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Firewall refresh ${stamp}`);
@@ -267,7 +267,7 @@ test.describe('quotes', () => {
 
 		try {
 			await signIn(page);
-			await page.goto(`/sales/quotes/${quote.id}`);
+			await gotoHydrated(page, `/sales/quotes/${quote.id}`);
 			await expect(page.getByText('Needs review', { exact: true })).toBeVisible();
 			await expect(page.getByRole('list', { name: 'Why it needs review' })).toContainText(
 				`Review ${stamp}`
@@ -287,13 +287,13 @@ test.describe('quotes', () => {
 			await expect(page.getByText('In review', { exact: true })).toBeVisible();
 			// The workflow asks the reviewer (the owner, here).
 			await expect(async () => {
-				await page.reload();
+				await reloadHydrated(page);
 				await expect(page.getByText('Your review')).toBeVisible({ timeout: 1000 });
 			}).toPass({ timeout: 120_000 });
 			await page.getByLabel('Review comment').fill('Price it at 1100');
 			await page.getByRole('button', { name: 'Request Changes' }).click();
 			await expect(async () => {
-				await page.reload();
+				await reloadHydrated(page);
 				await expect(page.getByText('Changes requested', { exact: true }).first()).toBeVisible({
 					timeout: 1000
 				});
@@ -442,7 +442,7 @@ test.describe('quotes', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/sales/opportunities/${opp.id}`);
+		await gotoHydrated(page, `/sales/opportunities/${opp.id}`);
 		await page.getByRole('button', { name: 'Log or Plan Something' }).click();
 		await page.getByLabel('What').fill(`Send pricing ${stamp}`);
 		await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -504,7 +504,7 @@ test.describe('quotes', () => {
 		const ymd = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 
 		await signIn(page);
-		await page.goto(`/sales/opportunities/${opp.id}`);
+		await gotoHydrated(page, `/sales/opportunities/${opp.id}`);
 		await page.getByRole('button', { name: 'Log or Plan Something' }).click();
 		await page.getByLabel('Kind').selectOption('meeting');
 		await page.getByLabel('What').fill(`Demo ${stamp}`);
@@ -531,7 +531,8 @@ test.describe('quotes', () => {
 		// On the dispatch board, that day, linking back to the deal.
 		const monday = new Date(day);
 		monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-		await page.goto(
+		await gotoHydrated(
+			page,
 			`/dispatch?week=${monday.getFullYear()}-${pad(monday.getMonth() + 1)}-${pad(monday.getDate())}`
 		);
 		const row = page
@@ -602,7 +603,7 @@ test.describe('quotes', () => {
 		await quota.getByRole('button', { name: 'Save' }).click();
 		await expect(table).toContainText('$987,654');
 
-		await page.goto('/dashboards/sales');
+		await gotoHydrated(page, '/dashboards/sales');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sales');
 		await expect(page.getByText('Open pipeline', { exact: true })).toBeVisible();
 	});
@@ -661,8 +662,7 @@ test.describe('sales lists', () => {
 		await signIn(page);
 		// Leads: typing searches, a filter applies as it's picked, and both
 		// survive a reload.
-		await page.goto('/sales/leads');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/sales/leads');
 		const leads = page.getByRole('table', { name: 'Leads' });
 		await page.getByLabel('Search leads').fill(stamp);
 		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
@@ -672,7 +672,7 @@ test.describe('sales lists', () => {
 		await expect(page).toHaveURL(/[?&]status=working/);
 		await expect(leads.getByRole('row')).toHaveCount(2);
 		await expect(leads).toContainText(`Umbrella ${stamp}`);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search leads')).toHaveValue(stamp);
 		await expect(page.getByRole('button', { name: 'Status: Working' })).toBeVisible();
 		await expect(leads).not.toContainText(`Globex ${stamp}`);
@@ -681,8 +681,7 @@ test.describe('sales lists', () => {
 		await expect(page.getByLabel('Search leads')).toHaveValue('');
 
 		// Quotes: by words, then by client and status.
-		await page.goto('/sales/quotes');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/sales/quotes');
 		const quotes = page.getByRole('table', { name: 'Quotes' });
 		await page.getByLabel('Search quotes').fill(`Latex ${stamp}`);
 		await expect(page).toHaveURL(/[?&]q=Latex/);
@@ -701,7 +700,7 @@ test.describe('sales lists', () => {
 		await expect(page.getByText('No quotes match')).toBeVisible();
 
 		// Orders: the same search, kept in the address.
-		await page.goto(`/sales/orders?q=${stamp}&status=open`);
+		await gotoHydrated(page, `/sales/orders?q=${stamp}&status=open`);
 		await expect(page.getByLabel('Search orders')).toHaveValue(stamp);
 		await expect(page.getByRole('button', { name: 'Status: Open' })).toBeVisible();
 		await expect(page.getByText('No orders match')).toBeVisible();

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -18,7 +18,7 @@ test.describe('links', () => {
 		page
 	}) => {
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/links');
+		await gotoHydrated(page, '/links');
 		await expect(page.getByRole('heading', { name: 'Links', level: 1 })).toBeVisible();
 
 		const name = `Docs ${Date.now()}`;
@@ -47,7 +47,7 @@ test.describe('links', () => {
 		// The list view, remembered across a reload; search narrows it.
 		await page.getByRole('button', { name: 'List' }).click();
 		await expect(page.getByRole('row').filter({ hasText: name })).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('button', { name: 'List' })).toHaveAttribute(
 			'aria-pressed',
 			'true'

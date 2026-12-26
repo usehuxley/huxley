@@ -3038,6 +3038,7 @@ dependencies = [
 name = "huxley-analytics"
 version = "0.1.0"
 dependencies = [
+ "huxley-authz",
  "huxley-core",
  "huxley-db",
  "huxley-orgs",
@@ -3459,6 +3460,7 @@ dependencies = [
  "huxley-grc",
  "huxley-hwf",
  "huxley-integrations",
+ "huxley-inventory",
  "huxley-knowledge",
  "huxley-mail",
  "huxley-marketing",
@@ -3667,6 +3669,7 @@ dependencies = [
 name = "huxley-inventory"
 version = "0.1.0"
 dependencies = [
+ "huxley-authz",
  "huxley-core",
  "huxley-db",
  "rust_decimal",

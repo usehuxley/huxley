@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL,
@@ -99,16 +99,16 @@ test.describe('workforce', () => {
 		// A colleague's level, verified by me; it shows in the matrix.
 		const name = `Tess ${stamp}`;
 		await technician(name, skill, 2);
-		await page.goto('/people');
+		await gotoHydrated(page, '/people');
 		await page.getByRole('link', { name }).click();
 		await page.getByRole('button', { name: 'Verify' }).click();
 		await expect(page.getByText(/Verified by E2E User on/)).toBeVisible();
-		await page.goto('/people?view=matrix');
+		await gotoHydrated(page, '/people?view=matrix');
 		const row = page.getByRole('row', { name: new RegExp(name) });
 		await expect(row.getByRole('cell', { name: /2/ })).toBeVisible();
 
 		// Booked off today by me (a manager): approved at once, and away.
-		await page.goto('/people');
+		await gotoHydrated(page, '/people');
 		await page.getByRole('table', { name: 'People' }).getByRole('link', { name }).click();
 		await page.getByRole('button', { name: 'Book' }).click();
 		dialog = page.getByRole('dialog');
@@ -119,7 +119,7 @@ test.describe('workforce', () => {
 		await dialog.getByRole('button', { name: 'Book' }).click();
 		await expect(page.getByText('Booked.')).toBeVisible();
 		await expect(page.getByText('Approved', { exact: true })).toBeVisible();
-		await page.goto('/people');
+		await gotoHydrated(page, '/people');
 		await expect(
 			page.getByRole('row', { name: new RegExp(name) }).getByText('Away today')
 		).toBeVisible();
@@ -140,11 +140,11 @@ test.describe('workforce', () => {
 		await dialog.getByRole('button', { name: 'Request' }).click();
 		await expect(page.getByText('Waiting for approval')).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Approve' })).toBeHidden();
-		await page.goto('/people');
+		await gotoHydrated(page, '/people');
 		await expect(page.getByText('Time Off Waiting for Approval')).toBeVisible();
 
 		// A queue that requires them.
-		await page.goto('/settings/queues');
+		await gotoHydrated(page, '/settings/queues');
 		await page.getByRole('button', { name: 'New Queue' }).click();
 		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(`Endpoints ${stamp}`);
 		await page.getByRole('button', { name: 'Create Queue' }).click();
@@ -158,7 +158,7 @@ test.describe('workforce', () => {
 		await expect(queue.getByText(`Requires Microsoft ${cert}, ${skill} (level 3)`)).toBeVisible();
 
 		// Skill gaps show who can do it.
-		await page.goto('/people');
+		await gotoHydrated(page, '/people');
 		await page
 			.getByRole('navigation', { name: 'People views' })
 			.getByRole('link', { name: 'Skill Gaps' })
@@ -203,7 +203,7 @@ test.describe('workforce', () => {
 
 		// A ticket type: a skill only (weighed, not required), cleared again
 		// after, since other tests share the types.
-		await page.goto('/settings/ticket-type-requirements');
+		await gotoHydrated(page, '/settings/ticket-type-requirements');
 		const types = page.getByRole('list', { name: 'Ticket types' });
 		const type = types.getByRole('listitem').first();
 		const typeName = (await type.locator('p').first().textContent())!.trim();
@@ -220,7 +220,7 @@ test.describe('workforce', () => {
 		await expect(type.getByText('No requirements')).toBeVisible();
 
 		// A single ticket, from its side panel.
-		await page.goto(`/tickets/${ticketId}`);
+		await gotoHydrated(page, `/tickets/${ticketId}`);
 		await expect(page.getByText('Needs only what its queue and type require.')).toBeVisible();
 		await page.getByRole('button', { name: 'Requirements', exact: true }).click();
 		dialog = page.getByRole('dialog', { name: 'What This Ticket Requires' });

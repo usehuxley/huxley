@@ -87,10 +87,12 @@ export const actions: Actions = {
 			}
 		});
 		if (!data) return failed(response.status, problem, 'Could not do that.');
+		// Still submitted: the approval workflow applies the decision.
+		const viaWorkflow = data.status === 'submitted';
 		const said: Record<Step, string> = {
 			submit: data.status === 'submitted' ? 'Submitted for approval.' : 'Approved.',
-			approve: 'Approved.',
-			reject: 'Sent back.',
+			approve: viaWorkflow ? 'Approval recorded. The approval workflow approves it.' : 'Approved.',
+			reject: viaWorkflow ? 'Recorded. The approval workflow sends it back.' : 'Sent back.',
 			order: 'Marked ordered.',
 			cancel: 'Cancelled.',
 			close: 'Closed.'

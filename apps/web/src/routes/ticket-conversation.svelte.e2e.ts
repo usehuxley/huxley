@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the servicedesk module on (the e2e job's
 // service-desk preset). sc-265/sc-266: the conversation tells messages from
@@ -77,7 +77,7 @@ test.describe('ticket conversation', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const [email, id] = await setUp(stamp);
 		await signInPage(page, email, PASSWORD);
-		await page.goto(`/tickets/${id}`);
+		await gotoHydrated(page, `/tickets/${id}`);
 		const list = page.getByRole('list', { name: 'Conversation entries' });
 
 		// Oldest first by default: created, the reply, the change, the note.
@@ -124,7 +124,7 @@ test.describe('ticket conversation', () => {
 			.poll(() => entries(page))
 			.toEqual(['internal', 'activity', 'technician', 'activity']);
 		expect(await below()).toBe(false);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(newest).toHaveAttribute('aria-pressed', 'true');
 		await expect
 			.poll(() => entries(page))

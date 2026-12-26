@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { signInApi } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated } from '@usehuxley/e2e';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test } from '@playwright/test';
@@ -156,7 +156,7 @@ test.describe('portal sign-in with the client’s identity provider', () => {
 			expect(created.status(), await created.text()).toBe(201);
 			await api.dispose();
 
-			await page.goto('/login');
+			await gotoHydrated(page, '/login');
 			await page.getByLabel('Work email').fill(`ada@${domain}`);
 			await page.getByRole('button', { name: 'Continue' }).click();
 			// Off to the provider and straight back, signed in.

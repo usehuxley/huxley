@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and a preset with crm. The test turns on
@@ -134,7 +134,7 @@ test.describe('marketing campaigns', () => {
 		await page.getByLabel('Consent').selectOption('opted_in');
 		await page.getByRole('button', { name: 'Record' }).click();
 		await expect(page.getByText('Consent recorded.')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Consent')).toHaveValue('opted_in');
 	});
 
@@ -175,7 +175,7 @@ test.describe('marketing campaigns', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/marketing/campaigns/${campaignId}`);
+		await gotoHydrated(page, `/marketing/campaigns/${campaignId}`);
 		await page.getByLabel('Subject').fill(`December news ${stamp}`);
 		await page.getByRole('button', { name: 'New Email' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`December news ${stamp}`);
@@ -196,12 +196,13 @@ test.describe('marketing campaigns', () => {
 
 		// The worker sends it; the link asks before it unsubscribes.
 		const link = await unsubscribeLink(address);
+		// eslint-disable-next-line huxley/goto-hydrated -- the API serves this page; it never hydrates.
 		await page.goto(link);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Unsubscribe');
 		await page.getByRole('button', { name: 'Unsubscribe' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText("You're Unsubscribed");
 
-		await page.goto(`/contacts/${contactId}`);
+		await gotoHydrated(page, `/contacts/${contactId}`);
 		await expect(page.getByLabel('Consent')).toHaveValue('opted_out');
 		await expect(page.getByText('Address unsubscribed')).toBeVisible();
 	});

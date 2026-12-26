@@ -52,6 +52,14 @@ export const DATABASE_TLS_FIELDS: ConnectionField[] = [
 	}
 ];
 
+/** Signing in as the Huxley server's own cloud identity (ADR-155). */
+const IDENTITY_FIELD: ConnectionField = {
+	name: 'identity',
+	label: 'Sign in as the server',
+	secret: false,
+	hint: "Optional: server, to use this Huxley server's AWS role or Azure managed identity instead of keys, if whoever runs Huxley allows it for your organization"
+};
+
 const ENTRA_FIELDS: ConnectionField[] = [
 	{
 		name: 'tenant',
@@ -64,7 +72,8 @@ const ENTRA_FIELDS: ConnectionField[] = [
 		label: 'Sign-in host',
 		secret: false,
 		hint: 'Optional, for national clouds: e.g. https://login.microsoftonline.us'
-	}
+	},
+	IDENTITY_FIELD
 ];
 
 /** An IAM role to assume with a database connection's AWS access key. */
@@ -171,7 +180,8 @@ const CLOUD_STORE_FIELDS: Record<string, ConnectionField[]> = {
 			secret: true,
 			hint: 'For temporary keys: secret:session-token'
 		},
-		...DATABASE_ROLE_FIELDS
+		...DATABASE_ROLE_FIELDS,
+		IDENTITY_FIELD
 	],
 	cosmos: [
 		{

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiAs, signInPage } from '@usehuxley/e2e';
+import { apiAs, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -39,8 +39,7 @@ test.describe('engine project knowledge', () => {
 
 		const page = await (await browser.newContext()).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto(`/engine/studio/${projectId}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/engine/studio/${projectId}`);
 
 		const tabs = page.getByRole('tablist', { name: 'Project' });
 		// Overview says there's no knowledge yet; its link opens the tab.
@@ -90,7 +89,7 @@ test.describe('engine project knowledge', () => {
 				return order.map((p) => p.slug);
 			})
 			.toEqual(['glossary', 'conventions']);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(list.getByRole('listitem')).toHaveText(['Glossary', 'Conventions']);
 
 		// Rename: a new title and slug.

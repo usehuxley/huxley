@@ -2,8 +2,8 @@ apiVersion: usehuxley.io/v1
 kind: Pack
 key: huxley/storefront
 name: Storefront
-version: 1.0.0
+version: 1.1.0
 publisher: Huxley
-description: Tells an opportunity's owner when a client asks for a quote from the storefront, changes the request or cancels it, and emails client approvers and requesters about requests that wait for approval.
+description: Tells an opportunity's owner when a client asks for a quote from the storefront, changes the request or cancels it; asks a company's client approvers to approve requests that wait for approval; and emails the requester the decision.
 contents:
-  workflows: [notify-storefront-request, email-storefront-approvals]
+  workflows: [notify-storefront-request, approve-storefront-request, email-storefront-approvals]

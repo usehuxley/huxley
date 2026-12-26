@@ -68,6 +68,43 @@ interface WorkerStored {
 	signCount: number;
 }
 
+// --------------------------------------------------------------- hydration
+
+/**
+ * Waits until the app's JavaScript has taken over the page: both apps' root
+ * layouts set `data-hydrated` on `<html>` once mounted. Until then a field
+ * can be filled, then reset by hydration (a number typed into a field that
+ * already had one ends up appended), and a click can do nothing.
+ */
+export async function hydrated(page: Page): Promise<void> {
+	await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+}
+
+/**
+ * `page.goto(url)`, then waits until the page is hydrated (see `hydrated`).
+ * Use it for every page of the apps; a page the API serves (`/hooks/…`)
+ * never hydrates, so it takes a plain `page.goto`.
+ */
+export async function gotoHydrated(
+	page: Page,
+	url: string,
+	options?: Parameters<Page["goto"]>[1],
+): Promise<Awaited<ReturnType<Page["goto"]>>> {
+	const response = await page.goto(url, options);
+	await hydrated(page);
+	return response;
+}
+
+/** `page.reload()`, then waits until the page is hydrated again. */
+export async function reloadHydrated(
+	page: Page,
+	options?: Parameters<Page["reload"]>[0],
+): Promise<Awaited<ReturnType<Page["reload"]>>> {
+	const response = await page.reload(options);
+	await hydrated(page);
+	return response;
+}
+
 // ---------------------------------------------------------------- encoding
 
 const b64url = (bytes: Buffer | string) =>
@@ -444,7 +481,7 @@ export async function signInPage(
 
 	// A session the page already has would skip the sign-in form.
 	await page.context().clearCookies({ name: "hx_session" });
-	await page.goto(path);
+	await gotoHydrated(page, path);
 	await page.getByLabel("Email").fill(email);
 	await page.getByLabel("Password").fill(password);
 	await page.getByRole("button", { name: "Sign In", exact: true }).click();
@@ -535,14 +572,16 @@ export async function portalLinkIn(
 	email: string,
 ) {
 	const url = typeof link === "string" ? new URL(link) : link;
-	await page.goto(url.pathname + url.search);
+	await gotoHydrated(page, url.pathname + url.search);
 	await page.getByRole("button", { name: "Sign In" }).click();
 	await page.waitForURL((u) => u.pathname !== "/auth/link");
+	await hydrated(page);
 	const path = new URL(page.url()).pathname;
 	if (path === "/auth/code") {
 		await page.getByLabel("Code", { exact: true }).fill(portalCode(email));
 		await page.getByRole("button", { name: "Sign In" }).click();
 		await page.waitForURL((u) => u.pathname !== "/auth/code");
+		await hydrated(page);
 	} else if (path === "/profile/security") {
 		await page
 			.getByRole("button", { name: "Set up an Authenticator App" })
@@ -566,7 +605,7 @@ export async function portalLinkIn(
 			lastStep: step,
 			recoveryCodes,
 		} satisfies PortalTotp);
-		await page.goto("/");
+		await gotoHydrated(page, "/");
 	}
 }
 

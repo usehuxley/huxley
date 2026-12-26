@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -29,7 +29,7 @@ test.describe('the tab bar', () => {
 			}));
 			localStorage.setItem('hx-tray', JSON.stringify(tabs));
 		});
-		await page.reload();
+		await reloadHydrated(page);
 		const bar = page.getByRole('tablist', { name: 'Open work' });
 		const titles = () => bar.getByRole('tab');
 		const order = (...names: string[]) => names.map((n) => new RegExp(`\\b${n}\\b`));
@@ -68,7 +68,7 @@ test.describe('the tab bar', () => {
 		await expect(titles()).toHaveText(order('Delta'));
 		// Nothing left to close: the button goes.
 		await expect(page.getByRole('button', { name: 'Close all tabs' })).toHaveCount(0);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(titles()).toHaveText(order('Delta'));
 		// A pinned tab still closes on its own.
 		await tab('Delta').getByRole('button', { name: 'Close tab' }).click();
@@ -85,8 +85,7 @@ test.describe('the tab bar', () => {
 			].map(([title, href]) => ({ key: `other:${title}`, kind: 'other', href, title }));
 			localStorage.setItem('hx-tray', JSON.stringify(tabs));
 		});
-		await page.goto('/forms');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/forms');
 		const bar = page.getByRole('tablist', { name: 'Open work' });
 		const tab = (name: string) =>
 			bar.locator('[role=presentation]').filter({ has: page.getByRole('tab', { name }) });
@@ -103,7 +102,7 @@ test.describe('the tab bar', () => {
 		await tab('Scripts').getByRole('button', { name: 'Close tab' }).click();
 		await expect(page).toHaveURL(/\/runs$/);
 		// A tab that isn't shown closes without leaving the page.
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await tab('Runs').getByRole('button', { name: 'Close tab' }).click();
 		await expect(bar.getByRole('tab')).toHaveCount(0);
 		await expect(page).toHaveURL(/\/workflows$/);
@@ -121,8 +120,7 @@ test.describe('the tab bar', () => {
 			}));
 			localStorage.setItem('hx-tray', JSON.stringify(tabs));
 		});
-		await page.reload();
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await reloadHydrated(page);
 		const bar = page.getByRole('tablist', { name: 'Open work' });
 		const scrolled = () => bar.evaluate((el) => el.scrollLeft);
 		expect(await scrolled()).toBe(0);
@@ -140,8 +138,7 @@ test.describe('the tab bar', () => {
 			].map(([title, href]) => ({ key: `other:${title}`, kind: 'other', href, title }));
 			localStorage.setItem('hx-tray', JSON.stringify(tabs));
 		});
-		await page.reload();
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await reloadHydrated(page);
 
 		// Alt+number opens that tab; Alt+[ and Alt+] step through them.
 		await page.keyboard.press('Alt+Digit2');

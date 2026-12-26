@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi, gotoHydrated } from '@usehuxley/e2e';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack (ADR-056, the Phase 9 exit criterion): a client onboarding
@@ -262,7 +262,7 @@ test.describe('projects', () => {
 		await expect
 			.poll(
 				async () => {
-					await page.goto('/approvals');
+					await gotoHydrated(page, '/approvals');
 					return page.getByRole('link', { name: title }).isVisible();
 				},
 				{ timeout: 20_000 }
@@ -281,7 +281,7 @@ test.describe('projects', () => {
 				}
 			)
 			.toBe(6);
-		await page.goto('/projects');
+		await gotoHydrated(page, '/projects');
 		await expect(
 			page.getByRole('list', { name: `Scope changes of Onboarding ${stamp}` }).getByRole('listitem')
 		).toContainText('Approved');

@@ -183,6 +183,7 @@ fn date(field: &str, value: &str) -> WorkforceResult<String> {
 }
 
 async fn announce(conn: &mut PgConnection, event: &str, t: &TimeOff) -> WorkforceResult<()> {
+    let leads = crate::timesheets::lead_recipients(&mut *conn, t.user_id).await?;
     outbox::emit(
         conn,
         DomainEvent {
@@ -198,6 +199,8 @@ async fn announce(conn: &mut PgConnection, event: &str, t: &TimeOff) -> Workforc
                 "ends_on": t.ends_on,
                 "kind": t.kind,
                 "status": t.status,
+                "decided_by": t.decided_by,
+                "lead_recipients": leads,
             }),
         },
     )
@@ -270,18 +273,19 @@ pub async fn request(
     Ok(t)
 }
 
-/// Approves or declines requested time off (`by` is the manager).
+/// Approves or declines requested time off (`by` is the manager, or none:
+/// an approval workflow decided it).
 pub async fn decide(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
     approve: bool,
-    by: Uuid,
+    by: Option<Uuid>,
     note: Option<&str>,
 ) -> WorkforceResult<TimeOff> {
     let note = text("note", note, 2000)?.unwrap_or_default();
     let before = time_off_one(conn, id).await?;
-    if before.user_id == by {
+    if Some(before.user_id) == by {
         return Err(WorkforceError::invalid(
             "approve",
             "someone else decides your time off",

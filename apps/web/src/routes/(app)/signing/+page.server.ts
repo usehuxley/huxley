@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { failed, uploadPdf } from '#lib/signing/server.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const STATUSES = ['draft', 'sent', 'completed', 'declined', 'voided', 'expired'] as const;
@@ -12,12 +13,14 @@ export const load: PageServerLoad = async (event) => {
 	const q = params.get('q')?.trim() ?? '';
 	const orgId = params.get('org') ?? '';
 	const client = api(event);
-	const [list, orgs, templates] = await Promise.all([
+	const [list, orgs, templates, setup] = await Promise.all([
 		client.GET('/api/v1/sign/envelopes', {
 			params: { query: { status, q: q || undefined, orgId: orgId || undefined, limit: 200 } }
 		}),
 		client.GET('/api/v1/orgs'),
-		client.GET('/api/v1/sign/templates')
+		client.GET('/api/v1/sign/templates'),
+		// Envelope outcome notices come from a required pack (sc-349).
+		modulePacks(event, 'signing')
 	]);
 	if (list.response.status === 404) error(404, 'Document signing is turned off.');
 	if (!list.data) error(list.response.status === 403 ? 403 : 503, 'Could not load envelopes.');
@@ -34,11 +37,13 @@ export const load: PageServerLoad = async (event) => {
 				label: o.kind === 'provider' ? `${o.name} (internal)` : o.name
 			})),
 		templates: (templates.data ?? []).map((t) => ({ value: t.id, label: t.name })),
-		canSend: user.grantedPermissions.includes('sign:send')
+		canSend: user.grantedPermissions.includes('sign:send'),
+		setup
 	};
 };
 
 export const actions: Actions = {
+	installModulePack,
 	upload: async (event) => {
 		const form = await event.request.formData();
 		const file = form.get('file');

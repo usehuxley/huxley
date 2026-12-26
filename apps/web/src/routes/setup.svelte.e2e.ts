@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack, and run on its own before everything else (CI's "Setup
 // wizard" step, with E2E_SETUP=1): the instance is bootstrapped without
@@ -18,7 +18,7 @@ test.describe('first-run setup', () => {
 	test('the first owner sets up the instance', async ({ page }) => {
 		// A passkey comes first (ADR-124), as the wizard's first step: the
 		// password alone reaches nothing else.
-		await page.goto('/login');
+		await gotoHydrated(page, '/login');
 		await page.getByLabel('Email').fill(email!);
 		await page.getByLabel('Password').fill(given!);
 		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -27,7 +27,7 @@ test.describe('first-run setup', () => {
 		await expect(page.getByLabel('Passkey name')).toHaveValue('Passkey');
 		await expect(page.getByRole('button', { name: 'Add a Passkey' })).toBeVisible();
 		for (const path of ['/profile', '/tickets', '/setup?step=company']) {
-			await page.goto(path);
+			await gotoHydrated(page, path);
 			await expect(page).toHaveURL(/\/setup/);
 			await expect(page.getByRole('heading', { name: 'Add a Passkey' })).toBeVisible();
 		}
@@ -40,7 +40,7 @@ test.describe('first-run setup', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up Huxley');
 
 		// Nothing else until it's done.
-		await page.goto('/tickets');
+		await gotoHydrated(page, '/tickets');
 		await expect(page).toHaveURL(/\/setup/);
 
 		// Your account: a name, and a new password.
@@ -68,7 +68,7 @@ test.describe('first-run setup', () => {
 		// Mailpit takes SMTP on 127.0.0.1:1025 without a login, and the rest
 		// of the suite sends through these settings.
 		await expect(page.getByRole('heading', { name: 'Email', exact: true })).toBeVisible();
-		await page.goto('/setup?step=finish');
+		await gotoHydrated(page, '/setup?step=finish');
 		await expect(page.getByRole('heading', { name: 'Email', exact: true })).toBeVisible();
 		await page.locator('#email-from').fill('Huxley <huxley@example.com>');
 		await page.locator('#email-host').fill('127.0.0.1');
@@ -104,7 +104,7 @@ test.describe('first-run setup', () => {
 		await expect(page.getByText(`0 of ${total} selected`)).toBeVisible();
 		await expect(page.getByText(/Turned on anyway/)).toHaveCount(0);
 		// Nothing is saved until Continue: reloading brings the preset back.
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(first).toBeChecked({ checked: wasOn });
 		await page.getByRole('button', { name: 'Continue' }).click();
 
@@ -146,12 +146,12 @@ test.describe('first-run setup', () => {
 		);
 
 		// The pack went in at the company.
-		await page.goto('/settings/packs');
+		await gotoHydrated(page, '/settings/packs');
 		await expect(page.getByRole('list', { name: 'Installed packs' })).toContainText(
 			'huxley/timesheet-reminders'
 		);
 		// Setup is done: the wizard sends you home.
-		await page.goto('/setup');
+		await gotoHydrated(page, '/setup');
 		await expect(page).not.toHaveURL(/\/setup/);
 	});
 });

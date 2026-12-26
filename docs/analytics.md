@@ -225,7 +225,9 @@ A shared dashboard can be shown in the client portal: in the designer, under **W
 
 ### Notifications about sharing
 
-Submissions raise the events `dashboard.submitted`, `dashboard.published` and `dashboard.rejected` (with `name`, `submitted_by`, `comment`, `number`). The built-in **Dashboard publishing** pack uses them to tell administrators about submissions and authors about decisions.
+Submissions raise the events `dashboard.submitted`, `dashboard.published` and `dashboard.rejected` (with `name`, `submitted_by`, `comment`, `number`). `dashboard.submitted` also has `approvers`: the people who may decide it (`dashboard:manage` there, not its author), as `user:<id>` approval targets. The built-in **Dashboard publishing** pack uses them to tell administrators about submissions and authors about decisions.
+
+To decide submissions in a workflow instead, turn on the trigger of the pack's **Approve dashboards in a workflow** workflow, which is off until you do, and turn off **Ask administrators to review a dashboard**. It asks the approvers in an approval step and applies the decision with `core.dashboard.decide`. You can add steps before it, such as a second approval for dashboards shown in the portal. While it waits, **Approve and Publish** and **Send Back** on the review page decide its approval. Whoever approves must still manage dashboards there and can't be the author.
 
 ### Limits
 

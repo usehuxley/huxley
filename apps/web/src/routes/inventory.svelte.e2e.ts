@@ -1,5 +1,5 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the service-desk preset (tickets). The
@@ -66,7 +66,7 @@ test.describe('inventory', () => {
 
 		await signIn(page);
 		// A warehouse to keep it in.
-		await page.goto('/settings/inventory');
+		await gotoHydrated(page, '/settings/inventory');
 		await page.getByRole('button', { name: 'New Location' }).click();
 		const loc = page.getByRole('dialog', { name: 'New Location' });
 		await loc.getByLabel('Name').fill(`Main ${stamp}`);
@@ -98,7 +98,7 @@ test.describe('inventory', () => {
 		await expect(where).toContainText('5');
 
 		// Used on a ticket.
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		await page.getByRole('button', { name: 'Add Part' }).click();
 		const add = page.getByRole('dialog', { name: 'Add a Part' });
 		await add
@@ -119,8 +119,7 @@ test.describe('inventory', () => {
 
 		// The list's search and filters: typing searches, a filter applies as
 		// it's picked, and both are in the address.
-		await page.goto('/inventory');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/inventory');
 		const items = page.getByRole('table', { name: 'Items' });
 		await page.getByLabel('Search items').fill(`SSD-${stamp}`);
 		await expect(page).toHaveURL(new RegExp(`[?&]q=SSD-${stamp}`));
@@ -135,7 +134,7 @@ test.describe('inventory', () => {
 			.getByRole('checkbox', { name: `Main ${stamp}` })
 			.click();
 		await expect(page).toHaveURL(/[?&]location=/);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search items')).toHaveValue(`SSD-${stamp}`);
 		await expect(page.getByRole('button', { name: 'Stock: Running Low' })).toBeVisible();
 		await expect(page.getByRole('button', { name: `Location: Main ${stamp}` })).toBeVisible();
@@ -207,7 +206,7 @@ test.describe('inventory', () => {
 			.getByRole('checkbox', { name: 'Include Turned Off' })
 			.click();
 		await expect(page).toHaveURL(/[?&]all=on/);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search vendors')).toHaveValue(`ingram ${stamp}`);
 		await expect(page.getByRole('button', { name: 'Status: Include Turned Off' })).toBeVisible();
 		await expect(vendors).toContainText(`Ingram ${stamp}`);
@@ -248,7 +247,7 @@ test.describe('inventory', () => {
 		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Draft' }).click();
 		await expect(page).toHaveURL(/[?&]status=draft/);
 		await expect(page.getByText('No orders match')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search orders')).toHaveValue(`Ingram ${stamp}`);
 		await page.getByRole('button', { name: 'Status: Draft' }).click();
 		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Ordered' }).click();
@@ -262,7 +261,7 @@ test.describe('inventory', () => {
 		await expect(page.getByText('Received', { exact: true })).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Deliveries' })).toContainText(`5 × Dock ${stamp}`);
 
-		await page.goto(`/inventory/items/${item.id}`);
+		await gotoHydrated(page, `/inventory/items/${item.id}`);
 		await expect(page.getByRole('table', { name: 'Stock by location' })).toContainText(
 			`Stores ${stamp}`
 		);
@@ -324,7 +323,7 @@ test.describe('screens for what was API-only (sc-202)', () => {
 
 		await signIn(page);
 		// None on hand, so how it's tracked can change.
-		await page.goto(`/inventory/items/${item.id}`);
+		await gotoHydrated(page, `/inventory/items/${item.id}`);
 		await page.getByRole('button', { name: 'Change Tracking' }).click();
 		const tracking = page.getByRole('dialog', { name: "Change How It's Tracked" });
 		await tracking.getByLabel('Track it').selectOption('serial');
@@ -333,7 +332,7 @@ test.describe('screens for what was API-only (sc-202)', () => {
 		await expect(page.getByText(`CAM-${stamp} · By serial number`)).toBeVisible();
 
 		// Ordered for a ticket: a draft order with the line marked for it.
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		await page.getByRole('button', { name: 'Order Parts' }).click();
 		const buy = page.getByRole('dialog', { name: 'Order Parts for This Ticket' });
 		await buy.getByLabel('Item').selectOption({ label: `Camera ${stamp} · CAM-${stamp}` });
@@ -453,7 +452,7 @@ test.describe('order lines for tickets and projects (sc-225)', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/purchasing/${order.id}`);
+		await gotoHydrated(page, `/purchasing/${order.id}`);
 		const lines = page.getByRole('region', { name: 'Lines' });
 
 		// The switch, for the ticket: found by its number.
@@ -486,19 +485,19 @@ test.describe('order lines for tickets and projects (sc-225)', () => {
 
 		await page.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Unsaved changes')).toBeHidden();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(
 			lines.getByRole('link', { name: `${ticket.reference} Closet rewire ${stamp}` })
 		).toBeVisible();
 		await expect(lines.getByRole('link', { name: `Wi-Fi refresh ${stamp}` })).toBeVisible();
 
 		// The ticket's and project's Parts cards show what's on order.
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		const ticketParts = page.getByRole('list', { name: 'Parts on order' });
 		await expect(ticketParts).toContainText(`2 × Switch ${stamp}`);
 		await expect(ticketParts).toContainText('Draft');
 		await expect(ticketParts).toContainText(`Ubiquiti ${stamp}`);
-		await page.goto(`/projects/${project.id}`);
+		await gotoHydrated(page, `/projects/${project.id}`);
 		const projectParts = page.getByRole('list', { name: 'Parts on order' });
 		await expect(projectParts).toContainText(`4 × Access point ${stamp}`);
 		await projectParts.getByRole('link', { name: /^PO-\d+$/ }).click();

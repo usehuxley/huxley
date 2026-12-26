@@ -63,7 +63,7 @@ pub(crate) fn chosen(target: &Target) -> Result<Option<Credential>, Json> {
 /// by default.
 pub(crate) fn credential(ctx: &Ctx<'_>) -> Result<Credential, Json> {
     let chosen = chosen(ctx.target)?.unwrap_or(Credential::Key);
-    if ctx.target.password.is_empty() {
+    if ctx.target.password.is_empty() && !ctx.target.server_identity {
         return Err(error(
             "connection",
             "the connection has no key, token or secret",
@@ -105,7 +105,8 @@ pub(crate) fn http_date() -> String {
     )
 }
 
-/// An Entra access token for `scope`, from the connection's app (client
+/// An Entra access token for `scope`, from the server's managed identity
+/// (`identity: server`, see [`super::identity`]) or the connection's app (client
 /// ID as the user name, secret as the password, `tenant` setting), and
 /// until when it's good. Asked for through the engine's egress-checked
 /// HTTP client (not the database's, whose CA may be its own).
@@ -117,6 +118,10 @@ pub(crate) async fn entra_token(
     let key = target.pool_key();
     if let Some(token) = engine.databases.tokens.get(&key, scope) {
         return Ok((token.0, token.1));
+    }
+    if target.server_identity {
+        let (token, lifetime) = super::identity::azure_token(engine, scope).await?;
+        return Ok(keep_token(engine, &key, scope, token, lifetime));
     }
     if target.password.is_empty() {
         return Err(error(
@@ -191,22 +196,33 @@ pub(crate) async fn entra_token(
         .ok_or_else(|| error("auth", "Microsoft Entra didn't give a token"))?;
     let token = Zeroizing::new(token.to_owned());
     let lifetime = answer["expires_in"].as_u64().unwrap_or(300);
+    Ok(keep_token(engine, &key, scope, token, lifetime))
+}
+
+/// A token good for `lifetime` seconds, kept until five minutes before it
+/// expires; and until when it's good.
+fn keep_token(
+    engine: &Engine,
+    key: &super::PoolKey,
+    scope: &str,
+    token: Zeroizing<String>,
+    lifetime: u64,
+) -> (Zeroizing<String>, Instant) {
     let until = Instant::now() + Duration::from_secs(lifetime);
-    // Kept until five minutes before it expires.
     if lifetime > 360 {
         engine.databases.tokens.put(
-            &key,
+            key,
             scope,
             Token(token.clone(), until),
             Duration::from_secs(lifetime - 300),
         );
     }
-    Ok((token, until))
+    (token, until)
 }
 
 /// Posts the token request (a form) under the egress policy, and reads
 /// the answer within a small limit.
-async fn token_call(
+pub(crate) async fn token_call(
     engine: &Engine,
     url: &str,
     form: &str,

@@ -6,7 +6,7 @@ import {
 	type APIResponse,
 	type Page
 } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-107, ADR-108): the standards library, a client's profile,
@@ -176,8 +176,7 @@ test.describe('advisory', () => {
 
 		await signIn(page);
 		// Advised clients: the search narrows, and Advisor: Me leaves the one I advise.
-		await page.goto('/advisory/clients');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/advisory/clients');
 		const clients = page.getByRole('list', { name: 'Clients' });
 		await page.getByLabel('Search clients').fill(`Florist`);
 		await expect(page).toHaveURL(/[?&]q=Florist/);
@@ -188,7 +187,7 @@ test.describe('advisory', () => {
 		await expect(clients.getByRole('link', { name: `Florist ${stamp}` })).toBeVisible();
 		await expect(clients.getByRole('link', { name: `Florist Two ${stamp}` })).toHaveCount(0);
 		// It's all in the address, so it survives a reload.
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search clients')).toHaveValue('Florist');
 		await expect(page.getByRole('button', { name: 'Advisor: Me' })).toBeVisible();
 		await expect(clients.getByRole('link', { name: `Florist Two ${stamp}` })).toHaveCount(0);
@@ -197,8 +196,7 @@ test.describe('advisory', () => {
 		await expect(page.getByLabel('Search clients')).toHaveValue('');
 
 		// Alignment reviews: a cancelled one shows once finished ones are included.
-		await page.goto(`/advisory/alignment-reviews?q=${stamp}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/advisory/alignment-reviews?q=${stamp}`);
 		await expect(page.getByText('Try another search, or clear the filters.')).toBeVisible();
 		await page.getByRole('button', { name: 'Status: Open' }).click();
 		await page
@@ -213,8 +211,7 @@ test.describe('advisory', () => {
 		).toBeVisible();
 
 		// Standards: the search narrows to one.
-		await page.goto('/advisory/standards');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/advisory/standards');
 		await page.getByLabel('Search standards').fill(stamp);
 		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
 		await expect(page.getByRole('list', { name: 'Standards' }).getByRole('listitem')).toHaveCount(
@@ -247,8 +244,7 @@ test.describe('advisory', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/advisory/standards?q=${stamp}&retired=on`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/advisory/standards?q=${stamp}&retired=on`);
 		const standards = page.getByRole('list', { name: 'Standards' });
 		await expect(standards.getByRole('listitem')).toHaveCount(1);
 
@@ -289,7 +285,7 @@ test.describe('advisory', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/advisory/clients/${client.id}`);
+		await gotoHydrated(page, `/advisory/clients/${client.id}`);
 		await page.getByRole('link', { name: 'Plan and Roadmap' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plan');
 
@@ -359,7 +355,7 @@ test.describe('advisory', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/advisory/clients/${client.id}`);
+		await gotoHydrated(page, `/advisory/clients/${client.id}`);
 		await page.getByRole('link', { name: 'Budget', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Technology Budget');
 		const table = page.getByRole('table', { name: 'Budget' });
@@ -414,7 +410,7 @@ test.describe('advisory', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/advisory/clients/${client.id}`);
+		await gotoHydrated(page, `/advisory/clients/${client.id}`);
 		await page.locator('#br-template').selectOption({ label: 'Quarterly business review' });
 		await page.getByRole('button', { name: 'Prepare a Review' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toContainText(
@@ -506,7 +502,7 @@ test.describe('advisory', () => {
 		await openFromMenu(page, 'Compliance Overview');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compliance Overview');
 
-		await page.goto(`/advisory/business-reviews/${review.id}`);
+		await gotoHydrated(page, `/advisory/business-reviews/${review.id}`);
 		await page.getByRole('button', { name: 'Propose Times' }).click();
 		const times = page.getByRole('list', { name: 'Proposed times' });
 		await expect(times.getByRole('button')).toHaveCount(5);
@@ -514,7 +510,7 @@ test.describe('advisory', () => {
 		await expect(page.locator('#rv-meeting')).not.toHaveValue('');
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByText('Saved.')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.locator('#rv-meeting')).not.toHaveValue('');
 	});
 });
