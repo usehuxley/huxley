@@ -883,6 +883,7 @@ async fn wrong_password(h: &Harness, raw: &str, l: &Login) {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn redis_cluster_commands_go_to_the_slots_node() {
     let Ok(raw) = std::env::var("HUXLEY_TEST_REDIS_CLUSTER_URL") else {
         eprintln!("skipping: HUXLEY_TEST_REDIS_CLUSTER_URL is not set");
@@ -975,6 +976,292 @@ async fn redis_cluster_commands_go_to_the_slots_node() {
             .is_some_and(|s| s.ends_with("(cluster)")),
         "{tested}"
     );
+
+    // SCAN walks every master, its cursor naming the node.
+    let all: std::collections::BTreeSet<String> =
+        (0..24).map(|i| format!("{prefix}:cluster:{i}")).collect();
+    assert_eq!(scan_all(&h, "cluster", &prefix).await, all);
+    let failure = h
+        .failure(
+            h.client,
+            "{ id: s, type: redis.command, database: cluster, command: SCAN, args: [\"17\"] }",
+        )
+        .await;
+    assert_eq!(failure["kind"], "definition", "{failure}");
+    // Without the slot map, a SCAN can't cover the cluster.
+    let failure = h
+        .failure(
+            h.client,
+            "{ id: s, type: redis.command, database: cluster-moved, command: SCAN, args: [\"0\"] }",
+        )
+        .await;
+    assert_eq!(failure["kind"], "database", "{failure}");
+
+    // Replica reads: `hxreplica` exists only on the replicas (PORT+3 to
+    // PORT+5), so its reads work only if they go to one, and its writes
+    // (which go to the masters) are refused.
+    let port: u16 = l.url.rsplit(':').next().unwrap().parse().unwrap();
+    let replica = Login {
+        url: format!("redis://127.0.0.1:{}", port + 3),
+        username: "hxreplica".into(),
+        password: "hxreplica".into(),
+    };
+    h.add_database(
+        "cluster-replica",
+        &redis_doc(
+            &replica.url,
+            &json!({ "redis": { "read_from": "replica" } }),
+        ),
+        &replica,
+    )
+    .await;
+    for i in 0..24 {
+        let step = format!(
+            "{{ id: s, type: redis.command, database: cluster-replica, command: GET, \
+             args: [\"{prefix}:cluster:{i}\"] }}"
+        );
+        let mut out = Json::Null;
+        // Replication is asynchronous: wait for it.
+        for _ in 0..50 {
+            out = h.output(h.client, &step).await;
+            if out["result"] == json!(format!("v{i}")) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(out["result"], json!(format!("v{i}")), "replica {i}");
+    }
+    assert_eq!(scan_all(&h, "cluster-replica", &prefix).await, all);
+    let failure = h
+        .failure(
+            h.client,
+            &format!(
+                "{{ id: s, type: redis.command, database: cluster-replica, command: SET, \
+                 args: [\"{prefix}:w\", \"1\"] }}"
+            ),
+        )
+        .await;
+    assert_eq!(failure["kind"], "auth", "{failure}");
+}
+
+/// Every key matching `<prefix>:<database>:*`, by `SCAN` until the cursor
+/// is `0` again.
+async fn scan_all(h: &Harness, database: &str, prefix: &str) -> std::collections::BTreeSet<String> {
+    let source = if database == "cluster-replica" {
+        "cluster"
+    } else {
+        database
+    };
+    let mut keys = std::collections::BTreeSet::new();
+    let mut cursor = "0".to_owned();
+    for _ in 0..100 {
+        let out = h
+            .output(
+                h.client,
+                &format!(
+                    "{{ id: s, type: redis.command, database: {database}, command: SCAN, \
+                     args: [\"{cursor}\", MATCH, \"{prefix}:{source}:*\", COUNT, 100] }}"
+                ),
+            )
+            .await;
+        for k in out["result"][1].as_array().unwrap() {
+            keys.insert(k.as_str().unwrap().to_owned());
+        }
+        out["result"][0].as_str().unwrap().clone_into(&mut cursor);
+        if cursor == "0" {
+            return keys;
+        }
+        assert!(cursor.contains(':'), "{out}");
+    }
+    panic!("the SCAN didn't end");
+}
+
+/// Redis Sentinel (sc-340): `HUXLEY_TEST_REDIS_SENTINEL_URL` is the
+/// Sentinel without a password from `tests/redis-sentinel.sh`; the next
+/// port is one with the password `hxpw`.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn redis_sentinel_finds_the_master_and_replicas() {
+    let Ok(raw) = std::env::var("HUXLEY_TEST_REDIS_SENTINEL_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_REDIS_SENTINEL_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("redis_sentinel", local()).await else {
+        return;
+    };
+    let open = login(&raw, "redis");
+    let port: u16 = open.url.rsplit(':').next().unwrap().parse().unwrap();
+    let at = |p: u16, user: &str, password: &str| Login {
+        url: format!("redis://127.0.0.1:{p}"),
+        username: user.into(),
+        password: password.into(),
+    };
+    let sentinel = |extra: Json| {
+        let mut redis = json!({ "sentinel": { "master": "hxmaster" } });
+        for (k, v) in extra.as_object().unwrap() {
+            redis[k] = v.clone();
+        }
+        json!({ "redis": redis })
+    };
+    let main = at(port, "default", "hxpw");
+    h.add_database(
+        "sentinel",
+        &redis_doc(&main.url, &sentinel(json!({}))),
+        &main,
+    )
+    .await;
+    // This Sentinel asks for the password: the connection's is used.
+    let locked = at(port + 1, "default", "hxpw");
+    h.add_database(
+        "sentinel-locked",
+        &redis_doc(&locked.url, &sentinel(json!({}))),
+        &locked,
+    )
+    .await;
+    // The URL's Sentinel is down: the next one listed answers.
+    let down = at(port + 7, "default", "hxpw");
+    h.add_database(
+        "sentinel-next",
+        &redis_doc(
+            &down.url,
+            &json!({ "redis": { "sentinel": { "master": "hxmaster", "nodes": [format!("127.0.0.1:{port}")] } } }),
+        ),
+        &down,
+    )
+    .await;
+    let replica = at(port, "hxreplica", "hxreplica");
+    h.add_database(
+        "sentinel-replica",
+        &redis_doc(&replica.url, &sentinel(json!({ "read_from": "replica" }))),
+        &replica,
+    )
+    .await;
+    h.add_database(
+        "sentinel-unknown",
+        &redis_doc(
+            &main.url,
+            &json!({ "redis": { "sentinel": { "master": "nope" } } }),
+        ),
+        &main,
+    )
+    .await;
+    let key = unique("hx").replace(' ', "_");
+    for database in ["sentinel", "sentinel-locked", "sentinel-next"] {
+        let out = h
+            .output(
+                h.client,
+                &format!(
+                    "{{ id: s, type: redis.command, database: {database}, command: SET, \
+                     args: [\"{key}:{database}\", \"v\", EX, 60] }}"
+                ),
+            )
+            .await;
+        assert_eq!(out, json!({ "result": "OK" }), "{database}");
+        let out = h
+            .output(
+                h.client,
+                &format!(
+                    "{{ id: s, type: redis.command, database: {database}, command: GET, \
+                     args: [\"{key}:{database}\"] }}"
+                ),
+            )
+            .await;
+        assert_eq!(out["result"], "v", "{database}");
+    }
+    // `hxreplica` exists only on the replica.
+    let step = format!(
+        "{{ id: s, type: redis.command, database: sentinel-replica, command: GET, \
+         args: [\"{key}:sentinel\"] }}"
+    );
+    let mut out = Json::Null;
+    for _ in 0..50 {
+        out = h.output(h.client, &step).await;
+        if out["result"] == "v" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(out["result"], "v", "{out}");
+    let failure = h
+        .failure(
+            h.client,
+            &format!(
+                "{{ id: s, type: redis.command, database: sentinel-replica, command: SET, \
+                 args: [\"{key}:w\", \"1\"] }}"
+            ),
+        )
+        .await;
+    assert_eq!(failure["kind"], "auth", "{failure}");
+    let failure = h
+        .failure(
+            h.client,
+            "{ id: s, type: redis.command, database: sentinel-unknown, command: GET, args: [k] }",
+        )
+        .await;
+    assert_eq!(failure["kind"], "connection", "{failure}");
+    assert!(
+        failure["message"].as_str().unwrap().contains("nope"),
+        "{failure}"
+    );
+    let tested = h
+        .engine
+        .test_database(h.client, "sentinel", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        tested["server"]
+            .as_str()
+            .is_some_and(|s| s.contains("Sentinel master hxmaster")),
+        "{tested}"
+    );
+
+    // A failover: the master Huxley kept becomes a replica and refuses
+    // writes (READONLY), so the Sentinels are asked again.
+    let replica_port = (port - 1).to_string();
+    sentinel_command(port, "SENTINEL FAILOVER hxmaster").await;
+    let mut moved = false;
+    for _ in 0..150 {
+        let said = sentinel_command(port, "SENTINEL GET-MASTER-ADDR-BY-NAME hxmaster").await;
+        if said.contains(&replica_port) {
+            moved = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(moved, "the failover didn't happen");
+    // The old master turns into a replica a moment after Sentinel says.
+    let set = format!(
+        "    - {{ id: s, type: redis.command, database: sentinel, command: SET, \
+         args: [\"{key}:after\", \"v\", EX, 60] }}\n"
+    );
+    let mut status = None;
+    for _ in 0..50 {
+        let (_, run) = h.run(h.client, &set).await;
+        status = Some(run.status);
+        if run.status == RunStatus::Succeeded {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert_eq!(status, Some(RunStatus::Succeeded));
+}
+
+/// Sends an inline command to a Sentinel and reads what comes back.
+async fn sentinel_command(port: u16, command: &str) -> String {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut tcp = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    tcp.write_all(format!("{command}\r\n").as_bytes())
+        .await
+        .unwrap();
+    let mut buf = vec![0; 4096];
+    let n = tokio::time::timeout(Duration::from_secs(5), tcp.read(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
+    String::from_utf8_lossy(&buf[..n]).into_owned()
 }
 
 #[tokio::test]
@@ -1731,8 +2018,68 @@ async fn table_storage_steps_write_typed_literals() {
         json!({ "PartitionKey": "new", "RowKey": "1" }),
         "{out}"
     );
+    // $inc and $unset read the entity and write it back on its ETag.
+    let out = h
+        .output(h.client, &nosql("nosql.update", "crm", &table, &json!({
+            "key": { "PartitionKey": "acme", "RowKey": "1" },
+            "update": { "$inc": { "Seats": 2, "Big": 1, "Visits": 1 }, "$unset": { "Active": "" } } })))
+        .await;
+    assert_eq!(out["matched"], 1, "{out}");
+    // Five at once: each write that loses the race reads again.
+    let inc = nosql(
+        "nosql.update",
+        "crm",
+        &table,
+        &json!({
+        "key": { "PartitionKey": "acme", "RowKey": "1" }, "update": { "$inc": { "Visits": 1 } } }),
+    );
+    let incs = (0..5).map(|_| h.output(h.client, &inc));
+    futures_util::future::join_all(incs).await;
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.get",
+                "crm",
+                &table,
+                &json!({ "key": { "PartitionKey": "acme", "RowKey": "1" } }),
+            ),
+        )
+        .await;
+    let doc = &out["document"];
+    assert_eq!(
+        (
+            &doc["Seats"],
+            &doc["Big"],
+            &doc["Visits"],
+            doc.get("Active"),
+            &doc["Since"]
+        ),
+        (
+            &json!(5),
+            &json!(5_000_000_001_i64),
+            &json!(6),
+            None,
+            &json!({ "$date": "2025-01-02T03:04:05Z" })
+        ),
+        "{out}"
+    );
+    let out = h
+        .output(h.client, &nosql("nosql.update", "crm", &table, &json!({
+            "key": { "PartitionKey": "acme", "RowKey": "7" }, "upsert": true, "update": { "$inc": { "Seats": 1 } } })))
+        .await;
+    assert_eq!(
+        out["upserted_id"],
+        json!({ "PartitionKey": "acme", "RowKey": "7" }),
+        "{out}"
+    );
+    let out = h
+        .output(h.client, &nosql("nosql.update", "crm", &table, &json!({
+            "key": { "PartitionKey": "acme", "RowKey": "8" }, "update": { "$unset": { "Seats": "" } } })))
+        .await;
+    assert_eq!(out["matched"], 0, "{out}");
     let failure = h
-        .failure(h.client, &nosql("nosql.update", "crm", &table, &json!({ "key": { "PartitionKey": "acme", "RowKey": "1" }, "update": { "$inc": { "Seats": 1 } } })))
+        .failure(h.client, &nosql("nosql.update", "crm", &table, &json!({ "key": { "PartitionKey": "acme", "RowKey": "1" }, "update": { "$inc": { "Name": 1 } } })))
         .await;
     assert_eq!(failure["kind"], "definition", "{failure}");
 
@@ -1893,18 +2240,41 @@ async fn cosmos_steps_send_parameterized_queries() {
         )
         .await;
     assert_eq!(out["count"], 0, "{out}");
-    let failure = h
-        .failure(
+    // Sorted across partitions: run in each partition key range and
+    // merged, with the sort field taken off again after merging.
+    let out = h
+        .output(
             h.client,
             &nosql(
                 "nosql.find",
                 "docs",
                 &container,
-                &json!({ "sort": { "n": 1 } }),
+                &json!({ "sort": { "n": -1 }, "projection": { "name": 1 }, "limit": 2 }),
             ),
         )
         .await;
-    assert_eq!(failure["kind"], "definition", "{failure}");
+    assert_eq!(
+        (&out["documents"], &out["truncated"]),
+        (
+            &json!([{ "name": "delta" }, { "name": "gamma" }]),
+            &json!(true)
+        ),
+        "{out}"
+    );
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "docs",
+                &container,
+                &json!({ "filter": { "n": { "$lte": 2 } }, "sort": { "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["documents"][0]["name"], "beta", "{out}");
+    assert_eq!(out["documents"][1]["n"], 2, "{out}");
+    assert_eq!(out["truncated"], false, "{out}");
 
     let out = h
         .output(
@@ -2233,4 +2603,314 @@ async fn mongodb_hosts_are_checked_by_the_egress_policy() {
         )
         .await;
     assert_eq!(failure["kind"], "egress", "{failure}");
+}
+
+/// A small HTTP server on loopback answering each request with `answer`
+/// (given the request's text), and the requests it got.
+async fn fake_http(
+    answer: fn(&str) -> (u16, String),
+) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let log = log.clone();
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                let text = loop {
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break text;
+                        }
+                    }
+                };
+                log.lock().unwrap().push(text.clone());
+                let (status, body) = answer(&text);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    (url, seen)
+}
+
+impl Harness {
+    /// Registers a cloud store `key` in the MSP with one shared connection
+    /// that holds no credentials, only `settings`.
+    async fn add_keyless_store(&self, key: &str, doc: &Json, settings: &Json) {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let integration = store::create(&mut tx, &ctx, self.msp, Some(key), &doc.to_string())
+            .await
+            .unwrap();
+        let input = ConnectionInput {
+            name: "main".into(),
+            key: Some(format!("{key}-main")),
+            settings: settings.as_object().cloned().unwrap_or_default(),
+            shared: true,
+            ..ConnectionInput::default()
+        };
+        connections::create(
+            &mut tx,
+            &self.crypto,
+            &ctx,
+            self.msp,
+            integration.summary.id,
+            &input,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// How many `database.server_identity_used` audit events there are.
+    async fn identity_audits(&self) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE action = 'database.server_identity_used'",
+        )
+        .fetch_one(&self.pools.owner)
+        .await
+        .unwrap()
+    }
+}
+
+/// The server's own AWS role and Azure managed identity (sc-340): off by
+/// default, on only for the organizations the operator lists, opted into
+/// per connection, audited. Fake metadata endpoints and stores stand in
+/// for AWS and Azure.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn connections_may_sign_in_as_the_server_only_where_the_operator_allows() {
+    // EC2's IMDSv2: a session token, the role's name, its credentials.
+    let (imds, imds_seen) = fake_http(|request| {
+        let path = request.split_whitespace().nth(1).unwrap_or_default();
+        if request.starts_with("PUT /latest/api/token") {
+            (200, "imds-session".into())
+        } else if path.ends_with("/security-credentials/") {
+            (200, "huxley-db-role".into())
+        } else if path.ends_with("/security-credentials/huxley-db-role") {
+            let expires = (time::OffsetDateTime::now_utc() + time::Duration::hours(1))
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap();
+            (
+                200,
+                json!({ "Code": "Success", "AccessKeyId": "ASIASERVERROLE", "SecretAccessKey": "s",
+                        "Token": "server-session", "Expiration": expires })
+                .to_string(),
+            )
+        } else if path.starts_with("/metadata/identity/oauth2/token") {
+            (
+                200,
+                json!({ "access_token": "managed-identity-token", "expires_in": "3599" })
+                    .to_string(),
+            )
+        } else {
+            (404, "{}".into())
+        }
+    })
+    .await;
+    let (dynamo, dynamo_seen) = fake_http(|_| (200, json!({ "TableNames": [] }).to_string())).await;
+    let (tables, tables_seen) = fake_http(|_| (200, json!({ "value": [] }).to_string())).await;
+    let config = |identity: huxley_engine::DatabaseIdentityConfig| EngineConfig {
+        egress: local(),
+        ai: huxley_ai::AiConfig {
+            aws: huxley_ai::AwsConfig {
+                imds_endpoint: Some(imds.clone()),
+                ..huxley_ai::AwsConfig::default()
+            },
+        },
+        database_identity: identity,
+        ..EngineConfig::default()
+    };
+    // Off by default.
+    let Some(h) = harness_config(
+        "db_identity_off",
+        config(huxley_engine::DatabaseIdentityConfig::default()),
+    )
+    .await
+    else {
+        return;
+    };
+    add_identity_stores(&h, &dynamo, &tables).await;
+    for key in ["ddb", "tbl"] {
+        let failure = h
+            .engine
+            .test_database(h.client, key, None)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(failure["kind"], "connection", "{failure}");
+        assert!(
+            failure["message"]
+                .as_str()
+                .unwrap()
+                .contains("doesn't let database connections"),
+            "{failure}"
+        );
+    }
+    // On, but for another organization only (the client doesn't own the
+    // connection, the MSP does).
+    let other = h.client;
+    drop(h);
+    let Some(h) = harness_config(
+        "db_identity_other",
+        config(huxley_engine::DatabaseIdentityConfig {
+            aws: true,
+            azure: true,
+            orgs: vec![other],
+            ..huxley_engine::DatabaseIdentityConfig::default()
+        }),
+    )
+    .await
+    else {
+        return;
+    };
+    add_identity_stores(&h, &dynamo, &tables).await;
+    let failure = h
+        .engine
+        .test_database(h.client, "ddb", None)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        failure["message"].as_str().unwrap().contains("may not use"),
+        "{failure}"
+    );
+    assert_eq!(h.identity_audits().await, 0);
+    assert!(imds_seen.lock().unwrap().is_empty());
+    drop(h);
+
+    // On for the MSP: its shared connections work for its clients too.
+    let mut identity = huxley_engine::DatabaseIdentityConfig {
+        aws: true,
+        azure: true,
+        azure_imds_endpoint: Some(imds.clone()),
+        ..Default::default()
+    };
+    let Some(h) = harness_config("db_identity_on", config(identity.clone())).await else {
+        return;
+    };
+    // The harness makes its organizations: list this one's MSP.
+    identity.orgs = vec![h.msp];
+    let engine = Engine::with_config(h.pools.app.clone(), h.crypto.clone(), &config(identity));
+    add_identity_stores(&h, &dynamo, &tables).await;
+    let tested = engine
+        .test_database(h.client, "ddb", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(tested["server"], "DynamoDB in us-east-1", "{tested}");
+    let signed = dynamo_seen.lock().unwrap().last().cloned().unwrap();
+    let lower = signed.to_ascii_lowercase();
+    assert!(lower.contains("credential=asiaserverrole/"), "{signed}");
+    assert!(
+        lower.contains("x-amz-security-token: server-session"),
+        "{signed}"
+    );
+    assert!(
+        imds_seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.starts_with("PUT /latest/api/token")),
+        "IMDSv2's token first"
+    );
+
+    let out = engine
+        .test_database(h.client, "tbl", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(out["server"].as_str().is_some(), "{out}");
+    let asked = imds_seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.contains("/metadata/identity/oauth2/token"))
+        .cloned()
+        .unwrap();
+    assert!(
+        asked.contains("resource=https%3A%2F%2Fstorage.azure.com"),
+        "{asked}"
+    );
+    assert!(
+        asked.to_ascii_lowercase().contains("metadata: true"),
+        "{asked}"
+    );
+    let sent = tables_seen.lock().unwrap().last().cloned().unwrap();
+    assert!(
+        sent.to_ascii_lowercase()
+            .contains("authorization: bearer managed-identity-token"),
+        "{sent}"
+    );
+
+    let failure = engine
+        .test_database(h.client, "tbl-key", None)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        failure["message"]
+            .as_str()
+            .unwrap()
+            .contains("identity server"),
+        "{failure}"
+    );
+    // Audited once per connection and organization (not on every use).
+    engine
+        .test_database(h.client, "ddb", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(h.identity_audits().await, 2);
+}
+
+async fn add_identity_stores(h: &Harness, dynamo: &str, tables: &str) {
+    let dynamo = format!("{dynamo}?region=us-east-1");
+    let tables = format!("{tables}/devstoreaccount1");
+    h.add_keyless_store(
+        "ddb",
+        &store_doc("dynamodb", &dynamo, &json!({})),
+        &json!({ "identity": "server" }),
+    )
+    .await;
+    h.add_keyless_store(
+        "tbl",
+        &store_doc("azure_tables", &tables, &json!({})),
+        &json!({ "identity": "server", "auth": "entra" }),
+    )
+    .await;
+    // Keys with no auth entra: nothing the server's identity fits.
+    h.add_keyless_store(
+        "tbl-key",
+        &store_doc("azure_tables", &tables, &json!({})),
+        &json!({ "identity": "server" }),
+    )
+    .await;
 }

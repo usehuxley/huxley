@@ -152,3 +152,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [147](0147-storefront.md) | A portal storefront whose requests become opportunities | Accepted |
 | [148](0148-secret-links.md) | Secret links: one-time links for passwords, encrypted in the browser | Accepted |
 | [151](0151-database-steps-through-agents.md) | Database steps through a Huxley Agent: signed TCP tunnels, drivers stay in the engine | Proposed |
+| [155](0155-database-server-identity.md) | Database connections signing in as the Huxley server's own AWS role or Azure managed identity, for organizations the operator lists | Accepted |

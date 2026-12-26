@@ -29,7 +29,8 @@ describe('connections', () => {
 		expect(names('mssql')).toContain('tenant');
 		expect(names('mssql')).not.toContain('db_user');
 		expect(names('redis')).toContain('db_user');
-		expect(names('dynamodb')).toContain('role_arn');
+		expect(names('dynamodb')).toEqual(expect.arrayContaining(['role_arn', 'identity']));
+		expect(names('cosmos')).toContain('identity');
 		expect(names('mongodb')).toEqual([
 			'username',
 			'password',

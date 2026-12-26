@@ -1,0 +1,32 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-timesheet-decided
+  name: Tell people how their timesheet went
+  description: >-
+    When a timesheet is approved, rejected or reopened by a reviewer,
+    tells the person whose timesheet it is, with the reviewer's note.
+spec:
+  triggers:
+    - id: approved
+      type: event
+      event: timesheet.approved
+    - id: rejected
+      type: event
+      event: timesheet.rejected
+    - id: reopened
+      type: event
+      event: timesheet.reopened
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.user_id }}"
+        title: >-
+          Your timesheet for {{ inputs.period_start }} to {{ inputs.period_end }} was
+          {{ 'approved' if trigger.type == 'timesheet.approved'
+             else ('rejected' if trigger.type == 'timesheet.rejected' else 'reopened') }}
+        message: "{{ inputs.note if inputs.note else 'No note.' }}"
+        url: "/time?week={{ inputs.period_start }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -29,8 +29,7 @@ test.describe('engine special folders', () => {
 		await signInPage(page, ownerEmail, ownerPassword);
 		let placeholders = 0;
 		for (const list of LISTS) {
-			await page.goto(list.path);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, list.path);
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(list.title);
 			const names = await folderNames(page, list.title);
 			// Each organization with built-in or pack items has its own System
@@ -42,8 +41,7 @@ test.describe('engine special folders', () => {
 
 			// Each opens, empty or not; a placeholder takes no new folders.
 			for (const folder of ['System', 'Packs']) {
-				await page.goto(list.path);
-				await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+				await gotoHydrated(page, list.path);
 				const table = page.getByRole('table', { name: list.title });
 				await table
 					.getByRole('button', { name: new RegExp(`^${folder}\\b`) })

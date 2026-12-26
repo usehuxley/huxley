@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-056): a project template is built in Settings, a project
@@ -54,8 +54,7 @@ test.describe('projects', () => {
 		await page.getByRole('button', { name: 'Save Template' }).click();
 		await expect(page.getByRole('link', { name: `Rollout ${stamp}` })).toBeVisible();
 		// The templates are searched as you type.
-		await page.goto('/projects/templates');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/projects/templates');
 		const templates = page.getByRole('list', { name: 'Templates' });
 		await page.getByLabel('Search templates').fill(`Rollout ${stamp}`);
 		await expect(page).toHaveURL(/[?&]q=Rollout/);
@@ -64,7 +63,7 @@ test.describe('projects', () => {
 		await expect(page.getByText('No templates match')).toBeVisible();
 
 		// The project, with the task assigned to the owner.
-		await page.goto('/projects/new');
+		await gotoHydrated(page, '/projects/new');
 		await page.getByLabel('Client').selectOption({ label: client });
 		await page.getByLabel('Name', { exact: true }).fill(`Rollout for ${stamp}`);
 		await page.getByLabel('Template').selectOption({ label: `Rollout ${stamp}` });
@@ -148,7 +147,7 @@ test.describe('projects', () => {
 		// The calendar: the task starts on the 7th and is due on the 9th.
 		await page.getByRole('link', { name: 'Calendar', exact: true }).click();
 		await page.getByRole('link', { name: 'Next month' }).waitFor();
-		await page.goto(`${page.url().split('?')[0]}?view=calendar&month=2030-01`);
+		await gotoHydrated(page, `${page.url().split('?')[0]}?view=calendar&month=2030-01`);
 		await expect(page.getByRole('list', { name: 'On 2030-01-07' })).toContainText(
 			`Install agents ${stamp}`
 		);
@@ -173,7 +172,7 @@ test.describe('projects', () => {
 		await report.getByRole('button', { name: 'Share with the Client' }).click();
 		await expect(report).toContainText('Shared with the client');
 
-		await page.goto('/projects');
+		await gotoHydrated(page, '/projects');
 		await expect(page.getByRole('link', { name: `Rollout for ${stamp}` })).toBeVisible();
 		// Searching and filtering, kept in the address.
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
@@ -184,7 +183,7 @@ test.describe('projects', () => {
 		await page.getByRole('button', { name: 'Status', exact: true }).click();
 		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Completed' }).click();
 		await expect(page.getByText('No projects match')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search projects')).toHaveValue(stamp);
 		await expect(page.getByRole('button', { name: 'Status: Completed' })).toBeVisible();
 		await page.getByRole('button', { name: 'Status: Completed' }).click();
@@ -194,7 +193,7 @@ test.describe('projects', () => {
 
 		// Capacity: the task's 8 hours fall in the week of 7 January 2030.
 		await openFromMenu(page, 'Capacity');
-		await page.goto('/projects/capacity?from=2030-01-07');
+		await gotoHydrated(page, '/projects/capacity?from=2030-01-07');
 		const row = page
 			.getByRole('row')
 			.filter({ has: page.getByRole('rowheader', { name: /E2E User/ }) });

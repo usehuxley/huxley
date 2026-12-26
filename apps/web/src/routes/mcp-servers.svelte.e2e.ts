@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { openNewWorkflow } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
@@ -277,7 +277,7 @@ test.describe('MCP servers', () => {
 		await expect(tools).toContainText('Needs: text');
 
 		// A workflow step calls it: server, tool, then the tool's arguments as fields.
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`MCP ${suffix}`);
 		await page.getByLabel('Key', { exact: true }).fill(`mcp-${suffix}`);

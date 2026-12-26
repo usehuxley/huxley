@@ -1,5 +1,5 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { pdfBytes, pdfLines } from '#lib/testing/pdf.ts';
 import { publishVersion } from '#lib/testing/workflows.ts';
 
@@ -116,7 +116,7 @@ test.describe('invoice and quote PDF templates', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/settings/billing');
+		await gotoHydrated(page, '/settings/billing');
 		const pdf = card(page, `Invoice PDF: Templates ${stamp}`);
 		await expect(pdf).toContainText('Uses the built-in Invoice');
 		await pdf.getByRole('button', { name: 'Customize' }).click();
@@ -134,7 +134,7 @@ test.describe('invoice and quote PDF templates', () => {
 		await retitle(page, 'Tax invoice {{ record.number }} for {{ org.name }}');
 
 		// The invoice's PDF uses it.
-		await page.goto(`/billing/invoices/${invoice.id}`);
+		await gotoHydrated(page, `/billing/invoices/${invoice.id}`);
 		const [download] = await Promise.all([
 			page.waitForEvent('download'),
 			page.getByRole('link', { name: 'PDF' }).first().click()
@@ -144,7 +144,7 @@ test.describe('invoice and quote PDF templates', () => {
 		expect(lines.some((l) => l.startsWith('Tax invoice '))).toBe(true);
 
 		// Settings shows it's customized; Reset goes back to the built-in one.
-		await page.goto('/settings/billing');
+		await gotoHydrated(page, '/settings/billing');
 		await expect(pdf.getByText('Customized')).toBeVisible();
 		await expect(pdf.getByRole('link', { name: 'Edit Template' })).toBeVisible();
 		await pdf.getByRole('button', { name: 'Reset to Default' }).click();
@@ -170,7 +170,7 @@ test.describe('invoice and quote PDF templates', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/settings/sales');
+		await gotoHydrated(page, '/settings/sales');
 		const pdf = card(page, `Quote PDF: Templates ${stamp}`);
 		await expect(pdf).toContainText('Uses the built-in Quote');
 		await pdf.getByRole('button', { name: 'Customize' }).click();
@@ -196,7 +196,7 @@ test.describe('invoice and quote PDF templates', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/clients/${client}?tab=templates`);
+		await gotoHydrated(page, `/clients/${client}?tab=templates`);
 		const pdf = card(page, 'Invoice PDF');
 		await expect(pdf).toContainText('Uses the built-in Invoice');
 		await expect(pdf).toContainText(`How Templated ${stamp}’s invoice PDFs look`);
@@ -205,7 +205,7 @@ test.describe('invoice and quote PDF templates', () => {
 		await expect(page.getByLabel('Invoice', { exact: true })).toContainText('A sample invoice');
 
 		// The client's page shows its own, and Reset goes back to the one above.
-		await page.goto(`/clients/${client}?tab=templates`);
+		await gotoHydrated(page, `/clients/${client}?tab=templates`);
 		await expect(pdf.getByText('Customized')).toBeVisible();
 		await expect(pdf.getByRole('link', { name: 'Edit Template' })).toBeVisible();
 		await pdf.getByRole('button', { name: 'Reset to Default' }).click();
@@ -220,14 +220,14 @@ test.describe('invoice and quote PDF templates', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/clients/${client}?tab=templates`);
+		await gotoHydrated(page, `/clients/${client}?tab=templates`);
 		const pdf = card(page, 'Ticket PDF');
 		await expect(pdf).toContainText('Uses the built-in Ticket');
 		await expect(pdf).toContainText(`How Templated ${stamp}’s ticket PDFs look.`);
 		await pdf.getByRole('button', { name: 'Customize' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toContainText('Ticket');
 
-		await page.goto(`/clients/${client}?tab=templates`);
+		await gotoHydrated(page, `/clients/${client}?tab=templates`);
 		await expect(pdf.getByText('Customized')).toBeVisible();
 	});
 
@@ -242,8 +242,7 @@ test.describe('invoice and quote PDF templates', () => {
 		);
 
 		await signIn(page);
-		await page.goto(`/reports/${report.id}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/reports/${report.id}`);
 		const pick = page.getByLabel('Ticket', { exact: true });
 		await expect(pick).toContainText('A sample ticket');
 		await page.getByLabel('Filter fields').fill('comments');

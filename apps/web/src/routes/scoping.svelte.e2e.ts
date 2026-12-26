@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi, gotoHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
@@ -118,7 +118,7 @@ test.describe('presales scoping', () => {
 			);
 
 			await signIn(page);
-			await page.goto(`/sales/opportunities/${opp.id}`);
+			await gotoHydrated(page, `/sales/opportunities/${opp.id}`);
 			await page.getByRole('link', { name: 'Open Scoping' }).click();
 			await page.getByLabel('Kind of engagement').selectOption({ label: 'Project' });
 			await page.getByRole('button', { name: 'Start', exact: true }).click();
@@ -156,7 +156,7 @@ test.describe('presales scoping', () => {
 				}),
 				201
 			);
-			await page.goto(`/sales/quotes/${quote.id}`);
+			await gotoHydrated(page, `/sales/quotes/${quote.id}`);
 			await page.getByLabel('Carries').selectOption({ label: 'Version 1' });
 			await page.getByRole('button', { name: 'Save' }).click();
 			await expect(
@@ -235,7 +235,7 @@ test.describe('presales scoping', () => {
 			);
 
 			await signIn(page);
-			await page.goto(`/sales/opportunities/${opp.id}/scope`);
+			await gotoHydrated(page, `/sales/opportunities/${opp.id}/scope`);
 			// The risk saves when it changes, which needs the page's script:
 			// a choice made before it runs is lost.
 			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });

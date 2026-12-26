@@ -500,7 +500,8 @@ export const companyActions = {
 					body: {
 						version: Number(formString(form, 'version')),
 						...body,
-						clearSecret: form.get('clearSecret') === 'on'
+						clearSecret: form.get('clearSecret') === 'on',
+						clearFile: form.get('clearFile') === 'on'
 					}
 				})
 			: await api(event).POST('/api/v1/vault/items', { body: { orgId: event.params.id, ...body } });

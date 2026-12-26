@@ -2,7 +2,7 @@
 //! are also refused the moment they expire; this makes sure the payload
 //! doesn't outlive that, whether or not anyone tries the link again. The
 //! same pass ends secret requests nobody answered in time, and deletes
-//! answers kept too long (`requests::KEEP_RECEIVED_DAYS`).
+//! answers kept too long (the settings' `keep_received_days`).
 
 use std::time::Duration;
 

@@ -46,12 +46,26 @@ If the total is over the approval threshold, the order waits for approval. Other
 
 ## Approve or send back an order
 
-Orders over the threshold show **Waiting for approval**. If you have `procurement:approve`, open the order and:
+Orders over the threshold show **Waiting for approval**. The people who may approve the order are told, with a link to it. If you have `procurement:approve`, open the order (or the approval, under **Approvals**) and:
 
 - click **Approve**, or
 - click **Send Back**, say **What should change**, and click **Send Back**. The order returns to draft with your note shown at the top, and the person who raised it can fix and resubmit it.
 
-If your administrator has turned off self-approval, you can't approve an order you submitted yourself.
+Whoever submitted the order is told how it went.
+
+If your administrator has turned off self-approval, you can't approve an order you submitted yourself, and you aren't asked to.
+
+### The approval workflow {#approval-workflow}
+
+Asking for approval is the **Approve purchase orders** workflow in the built-in **Purchase approvals** pack. Huxley installs the pack when inventory is turned on. It:
+
+1. asks the people who may approve the order (`procurement:approve` at its organization) in an approval step;
+2. applies their decision with the `core.purchase_order.decide` step;
+3. tells the submitter, in a second workflow.
+
+While the workflow waits, the order's **Approve** and **Send Back** buttons decide its approval, and the workflow applies the decision a moment later. You can change the workflow: for example, add a second approval above an amount, or approve orders to a trusted vendor automatically. Whoever approves must still hold `procurement:approve` there, and can't approve their own order if self-approval is off: a workflow that asks someone else can't widen who may approve.
+
+If the pack is removed, orders over the threshold still wait, and anyone with `procurement:approve` can approve them on the order. Nobody is told.
 
 ## Send it to the vendor
 
@@ -103,6 +117,8 @@ Items that can't be ordered are listed in the message, with why: the item isn't 
 
 Check the drafts, then submit them as usual.
 
+A workflow can reorder too, with the `core.purchase_order.reorder` step, for example on `stock.low` or every Monday.
+
 ## For administrators
 
 ### Approval threshold {#approval-threshold}
@@ -132,6 +148,8 @@ To have every order approved by someone other than its submitter, set the thresh
 
 **Events** for [workflows](workflows.md), for example to ask an approver in Teams, email the PDF to the vendor, or tell a technician their parts have arrived:
 
-- `purchase_order.submitted` (waiting for approval), `purchase_order.approved`, `purchase_order.rejected`
+- `purchase_order.submitted` (waiting for approval), `purchase_order.approved`, `purchase_order.rejected`. The payload has `approvers` (who may approve it, as `user:<id>` approval targets), `submittedBy` and `approvedBy`.
 - `purchase_order.ordered`, `purchase_order.partially_received`, `purchase_order.received`
 - `purchase_order.cancelled`
+
+**Steps:** `core.purchase_order.decide` approves a submitted order or sends it back, with an approval step's decision (`approval: <step id>`) or the workflow's own (`decision: approved` or `rejected`). `core.purchase_order.reorder` drafts orders for low stock. See [workflows](workflows.md#step-types).

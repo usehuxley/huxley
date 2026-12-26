@@ -1766,7 +1766,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Approves or rejects a colleague's request waiting for approval
-		 *     (approvers and admins).
+		 *     (approvers and admins). When the Storefront pack's approval workflow is
+		 *     waiting on it, this decides that approval (the caller must be one of
+		 *     its approvers) and the workflow applies it: the request comes back
+		 *     still waiting, and changes moments later. Otherwise it's decided here.
 		 */
 		post: operations['portal_storefront_request_decide'];
 		delete?: never;
@@ -13705,7 +13708,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Takes an order a step along: submit, approve, reject, order, cancel or
-		 *     close. Approving and rejecting take `procurement:approve`.
+		 *     close. Approving and rejecting take `procurement:approve`; while the
+		 *     Purchase approvals workflow asks for an approval of the order, they
+		 *     decide that approval (for its approvers) and the workflow applies it,
+		 *     so the order is returned still submitted.
 		 */
 		post: operations['step_purchase_order'];
 		delete?: never;
@@ -15675,7 +15681,7 @@ export interface paths {
 		/**
 		 * Reveals what the client sent (audited as `secret_request.revealed`).
 		 *     It stays until it's saved to the vault, the request is closed or
-		 *     deleted, or 30 days pass.
+		 *     deleted, or the settings' `keepReceivedDays` pass (30 by default).
 		 */
 		post: operations['reveal_secret_request'];
 		delete?: never;
@@ -15694,11 +15700,12 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Saves the text the client sent to the vault, then deletes it from the
-		 *     request (which ends). A request made for a vault item replaces that
-		 *     item's secret; any other makes a new item at the request's
-		 *     organization. Takes `vault:manage` there. Files can't go to the vault:
-		 *     reveal and download them instead.
+		 * Saves what the client sent to the vault, then deletes it from the
+		 *     request (which ends). Text becomes the item's secret; a file becomes
+		 *     the item's file (sc-344), sealed the same way. A request made for a
+		 *     vault item replaces what that item holds; any other makes a new item
+		 *     at the request's organization. Takes `vault:manage` there, and a
+		 *     person: workflows can't save answers.
 		 */
 		post: operations['save_secret_request'];
 		delete?: never;
@@ -18447,6 +18454,27 @@ export interface paths {
 		 *     the current one; `clearSecret` removes it.
 		 */
 		patch: operations['update_vault_item'];
+		trace?: never;
+	};
+	'/api/v1/vault/items/{id}/file/reveal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Reveals an item's file to download (`vault:reveal`, sc-344). Logged with
+		 *     who, when and the reason like a secret's reveal, audited and raised as
+		 *     `vault.file_revealed`. The response isn't cached.
+		 */
+		post: operations['reveal_vault_file'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/v1/vault/items/{id}/reveal': {
@@ -25009,12 +25037,18 @@ export interface components {
 			maxRows?: number | null;
 			/** Format: int32 */
 			port?: number | null;
+			/** @description Redis: send reads to replicas. */
+			readFrom?: components['schemas']['DatabaseRedisReadFrom'];
 			readOnly?: boolean;
 			/**
 			 * @description `DynamoDB`'s region, when the host doesn't name it (`DynamoDB`
 			 *     Local, a VPC endpoint).
 			 */
 			region?: string | null;
+			/** @description Redis Sentinel: the master's name (the host is then a Sentinel). */
+			sentinelMaster?: string | null;
+			/** @description More Sentinels, `host:port`. */
+			sentinels?: string[];
 			/**
 			 * Format: int32
 			 * @description Seconds.
@@ -25076,6 +25110,7 @@ export interface components {
 			 *     server can enforce it.
 			 */
 			readOnly?: boolean;
+			redis?: components['schemas']['DatabaseRedisOptions'] | null;
 			/**
 			 * Format: int32
 			 * @description Seconds.
@@ -25085,6 +25120,26 @@ export interface components {
 			/** @description PEM certificates to trust instead of the public roots. */
 			tlsCa?: string | null;
 		};
+		/** @description How Huxley finds a Redis database's servers (`database.redis`). */
+		DatabaseRedisOptions: {
+			readFrom?: components['schemas']['DatabaseRedisReadFrom'];
+			/**
+			 * @description Redis Sentinel: the name of the master the Sentinels monitor. The
+			 *     URL's host (and `sentinels`) are then Sentinels, asked where the
+			 *     master (and its replicas) are.
+			 */
+			sentinelMaster?: string | null;
+			/**
+			 * @description More Sentinels (`host:port`), asked in turn when the URL's doesn't
+			 *     answer.
+			 */
+			sentinels?: string[];
+		};
+		/**
+		 * @description Where Redis reads go (`database.redis.read_from`).
+		 * @enum {string}
+		 */
+		DatabaseRedisReadFrom: 'primary' | 'replica';
 		/** @description A new database: its document and, optionally, its first connection. */
 		DatabaseRequest: components['schemas']['DatabaseDocument'] & {
 			auth?: components['schemas']['DatabaseCredential'] | null;
@@ -34298,6 +34353,13 @@ export interface components {
 			file?: components['schemas']['RevealedFile'] | null;
 			text?: string | null;
 		};
+		/** @description An item's file, revealed. */
+		RevealedVaultFile: {
+			contentType: string;
+			/** @description The file, base64. */
+			data: string;
+			name: string;
+		};
 		/** @description What a pack would add, for an admin to approve. */
 		Review: {
 			/**
@@ -35942,6 +36004,13 @@ export interface components {
 			defaultViews: number;
 			/**
 			 * Format: int32
+			 * @description Days an answered secret request keeps what the client sent, unless
+			 *     it's saved to the vault or the request is closed first (1 to
+			 *     [`requests::MAX_KEEP_RECEIVED_DAYS`], sc-344).
+			 */
+			keepReceivedDays: number;
+			/**
+			 * Format: int32
 			 * @description The longest a link may last, in days (1 to 90).
 			 */
 			maxDays: number;
@@ -35993,6 +36062,13 @@ export interface components {
 			hasFile: boolean;
 			/** Format: uuid */
 			id: string;
+			/**
+			 * Format: date-time
+			 * @description When an answer waiting here is deleted, unless it's saved to the
+			 *     vault or the request is closed first (the settings'
+			 *     `keepReceivedDays` after it came).
+			 */
+			keepUntil?: string | null;
 			label: string;
 			message: string;
 			/** Format: uuid */
@@ -39484,6 +39560,16 @@ export interface components {
 		};
 		/** @description An item as shown: never with its secret. */
 		VaultItem: {
+			/** Format: date-time */
+			fileChangedAt?: string | null;
+			fileContentType?: string | null;
+			/**
+			 * @description The file it holds, if any (sc-344): its name, type and size in
+			 *     bytes. The file itself comes out only through a reveal.
+			 */
+			fileName?: string | null;
+			/** Format: int32 */
+			fileSize?: number | null;
 			/** @description Whether it holds a secret to reveal. */
 			hasSecret: boolean;
 			/** Format: uuid */
@@ -39512,6 +39598,8 @@ export interface components {
 		};
 		/** @description Changes to an item: what's given changes. */
 		VaultItemChanges: {
+			/** @description Remove the file. */
+			clearFile?: boolean;
 			/** @description Remove the secret. */
 			clearSecret?: boolean;
 			kind?: string | null;
@@ -39557,6 +39645,8 @@ export interface components {
 			/** Format: date-time */
 			revealedAt: string;
 			userName?: string | null;
+			/** @description `secret` or `file` (a file downloaded). */
+			what: string;
 		};
 		Vendor: {
 			accountNumber?: string | null;
@@ -48512,6 +48602,12 @@ export interface operations {
 				from?: string | null;
 				/** @description Events before this time (RFC 3339). */
 				to?: string | null;
+				/** @description Only what was done while impersonating someone, as on the list. */
+				impersonated?: boolean | null;
+				/** @description Only one impersonation's events, as on the list. */
+				impersonationId?: string | null;
+				/** @description Only what was done on behalf of this person, as on the list. */
+				onBehalfOf?: string | null;
 			};
 			header?: never;
 			path?: never;
@@ -70536,7 +70632,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
-			/** @description No text to save */
+			/** @description Nothing to save */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -76264,6 +76360,39 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	reveal_vault_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RevealRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RevealedVaultFile'];
+				};
+			};
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

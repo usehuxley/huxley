@@ -7,6 +7,10 @@
 //! - Every reveal is kept in `vault_reveals` (surviving the item's
 //!   deletion), audited, and raised as `vault.secret_revealed`, without the
 //!   secret.
+//! - An item may also hold one file (sc-344: one a client sent with a
+//!   secret request), sealed the same way (purpose `vault_item_file`). Its
+//!   name, type and size are listed; its bytes only come out through
+//!   [`reveal_file`], logged and audited like a reveal.
 //! - Records are organization-scoped (RLS); the API checks `vault:*`
 //!   permissions and that the module is on.
 
@@ -29,8 +33,11 @@ pub const MODULE: &str = "vault";
 pub const KINDS: &[&str] = &["login", "api_key", "wifi", "note", "other"];
 
 const PURPOSE: &str = "vault_item_secret";
+const FILE_PURPOSE: &str = "vault_item_file";
 /// The longest secret kept.
 const MAX_SECRET: usize = 10_000;
+/// The largest file kept: as large as a secret request's (10 MiB).
+pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {
@@ -42,6 +49,8 @@ pub enum VaultError {
     VersionConflict,
     #[error("this item has no secret")]
     NoSecret,
+    #[error("this item has no file")]
+    NoFile,
     #[error("{0}")]
     Crypto(String),
     #[error(transparent)]
@@ -100,6 +109,13 @@ pub struct Item {
     pub has_secret: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     pub secret_changed_at: Option<OffsetDateTime>,
+    /// The file it holds, if any (sc-344): its name, type and size in
+    /// bytes. The file itself comes out only through a reveal.
+    pub file_name: Option<String>,
+    pub file_content_type: Option<String>,
+    pub file_size: Option<i32>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub file_changed_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_revealed_at: Option<OffsetDateTime>,
     pub updated_by_name: Option<String>,
@@ -111,6 +127,7 @@ pub struct Item {
 
 const SELECT: &str = "SELECT v.id, v.org_id, o.name AS org_name, v.name, v.kind, v.username, v.url, v.notes, \
     v.tags, v.secret_sealed IS NOT NULL AS has_secret, v.secret_changed_at, \
+    v.file_name, v.file_content_type, v.file_size, v.file_changed_at, \
     (SELECT max(r.revealed_at) FROM vault_reveals r WHERE r.item_id = v.id) AS last_revealed_at, \
     u.display_name AS updated_by_name, v.updated_at, v.version \
     FROM vault_items v JOIN organizations o ON o.id = v.org_id LEFT JOIN users u ON u.id = v.updated_by";
@@ -164,6 +181,9 @@ pub struct ItemChanges {
     /// Remove the secret.
     #[serde(default)]
     pub clear_secret: bool,
+    /// Remove the file.
+    #[serde(default)]
+    pub clear_file: bool,
 }
 
 /// What to list.
@@ -344,11 +364,21 @@ pub async fn update(
     } else {
         "kept"
     };
+    let file_change = if changes.clear_file && before.file_name.is_some() {
+        "cleared"
+    } else {
+        "kept"
+    };
     let rows = sqlx::query(
         "UPDATE vault_items SET name = $3, kind = $4, username = $5, url = $6, notes = $7, tags = $8, \
                 secret_sealed = CASE WHEN $9::bytea IS NOT NULL THEN $9 WHEN $10 THEN NULL ELSE secret_sealed END, \
                 secret_changed_at = CASE WHEN $9::bytea IS NOT NULL OR ($10 AND secret_sealed IS NOT NULL) THEN now() \
                                          ELSE secret_changed_at END, \
+                file_changed_at = CASE WHEN $12 AND file_sealed IS NOT NULL THEN now() ELSE file_changed_at END, \
+                file_sealed = CASE WHEN $12 THEN NULL ELSE file_sealed END, \
+                file_name = CASE WHEN $12 THEN NULL ELSE file_name END, \
+                file_content_type = CASE WHEN $12 THEN NULL ELSE file_content_type END, \
+                file_size = CASE WHEN $12 THEN NULL ELSE file_size END, \
                 updated_by = $11, updated_at = now(), version = version + 1 \
           WHERE id = $1 AND version = $2",
     )
@@ -363,6 +393,7 @@ pub async fn update(
     .bind(new_secret.as_deref())
     .bind(changes.clear_secret)
     .bind(ctx.actor.id())
+    .bind(changes.clear_file)
     .execute(&mut *conn)
     .await?
     .rows_affected();
@@ -375,10 +406,180 @@ pub async fn update(
         AuditRecord::new("vault.item_updated")
             .org(before.org_id)
             .target("vault_item", id)
-            .details(json!({ "name": name, "secret": secret_change })),
+            .details(json!({ "name": name, "secret": secret_change, "file": file_change })),
     )
     .await?;
     get(conn, id).await
+}
+
+/// A file to keep on an item.
+#[derive(Debug, Clone, Copy)]
+pub struct NewFile<'a> {
+    pub name: &'a str,
+    pub content_type: &'a str,
+    pub data: &'a [u8],
+}
+
+/// Puts a file on an item (sc-344), replacing any it held. Sealed with the
+/// organization's data key; the audit record and the item show its name
+/// and size, never its bytes.
+pub async fn set_file(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    crypto: &Crypto,
+    id: Uuid,
+    file: NewFile<'_>,
+) -> VaultResult<Item> {
+    let before = get(conn, id).await?;
+    // A name as a browser gives it: no folders.
+    let base = file.name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = text("fileName", Some(base), 255)?
+        .ok_or_else(|| VaultError::invalid("fileName", "a file needs a name"))?;
+    let content_type = text("fileContentType", Some(file.content_type), 255)?
+        .unwrap_or_else(|| "application/octet-stream".to_owned());
+    if file.data.len() > MAX_FILE_BYTES {
+        return Err(VaultError::invalid(
+            "file",
+            format!("at most {} MiB", MAX_FILE_BYTES / 1024 / 1024),
+        ));
+    }
+    let size = i32::try_from(file.data.len()).unwrap_or(i32::MAX);
+    let sealed = crypto
+        .encrypt(
+            before.org_id,
+            Binding {
+                purpose: FILE_PURPOSE,
+                record: id,
+            },
+            file.data,
+        )
+        .await
+        .map_err(|e| VaultError::Crypto(e.to_string()))?;
+    sqlx::query(
+        "UPDATE vault_items SET file_sealed = $2, file_name = $3, file_content_type = $4, \
+                file_size = $5, file_changed_at = now(), updated_by = $6, updated_at = now(), \
+                version = version + 1 \
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&sealed)
+    .bind(&name)
+    .bind(&content_type)
+    .bind(size)
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("vault.item_updated")
+            .org(before.org_id)
+            .target("vault_item", id)
+            .details(json!({
+                "name": before.name,
+                "secret": "kept",
+                "file": "set",
+                "fileName": name,
+                "fileSize": size,
+            })),
+    )
+    .await?;
+    get(conn, id).await
+}
+
+/// An item's file, revealed.
+pub struct RevealedFile {
+    pub name: String,
+    pub content_type: String,
+    pub data: Zeroizing<Vec<u8>>,
+}
+
+/// Never the file's bytes, so a stray `{:?}` can't log them.
+impl std::fmt::Debug for RevealedFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RevealedFile")
+            .field("name", &self.name)
+            .field("content_type", &self.content_type)
+            .field("bytes", &self.data.len())
+            .finish()
+    }
+}
+
+/// Reveals an item's file, keeping who, when and why as [`reveal`] does:
+/// in the reveal log (as a file), the audit log (`vault.file_revealed`)
+/// and a `vault.file_revealed` event, none of them with the file.
+pub async fn reveal_file(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    crypto: &Crypto,
+    id: Uuid,
+    reason: Option<&str>,
+) -> VaultResult<RevealedFile> {
+    let item = get(conn, id).await?;
+    let reason = text("reason", reason, 500)?.unwrap_or_default();
+    let held: Option<(Option<Vec<u8>>,)> =
+        sqlx::query_as("SELECT file_sealed FROM vault_items WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let (Some((Some(sealed),)), Some(name), Some(content_type)) =
+        (held, item.file_name.clone(), item.file_content_type.clone())
+    else {
+        return Err(VaultError::NoFile);
+    };
+    let data = crypto
+        .decrypt(
+            Binding {
+                purpose: FILE_PURPOSE,
+                record: id,
+            },
+            &sealed,
+        )
+        .await
+        .map_err(|e| VaultError::Crypto(e.to_string()))?;
+    sqlx::query(
+        "INSERT INTO vault_reveals (id, item_id, org_id, item_name, user_id, reason, what) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'file')",
+    )
+    .bind(huxley_core::new_id())
+    .bind(id)
+    .bind(item.org_id)
+    .bind(&item.name)
+    .bind(ctx.actor.id())
+    .bind(&reason)
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("vault.file_revealed")
+            .org(item.org_id)
+            .target("vault_item", id)
+            .details(json!({ "name": item.name, "fileName": name, "reason": reason })),
+    )
+    .await?;
+    outbox::emit(
+        conn,
+        DomainEvent {
+            event_type: "vault.file_revealed",
+            org_id: Some(item.org_id),
+            subject_type: "vault_item",
+            subject_id: id,
+            payload: json!({
+                "name": item.name,
+                "kind": item.kind,
+                "fileName": name,
+                "reason": reason,
+                "actorId": ctx.actor.id(),
+            }),
+        },
+    )
+    .await?;
+    Ok(RevealedFile {
+        name,
+        content_type,
+        data,
+    })
 }
 
 /// Deletes an item. Its reveal log stays.
@@ -472,6 +673,8 @@ pub struct Reveal {
     pub item_name: String,
     pub user_name: Option<String>,
     pub reason: String,
+    /// `secret` or `file` (a file downloaded).
+    pub what: String,
     #[serde(with = "time::serde::rfc3339")]
     pub revealed_at: OffsetDateTime,
 }
@@ -484,7 +687,7 @@ pub async fn reveals(
     limit: i64,
 ) -> VaultResult<Vec<Reveal>> {
     Ok(sqlx::query_as(
-        "SELECT r.item_id, r.item_name, u.display_name AS user_name, r.reason, r.revealed_at \
+        "SELECT r.item_id, r.item_name, u.display_name AS user_name, r.reason, r.what, r.revealed_at \
            FROM vault_reveals r LEFT JOIN users u ON u.id = r.user_id \
           WHERE ($1::uuid IS NULL OR r.item_id = $1) \
           ORDER BY r.revealed_at DESC LIMIT $2",

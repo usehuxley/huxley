@@ -1,9 +1,13 @@
 <script lang="ts">
 	import './layout.css';
+	import { onMount } from 'svelte';
 	import { Toaster } from '@usehuxley/ui';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	// Lets end-to-end tests wait until the page is interactive.
+	onMount(() => document.documentElement.setAttribute('data-hydrated', ''));
 </script>
 
 <svelte:head>

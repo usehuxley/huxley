@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
-import { pageAs, signInApi } from '@usehuxley/e2e';
+import { pageAs, signInApi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack (sc-263): the home page keeps its greeting and shows a Home
 // dashboard below it: the built-in Home dashboard until one is assigned,
@@ -37,7 +37,7 @@ async function board(api: APIRequestContext, root: string, name: string, heading
 }
 
 async function greeted(page: Page) {
-	await page.goto('/');
+	await gotoHydrated(page, '/');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 		/^Good (morning|afternoon|evening), Robin$/
 	);
@@ -95,7 +95,7 @@ test.describe('home dashboards', () => {
 
 		// The owner sets the role's from the dashboard's page.
 		const owner = await pageAs(browser);
-		await owner.goto(`/dashboards/${roleBoard}`);
+		await gotoHydrated(owner, `/dashboards/${roleBoard}`);
 		await owner.getByRole('button', { name: 'Set as Home for…' }).click();
 		const dialog = owner.getByRole('dialog', { name: 'Set as Home for…' });
 		await dialog.getByLabel('Organization').selectOption(root);
@@ -110,7 +110,7 @@ test.describe('home dashboards', () => {
 		await expect(home.getByRole('heading', { name: `Role board ${stamp}` })).toBeVisible();
 
 		// The team's, from Settings → Home Dashboards, comes before the role's.
-		await owner.goto(`/settings/home?org=${root}`);
+		await gotoHydrated(owner, `/settings/home?org=${root}`);
 		await expect(owner.getByRole('heading', { name: 'Home Dashboards' })).toBeVisible();
 		await owner.getByRole('button', { name: 'Set a Home Dashboard' }).click();
 		const set = owner.getByRole('dialog', { name: 'Set a Home Dashboard' });
@@ -140,7 +140,7 @@ test.describe('home dashboards', () => {
 		await expect(home.getByRole('heading', { name: `Own board ${stamp}` })).toBeVisible();
 
 		// Removed again in Settings: the team's shows.
-		await owner.reload();
+		await reloadHydrated(owner);
 		await owner
 			.getByRole('button', { name: `Remove the Home dashboard for Robin ${stamp}` })
 			.click();
@@ -178,7 +178,7 @@ test.describe('home dashboards', () => {
 		await expect(robin.getByText('Home dashboard chosen.')).toBeVisible();
 		home = robin.getByRole('region', { name: 'Home dashboard' });
 		await expect(home.getByRole('heading', { name: `Role board ${stamp}` })).toBeVisible();
-		await owner.reload();
+		await reloadHydrated(owner);
 		await expect(
 			owner.getByRole('region', { name: `Home dashboard for Robin ${stamp}` })
 		).toContainText('They chose it themselves.');
