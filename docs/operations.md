@@ -156,7 +156,7 @@ Reading the audit log needs permission to view it (`audit:read`). Where it's gra
 - **At the root organization:** every record, including instance-wide ones (settings, roles, exports).
 - **At another organization:** that organization's records and, where the permission is inherited, those of the organizations below it. Records without an organization aren't included.
 
-The export (`GET /api/v1/audit/export`) follows the same rule. The built-in Read-only role has this permission, so a read-only user at a client sees that client's audit trail.
+The export (`GET /api/v1/audit/export`) follows the same rule. It takes the same filters as the list (`action`, `impersonated`, `impersonationId`, `onBehalfOf`), plus `from` and `to`, so **Export** in **Settings → Audit Log** downloads what the page shows. The built-in Read-only role has this permission, so a read-only user at a client sees that client's audit trail.
 
 ### Streaming it to a SIEM
 

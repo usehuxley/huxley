@@ -11354,6 +11354,35 @@
 							"type": ["string", "null"],
 							"format": "date-time"
 						}
+					},
+					{
+						"name": "impersonated",
+						"in": "query",
+						"description": "Only what was done while impersonating someone, as on the list.",
+						"required": false,
+						"schema": {
+							"type": ["boolean", "null"]
+						}
+					},
+					{
+						"name": "impersonationId",
+						"in": "query",
+						"description": "Only one impersonation's events, as on the list.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "onBehalfOf",
+						"in": "query",
+						"description": "Only what was done on behalf of this person, as on the list.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
 					}
 				],
 				"responses": {

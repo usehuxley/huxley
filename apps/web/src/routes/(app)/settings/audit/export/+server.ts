@@ -1,10 +1,21 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { apiHeaders, apiUrl } from '#lib/server/api.ts';
 
-/** Streams an audit export from the API (format, action, from, to pass through). */
+/**
+ * Streams an audit export from the API. The list's filters (action, and the
+ * impersonation ones) pass through, so the export matches the filtered view.
+ */
 export const GET: RequestHandler = async (event) => {
 	const query = new URLSearchParams();
-	for (const name of ['format', 'action', 'from', 'to']) {
+	for (const name of [
+		'format',
+		'action',
+		'from',
+		'to',
+		'impersonated',
+		'impersonationId',
+		'onBehalfOf'
+	]) {
 		const value = event.url.searchParams.get(name)?.trim();
 		if (value) query.set(name, value);
 	}
