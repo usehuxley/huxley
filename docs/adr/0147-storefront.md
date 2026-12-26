@@ -40,4 +40,16 @@ Clients should be able to ask, from the portal, to have things quoted: real cata
 
 Under ADR-011's required packs, the staff notices and the client approval emails aren't sent by code any more. The built-in **Storefront** pack (`huxley/storefront`), installed with the module, does them: `notify-storefront-request` (`core.notify` to the opportunity's owner on `sales.storefront.requested`, `request_changed` and `request_cancelled`) and `email-storefront-approvals` (`core.email` to `approverEmails` on `approval_requested`, and to `requesterEmail` on `approval_decided`, with a button into the portal). The events carry what they need: `ownerId`, `opportunityName`, `link`, `portalPath`, `approverEmails` and `requesterEmail`. `core.email` gained `link`, `button`, `greeting` and `footer` for that layout; a `link` that's a path goes to the run organization's client portal.
 
-The **Also tell** team setting is gone (no back-compat before 1.0): the workflow tells whoever the `storefront_also_tell` variable names (for example `team:<id>`), or MSPs change the workflow. Client approval itself (the threshold, who approves, the portal decision) stays in code for now; moving it onto the engine's `approval` step is a later question.
+The **Also tell** team setting is gone (no back-compat before 1.0): the workflow tells whoever the `storefront_also_tell` variable names (for example `team:<id>`), or MSPs change the workflow. Client approval itself (the threshold, who approves, the portal decision) stays in code for now; moving it onto the engine's `approval` step is a later question (answered below).
+
+## Amendment (2026-12-26, sc-350): client approval is on the approval step
+
+The Storefront pack (1.1.0) asks for client approval on the engine's `approval` step: `approve-storefront-request` runs on `sales.storefront.approval_requested`, asks the event's `approvers` and applies the decision with `core.storefront.decide`. `email-storefront-approvals` now only tells the requester; the approval step emails portal approvers itself, with a link to **Approvals** in the portal.
+
+The security boundary stays in code:
+
+- Code decides whether a request waits (the setting, the threshold, someone able to approve) and who may approve it: `approvers` on the event (replacing `approverEmails`) are `contact:<id>` targets, the company's active client approvers and admins other than the requester.
+- `core.storefront.decide` re-checks whoever decided the approval step: a portal account that is still an active client approver or admin at the request's company, and not the requester. Staff deciders are refused, and a workflow at another company can't reach the request. So a workflow may change the threshold's effect (approve small requests by itself, with `decision`) or ask fewer people, but naming someone else on the approval step doesn't let them approve.
+- The portal's **Approve** and **Reject** on a request decide the open approval when the workflow waits on one (only its approvers may), and the request changes when the workflow applies it. With no workflow waiting (the workflow is off, or its approval expired after 30 days), they decide directly as before.
+- Cancelling a request closes its open approval (as expired) and cancels the waiting run.
+- A request decided by a workflow by itself has no `decidedByName`; the requester is told it was approved automatically.

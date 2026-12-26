@@ -361,6 +361,10 @@ impl Engine {
                 .time_off_decide((run_id, &record.step_key), input)
                 .await
                 .into(),
+            Step::StorefrontDecide(_) => self
+                .storefront_decide(org_id, (run_id, &record.step_key), input)
+                .await
+                .into(),
             Step::GrcRecordTest(_) => self.grc_record_test(org_id, run_id, input).await.into(),
             Step::GrcExpiringEvidence(_) => self.grc_expiring_evidence(org_id, input).await.into(),
             Step::GrcRiskReviews(_) => self.grc_risk_reviews(org_id, input).await.into(),

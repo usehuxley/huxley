@@ -543,6 +543,10 @@ const SOURCES: &[Source] = &[
                 include_str!("../builtin/storefront/workflows/notify-storefront-request.yaml"),
             ),
             (
+                "workflows/approve-storefront-request.yaml",
+                include_str!("../builtin/storefront/workflows/approve-storefront-request.yaml"),
+            ),
+            (
                 "workflows/email-storefront-approvals.yaml",
                 include_str!("../builtin/storefront/workflows/email-storefront-approvals.yaml"),
             ),

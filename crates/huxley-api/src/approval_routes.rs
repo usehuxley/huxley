@@ -171,11 +171,7 @@ pub(crate) async fn through_open_approval(
         return Err(applying());
     }
     if !open.mine {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "not-an-approver",
-            "It's waiting in an approval workflow, for its approvers.",
-        ));
+        return Err(not_an_approver());
     }
     state
         .engine
@@ -191,22 +187,32 @@ pub(crate) async fn through_open_approval(
             comment,
         )
         .await
-        .map_err(|e| match e {
-            DecisionError::NotFound => ApiError::not_found(),
-            DecisionError::NotAnApprover => ApiError::new(
-                StatusCode::FORBIDDEN,
-                "not-an-approver",
-                "Only its approvers can decide",
-            ),
-            DecisionError::Closed | DecisionError::ChangesNotAllowed => {
-                ApiError::conflict(e.to_string())
-            }
-            DecisionError::Engine(e) => ApiError::internal(&e),
-        })?;
+        .map_err(open_decision_error)?;
     Ok(true)
 }
 
 /// The approval workflow has a decision and is applying it.
 pub(crate) fn applying() -> ApiError {
     ApiError::conflict("Its approval workflow is applying a decision. Reload in a moment.")
+}
+
+/// A refused decision on an open approval, as the API says it.
+pub(crate) fn open_decision_error(e: DecisionError) -> ApiError {
+    match e {
+        DecisionError::NotFound => ApiError::not_found(),
+        DecisionError::NotAnApprover => not_an_approver(),
+        DecisionError::Closed | DecisionError::ChangesNotAllowed => {
+            ApiError::conflict(e.to_string())
+        }
+        DecisionError::Engine(e) => ApiError::internal(&e),
+    }
+}
+
+/// The caller isn't one of the open approval's approvers.
+pub(crate) fn not_an_approver() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "not-an-approver",
+        "It's waiting in an approval workflow, for its approvers.",
+    )
 }

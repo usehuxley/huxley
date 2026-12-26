@@ -7815,6 +7815,73 @@
         },
         {
           "additionalProperties": false,
+          "description": "Approve or reject a storefront request waiting for a client approver\n(the `storefront` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.storefront.decide",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StorefrontDecide"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Record what a compliance control test found (the `grc` module).",
           "properties": {
             "continue_on_error": {
@@ -10411,6 +10478,20 @@
       },
       "required": [
         "key"
+      ],
+      "type": "object"
+    },
+    "StorefrontDecide": {
+      "additionalProperties": false,
+      "description": "A storefront request's client approval (`core.storefront.decide`), in\nthe run's organization or below: `request_id` (from\n`sales.storefront.approval_requested`), then either `approval` (an\napproval step's id, whose decision, approver and comment it takes) or\n`decision` (`approved` or `rejected`, or a boolean) made by the\nworkflow, with an optional `comment` for the requester. Whoever decided\nan approval must be a client approver or client admin at the request's\ncompany, other than the person who asked; staff can't approve for the\nclient. Approved, the request goes to sales (an opportunity opens);\nrejected, it never does. Raises `sales.storefront.approval_decided`.\nOutput: the request.",
+      "properties": {
+        "approval": true,
+        "comment": true,
+        "decision": true,
+        "request_id": true
+      },
+      "required": [
+        "request_id"
       ],
       "type": "object"
     },

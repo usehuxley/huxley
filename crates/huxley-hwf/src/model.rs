@@ -736,6 +736,10 @@ pub enum Step {
     /// Approve or decline requested time off (the `workforce` module).
     #[serde(rename = "core.time_off.decide")]
     TimeOffDecide(TimeOffDecideStep),
+    /// Approve or reject a storefront request waiting for a client approver
+    /// (the `storefront` module).
+    #[serde(rename = "core.storefront.decide")]
+    StorefrontDecide(StorefrontDecideStep),
     /// Record what a compliance control test found (the `grc` module).
     #[serde(rename = "core.grc.record_test")]
     GrcRecordTest(GrcRecordTestStep),
@@ -1537,6 +1541,11 @@ step!(TimeOffDecideStep {
     pub decide: TimeOffDecide,
 });
 
+step!(StorefrontDecideStep {
+    #[serde(rename = "with")]
+    pub decide: StorefrontDecide,
+});
+
 step!(GrcRecordTestStep {
     #[serde(rename = "with")]
     pub record: GrcRecordTest,
@@ -1911,6 +1920,7 @@ impl Step {
             DashboardDecide,
             TimesheetDecide,
             TimeOffDecide,
+            StorefrontDecide,
             GrcRecordTest,
             GrcExpiringEvidence,
             GrcRiskReviews,
@@ -2042,6 +2052,7 @@ impl Step {
             Self::DashboardDecide(_) => "core.dashboard.decide",
             Self::TimesheetDecide(_) => "core.timesheet.decide",
             Self::TimeOffDecide(_) => "core.time_off.decide",
+            Self::StorefrontDecide(_) => "core.storefront.decide",
             Self::GrcRecordTest(_) => "core.grc.record_test",
             Self::GrcExpiringEvidence(_) => "core.grc.expiring_evidence",
             Self::GrcRiskReviews(_) => "core.grc.risk_reviews",
@@ -3292,6 +3303,29 @@ pub struct TimesheetDecide {
 #[serde(deny_unknown_fields)]
 pub struct TimeOffDecide {
     pub time_off_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<Value>,
+}
+
+/// A storefront request's client approval (`core.storefront.decide`), in
+/// the run's organization or below: `request_id` (from
+/// `sales.storefront.approval_requested`), then either `approval` (an
+/// approval step's id, whose decision, approver and comment it takes) or
+/// `decision` (`approved` or `rejected`, or a boolean) made by the
+/// workflow, with an optional `comment` for the requester. Whoever decided
+/// an approval must be a client approver or client admin at the request's
+/// company, other than the person who asked; staff can't approve for the
+/// client. Approved, the request goes to sales (an opportunity opens);
+/// rejected, it never does. Raises `sales.storefront.approval_decided`.
+/// Output: the request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorefrontDecide {
+    pub request_id: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
