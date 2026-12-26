@@ -37641,12 +37641,6 @@ export interface components {
 			everyoneRequests: boolean;
 			/** @description Shown at the top of the portal's storefront. */
 			intro: string;
-			/**
-			 * Format: uuid
-			 * @description Told about every request.
-			 */
-			notifyTeamId?: string | null;
-			notifyTeamName?: string | null;
 			/** @description Estimated prices show unless an item says otherwise. */
 			showPrices: boolean;
 			/** Format: int32 */
@@ -37666,8 +37660,6 @@ export interface components {
 			defaultOwnerId?: string | null;
 			everyoneRequests: boolean;
 			intro?: string;
-			/** Format: uuid */
-			notifyTeamId?: string | null;
 			showPrices: boolean;
 			/**
 			 * Format: int32

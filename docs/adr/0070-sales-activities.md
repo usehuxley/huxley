@@ -29,3 +29,7 @@ Phase 10 asks for activities and communications: tasks, calls, meetings, and ema
 
 - Organizations can change how email is matched or filed by copying the pack's workflow, for example to log only to opportunities, or to skip internal domains.
 - Per-user mailbox sync through Graph with per-user consent can come later on the same table. Calendar sync of meetings came in sc-255 (see ADR-062's update).
+
+## Amendment (2026-12-26, sc-333)
+
+The task notice is the built-in **Sales notifications** pack's `notify-task` workflow (`core.notify`, kind `sales.task`), a required pack installed with Sales (ADR-011 amendment), not code. `sales.activity.created` gained `actorId`, `about` and `link`, and a new `sales.activity.updated` event (with `change`) covers handing a task on. The same pack's `notify-quote-decided` tells a quote's owner when the client accepts or declines it (`quote.decided`); `sales.quote.accepted` and `sales.quote.declined` gained `decidedBy`, `via`, `declineReason`, `reference`, `link` and `actorId`.

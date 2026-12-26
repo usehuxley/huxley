@@ -22,7 +22,11 @@
 			'Submitted expense reports wait, because nothing sends them to be approved.',
 		'huxley/receipt-reading': 'Receipts added to expenses aren’t read by AI.',
 		'huxley/quote-review':
-			'Quotes submitted for review wait, because nothing sends them to reviewers.'
+			'Quotes submitted for review wait, because nothing sends them to reviewers.',
+		'huxley/sales-notifications':
+			'Nobody is told about sales tasks they’re given, or when clients answer their quotes.',
+		'huxley/storefront':
+			'Nobody is told about storefront requests, and client approvers aren’t emailed.'
 	};
 	let missing = $derived(packs.filter((p) => !p.active));
 </script>

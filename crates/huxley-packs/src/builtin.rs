@@ -382,6 +382,32 @@ const SOURCES: &[Source] = &[
             ),
         ],
     },
+    Source {
+        manifest: include_str!("../builtin/sales-notifications/pack.yaml"),
+        files: &[
+            (
+                "workflows/notify-task.yaml",
+                include_str!("../builtin/sales-notifications/workflows/notify-task.yaml"),
+            ),
+            (
+                "workflows/notify-quote-decided.yaml",
+                include_str!("../builtin/sales-notifications/workflows/notify-quote-decided.yaml"),
+            ),
+        ],
+    },
+    Source {
+        manifest: include_str!("../builtin/storefront/pack.yaml"),
+        files: &[
+            (
+                "workflows/notify-storefront-request.yaml",
+                include_str!("../builtin/storefront/workflows/notify-storefront-request.yaml"),
+            ),
+            (
+                "workflows/email-storefront-approvals.yaml",
+                include_str!("../builtin/storefront/workflows/email-storefront-approvals.yaml"),
+            ),
+        ],
+    },
 ];
 
 /// Each built-in pack, and its bytes.

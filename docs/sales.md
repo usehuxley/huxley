@@ -165,7 +165,7 @@ Turn on the **Storefront** module under **Settings → Modules** (it needs **Sal
 - **Client users can request:** untick so only client approvers and admins can send requests. Everyone at the client can still browse.
 - **Clients can ask for something that isn't listed:** adds a free-text box to the request.
 - **Currency:** for generic items and the opportunities made.
-- **Default owner:** owns requests from clients without an **Account Manager** on their [account team](crm.md). **Also tell:** a team notified about every request.
+- **Default owner:** owns requests from clients without an **Account Manager** on their [account team](crm.md).
 - **Intro:** shown at the top of the storefront.
 - **Client users' requests need a client approver first:** a client user's request waits for one of the company's client approvers or admins (who are emailed a link) before it reaches you. **Only from** limits that to requests whose first-year estimate (one-time plus 12 months of recurring) is at least an amount; blank means every request. Approvers' and admins' own requests, and requests from companies with no active approver, come straight to you. Unpriced items count as nothing toward the amount.
 
@@ -184,6 +184,13 @@ Turn on the **Storefront** module under **Settings → Modules** (it needs **Sal
 Until a quote is sent, the client can **change** a request (quantities, notes, what isn't listed) or **cancel** it. A change updates the opportunity's value and description and notifies its owner; a cancel closes the opportunity as lost (in the first lost stage, with the note "Cancelled in the portal") and notifies its owner. After that, changes go through the quote.
 
 When a request comes in, Huxley opens an opportunity for the client at the first open stage, with **Source** `Storefront`, the requester as **Contact**, the estimate as its value (lines in another currency left out), and the items and notes in its description. The client's account manager (or the default owner) owns it and gets a notification (**A client asked for a quote from the storefront**, which they can switch off in their notification settings).
+
+**Who's told** is the built-in **Storefront** pack, which Huxley installs at the top organization when **Storefront** is turned on (see [Packs](packs.md#built-in-packs)). Its workflows are yours to change:
+
+- **Tell sales about storefront requests** tells the opportunity's owner about a new request, a change and a cancel. To tell more people about every new request, add an [organization variable](workflows.md#variables-and-secrets) `storefront_also_tell` at the top organization with who to tell, such as `team:<team id>` (or `role:<key>`), or change the workflow.
+- **Email clients about storefront approvals** emails client approvers when a request waits for them, and the requester when it's decided. It needs [email](configuration.md) set up and the portal's address.
+
+If someone has taken the pack away, **Sales → Storefront** says it isn't set up, with an **Install** button.
 
 **Draft Quote** (on the request, or **Draft Quote From It** on the opportunity) makes a draft quote with the request's lines: catalog products at the client's price (see [price books](#price-books)), generic items at their estimate, and anything unlisted as a line to price. Review and send it as usual: the client sees it on the request in the portal.
 
@@ -220,7 +227,7 @@ Leads and opportunities have an **Activity** card.
 
 1. Click **Log or Plan Something**.
 2. Choose the **Kind**:
-   - **Task**: what to do, when it's **Due**, and who it's **For** (you by default). The person is told.
+   - **Task**: what to do, when it's **Due**, and who it's **For** (you by default). The person is told (by the **Sales notifications** pack's **Tell people about sales tasks they're given** workflow), unless it's you.
    - **Call**: what it was about, how many **Minutes**, and **How it went**.
    - **Meeting**: when it **Starts** and **Ends** (an hour later unless you change it), who it's **For** (you by default) and **Where**. Tick **It's happened** once it has.
    - **Note**: anything worth keeping.
@@ -322,10 +329,11 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 
 **Events** for [workflows](workflows.md), for example to tell the account manager when a deal is won or start onboarding:
 
-- Leads and opportunities: `sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`, `sales.activity.created`.
+- Leads and opportunities: `sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`.
+- Activities: `sales.activity.created` and `sales.activity.updated`, each with `activityId`, `kind`, `subject`, `ownerId`, `ownerName`, `leadId`, `opportunityId`, `contactId`, `dueAt`, `startsAt`, `done`, `about` (the deal, lead or contact it's on), `actorId` (who did it) and `link`. `sales.activity.updated` also has `change`, naming what changed: `owner` (with `from` and `to`), `kind`, `subject` and `when`.
 - Meetings (for calendars): `sales.meeting.booked`, `sales.meeting.moved` and `sales.meeting.cancelled`, each with `activityId`, `subject`, `userId`, `previousUserId`, `opportunityId`, `leadId`, `startsAt` and `endsAt`.
-- Quotes: `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`.
-- Storefront: `sales.storefront.requested` (it reached sales), with `requestId`, `number`, `orgId`, `orgName`, `contactId`, `requesterName`, `opportunityId`, `ownerId`, `status`, `lines` (`itemId`, `productId`, `name`, `quantity`, `note`), `customRequest`, `note`, `currency`, `amount` and `recurring`. The same fields come with `sales.storefront.approval_requested` (it waits for a client approver), `sales.storefront.approval_decided` (plus `decision`, `decidedByContactId`, `decidedByName`, `decisionNote`), `sales.storefront.request_changed` (plus `changedBy`) and `sales.storefront.request_cancelled` (plus `cancelledBy`).
+- Quotes: `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`, each with `quoteId`, `reference`, `title`, `ownerId`, `link` and the totals. The answers also have `decidedBy` (the name given), `via` (`staff`, `portal` or `signature`), `declineReason` and `actorId`.
+- Storefront: `sales.storefront.requested` (it reached sales), with `requestId`, `number`, `orgId`, `orgName`, `contactId`, `requesterName`, `opportunityId`, `opportunityName`, `ownerId`, `status`, `link` (the opportunity, in Huxley), `portalPath` (the request, in the portal), `lines` (`itemId`, `productId`, `name`, `quantity`, `note`), `customRequest`, `note`, `currency`, `amount` and `recurring`. The same fields come with `sales.storefront.approval_requested` (it waits for a client approver; plus `approverEmails`), `sales.storefront.approval_decided` (plus `decision`, `decidedByContactId`, `decidedByName`, `decisionNote` and `requesterEmail`, unless they decided it themselves), `sales.storefront.request_changed` (plus `changedBy` and the opportunity's `ownerId`) and `sales.storefront.request_cancelled` (plus `cancelledBy` and `ownerId`).
 - Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected` (the decisions have the quote's `reference`, `title`, `ownerId`, the reviewer as `by` and their `comment`).
 - Orders: `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed`, `sales_order.cancelled`.
 

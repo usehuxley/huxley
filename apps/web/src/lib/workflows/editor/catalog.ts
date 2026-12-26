@@ -317,7 +317,16 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.to', label: 'To', kind: 'json', hint: 'An address, or a list (at most 20)' },
 			{ path: 'with.subject', label: 'Subject', kind: 'expression' },
 			{ path: 'with.text', label: 'Text', kind: 'expression' },
-			{ path: 'with.html', label: 'HTML (optional)', kind: 'expression' }
+			{ path: 'with.html', label: 'HTML (optional)', kind: 'expression' },
+			{
+				path: 'with.link',
+				label: 'Button link (optional)',
+				kind: 'expression',
+				hint: 'An https:// address, or a path in the client portal (e.g. /tickets): adds a button'
+			},
+			{ path: 'with.button', label: 'Button label', kind: 'text', hint: 'Default: Open' },
+			{ path: 'with.greeting', label: 'Greeting', kind: 'text', hint: 'e.g. Hello,' },
+			{ path: 'with.footer', label: 'Footer', kind: 'expression', hint: 'e.g. why they get it' }
 		]
 	},
 	{

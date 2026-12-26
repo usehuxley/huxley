@@ -18,7 +18,6 @@
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
 use huxley_db::outbox::{self, DomainEvent};
-use huxley_notify::{Notice, kinds};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -549,38 +548,30 @@ pub async fn create(
             .details(json!({ "kind": input.kind, "subject": c.subject })),
     )
     .await?;
-    outbox::emit(
-        &mut *conn,
-        DomainEvent {
-            event_type: "sales.activity.created",
-            org_id: Some(org_id),
-            subject_type: "sales_activity",
-            subject_id: id,
-            payload: json!({
-                "activityId": id, "kind": input.kind, "subject": c.subject, "ownerId": owner,
-                "leadId": input.lead_id, "opportunityId": input.opportunity_id, "contactId": input.contact_id,
-                "dueAt": input.due_at.and_then(|d| d.format(&time::format_description::well_known::Rfc3339).ok()),
-            }),
-        },
-    )
-    .await?;
-    if input.kind == Kind::Task {
-        tell_owner(&mut *conn, ctx, &a).await?;
-    }
+    // Its owner hears about a task from the Sales notifications pack
+    // (`notify-task`, sc-333).
+    emit(&mut *conn, "sales.activity.created", ctx, &a, json!({})).await?;
     if a.calendar_slot().is_some() {
         announce_meeting(&mut *conn, "sales.meeting.booked", &a, None).await?;
     }
     Ok(a)
 }
 
-/// Tells a task's owner, when someone else gave it to them.
-async fn tell_owner(
+/// Raises `event` about `a`: what it is, who did it (`actorId`), what it's
+/// about (`about`: the deal, lead or contact) and where it is (`link`),
+/// plus `extra`.
+async fn emit(
     conn: &mut PgConnection,
+    event: &'static str,
     ctx: &RequestContext,
     a: &Activity,
+    extra: serde_json::Value,
 ) -> SalesResult<()> {
-    let Some(owner) = a.owner_id.filter(|o| Some(*o) != ctx.actor.id()) else {
-        return Ok(());
+    let rfc = |t: Option<OffsetDateTime>| {
+        t.and_then(|d| {
+            d.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
     };
     let about = a
         .opportunity_name
@@ -588,24 +579,26 @@ async fn tell_owner(
         .or(a.lead_name.as_deref())
         .or(a.contact_name.as_deref())
         .unwrap_or("a deal");
-    let title = format!("New task: {}", a.subject);
-    let body = format!("On {about}.");
-    let link = a.link();
-    huxley_notify::notify(
+    let mut payload = json!({
+        "activityId": a.id, "kind": a.kind, "subject": a.subject, "ownerId": a.owner_id,
+        "ownerName": a.owner_name, "leadId": a.lead_id, "opportunityId": a.opportunity_id,
+        "contactId": a.contact_id, "dueAt": rfc(a.due_at), "startsAt": rfc(a.starts_at),
+        "done": a.done_at.is_some(), "about": about, "actorId": ctx.actor.id(), "link": a.link(),
+    });
+    if let (Some(map), serde_json::Value::Object(more)) = (payload.as_object_mut(), extra) {
+        map.extend(more);
+    }
+    outbox::emit(
         conn,
-        Notice {
-            user_id: owner,
-            kind: kinds::SALES_TASK,
-            title: &title,
-            body: &body,
-            link: Some(&link),
+        DomainEvent {
+            event_type: event,
+            org_id: Some(a.org_id),
+            subject_type: "sales_activity",
+            subject_id: a.id,
+            payload,
         },
     )
-    .await
-    .map_err(|e| match e {
-        huxley_notify::NotifyError::Db(e) => SalesError::Sqlx(e),
-        other => SalesError::Conflict(other.to_string()),
-    })?;
+    .await?;
     Ok(())
 }
 
@@ -647,9 +640,35 @@ pub async fn update(
             .details(json!({ "subject": c.subject })),
     )
     .await?;
-    if a.kind == Kind::Task && a.owner_id != before.owner_id {
-        tell_owner(&mut *conn, ctx, &a).await?;
+    // What changed, for workflows (a new owner hears about a task from
+    // the Sales notifications pack).
+    let mut change = serde_json::Map::new();
+    if a.owner_id != before.owner_id {
+        change.insert(
+            "owner".into(),
+            json!({ "from": before.owner_id, "to": a.owner_id }),
+        );
     }
+    if a.kind != before.kind {
+        change.insert("kind".into(), json!({ "from": before.kind, "to": a.kind }));
+    }
+    if a.subject != before.subject {
+        change.insert(
+            "subject".into(),
+            json!({ "from": before.subject, "to": a.subject }),
+        );
+    }
+    if a.due_at != before.due_at || a.calendar_slot() != before.calendar_slot() {
+        change.insert("when".into(), json!({}));
+    }
+    emit(
+        &mut *conn,
+        "sales.activity.updated",
+        ctx,
+        &a,
+        json!({ "change": change }),
+    )
+    .await?;
     // On a calendar before or after: keep it in step (or take it off).
     let previous = before.owner_id.filter(|o| Some(*o) != a.owner_id);
     if a.calendar_slot().is_some() {

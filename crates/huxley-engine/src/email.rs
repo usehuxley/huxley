@@ -1,8 +1,12 @@
 //! The `core.email` step: sends an email to any address through the
 //! instance's email (SMTP or Microsoft Graph, set up under Settings →
 //! Email). Each recipient gets their own copy, so they don't see each other.
+//! With a `link`, it's Huxley's simple layout with a button; a path links
+//! into the client portal of the run's organization.
 
+use huxley_db::{OrgScope, begin_scoped};
 use serde_json::{Value as Json, json};
+use uuid::Uuid;
 
 use crate::Engine;
 use crate::walk::error;
@@ -53,7 +57,41 @@ fn recipients(to: &Json) -> Result<Vec<String>, Json> {
 }
 
 impl Engine {
-    pub(crate) async fn send_email(&self, input: &Json) -> Result<Json, Json> {
+    /// Where an email's button goes: an `https://` (or `http://`) address
+    /// as it is, or a path in `org_id`'s client portal.
+    async fn email_link(&self, org_id: Uuid, link: &str) -> Result<String, Json> {
+        let link = link.trim();
+        if link.starts_with("https://") || link.starts_with("http://") {
+            if link.contains(char::is_whitespace) {
+                return Err(error("input", "`link` is one address"));
+            }
+            return Ok(link.to_owned());
+        }
+        if !link.starts_with('/') || link.starts_with("//") || link.contains(char::is_whitespace) {
+            return Err(error(
+                "input",
+                "`link` is an https:// address or a path in the client portal",
+            ));
+        }
+        let internal = |e: &dyn std::fmt::Display| error("internal", e.to_string());
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(|e| internal(&e))?;
+        let base = self
+            .portal_base(&mut tx, org_id)
+            .await
+            .map_err(|e| internal(&e))?;
+        tx.commit().await.map_err(|e| internal(&e))?;
+        let Some(base) = base else {
+            return Err(error(
+                "email",
+                "links into the client portal need its address: set http.portal_public_url or the organization's portal domain",
+            ));
+        };
+        Ok(format!("{}{link}", base.trim_end_matches('/')))
+    }
+
+    pub(crate) async fn send_email(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
         let Some(mailer) = self.mailer.as_ref().filter(|m| m.enabled()) else {
             return Err(error(
                 "email",
@@ -66,6 +104,31 @@ impl Engine {
             return Err(error("input", "`subject` is one line of text"));
         }
         let text = input["text"].as_str().unwrap_or_default().to_owned();
+        let part = |key: &str| {
+            input[key]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        if let Some(link) = part("link") {
+            if part("html").is_some() {
+                return Err(error("input", "use `html` or `link`, not both"));
+            }
+            let link = self.email_link(org_id, &link).await?;
+            let button = part("button").unwrap_or_else(|| "Open".to_owned());
+            let greeting = part("greeting").unwrap_or_default();
+            let footer = part("footer").unwrap_or_default();
+            for address in &to {
+                let email = huxley_email::action_email(
+                    address, subject, &greeting, &text, &button, &link, &footer,
+                );
+                if let Err(e) = mailer.send(email).await {
+                    return Err(error("email", format!("sending to {address} failed: {e}")));
+                }
+            }
+            return Ok(json!({ "sent": to.len(), "to": to }));
+        }
         let html = input["html"].as_str().map_or_else(
             || {
                 format!(

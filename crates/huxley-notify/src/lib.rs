@@ -66,6 +66,7 @@ pub mod kinds {
     pub const TICKET_ESCALATION_DECIDED: &str = "ticket.escalation_decided";
     pub const QUOTE_MENTIONED: &str = "quote.mentioned";
     pub const QUOTE_REVIEWED: &str = "quote.reviewed";
+    pub const QUOTE_DECIDED: &str = "quote.decided";
     pub const INVOICE_MENTIONED: &str = "invoice.mentioned";
     pub const INVOICE_REVIEWED: &str = "invoice.reviewed";
     pub const EXPENSE_MENTIONED: &str = "expense.mentioned";
@@ -237,6 +238,14 @@ pub mod kinds {
         Kind {
             key: QUOTE_REVIEWED,
             description: "A quote of yours was approved, sent back for changes or rejected in review",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: Some("sales"),
+        },
+        Kind {
+            key: QUOTE_DECIDED,
+            description: "A client accepted or declined a quote of yours",
             in_app: true,
             email: true,
             mandatory: false,

@@ -30,6 +30,8 @@ pub const PACKS: &[(&str, &str)] = &[
     ("expenses", "huxley/expense-approval"),
     ("expenses", "huxley/receipt-reading"),
     ("sales", "huxley/quote-review"),
+    ("sales", "huxley/sales-notifications"),
+    ("storefront", "huxley/storefront"),
 ];
 
 /// Whether `key` is one of them.

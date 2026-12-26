@@ -7,8 +7,9 @@
 //! - Requesters see their own requests; approvers and admins (who see the
 //!   company's quotes) see the company's.
 //! - When the storefront asks for approval, a client user's request waits
-//!   for one of the company's approvers (who are emailed), and the
-//!   requester is emailed the decision (sc-327).
+//!   for one of the company's approvers, and the requester hears the
+//!   decision (sc-327). The emails are the Storefront pack's workflow
+//!   (`email-storefront-approvals`, sc-333).
 //! - Until it's quoted, a request can be changed or cancelled.
 
 use axum::extract::{Path, State};
@@ -18,9 +19,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_portal::Perm;
-use huxley_sales::storefront::{
-    self, Outcome, PortalStorefront, Recipient, Request, RequestInput, Requester, Viewer,
-};
+use huxley_sales::storefront::{self, PortalStorefront, Request, RequestInput, Requester, Viewer};
 use serde::Deserialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -88,66 +87,6 @@ fn requester(authed: &PortalAuthed) -> Requester {
         contact_id: authed.principal.contact_id,
         name: authed.principal.name.clone(),
         approver: authed.principal.can(Perm::StorefrontApprove),
-    }
-}
-
-/// Emails the approvers a request waits for, and the requester a decision.
-async fn tell(state: &AppState, outcome: &Outcome) {
-    let mailer = state.auth.mailer();
-    if !mailer.enabled() {
-        return;
-    }
-    let r = &outcome.request;
-    let send = async |to: &Recipient, subject: &str, body: &str, button: &str, footer: &str| {
-        let Some(base) = crate::portal_routes::portal_url_for(state, to.account_id).await else {
-            return;
-        };
-        let link = format!(
-            "{}/storefront/requests/{}",
-            base.trim_end_matches('/'),
-            r.id
-        );
-        mailer.send_later(huxley_email::action_email(
-            &to.email, subject, "Hello,", body, button, &link, footer,
-        ));
-    };
-    for to in &outcome.approvers {
-        send(
-            to,
-            &format!("Approval needed: storefront request {}", r.number),
-            &format!(
-                "{} asked for a quote from the storefront. It goes to your IT provider once someone approves it.",
-                r.requester_name
-            ),
-            "Review It",
-            "You're getting this because you approve requests for your organization.",
-        )
-        .await;
-    }
-    if let Some(to) = &outcome.requester {
-        let approved = r.approval_status == Some(storefront::ApprovalStatus::Approved);
-        let by = r.decided_by_name.as_deref().unwrap_or("An approver");
-        let mut body = if approved {
-            format!("{by} approved it, and it's gone to your IT provider for a quote.")
-        } else {
-            format!("{by} didn't approve it.")
-        };
-        if !r.decision_note.is_empty() {
-            body.push_str(" They said: ");
-            body.push_str(&r.decision_note);
-        }
-        send(
-            to,
-            &format!(
-                "Storefront request {} {}",
-                r.number,
-                if approved { "approved" } else { "not approved" }
-            ),
-            &body,
-            "View It",
-            "You're getting this because you sent this request.",
-        )
-        .await;
     }
 }
 
@@ -222,7 +161,6 @@ pub async fn submit_request(
     let out = made.ok_or_else(|| {
         ApiError::forbidden().with_detail("Ask an approver at your company to request this.")
     })?;
-    tell(&state, &out).await;
     Ok((StatusCode::CREATED, Json(out.request)))
 }
 
@@ -308,7 +246,6 @@ pub async fn decide_request(
         Ok(out)
     })
     .await?;
-    tell(&state, &out).await;
     Ok(Json(out.request))
 }
 

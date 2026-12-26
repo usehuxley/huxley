@@ -4703,9 +4703,28 @@ export interface Announcement {
  */
 export interface EmailMessage {
 	/**
-	 * An HTML body, sent alongside the text.
+	 * The button's label (default `Open`).
+	 */
+	button?: string | null;
+	/**
+	 * A small last line, such as why they're getting it (with `link`).
+	 */
+	footer?: string | null;
+	/**
+	 * A first line, such as `Hello,` (with `link`).
+	 */
+	greeting?: string | null;
+	/**
+	 * An HTML body, sent alongside the text. Not with `link`.
 	 */
 	html?: string | null;
+	/**
+	 * A button under the text: where it goes. An `https://` address, or a
+	 * path (starting with `/`) in the client portal of the run's
+	 * organization (its portal domain, else the instance's portal
+	 * address). With it, the email has Huxley's simple layout.
+	 */
+	link?: string | null;
 	subject: string;
 	/**
 	 * The plain-text body.

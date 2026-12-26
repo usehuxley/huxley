@@ -247,9 +247,11 @@ test.describe('quotes', () => {
 		const setup = await json<{ packs: { key: string; active: boolean }[] }>(
 			api.get('/api/v1/packs/module-packs/sales')
 		);
-		expect(setup.packs).toEqual([
-			expect.objectContaining({ key: 'huxley/quote-review', active: true })
-		]);
+		expect(setup.packs).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ key: 'huxley/quote-review', active: true })
+			])
+		);
 		const quote = await json<{ id: string }>(
 			api.post('/api/v1/quotes', {
 				data: {

@@ -1,0 +1,55 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: email-storefront-approvals
+  name: Email clients about storefront approvals
+  description: >-
+    When a client user's storefront request waits for approval, emails the
+    company's client approvers and admins a link to review it in the
+    portal. When one of them decides, emails the person who asked (unless
+    they decided it themselves). Needs email set up, and the portal's
+    address.
+spec:
+  triggers:
+    - id: asked
+      type: event
+      event: sales.storefront.approval_requested
+      filter: "{{ event.payload.approverEmails }}"
+    - id: decided
+      type: event
+      event: sales.storefront.approval_decided
+      filter: "{{ event.payload.requesterEmail is not none }}"
+  steps:
+    - id: ask
+      type: foreach
+      if: "{{ trigger.type == 'sales.storefront.approval_requested' }}"
+      items: "{{ inputs.approverEmails }}"
+      as: approver
+      steps:
+        - id: email_approver
+          type: core.email
+          with:
+            to: "{{ approver }}"
+            subject: "Approval needed: storefront request {{ inputs.number }}"
+            greeting: "Hello,"
+            text: >-
+              {{ inputs.requesterName }} asked for a quote from the storefront. It goes to
+              your IT provider once someone approves it.
+            button: Review It
+            link: "{{ inputs.portalPath }}"
+            footer: You're getting this because you approve requests for your organization.
+    - id: tell_requester
+      type: core.email
+      if: "{{ trigger.type == 'sales.storefront.approval_decided' }}"
+      with:
+        to: "{{ inputs.requesterEmail }}"
+        subject: >-
+          Storefront request {{ inputs.number }} {{ 'approved' if inputs.decision == 'approved' else 'not approved' }}
+        greeting: "Hello,"
+        text: >-
+          {{ (inputs.decidedByName or 'An approver') ~ (
+               " approved it, and it's gone to your IT provider for a quote." if inputs.decision == 'approved'
+               else " didn't approve it.") ~ (' They said: ' ~ inputs.decisionNote if inputs.decisionNote else '') }}
+        button: View It
+        link: "{{ inputs.portalPath }}"
+        footer: You're getting this because you sent this request.

@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/sales-notifications
+name: Sales notifications
+version: 1.0.0
+publisher: Huxley
+description: Tells people when someone gives them a sales task, and tells a quote's owner when the client accepts or declines it.
+contents:
+  workflows: [notify-task, notify-quote-decided]

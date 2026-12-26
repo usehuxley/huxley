@@ -866,6 +866,48 @@ async fn email_steps_send_one_copy_per_recipient() {
     assert_eq!(status, RunStatus::Failed);
     assert_eq!(error.unwrap()["kind"], "input");
     assert_eq!(h.mail.lock().unwrap().len(), 2);
+
+    // With a link: the simple layout, with a button.
+    let (_, status, _, error) = h
+        .run_with(
+            r#"  steps:
+    - id: mail
+      type: core.email
+      with: { to: a@example.com, subject: Hi, greeting: "Hello,", text: Look, button: See It,
+              link: "https://example.com/x", footer: Why you get it }
+"#,
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let last = h.mail.lock().unwrap().last().unwrap().clone();
+    assert_eq!(
+        last.text,
+        "Hello,\n\nLook\n\nSee It: https://example.com/x\n\nWhy you get it\n"
+    );
+    assert!(last.html.contains(">See It</a>"), "{}", last.html);
+    // Not with html; and a portal path needs the portal's address.
+    for with in [
+        r#"{ to: a@example.com, subject: Hi, text: x, link: "https://example.com", html: "<p>x</p>" }"#,
+        r#"{ to: a@example.com, subject: Hi, text: x, link: "javascript:alert(1)" }"#,
+    ] {
+        let (_, status, _, error) = h
+            .run_with(
+                &format!("  steps:\n    - {{ id: mail, type: core.email, with: {with} }}\n"),
+                json!({}),
+            )
+            .await;
+        assert_eq!(status, RunStatus::Failed);
+        assert_eq!(error.unwrap()["kind"], "input", "{with}");
+    }
+    let (_, status, _, error) = h
+        .run_with(
+            "  steps:\n    - { id: mail, type: core.email, with: { to: a@example.com, subject: Hi, text: x, link: /tickets } }\n",
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(error.unwrap()["kind"], "email");
 }
 
 #[tokio::test]

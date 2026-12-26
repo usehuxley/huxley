@@ -1,0 +1,53 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-storefront-request
+  name: Tell sales about storefront requests
+  description: >-
+    When a client's storefront request reaches sales, tells the
+    opportunity's owner (the client's account manager, else the
+    storefront's default owner), and the people in the
+    storefront_also_tell variable (for example team:<id>), if it's set.
+    When the client changes or cancels the request, tells the owner.
+spec:
+  triggers:
+    - id: requested
+      type: event
+      event: sales.storefront.requested
+    - id: changed
+      type: event
+      event: sales.storefront.request_changed
+      filter: "{{ event.payload.ownerId is not none and event.payload.link is not none }}"
+    - id: cancelled
+      type: event
+      event: sales.storefront.request_cancelled
+      filter: "{{ event.payload.ownerId is not none and event.payload.link is not none }}"
+  steps:
+    - id: tell_owner
+      type: core.notify
+      if: "{{ inputs.ownerId is not none }}"
+      with:
+        to: "user:{{ inputs.ownerId }}"
+        kind: sales.storefront_request
+        title: >-
+          {{ inputs.orgName ~ ' asked for a quote' if trigger.type == 'sales.storefront.requested'
+             else inputs.orgName ~ (' changed' if trigger.type == 'sales.storefront.request_changed' else ' cancelled')
+               ~ ' a storefront request' }}
+        message: >-
+          {{ inputs.requesterName ~ ' sent storefront request ' ~ inputs.number ~ ': ' ~ inputs.opportunityName
+             if trigger.type == 'sales.storefront.requested'
+             else (inputs.changedBy ~ ' changed' if trigger.type == 'sales.storefront.request_changed'
+               else inputs.cancelledBy ~ ' cancelled') ~ ' storefront request ' ~ inputs.number ~ '.' }}
+        url: "{{ inputs.link }}"
+    - id: tell_others
+      type: core.notify
+      if: >-
+        {{ trigger.type == 'sales.storefront.requested'
+           and vars.storefront_also_tell is defined and vars.storefront_also_tell }}
+      with:
+        to: "{{ vars.storefront_also_tell }}"
+        kind: sales.storefront_request
+        title: "{{ inputs.orgName }} asked for a quote"
+        message: "{{ inputs.requesterName }} sent storefront request {{ inputs.number }}: {{ inputs.opportunityName }}"
+        url: "{{ inputs.link }}"
+        exclude: "{{ inputs.ownerId }}"

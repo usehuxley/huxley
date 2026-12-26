@@ -3804,9 +3804,24 @@ pub struct EmailMessage {
     pub subject: String,
     /// The plain-text body.
     pub text: String,
-    /// An HTML body, sent alongside the text.
+    /// An HTML body, sent alongside the text. Not with `link`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
+    /// A button under the text: where it goes. An `https://` address, or a
+    /// path (starting with `/`) in the client portal of the run's
+    /// organization (its portal domain, else the instance's portal
+    /// address). With it, the email has Huxley's simple layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// The button's label (default `Open`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<String>,
+    /// A first line, such as `Hello,` (with `link`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greeting: Option<String>,
+    /// A small last line, such as why they're getting it (with `link`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footer: Option<String>,
 }
 
 /// An announcement (`core.announce`, ADR-135): shown to client contacts in

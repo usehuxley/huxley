@@ -292,7 +292,7 @@ impl Engine {
             }
             Step::Notify(_) => Executed::Notify(input.clone()),
             Step::Announce(_) => Executed::Announce(input.clone()),
-            Step::Email(_) => self.send_email(input).await.into(),
+            Step::Email(_) => self.send_email(org_id, input).await.into(),
             Step::DatasetQuery(_) => self.query_dataset(org_id, input).await.into(),
             Step::ContactFind(_)
             | Step::ContactUpsert(_)
