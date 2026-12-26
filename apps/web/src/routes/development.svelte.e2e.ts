@@ -336,7 +336,7 @@ test.describe('git linking', () => {
 		// The Development Git pack's workflow (installed with the module)
 		// moves it to done, a moment later.
 		await expect(async () => {
-			await page.reload();
+			await reloadHydrated(page);
 			await expect(page.getByLabel('State')).toHaveValue(
 				(await page
 					.getByLabel('State')
