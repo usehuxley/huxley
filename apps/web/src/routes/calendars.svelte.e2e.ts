@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
@@ -134,14 +134,14 @@ test.describe('calendars', () => {
 		// isn't kept by default).
 		const monday = new Date(start);
 		monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-		await page.goto(`/dispatch?week=${localDay(monday)}`);
+		await gotoHydrated(page, `/dispatch?week=${localDay(monday)}`);
 		const row = page
 			.getByRole('row')
 			.filter({ has: page.getByRole('rowheader', { name: 'E2E User' }) });
 		await expect(row).toContainText('Busy');
 		await expect(row).not.toContainText(`Supplier call ${stamp}`);
 
-		await page.goto('/settings/calendars');
+		await gotoHydrated(page, '/settings/calendars');
 		const mine = page
 			.getByRole('list', { name: "People's calendars" })
 			.getByRole('listitem')

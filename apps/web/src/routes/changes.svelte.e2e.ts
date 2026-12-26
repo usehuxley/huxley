@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-054): a change is filled in on its ticket (type, risk,
 // plans, window), submitted, and shows on the change calendar.
@@ -41,8 +41,7 @@ test.describe('changes', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
-		await page.goto(`/tickets/${ticket.id}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		const risk = page.getByRole('group', { name: 'Risk' });
 		for (const [question, answer] of [
 			['Who would notice if it went wrong?', 'A few people'],
@@ -70,7 +69,7 @@ test.describe('changes', () => {
 		await expect(page.getByText('Submitted for approval.')).toBeVisible();
 		await expect(page.getByText('Waiting for approval')).toBeVisible();
 
-		await page.goto('/changes');
+		await gotoHydrated(page, '/changes');
 		await expect(page.getByRole('list', { name: 'Change calendar' })).toContainText(
 			`Rotate certs ${stamp}`
 		);

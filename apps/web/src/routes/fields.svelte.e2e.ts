@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner (see page.svelte.e2e.ts).
 const email = process.env.E2E_EMAIL;
@@ -22,8 +22,7 @@ test.describe('custom fields and tags', () => {
 
 		// Define a choice field and a tag.
 		// From the New Field button's dialog (sc-274).
-		await page.goto('/settings/fields');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/settings/fields');
 		await page.getByRole('button', { name: 'New Field' }).click();
 		const dialog = page.getByRole('dialog', { name: 'New Field' });
 		await dialog.getByLabel('Field label').fill(fieldLabel);
@@ -49,7 +48,7 @@ test.describe('custom fields and tags', () => {
 		await expect(page.getByText(tagName)).toBeVisible();
 
 		// Fill them in on the root organization.
-		await page.goto('/settings/organizations');
+		await gotoHydrated(page, '/settings/organizations');
 		await page.getByRole('link', { name: 'E2E MSP' }).click();
 		await page.getByLabel(fieldLabel).selectOption('Gold');
 		await page.getByRole('button', { name: 'Save Fields' }).click();
@@ -59,12 +58,12 @@ test.describe('custom fields and tags', () => {
 		await page.getByRole('button', { name: 'Add', exact: true }).click();
 		await expect(page.getByRole('button', { name: `Remove tag ${tagName}` })).toBeVisible();
 
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel(fieldLabel)).toHaveValue('Gold');
 		await expect(page.getByText(tagName)).toBeVisible();
 
 		// Archive the field again so other runs start clean.
-		await page.goto('/settings/fields');
+		await gotoHydrated(page, '/settings/fields');
 		await page.getByRole('button', { name: `Archive ${fieldLabel}` }).click();
 		await expect(page.getByRole('button', { name: `Restore ${fieldLabel}` })).toBeVisible();
 	});

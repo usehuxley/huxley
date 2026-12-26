@@ -209,6 +209,16 @@ export const actions: Actions = {
 				tls: tls === 'require' || tls === 'disable' ? tls : 'verify',
 				tlsCa: tls === 'verify' ? optional('tlsCa') : null,
 				readOnly: form.get('readOnly') === 'on',
+				...(engine === 'redis'
+					? {
+							sentinelMaster: optional('sentinelMaster'),
+							sentinels: formString(form, 'sentinels')
+								.split(',')
+								.map((s) => s.trim())
+								.filter(Boolean),
+							readFrom: form.get('readFromReplicas') === 'on' ? 'replica' : 'primary'
+						}
+					: {}),
 				username,
 				password,
 				// A Redis server without a password still gets a connection.

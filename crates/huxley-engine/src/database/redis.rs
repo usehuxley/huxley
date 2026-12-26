@@ -19,6 +19,21 @@
 //!   followed (a few at most); every node is connected to like the first,
 //!   its address checked against the egress policy and signed in the same
 //!   way, so a cluster can't send Huxley somewhere the policy refuses.
+//! - **Cluster-wide `SCAN`**: on a cluster, `SCAN` walks every master's
+//!   keys in turn (ordered by their first slot). Its cursor is
+//!   `<slot>:<cursor>`, the node's first slot and that node's own cursor,
+//!   and `0` once the last node is done.
+//! - **Redis Sentinel** (`database.redis.sentinel`): the URL's host and
+//!   any other Sentinels listed are asked (`SENTINEL
+//!   GET-MASTER-ADDR-BY-NAME`) where the master is, kept a little while
+//!   and asked again after a failover (a `READONLY` reply, or a master
+//!   that can't be reached). Sentinels are signed in to without the
+//!   connection's credentials, then with them if the Sentinel asks.
+//! - **Replica reads** (`database.redis.read_from: replica`): read-only
+//!   commands go to one of the slot's replicas (after `READONLY`) on a
+//!   cluster, or to a replica Sentinel reports healthy; writes go to the
+//!   master, and with no replica, so do reads. Every address a cluster or
+//!   Sentinel gives is checked against the egress policy like the URL's.
 //! - `auth: entra` (Azure Cache for Redis): the connection's `db_user`
 //!   (the app's object ID, as the cache's access policy names it) signs in
 //!   with an Entra token as the password. The cache closes a connection
@@ -29,7 +44,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use huxley_hwf::{DatabaseFamily, RedisAccess, RedisReply, redis_command};
-use huxley_integrations::database::{self as db, Credential, Profile, TlsMode};
+use huxley_integrations::database::{self as db, Credential, Profile, ReadFrom, TlsMode};
 use serde_json::{Map, Number, Value as Json, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufStream};
 use tokio_rustls::rustls::{self, pki_types::ServerName};
@@ -67,12 +82,16 @@ const MAX_REDIRECTS: usize = 5;
 const SLOTS_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
 /// The number of hash slots in a cluster.
 const SLOTS: u16 = 16384;
+/// How long where Sentinel says the master and replicas are is kept.
+const SENTINEL_KEPT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// A cluster node's address.
+/// A server's address, and whether it's a replica read from (a cluster
+/// replica's connection is put in `READONLY` mode, so it's pooled apart).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Node {
     host: String,
     port: u16,
+    replica: bool,
 }
 
 impl Node {
@@ -81,8 +100,43 @@ impl Node {
         Self {
             host: target.at.host.clone(),
             port: target.at.port,
+            replica: false,
         }
     }
+
+    fn at(host: impl Into<String>, port: u16) -> Self {
+        Self {
+            host: host.into(),
+            port,
+            replica: false,
+        }
+    }
+
+    fn into_replica(mut self) -> Self {
+        self.replica = true;
+        self
+    }
+
+    fn to_json(&self) -> Json {
+        json!([self.host, self.port])
+    }
+
+    fn of_json(v: &Json) -> Option<Self> {
+        Some(Self::at(
+            v[0].as_str()?,
+            u16::try_from(v[1].as_u64()?).ok()?,
+        ))
+    }
+}
+
+/// One of `list`, at random (to spread reads over replicas).
+fn any_of(list: &[Node]) -> Option<Node> {
+    if list.is_empty() {
+        return None;
+    }
+    let mut b = [0u8; 2];
+    getrandom::fill(&mut b).expect("the OS random source works");
+    Some(list[usize::from(u16::from_le_bytes(b)) % list.len()].clone())
 }
 
 /// A key's hash slot: CRC16 (XMODEM) of the key, or of its `{hash tag}`
@@ -143,14 +197,14 @@ fn redirect(message: &str, seed: &Node) -> Option<Redirect> {
     words.next()?.parse::<u16>().ok()?;
     let (host, port) = words.next()?.rsplit_once(':')?;
     let host = host.trim_start_matches('[').trim_end_matches(']');
-    let node = Node {
-        host: if host.is_empty() || host == "?" {
+    let node = Node::at(
+        if host.is_empty() || host == "?" {
             seed.host.clone()
         } else {
             host.to_owned()
         },
-        port: port.parse().ok()?,
-    };
+        port.parse().ok()?,
+    );
     match kind {
         "MOVED" => Some(Redirect::Moved(node)),
         "ASK" => Some(Redirect::Ask(node)),
@@ -158,9 +212,29 @@ fn redirect(message: &str, seed: &Node) -> Option<Redirect> {
     }
 }
 
-/// A `CLUSTER SLOTS` reply as `[[first, last, host, port], …]` (the
-/// masters'), for the cache.
+/// A `CLUSTER SLOTS` reply as `[[first, last, host, port, [[host,
+/// port], …]], …]` (each range's master and replicas), for the cache.
 fn slot_map(reply: Reply, seed: &Node) -> Option<Json> {
+    let address = |node: Reply| -> Option<(String, i64)> {
+        let Reply::Array(node) = node else {
+            return None;
+        };
+        let mut node = node.into_iter();
+        let host = match node.next()? {
+            Reply::Bytes(b) => String::from_utf8(b).ok()?,
+            Reply::Status(s) => s,
+            _ => return None,
+        };
+        let Some(Reply::Int(port)) = node.next() else {
+            return None;
+        };
+        let host = if host.is_empty() || host == "?" {
+            seed.host.clone()
+        } else {
+            host
+        };
+        Some((host, port))
+    };
     let Reply::Array(ranges) = reply else {
         return None;
     };
@@ -170,42 +244,128 @@ fn slot_map(reply: Reply, seed: &Node) -> Option<Json> {
             return None;
         };
         let mut items = items.into_iter();
-        let (Some(Reply::Int(first)), Some(Reply::Int(last)), Some(Reply::Array(master))) =
+        let (Some(Reply::Int(first)), Some(Reply::Int(last)), Some(master)) =
             (items.next(), items.next(), items.next())
         else {
             return None;
         };
-        let mut master = master.into_iter();
-        let host = match master.next()? {
-            Reply::Bytes(b) => String::from_utf8(b).ok()?,
-            Reply::Status(s) => s,
-            _ => return None,
-        };
-        let Some(Reply::Int(port)) = master.next() else {
-            return None;
-        };
-        let host = if host.is_empty() || host == "?" {
-            seed.host.clone()
-        } else {
-            host
-        };
-        map.push(json!([first, last, host, port]));
+        let (host, port) = address(master)?;
+        let replicas: Vec<Json> = items
+            .filter_map(address)
+            .map(|(h, p)| json!([h, p]))
+            .collect();
+        map.push(json!([first, last, host, port, replicas]));
     }
     (!map.is_empty()).then_some(Json::Array(map))
 }
 
+/// The range of a cached map holding `slot`.
+fn range_of(map: &Json, slot: u16) -> Option<&Json> {
+    map.as_array()?.iter().find(|range| {
+        let (Some(first), Some(last)) = (range[0].as_u64(), range[1].as_u64()) else {
+            return false;
+        };
+        (first..=last).contains(&u64::from(slot))
+    })
+}
+
 /// The node owning `slot` in a cached map.
 fn owner(map: &Json, slot: u16) -> Option<Node> {
-    map.as_array()?.iter().find_map(|range| {
-        let first = range[0].as_u64()?;
-        let last = range[1].as_u64()?;
-        (first..=last).contains(&u64::from(slot)).then(|| {
-            Some(Node {
-                host: range[2].as_str()?.to_owned(),
-                port: u16::try_from(range[3].as_u64()?).ok()?,
-            })
-        })?
-    })
+    let range = range_of(map, slot)?;
+    Some(Node::at(
+        range[2].as_str()?,
+        u16::try_from(range[3].as_u64()?).ok()?,
+    ))
+}
+
+/// The replicas of `slot`'s master in a cached map.
+fn replicas_of(map: &Json, slot: u16) -> Vec<Node> {
+    range_of(map, slot)
+        .and_then(|r| r[4].as_array())
+        .map_or_default(|list| list.iter().filter_map(Node::of_json).collect())
+}
+
+/// A cluster's masters in the order a `SCAN` walks them: by the first
+/// slot each owns, with that slot.
+fn masters(map: &Json) -> Vec<(u16, Node)> {
+    let mut out: Vec<(u16, Node)> = Vec::new();
+    for range in map.as_array().into_iter().flatten() {
+        let Some(first) = range[0].as_u64().and_then(|f| u16::try_from(f).ok()) else {
+            continue;
+        };
+        let Some(node) = owner(map, first) else {
+            continue;
+        };
+        match out.iter_mut().find(|(_, n)| *n == node) {
+            Some(entry) => entry.0 = entry.0.min(first),
+            None => out.push((first, node)),
+        }
+    }
+    out.sort_by_key(|(first, _)| *first);
+    out
+}
+
+/// A cluster `SCAN`'s cursor: `0` (the start) or `<slot>:<cursor>`.
+fn cluster_cursor(text: &str) -> Option<(Option<u16>, String)> {
+    if text == "0" {
+        return Some((None, "0".into()));
+    }
+    let (slot, cursor) = text.split_once(':')?;
+    let slot = slot.parse::<u16>().ok().filter(|s| *s < SLOTS)?;
+    (!cursor.is_empty() && cursor.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| (Some(slot), cursor.to_owned()))
+}
+
+/// The cursor a cluster `SCAN` gives back, from the node's own: the same
+/// node again, the next node from its start, or `0` when the last is done.
+fn next_cursor(nodes: &[(u16, Node)], at: usize, node_cursor: &str) -> String {
+    if node_cursor != "0" {
+        return format!("{}:{node_cursor}", nodes[at].0);
+    }
+    nodes
+        .get(at + 1)
+        .map_or_else(|| "0".to_owned(), |(first, _)| format!("{first}:0"))
+}
+
+/// A `SENTINEL REPLICAS` reply's healthy replicas: up, not flagged down
+/// or disconnected, with their link to the master up.
+fn healthy_replicas(reply: Reply) -> Vec<Node> {
+    let Reply::Array(list) = reply else {
+        return Vec::new();
+    };
+    list.into_iter()
+        .filter_map(|entry| {
+            let fields: Vec<(String, String)> = match entry {
+                Reply::Map(pairs) => pairs
+                    .into_iter()
+                    .map(|(k, v)| (key_text(k), key_text(v)))
+                    .collect(),
+                Reply::Array(flat) => {
+                    let mut out = Vec::new();
+                    let mut flat = flat.into_iter();
+                    while let (Some(k), Some(v)) = (flat.next(), flat.next()) {
+                        out.push((key_text(k), key_text(v)));
+                    }
+                    out
+                }
+                _ => return None,
+            };
+            let field = |name: &str| {
+                fields
+                    .iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, v)| v.as_str())
+            };
+            let flags = field("flags").unwrap_or_default();
+            let down = flags
+                .split(',')
+                .any(|f| matches!(f, "s_down" | "o_down" | "disconnected"));
+            if down || field("master-link-status") != Some("ok") {
+                return None;
+            }
+            Some(Node::at(field("ip")?, field("port")?.parse().ok()?).into_replica())
+        })
+        .collect()
 }
 
 impl RedisConn {
@@ -572,9 +732,11 @@ fn uses_tls(target: &Target) -> bool {
     target.url.trim_start().starts_with("rediss:") || target.profile.tls != TlsMode::Disable
 }
 
-/// Connects, signs in and selects the database.
-pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<RedisConn, Json> {
-    connect_at(engine, target, &Node::seed(target)).await
+/// Where a Sentinel says the master and its healthy replicas are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Sentinel {
+    master: Node,
+    replicas: Vec<Node>,
 }
 
 /// Connects to `node` of the target (a cluster node, or the URL's host)
@@ -582,6 +744,48 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<RedisCon
 /// checked against the URL's host name, as managed clusters (Azure Cache
 /// for Redis) expect.
 async fn connect_at(engine: &Engine, target: &Target, node: &Node) -> Result<RedisConn, Json> {
+    let mut conn = open(engine, target, node).await?;
+    tokio::time::timeout(
+        super::CONNECT_TIMEOUT,
+        sign_in(&mut conn, target, engine, true),
+    )
+    .await
+    .map_err(|_| error("timeout", "signing in to Redis timed out"))??;
+    if node.replica && conn.cluster {
+        // A cluster replica serves reads only after READONLY.
+        let max = engine.egress.max_response_bytes();
+        if let Reply::Error(e) = conn
+            .call(&[b"READONLY".to_vec()], max)
+            .await
+            .map_err(|e| read_error(e, max))?
+        {
+            return Err(reply_error(&e, target));
+        }
+    }
+    Ok(conn)
+}
+
+/// Connects to a Sentinel: without the connection's credentials, or with
+/// them (`with_login`) when the Sentinel asks for a password.
+async fn connect_sentinel(
+    engine: &Engine,
+    target: &Target,
+    node: &Node,
+    with_login: bool,
+) -> Result<RedisConn, Json> {
+    let mut conn = open(engine, target, node).await?;
+    tokio::time::timeout(
+        super::CONNECT_TIMEOUT,
+        sign_in(&mut conn, target, engine, with_login),
+    )
+    .await
+    .map_err(|_| error("timeout", "signing in to Redis Sentinel timed out"))??;
+    Ok(conn)
+}
+
+/// A TCP (or TLS) connection to `node`, its address checked against the
+/// egress policy; not signed in yet.
+async fn open(engine: &Engine, target: &Target, node: &Node) -> Result<RedisConn, Json> {
     let mut at = target.at.clone();
     at.host.clone_from(&node.host);
     at.port = node.port;
@@ -616,17 +820,13 @@ async fn connect_at(engine: &Engine, target: &Target, node: &Node) -> Result<Red
     } else {
         Box::new(tcp)
     };
-    let mut conn = RedisConn {
+    Ok(RedisConn {
         io: BufStream::new(io),
         resp3: false,
         server: "Redis".into(),
         cluster: false,
         expires: None,
-    };
-    tokio::time::timeout(super::CONNECT_TIMEOUT, sign_in(&mut conn, target, engine))
-        .await
-        .map_err(|_| error("timeout", "signing in to Redis timed out"))??;
-    Ok(conn)
+    })
 }
 
 /// The user and password to sign in with: the connection's, or (`auth:
@@ -666,9 +866,21 @@ async fn credentials(
     }
 }
 
-async fn sign_in(conn: &mut RedisConn, target: &Target, engine: &Engine) -> Result<(), Json> {
+/// Signs in (`HELLO 3`, or `AUTH` before Redis 6) and selects the
+/// database. Without `with_login` (a Sentinel), no credentials are sent and
+/// no database is selected.
+async fn sign_in(
+    conn: &mut RedisConn,
+    target: &Target,
+    engine: &Engine,
+    with_login: bool,
+) -> Result<(), Json> {
     let max = engine.egress.max_response_bytes();
-    let (user, password, expires) = credentials(engine, target).await?;
+    let (user, password, expires) = if with_login {
+        credentials(engine, target).await?
+    } else {
+        (String::new(), Zeroizing::new(String::new()), None)
+    };
     conn.expires = expires;
     let password = password.as_str();
     let user = if user.is_empty() {
@@ -729,6 +941,8 @@ async fn sign_in(conn: &mut RedisConn, target: &Target, engine: &Engine) -> Resu
     }
     if let Some(db) = &target.at.database
         && db != "0"
+        && with_login
+        && !is_sentinel(target)
     {
         let select = [b"SELECT".to_vec(), db.as_bytes().to_vec()];
         if let Reply::Error(e) = conn
@@ -742,9 +956,27 @@ async fn sign_in(conn: &mut RedisConn, target: &Target, engine: &Engine) -> Resu
     Ok(())
 }
 
+/// Whether the database's URL names Sentinels rather than a server.
+fn is_sentinel(target: &Target) -> bool {
+    sentinel_master(target).is_some()
+}
+
+fn sentinel_master(target: &Target) -> Option<&str> {
+    target
+        .profile
+        .redis
+        .as_ref()
+        .and_then(|r| r.sentinel_master.as_deref())
+}
+
 /// What Test Connection shows: the server and its version.
 pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Json> {
-    let mut conn = Box::pin(connect(engine, target)).await?;
+    let node = if is_sentinel(target) {
+        engine.sentinel(target, true).await?.master
+    } else {
+        Node::seed(target)
+    };
+    let mut conn = Box::pin(connect_at(engine, target, &node)).await?;
     let max = engine.egress.max_response_bytes();
     if !conn.resp3 {
         // RESP2 servers: the version from INFO.
@@ -768,6 +1000,13 @@ pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Jso
     match conn.call(&[b"PING".to_vec()], max).await {
         Ok(Reply::Error(e)) => Err(reply_error(&e, target)),
         Ok(_) if conn.cluster => Ok(format!("{} (cluster)", conn.server)),
+        Ok(_) if is_sentinel(target) => Ok(format!(
+            "{} (Sentinel master {} at {}:{})",
+            conn.server,
+            sentinel_master(target).unwrap_or_default(),
+            node.host,
+            node.port
+        )),
         Ok(_) => Ok(conn.server),
         Err(e) => Err(read_error(e, max)),
     }
@@ -796,6 +1035,7 @@ fn scan_count(name: &str, args: &[Vec<u8>]) -> Result<(), Json> {
 
 impl Engine {
     /// Runs a `redis.command` step.
+    #[allow(clippy::too_many_lines)] // finding the server, then the reply
     pub(crate) async fn redis_step(
         &self,
         run_id: Uuid,
@@ -853,28 +1093,42 @@ impl Engine {
         let timeout = statement_timeout(&target.profile, input);
         let deadline = tokio::time::Instant::now() + timeout;
         let max = self.egress.max_response_bytes();
-        let seed = Node::seed(&target);
-        let conn = match self.redis_conn(&target, &seed).await {
-            Ok(conn) => conn,
-            Err(failure) => return Ok(Err(failure)),
-        };
+        let replica = command.access == RedisAccess::Read
+            && target
+                .profile
+                .redis
+                .as_ref()
+                .is_some_and(|r| r.read_from == ReadFrom::Replica);
         let started = std::time::Instant::now();
-        // A cluster: the node owning the key's slot.
-        let (node, conn) = match self.slot_owner(&target, conn, &parts, deadline, max).await {
-            Ok(found) => found,
-            Err(failure) => return Ok(Err(failure)),
-        };
-        let (node, conn, hops, outcome) = match self
-            .follow(&target, node, conn, &parts, deadline, max)
-            .await
-        {
-            Ok(done) => done,
-            Err(failure) => return Ok(Err(failure)),
+        let mut tries = 0;
+        let (node, conn, hops, outcome) = loop {
+            tries += 1;
+            let ran = self
+                .redis_run(&target, &parts, replica, deadline, max)
+                .await;
+            // After a Sentinel failover: the old master refuses writes, or
+            // is gone. Ask the Sentinels again, once.
+            let failed_over = match &ran {
+                Err(_) => true,
+                Ok((_, _, _, Ok(Ok(Reply::Error(e))))) => e.starts_with("READONLY"),
+                Ok(_) => false,
+            };
+            if is_sentinel(&target) && failed_over {
+                self.forget_sentinel(&target);
+                if tries < 2 {
+                    continue;
+                }
+            }
+            match ran {
+                Ok(done) => break done,
+                Err(failure) => return Ok(Err(failure)),
+            }
         };
         tracing::debug!(
             connection = %target.connection_key,
             command = command.name,
             redirects = hops,
+            replica = node.replica,
             millis = %started.elapsed().as_millis(),
             "redis step ran"
         );
@@ -902,44 +1156,314 @@ impl Engine {
         })
     }
 
+    /// Finds the server for a command (the URL's, Sentinel's master or a
+    /// replica, a cluster slot's node) and runs it there.
+    #[allow(clippy::type_complexity)]
+    async fn redis_run(
+        &self,
+        target: &Target,
+        parts: &[Vec<u8>],
+        replica: bool,
+        deadline: tokio::time::Instant,
+        max: usize,
+    ) -> Result<
+        (
+            Node,
+            RedisConn,
+            usize,
+            Result<Result<Reply, ReadError>, tokio::time::error::Elapsed>,
+        ),
+        Json,
+    > {
+        let start = if is_sentinel(target) {
+            let found = self.sentinel(target, replica).await?;
+            if replica {
+                any_of(&found.replicas).unwrap_or(found.master)
+            } else {
+                found.master
+            }
+        } else {
+            Node::seed(target)
+        };
+        let conn = self.redis_conn(target, &start).await?;
+        let is_scan = parts
+            .first()
+            .is_some_and(|n| n.eq_ignore_ascii_case(b"SCAN"));
+        if conn.cluster && is_scan {
+            let (node, conn, outcome) = self
+                .cluster_scan(target, start, conn, parts, replica, deadline, max)
+                .await?;
+            return Ok((node, conn, 0, outcome));
+        }
+        // A cluster: the node owning the key's slot.
+        let (node, conn) = self
+            .slot_owner(target, start, conn, parts, replica, deadline, max)
+            .await?;
+        self.follow(target, node, conn, parts, deadline, max).await
+    }
+
+    /// The cluster's slot map: cached, or read with `CLUSTER SLOTS` on
+    /// `conn` (`None` if the user may not read it).
+    async fn slot_map_of(
+        &self,
+        target: &Target,
+        conn: &mut RedisConn,
+        deadline: tokio::time::Instant,
+        max: usize,
+    ) -> Option<Json> {
+        let cache_key = target.pool_key();
+        if let Some(map) = self.databases.schemas.get(&cache_key, "redis:slots") {
+            return Some(map);
+        }
+        if !conn.cluster {
+            return None;
+        }
+        let read = [b"CLUSTER".to_vec(), b"SLOTS".to_vec()];
+        if let Ok(Ok(reply)) = tokio::time::timeout_at(deadline, conn.call(&read, max)).await
+            && let Some(found) = slot_map(reply, &Node::seed(target))
+        {
+            self.databases
+                .schemas
+                .put(&cache_key, "redis:slots", found.clone(), SLOTS_KEPT);
+            return Some(found);
+        }
+        None
+    }
+
+    /// A `SCAN` across a cluster: one page of one master's keys (or its
+    /// replica's), with a cursor that says which node is next.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    async fn cluster_scan(
+        &self,
+        target: &Target,
+        start: Node,
+        mut conn: RedisConn,
+        parts: &[Vec<u8>],
+        replica: bool,
+        deadline: tokio::time::Instant,
+        max: usize,
+    ) -> Result<
+        (
+            Node,
+            RedisConn,
+            Result<Result<Reply, ReadError>, tokio::time::error::Elapsed>,
+        ),
+        Json,
+    > {
+        let Some(map) = self.slot_map_of(target, &mut conn, deadline, max).await else {
+            return Err(error(
+                "database",
+                "a SCAN across a cluster needs its slot map, and this user may not run CLUSTER SLOTS",
+            ));
+        };
+        self.databases.redis.put(node_key(target, &start), conn);
+        let nodes = masters(&map);
+        let text = parts
+            .get(1)
+            .and_then(|c| std::str::from_utf8(c).ok())
+            .unwrap_or_default();
+        let (at, cursor) = match cluster_cursor(text) {
+            Some((None, cursor)) => (0, cursor),
+            Some((Some(slot), cursor)) => {
+                let owner = owner(&map, slot);
+                let at = nodes
+                    .iter()
+                    .position(|(_, n)| Some(n) == owner.as_ref())
+                    .ok_or_else(|| {
+                        error(
+                            "database",
+                            "the cluster changed during the SCAN: start again from 0",
+                        )
+                    })?;
+                (at, cursor)
+            }
+            None => {
+                return Err(error(
+                    "definition",
+                    "on a cluster, SCAN's cursor is 0 or one a SCAN gave (<slot>:<cursor>)",
+                ));
+            }
+        };
+        let Some((first, master)) = nodes.get(at).cloned() else {
+            return Err(error("database", "the cluster's slot map has no masters"));
+        };
+        let node = if replica {
+            any_of(&replicas_of(&map, first)).map_or(master, Node::into_replica)
+        } else {
+            master
+        };
+        let mut conn = self.redis_conn(target, &node).await?;
+        let mut asked = parts.to_vec();
+        asked[1] = cursor.into_bytes();
+        let outcome = tokio::time::timeout_at(deadline, conn.call(&asked, max))
+            .await
+            .map(|read| {
+                read.map(|reply| match reply {
+                    Reply::Array(mut items) if items.len() == 2 => {
+                        let keys = items.pop().unwrap_or(Reply::Nil);
+                        let next = key_text(items.pop().unwrap_or(Reply::Nil));
+                        Reply::Array(vec![
+                            Reply::Bytes(next_cursor(&nodes, at, &next).into_bytes()),
+                            keys,
+                        ])
+                    }
+                    other => other,
+                })
+            });
+        Ok((node, conn, outcome))
+    }
+
+    /// Where the Sentinels say the master is (and, for `replicas`, its
+    /// healthy replicas): cached a little while, or asked of each
+    /// Sentinel in turn.
+    async fn sentinel(&self, target: &Target, replicas: bool) -> Result<Sentinel, Json> {
+        let name = sentinel_master(target).unwrap_or_default().to_owned();
+        let cache_key = target.pool_key();
+        let cache_name = format!("redis:sentinel:{name}:{replicas}");
+        if let Some(found) = self.databases.schemas.get(&cache_key, &cache_name)
+            && let Some(master) = Node::of_json(&found["master"])
+        {
+            let replicas = found["replicas"].as_array().map_or_default(|l| {
+                l.iter()
+                    .filter_map(Node::of_json)
+                    .map(Node::into_replica)
+                    .collect()
+            });
+            return Ok(Sentinel { master, replicas });
+        }
+        let mut sentinels = vec![Node::seed(target)];
+        for other in target
+            .profile
+            .redis
+            .as_ref()
+            .map_or_default(|r| r.sentinels.as_slice())
+        {
+            if let Some((host, port)) = db::host_port(other) {
+                sentinels.push(Node::at(host, port));
+            }
+        }
+        let mut last = error("connection", "no Sentinel answered");
+        for at in &sentinels {
+            match self.ask_sentinel(target, at, &name, replicas).await {
+                Ok(found) => {
+                    let cached = json!({
+                        "master": found.master.to_json(),
+                        "replicas": found.replicas.iter().map(Node::to_json).collect::<Vec<_>>(),
+                    });
+                    self.databases
+                        .schemas
+                        .put(&cache_key, &cache_name, cached, SENTINEL_KEPT);
+                    return Ok(found);
+                }
+                // A Sentinel that doesn't know the master is as good as
+                // one that's down: the next may.
+                Err(failure) => last = failure,
+            }
+        }
+        Err(last)
+    }
+
+    /// Forgets where the Sentinels said the master was.
+    fn forget_sentinel(&self, target: &Target) {
+        let name = sentinel_master(target).unwrap_or_default();
+        for replicas in [false, true] {
+            self.databases.schemas.remove(
+                &target.pool_key(),
+                &format!("redis:sentinel:{name}:{replicas}"),
+            );
+        }
+    }
+
+    /// Asks one Sentinel where `name`'s master (and replicas) are.
+    async fn ask_sentinel(
+        &self,
+        target: &Target,
+        at: &Node,
+        name: &str,
+        replicas: bool,
+    ) -> Result<Sentinel, Json> {
+        let max = self.egress.max_response_bytes();
+        let needs_login = |failure: &Json| failure["kind"] == "auth";
+        let mut conn = match connect_sentinel(self, target, at, false).await {
+            Err(failure) if needs_login(&failure) => {
+                connect_sentinel(self, target, at, true).await?
+            }
+            other => other?,
+        };
+        let mut reply = sentinel_call(&mut conn, b"GET-MASTER-ADDR-BY-NAME", name, max).await?;
+        if let Reply::Error(e) = &reply
+            && reply_error(e, target)["kind"] == "auth"
+        {
+            // RESP2 Sentinels sign in only when a command is refused.
+            conn = connect_sentinel(self, target, at, true).await?;
+            reply = sentinel_call(&mut conn, b"GET-MASTER-ADDR-BY-NAME", name, max).await?;
+        }
+        let master = match reply {
+            Reply::Array(items) if items.len() == 2 => {
+                let host = key_text(items[0].clone());
+                let port = key_text(items[1].clone()).parse::<u16>().ok();
+                match port {
+                    Some(port) if !host.is_empty() => Node::at(host, port),
+                    _ => return Err(error("connection", "Redis Sentinel gave a bad address")),
+                }
+            }
+            Reply::Nil => {
+                return Err(error(
+                    "connection",
+                    format!("Redis Sentinel doesn't know a master named {name:?}"),
+                ));
+            }
+            Reply::Error(e) => return Err(reply_error(&e, target)),
+            _ => return Err(error("connection", "Redis Sentinel gave a bad answer")),
+        };
+        let replicas = if replicas {
+            match sentinel_call(&mut conn, b"REPLICAS", name, max).await? {
+                Reply::Error(e) => return Err(reply_error(&e, target)),
+                reply => healthy_replicas(reply),
+            }
+        } else {
+            Vec::new()
+        };
+        Ok(Sentinel { master, replicas })
+    }
+
     /// Where a command goes in a cluster: the connection to the node owning
-    /// its key's slot, from the cached slot map (read with `CLUSTER SLOTS`
-    /// when the server is a cluster node). Otherwise `conn`, to the URL's
-    /// host.
+    /// its key's slot (or, for `replica` reads, one of its replicas), from
+    /// the slot map. Otherwise `conn`, to `start`.
+    #[allow(clippy::too_many_arguments)]
     async fn slot_owner(
         &self,
         target: &Target,
+        start: Node,
         mut conn: RedisConn,
         parts: &[Vec<u8>],
+        replica: bool,
         deadline: tokio::time::Instant,
         max: usize,
     ) -> Result<(Node, RedisConn), Json> {
-        let seed = Node::seed(target);
         let Some(key) = routing_key(parts) else {
-            return Ok((seed, conn));
+            return Ok((start, conn));
         };
-        let cache_key = target.pool_key();
-        let mut map = self.databases.schemas.get(&cache_key, "redis:slots");
-        if map.is_none() && conn.cluster {
-            let read = [b"CLUSTER".to_vec(), b"SLOTS".to_vec()];
-            // Without the map (an ACL user who may not ask), redirects
-            // still get the command there.
-            if let Ok(Ok(reply)) = tokio::time::timeout_at(deadline, conn.call(&read, max)).await
-                && let Some(found) = slot_map(reply, &seed)
-            {
-                self.databases
-                    .schemas
-                    .put(&cache_key, "redis:slots", found.clone(), SLOTS_KEPT);
-                map = Some(found);
+        // Without the map (an ACL user who may not ask), redirects still
+        // get the command there.
+        let Some(map) = self.slot_map_of(target, &mut conn, deadline, max).await else {
+            return Ok((start, conn));
+        };
+        let slot = slot(key);
+        let chosen = if replica {
+            any_of(&replicas_of(&map, slot))
+                .map(Node::into_replica)
+                .or_else(|| owner(&map, slot))
+        } else {
+            owner(&map, slot)
+        };
+        match chosen {
+            Some(chosen) if chosen != start => {
+                self.databases.redis.put(node_key(target, &start), conn);
+                let conn = self.redis_conn(target, &chosen).await?;
+                Ok((chosen, conn))
             }
-        }
-        match map.as_ref().and_then(|m| owner(m, slot(key))) {
-            Some(owner) if owner != seed => {
-                self.databases.redis.put(cache_key, conn);
-                let conn = self.redis_conn(target, &owner).await?;
-                Ok((owner, conn))
-            }
-            _ => Ok((seed, conn)),
+            _ => Ok((start, conn)),
         }
     }
 
@@ -1018,9 +1542,29 @@ fn node_key(target: &Target, node: &Node) -> super::PoolKey {
     let key = target.pool_key();
     if *node == Node::seed(target) {
         key
+    } else if node.replica {
+        key.with(&format!("replica:{}:{}", node.host, node.port))
     } else {
         key.with(&format!("{}:{}", node.host, node.port))
     }
+}
+
+/// Sends `SENTINEL <what> <name>` and reads the reply.
+async fn sentinel_call(
+    conn: &mut RedisConn,
+    what: &[u8],
+    name: &str,
+    max: usize,
+) -> Result<Reply, Json> {
+    let command = [
+        b"SENTINEL".to_vec(),
+        what.to_vec(),
+        name.as_bytes().to_vec(),
+    ];
+    tokio::time::timeout(super::CONNECT_TIMEOUT, conn.call(&command, max))
+        .await
+        .map_err(|_| error("timeout", "Redis Sentinel didn't answer in time"))?
+        .map_err(|e| read_error(e, max))
 }
 
 #[cfg(test)]
@@ -1094,14 +1638,8 @@ mod tests {
 
     #[test]
     fn redirects_and_slot_maps_are_read() {
-        let seed = Node {
-            host: "cache.example.com".into(),
-            port: 6380,
-        };
-        let node = |h: &str, p| Node {
-            host: h.into(),
-            port: p,
-        };
+        let seed = Node::at("cache.example.com", 6380);
+        let node = |h: &str, p| Node::at(h, p);
         assert_eq!(
             redirect("MOVED 3999 10.0.0.2:6381", &seed),
             Some(Redirect::Moved(node("10.0.0.2", 6381)))
@@ -1133,6 +1671,72 @@ mod tests {
         assert_eq!(owner(&map, 5), Some(node("10.0.0.1", 6379)));
         assert_eq!(owner(&map, 9000), Some(node("cache.example.com", 6390)));
         assert_eq!(slot_map(Reply::Int(1), &seed), None);
+        assert_eq!(replicas_of(&map, 5), vec![node("10.0.0.9", 6379)]);
+        assert_eq!(replicas_of(&map, 9000), Vec::<Node>::new());
+        assert_eq!(
+            masters(&map),
+            vec![
+                (0, node("10.0.0.1", 6379)),
+                (8192, node("cache.example.com", 6390))
+            ]
+        );
+    }
+
+    #[test]
+    fn cluster_scans_walk_every_master() {
+        let nodes = vec![(0, Node::at("a", 1)), (5461, Node::at("b", 2))];
+        assert_eq!(cluster_cursor("0"), Some((None, "0".into())));
+        assert_eq!(cluster_cursor("5461:17"), Some((Some(5461), "17".into())));
+        for bad in ["17", "x:1", "5461:", "16384:0", "1:2:3"] {
+            assert_eq!(cluster_cursor(bad), None, "{bad}");
+        }
+        assert_eq!(next_cursor(&nodes, 0, "42"), "0:42");
+        assert_eq!(next_cursor(&nodes, 0, "0"), "5461:0");
+        assert_eq!(next_cursor(&nodes, 1, "0"), "0");
+    }
+
+    #[test]
+    fn sentinel_replicas_must_be_healthy() {
+        let entry = |ip: &str, flags: &str, link: &str| {
+            Reply::Array(
+                [
+                    "name",
+                    "x",
+                    "ip",
+                    ip,
+                    "port",
+                    "6380",
+                    "flags",
+                    flags,
+                    "master-link-status",
+                    link,
+                ]
+                .iter()
+                .map(|t| Reply::Bytes(t.as_bytes().to_vec()))
+                .collect(),
+            )
+        };
+        let reply = Reply::Array(vec![
+            entry("10.0.0.2", "slave", "ok"),
+            entry("10.0.0.3", "s_down,slave", "ok"),
+            entry("10.0.0.4", "slave", "err"),
+            Reply::Map(vec![
+                (Reply::Status("ip".into()), Reply::Status("10.0.0.5".into())),
+                (Reply::Status("port".into()), Reply::Status("6381".into())),
+                (Reply::Status("flags".into()), Reply::Status("slave".into())),
+                (
+                    Reply::Status("master-link-status".into()),
+                    Reply::Status("ok".into()),
+                ),
+            ]),
+        ]);
+        assert_eq!(
+            healthy_replicas(reply),
+            vec![
+                Node::at("10.0.0.2", 6380).into_replica(),
+                Node::at("10.0.0.5", 6381).into_replica()
+            ]
+        );
     }
 
     #[test]

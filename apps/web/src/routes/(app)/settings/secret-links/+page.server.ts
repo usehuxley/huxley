@@ -27,7 +27,8 @@ export const actions: Actions = {
 				maxDays: num(form, 'maxDays'),
 				allowFiles: form.has('allowFiles'),
 				maxFileKb: num(form, 'maxFileKb'),
-				retrievalStep: form.has('retrievalStep')
+				retrievalStep: form.has('retrievalStep'),
+				keepReceivedDays: num(form, 'keepReceivedDays')
 			}
 		});
 		if (!data)

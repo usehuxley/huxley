@@ -75,6 +75,62 @@ pub struct AuditParams {
     pub on_behalf_of: Option<Uuid>,
 }
 
+/// The impersonation filters (ADR-144), shared by the list and the export
+/// so an export matches the filtered view (sc-343).
+#[derive(Debug, Clone, Copy, Default)]
+struct ImpersonationFilter {
+    impersonated: bool,
+    impersonation_id: Option<Uuid>,
+    on_behalf_of: Option<Uuid>,
+}
+
+impl ImpersonationFilter {
+    /// Adds the filters to a query on `audit_events e`. Each condition
+    /// repeats `e.details ? 'impersonation'` (and the impersonations' own
+    /// events their `action LIKE 'impersonation.%'`), so the partial
+    /// indexes on those can be used (migration 20270301000480).
+    fn push(self, q: &mut sqlx::QueryBuilder<sqlx::Postgres>) {
+        if self.impersonated {
+            q.push(" AND e.details ? 'impersonation'");
+        }
+        if let Some(id) = self.impersonation_id {
+            let id = id.to_string();
+            q.push(" AND ((e.details ? 'impersonation' AND e.details->'impersonation'->>'id' = ")
+                .push_bind(id.clone())
+                .push(") OR (e.action LIKE 'impersonation.%' AND e.details->>'impersonationId' = ")
+                .push_bind(id)
+                .push("))");
+        }
+        if let Some(person) = self.on_behalf_of {
+            q.push(" AND ((e.details ? 'impersonation' AND e.details->'impersonation'->'onBehalfOf'->>'id' = ")
+                .push_bind(person.to_string())
+                .push(") OR (e.action LIKE 'impersonation.%' AND e.target_id = ")
+                .push_bind(person)
+                .push("))");
+        }
+    }
+}
+
+impl AuditParams {
+    fn impersonation(&self) -> ImpersonationFilter {
+        ImpersonationFilter {
+            impersonated: self.impersonated == Some(true),
+            impersonation_id: self.impersonation_id,
+            on_behalf_of: self.on_behalf_of,
+        }
+    }
+}
+
+impl ExportParams {
+    fn impersonation(&self) -> ImpersonationFilter {
+        ImpersonationFilter {
+            impersonated: self.impersonated == Some(true),
+            impersonation_id: self.impersonation_id,
+            on_behalf_of: self.on_behalf_of,
+        }
+    }
+}
+
 /// Whose events the caller may read: `None`, every event (`audit:read` at
 /// the root, instance-wide events included); otherwise the organizations
 /// where they hold it (and those below, where it's inherited).
@@ -102,6 +158,7 @@ pub async fn list(
     Query(params): Query<AuditParams>,
 ) -> ApiResult<Json<AuditPage>> {
     let orgs = readable(&state, &authed).await?;
+    let impersonation = params.impersonation();
     let page = PageRequest {
         limit: params.limit,
         cursor: params.cursor.map(Cursor::from),
@@ -157,24 +214,7 @@ pub async fn list(
     if let Some(target) = params.target_id {
         q.push(" AND e.target_id = ").push_bind(target);
     }
-    if params.impersonated == Some(true) {
-        q.push(" AND e.details ? 'impersonation'");
-    }
-    if let Some(id) = params.impersonation_id {
-        let id = id.to_string();
-        q.push(" AND (e.details->'impersonation'->>'id' = ")
-            .push_bind(id.clone())
-            .push(" OR (e.action LIKE 'impersonation.%' AND e.details->>'impersonationId' = ")
-            .push_bind(id)
-            .push("))");
-    }
-    if let Some(person) = params.on_behalf_of {
-        q.push(" AND (e.details->'impersonation'->'onBehalfOf'->>'id' = ")
-            .push_bind(person.to_string())
-            .push(" OR (e.action LIKE 'impersonation.%' AND e.target_id = ")
-            .push_bind(person)
-            .push("))");
-    }
+    impersonation.push(&mut q);
     if let Some(orgs) = &orgs {
         q.push(" AND e.org_id = ANY(")
             .push_bind(orgs.clone())
@@ -219,6 +259,12 @@ pub struct ExportParams {
     /// Events before this time (RFC 3339).
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub to: Option<OffsetDateTime>,
+    /// Only what was done while impersonating someone, as on the list.
+    pub impersonated: Option<bool>,
+    /// Only one impersonation's events, as on the list.
+    pub impersonation_id: Option<Uuid>,
+    /// Only what was done on behalf of this person, as on the list.
+    pub on_behalf_of: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -297,19 +343,27 @@ fn csv_line(r: &ExportRow) -> String {
 
 const EXPORT_BATCH: i64 = 1000;
 
+/// What an export takes: the list's filters, and a time range.
+#[derive(Debug, Clone)]
+struct ExportFilter {
+    prefix: Option<String>,
+    from: Option<OffsetDateTime>,
+    to: Option<OffsetDateTime>,
+    orgs: Option<Vec<Uuid>>,
+    impersonation: ImpersonationFilter,
+}
+
 /// The next batch of export rows after `after`, in its own transaction.
 async fn export_batch(
     db: &huxley_db::sqlx::PgPool,
     after: i64,
-    prefix: Option<&str>,
-    from: Option<OffsetDateTime>,
-    to: Option<OffsetDateTime>,
-    orgs: Option<&[Uuid]>,
+    filter: &ExportFilter,
 ) -> Result<Vec<ExportRow>, String> {
     let mut tx = begin_scoped(db, &OrgScope::System)
         .await
         .map_err(|e| e.to_string())?;
-    let rows = sqlx::query_as(
+    // Only the filters given, as on the list.
+    let mut q = sqlx::QueryBuilder::<sqlx::Postgres>::new(
         "SELECT e.seq, e.id, e.occurred_at, e.actor_type, e.actor_id, u.display_name AS actor_name, \
                 e.via, host(e.ip) AS ip, e.user_agent, e.request_id, e.action, e.org_id, o.name AS org_name, \
                 e.target_type, e.target_id, e.details, \
@@ -317,24 +371,66 @@ async fn export_batch(
            FROM audit_events e \
            LEFT JOIN users u ON u.id = e.actor_id \
            LEFT JOIN organizations o ON o.id = e.org_id \
-          WHERE e.seq > $1 \
-            AND ($2::text IS NULL OR e.action LIKE $2 || '%') \
-            AND ($3::timestamptz IS NULL OR e.occurred_at >= $3) \
-            AND ($4::timestamptz IS NULL OR e.occurred_at < $4) \
-            AND ($6::uuid[] IS NULL OR e.org_id = ANY($6)) \
-          ORDER BY e.seq LIMIT $5",
-    )
-    .bind(after)
-    .bind(prefix)
-    .bind(from)
-    .bind(to)
-    .bind(EXPORT_BATCH)
-    .bind(orgs)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(|e| e.to_string())?;
+          WHERE e.seq > ",
+    );
+    q.push_bind(after);
+    if let Some(prefix) = &filter.prefix {
+        q.push(" AND e.action LIKE ")
+            .push_bind(format!("{prefix}%"));
+    }
+    if let Some(from) = filter.from {
+        q.push(" AND e.occurred_at >= ").push_bind(from);
+    }
+    if let Some(to) = filter.to {
+        q.push(" AND e.occurred_at < ").push_bind(to);
+    }
+    if let Some(orgs) = &filter.orgs {
+        q.push(" AND e.org_id = ANY(")
+            .push_bind(orgs.clone())
+            .push(")");
+    }
+    filter.impersonation.push(&mut q);
+    q.push(" ORDER BY e.seq LIMIT ").push_bind(EXPORT_BATCH);
+    let rows = q
+        .build_query_as()
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| e.to_string())?;
     Ok(rows)
+}
+
+/// Records an export, with what it was filtered by.
+async fn record_export(state: &AppState, authed: &Authed, params: &ExportParams) -> ApiResult<()> {
+    let rfc3339 = |t: Option<OffsetDateTime>| {
+        t.and_then(|t| {
+            t.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+    };
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let format_name = match params.format {
+        ExportFormat::Jsonl => "jsonl",
+        ExportFormat::Csv => "csv",
+    };
+    huxley_db::audit::record(
+        &mut tx,
+        &authed.user.ctx,
+        huxley_db::audit::AuditRecord::new("audit.exported").details(serde_json::json!({
+            "format": format_name,
+            "action": params.action,
+            "from": rfc3339(params.from),
+            "to": rfc3339(params.to),
+            "impersonated": params.impersonated,
+            "impersonationId": params.impersonation_id,
+            "onBehalfOf": params.on_behalf_of,
+        })),
+    )
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))
 }
 
 /// Downloads the audit log, oldest first, as JSON lines or CSV. Streams in
@@ -359,26 +455,7 @@ pub async fn export(
     });
     // Record the export first: it shows up in itself, and a failed audit
     // write stops the export.
-    let mut tx = begin_scoped(&state.db, &OrgScope::System)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    let format_name = match params.format {
-        ExportFormat::Jsonl => "jsonl",
-        ExportFormat::Csv => "csv",
-    };
-    huxley_db::audit::record(
-        &mut tx,
-        &authed.user.ctx,
-        huxley_db::audit::AuditRecord::new("audit.exported").details(serde_json::json!({
-            "format": format_name,
-            "action": params.action,
-            "from": params.from.and_then(|t| t.format(&time::format_description::well_known::Rfc3339).ok()),
-            "to": params.to.and_then(|t| t.format(&time::format_description::well_known::Rfc3339).ok()),
-        })),
-    )
-    .await
-    .map_err(|e| ApiError::internal(&e))?;
-    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    record_export(&state, &authed, &params).await?;
     // Everything committed so far, the export's own record included, is
     // sealed into the chain before it's exported (ADR-086).
     let mut conn = state
@@ -391,14 +468,21 @@ pub async fn export(
         .map_err(|e| ApiError::internal(&e))?;
     drop(conn);
 
-    let (db, format, from, to) = (state.db.clone(), params.format, params.from, params.to);
+    let filter = ExportFilter {
+        prefix,
+        from: params.from,
+        to: params.to,
+        orgs,
+        impersonation: params.impersonation(),
+    };
+    let (db, format) = (state.db.clone(), params.format);
     let header_chunk = matches!(format, ExportFormat::Csv)
         .then(|| Ok::<_, std::io::Error>(bytes::Bytes::from_static(CSV_HEADER.as_bytes())));
     let batches = futures_util::stream::unfold(Some(0_i64), move |after| {
-        let (db, prefix, orgs) = (db.clone(), prefix.clone(), orgs.clone());
+        let (db, filter) = (db.clone(), filter.clone());
         async move {
             let after = after?;
-            let rows = export_batch(&db, after, prefix.as_deref(), from, to, orgs.as_deref()).await;
+            let rows = export_batch(&db, after, &filter).await;
             match rows {
                 Err(e) => {
                     tracing::error!(error = %e, "audit export failed mid-stream");

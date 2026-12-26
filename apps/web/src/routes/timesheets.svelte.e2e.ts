@@ -1,5 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the service-desk preset (workforce, tickets).
@@ -93,7 +93,7 @@ test.describe('timesheets', () => {
 		const email = await setUp(stamp, monday);
 
 		const tech = await signIn(browser, email, PASSWORD);
-		await tech.goto(`/time?week=${monday}`);
+		await gotoHydrated(tech, `/time?week=${monday}`);
 		await expect(tech.getByText('Open', { exact: true })).toBeVisible();
 		await tech.getByLabel('Note for your lead').fill('Migration week');
 		await tech.getByRole('button', { name: 'Submit Timesheet' }).click();
@@ -110,18 +110,18 @@ test.describe('timesheets', () => {
 		await owner.getByRole('button', { name: 'Reject' }).click();
 		await expect(owner.getByText('Rejected, with your comment.')).toBeVisible();
 
-		await tech.reload();
+		await reloadHydrated(tech);
 		await expect(tech.getByRole('list', { name: 'Timesheet history' })).toContainText(
 			'Add Tuesday’s call'
 		);
 		await tech.getByRole('button', { name: 'Resubmit' }).click();
 		await expect(tech.getByText('Timesheet submitted.')).toBeVisible();
 
-		await owner.reload();
+		await reloadHydrated(owner);
 		await owner.getByRole('button', { name: 'Approve' }).click();
 		await expect(owner.getByText('Approved: its time is locked.')).toBeVisible();
 
-		await tech.reload();
+		await reloadHydrated(tech);
 		await expect(
 			tech.getByText('Approved: its time is locked. Your lead can reopen it.')
 		).toBeVisible();

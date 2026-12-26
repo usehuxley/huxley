@@ -1,12 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner (see page.svelte.e2e.ts).
 const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
 
 async function openOrg(page: Page, name: string) {
-	await page.goto('/settings/organizations');
+	await gotoHydrated(page, '/settings/organizations');
 	await page.getByRole('link', { name, exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Organization Settings' })).toBeVisible();
 }
@@ -22,7 +22,7 @@ test.describe('organization settings', () => {
 			/^Good (morning|afternoon|evening), /
 		);
 
-		await page.goto('/settings/organizations');
+		await gotoHydrated(page, '/settings/organizations');
 		await page.getByRole('button', { name: 'Actions for E2E MSP' }).click();
 		await page.getByRole('menuitem', { name: 'Add Sub-Organization…' }).click();
 		await page.getByLabel('Name').fill(client);

@@ -1,5 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the servicedesk module on (the e2e job's
 // service-desk preset). Support tiers and ticket escalation (sc-183).
@@ -107,7 +107,7 @@ test.describe('ticket escalation', () => {
 
 		// The technician can only ask, with a reason.
 		const tech = await signIn(browser, s.techEmail, PASSWORD);
-		await tech.goto(`/tickets/${s.asked}`);
+		await gotoHydrated(tech, `/tickets/${s.asked}`);
 		await expect(tierOf(tech)).toHaveText(s.tier1);
 		// It's in the Actions menu (sc-264).
 		await tech.getByRole('button', { name: 'Actions', exact: true }).click();
@@ -129,7 +129,7 @@ test.describe('ticket escalation', () => {
 
 		// The owner finds it among the requests, and approves it.
 		const owner = await signIn(browser, ownerEmail!, ownerPassword!);
-		await owner.goto('/tickets?view=escalations');
+		await gotoHydrated(owner, '/tickets?view=escalations');
 		await owner.getByRole('link', { name: `Server room too hot ${stamp}` }).click();
 		const request = owner.getByTestId('escalation-request');
 		await expect(request).toContainText('Compressor failed');
@@ -146,7 +146,7 @@ test.describe('ticket escalation', () => {
 		).toBeVisible();
 
 		// The technician sees it escalated, with nothing waiting.
-		await tech.reload();
+		await reloadHydrated(tech);
 		await expect(tierOf(tech)).toHaveText(s.tier2);
 		await expect(tech.getByTestId('escalation-request')).toHaveCount(0);
 	});
@@ -157,7 +157,7 @@ test.describe('ticket escalation', () => {
 		const owner = await signIn(browser, ownerEmail!, ownerPassword!);
 
 		// The tiers are kept under Settings.
-		await owner.goto('/settings/tiers');
+		await gotoHydrated(owner, '/settings/tiers');
 		await expect(owner.getByText(s.tier1)).toBeVisible();
 		await expect(owner.getByText(s.tier2)).toBeVisible();
 
@@ -181,7 +181,7 @@ test.describe('ticket escalation', () => {
 			new RegExp(tier3)
 		]);
 
-		await owner.goto(`/tickets/${s.direct}`);
+		await gotoHydrated(owner, `/tickets/${s.direct}`);
 		await expect(tierOf(owner)).toHaveText(s.tier1);
 		await owner.getByRole('button', { name: 'Actions', exact: true }).click();
 		await owner.getByRole('menuitem', { name: 'Escalate', exact: true }).click();

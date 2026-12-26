@@ -1,5 +1,5 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-096, ADR-097): frameworks, controls and programs. They
@@ -307,7 +307,7 @@ test.describe('compliance evidence', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/compliance/programs/${program.id}/controls/${control.id}`);
+		await gotoHydrated(page, `/compliance/programs/${program.id}/controls/${control.id}`);
 		const evidence = page.getByRole('list', { name: 'Evidence' });
 		await expect(evidence).toContainText(`MFA check ${stamp}: passed`);
 		await expect(page.getByRole('list', { name: 'Control tests' })).toContainText('Passing');
@@ -427,8 +427,7 @@ test.describe('risks', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/compliance/risks');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/compliance/risks');
 		const risks = page.getByRole('list', { name: 'Risks' });
 		await page.getByLabel('Search risks').fill(stamp);
 		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
@@ -441,7 +440,7 @@ test.describe('risks', () => {
 		await expect(page).toHaveURL(/[?&]over=on/);
 		await expect(risks.getByRole('listitem')).toHaveCount(1);
 		await expect(risks).toContainText(`Flood ${stamp}`);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search risks')).toHaveValue(stamp);
 		await expect(page.getByRole('button', { name: 'Appetite: Above Appetite' })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Status: Open' })).toBeVisible();
@@ -464,7 +463,7 @@ test.describe('risks', () => {
 		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Inactive' }).click();
 		await expect(page).toHaveURL(/[?&]status=inactive/);
 		await expect(page.getByText('No controls match')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('button', { name: 'Status: Inactive' })).toBeVisible();
 		await expect(page.getByLabel('Search controls')).toHaveValue(`SRCH-${stamp}-2`);
 	});
@@ -521,7 +520,7 @@ test.describe('assessments', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/compliance/programs/${program.id}?tab=assessments`);
+		await gotoHydrated(page, `/compliance/programs/${program.id}?tab=assessments`);
 		await page.getByRole('button', { name: 'Start an Assessment' }).click();
 		const start = page.getByRole('dialog', { name: 'Start an Assessment' });
 		await start.locator('#as-name').fill(`Q4 check ${stamp}`);
@@ -537,7 +536,7 @@ test.describe('assessments', () => {
 		await page.getByRole('button', { name: 'Complete It' }).click();
 		await expect(page.getByText('Completed · 50%')).toBeVisible();
 
-		await page.goto(`/compliance/programs/${program.id}?tab=findings`);
+		await gotoHydrated(page, `/compliance/programs/${program.id}?tab=findings`);
 		const findings = page.getByRole('list', { name: 'Findings' });
 		await expect(findings).toContainText('A-2 not met: Patching');
 		await findings.getByRole('button', { name: /^Change A-2/ }).click();
@@ -686,7 +685,7 @@ test.describe('auditor links', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/compliance/programs/${program.id}?tab=details`);
+		await gotoHydrated(page, `/compliance/programs/${program.id}?tab=details`);
 		await page.locator('#audit-label').fill('Example Audit LLP');
 		await page.getByRole('button', { name: 'Make a Link' }).click();
 		const shown = page.getByLabel('New audit link');
@@ -695,7 +694,7 @@ test.describe('auditor links', () => {
 
 		const auditor = await browser.newContext();
 		const view = await auditor.newPage();
-		await view.goto(url);
+		await gotoHydrated(view, url);
 		await expect(view.getByRole('heading', { level: 1 })).toHaveText(`SOC 2 ${stamp}`);
 		await expect(view.getByText('Read-only audit view for Example Audit LLP')).toBeVisible();
 		await expect(view.getByRole('table', { name: /Statement of Applicability/ })).toContainText(
@@ -708,7 +707,7 @@ test.describe('auditor links', () => {
 		);
 		await page.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByRole('list', { name: 'Audit links' })).toContainText('Ended');
-		const after = await view.goto(url);
+		const after = await gotoHydrated(view, url);
 		expect(after?.status()).toBe(404);
 		await auditor.close();
 	});
@@ -827,7 +826,7 @@ test.describe('vendor risk', () => {
 		await risk.locator('#risk-title').fill(`Backup vendor breach ${stamp}`);
 		await risk.getByRole('button', { name: 'Add It' }).click();
 		await expect(page.locator('#vendor')).toHaveValue(/.+/);
-		await page.goto(vendorUrl);
+		await gotoHydrated(page, vendorUrl);
 		await expect(page.getByRole('list', { name: 'Vendor risks' })).toContainText(
 			`Backup vendor breach ${stamp}`
 		);

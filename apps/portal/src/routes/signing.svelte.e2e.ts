@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack with real email (ADR-136): staff upload a PDF and send it to
 // someone outside Huxley, who opens the emailed link, agrees to sign
@@ -141,7 +141,7 @@ test.describe('document signing', () => {
 		await json(api.post(`/api/v1/sign/envelopes/${envelope.id}/send`));
 
 		const link = await emailTo(email, /https?:\/\/\S+\/sign\/hxd_[A-Za-z0-9_-]+/);
-		await page.goto(link);
+		await gotoHydrated(page, link);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Agreement ${stamp}`);
 		await page.getByRole('button', { name: 'I Agree' }).click();
 		await expect(
@@ -175,7 +175,7 @@ test.describe('document signing', () => {
 			if (!sealed) await new Promise((r) => setTimeout(r, 500));
 		}
 		expect(sealed).toBe(true);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('link', { name: 'Download the Signed Copy' })).toBeVisible();
 
 		// Verify: the sealed copy checks out, a changed one doesn't.
@@ -183,7 +183,7 @@ test.describe('document signing', () => {
 		expect(createHash('sha256').update(signed).digest('hex')).toHaveLength(64);
 		await api.dispose();
 		const origin = new URL(link).origin;
-		await page.goto(`${origin}/verify`);
+		await gotoHydrated(page, `${origin}/verify`);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Verify a Signed Document');
 		await page
 			.getByLabel('Signed PDF')

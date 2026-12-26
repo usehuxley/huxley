@@ -216,15 +216,18 @@ impl Setup {
     /// Runs the worker until nothing of `email` is pending; what it sent.
     async fn deliver(&self, email: &str) -> Vec<Email> {
         let (mailer, outbox) = Mailer::memory();
+        let id = Uuid::parse_str(email).unwrap();
         huxley_marketing::email::start_due(&self.pools.app)
             .await
             .unwrap();
         for _ in 0..50 {
-            huxley_marketing::email::send_batch(
+            // Only this email's sends: other tests share the database.
+            huxley_marketing::email::send_batch_of(
                 &self.pools.app,
                 &mailer,
                 huxley_testkit::ORIGIN,
                 60,
+                Some(id),
             )
             .await
             .unwrap();

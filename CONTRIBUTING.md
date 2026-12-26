@@ -22,6 +22,7 @@ pnpm exec lefthook install
 - If you change the API, run `just api-client` and commit the regenerated client.
 - New SQL migrations must be expand-then-contract compatible so rolling deploys work: add before you remove, and never edit a migration that has merged.
 - Run `just check` before pushing.
+- In Playwright specs, open the apps' pages with `gotoHydrated(page, url)` and reload them with `reloadHydrated(page)`, from `@usehuxley/e2e`. They wait until the page has hydrated: a field filled before then can be reset, and a click can do nothing. The `huxley/goto-hydrated` lint rule flags a bare `page.goto` or `page.reload`. Pages the API serves (`/hooks/…`) never hydrate, so use `page.goto` there and disable the rule for that line with a reason.
 
 ## Definition of done
 

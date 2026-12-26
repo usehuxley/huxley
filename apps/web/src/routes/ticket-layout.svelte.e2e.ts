@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the servicedesk module on (the e2e job's
 // service-desk preset). sc-184: collapsing, ordering and hiding the ticket
@@ -76,7 +76,7 @@ test.describe('ticket layout', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const [email, first, second] = await setUp(stamp);
 		await signInPage(page, email, PASSWORD);
-		await page.goto(`/tickets/${first}`);
+		await gotoHydrated(page, `/tickets/${first}`);
 
 		// Collapse Appointments: it stays collapsed on another ticket, and
 		// after a reload.
@@ -86,10 +86,10 @@ test.describe('ticket layout', () => {
 		await saving(page, () => appointments.click());
 		await expect(appointments).toHaveAttribute('aria-expanded', 'false');
 		await expect(page.getByRole('button', { name: 'Book', exact: true })).toBeHidden();
-		await page.goto(`/tickets/${second}`);
+		await gotoHydrated(page, `/tickets/${second}`);
 		await expect(page.getByRole('heading', { level: 1 })).toContainText(`Second ${stamp}`);
 		await expect(appointments).toHaveAttribute('aria-expanded', 'false');
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(appointments).toHaveAttribute('aria-expanded', 'false');
 		await expect(page.getByRole('button', { name: 'Book', exact: true })).toBeHidden();
 		await saving(page, () => appointments.click());
@@ -134,8 +134,8 @@ test.describe('ticket layout', () => {
 		expect(await insightBelow()).toBe(true);
 
 		// All of it on the other ticket, after a reload.
-		await page.goto(`/tickets/${first}`);
-		await page.reload();
+		await gotoHydrated(page, `/tickets/${first}`);
+		await reloadHydrated(page);
 		await expect.poll(() => panelOrder(page)).toEqual(arranged);
 		expect(await insightBelow()).toBe(true);
 
@@ -144,7 +144,7 @@ test.describe('ticket layout', () => {
 		await saving(page, () => dialog.getByRole('button', { name: 'Reset to Default' }).click());
 		await dialog.getByRole('button', { name: 'Done' }).click();
 		await expect.poll(() => panelOrder(page)).toEqual(defaults);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect.poll(() => panelOrder(page)).toEqual(defaults);
 		expect(await insightBelow()).toBe(false);
 	});

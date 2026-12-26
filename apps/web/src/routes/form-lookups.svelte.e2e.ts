@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openNew } from '#lib/testing/lists.ts';
 import { publishVersion } from '#lib/testing/workflows.ts';
 
@@ -92,8 +92,7 @@ test.describe('form lookups', () => {
 			const title = `Directory ${suffix}`;
 
 			// An integration for the directory, with a connection.
-			await page.goto('/integrations');
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, '/integrations');
 			await page.getByRole('button', { name: 'Add Integration' }).click();
 			await page.getByRole('button', { name: 'Import', exact: true }).click();
 			const importing = page.getByRole('dialog', { name: 'Import an API' });
@@ -108,7 +107,7 @@ test.describe('form lookups', () => {
 
 			// A form: a department, then a person from the directory.
 			const formName = `People ${suffix}`;
-			await page.goto('/forms');
+			await gotoHydrated(page, '/forms');
 			await openNew(page, 'form');
 			await page.getByLabel('Name').fill(formName);
 			await page.getByRole('button', { name: 'Create' }).click();
@@ -161,7 +160,7 @@ test.describe('form lookups', () => {
 			await expect(page.getByText('Version 1 published')).toBeVisible();
 
 			// Saved as picked.
-			await page.reload();
+			await reloadHydrated(page);
 			await page.getByRole('button', { name: 'Field Person' }).click();
 			await expect(panel.getByLabel('Integration', { exact: true })).toHaveValue(/.+/);
 			await expect(panel.getByLabel('Action', { exact: true })).toHaveValue(/\/listPeople$/);

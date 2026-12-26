@@ -879,6 +879,7 @@ mod tests {
                 read_only: false,
                 max_rows: 10,
                 statement_timeout: 5,
+                redis: None,
             },
             url: String::new(),
             at: huxley_integrations::database::Target {
@@ -890,6 +891,7 @@ mod tests {
             username: "AKIA".into(),
             password: zeroize::Zeroizing::new("s3cret".into()),
             settings: json!({}),
+            server_identity: false,
         };
         let f = failure(
             StatusCode::BAD_REQUEST,

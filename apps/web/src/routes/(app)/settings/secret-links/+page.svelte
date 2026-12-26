@@ -70,6 +70,22 @@
 				value={s.maxFileKb}
 			/>
 		</Field>
+		<Field
+			label="Keep answered requests (days)"
+			for="keepReceivedDays"
+			hint="What a client sends with a secret request is deleted after this, unless it's saved to the vault or the request is closed first. 1 to 90."
+			class="md:col-span-2"
+		>
+			<Input
+				id="keepReceivedDays"
+				name="keepReceivedDays"
+				type="number"
+				min="1"
+				max="90"
+				value={s.keepReceivedDays}
+				class="max-w-40"
+			/>
+		</Field>
 		<div class="md:col-span-2">
 			<Button type="submit" variant="primary">Save</Button>
 		</div>

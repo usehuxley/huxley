@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, pageAs } from '@usehuxley/e2e';
+import { apiAs, pageAs, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -58,7 +58,7 @@ test.describe('impersonation', () => {
 		const target = await person(stamp, 'Tess', ['org:read', 'user:read']);
 		const page = await pageAs(browser, admin.email, PASSWORD);
 
-		await page.goto(`/settings/users/${target.id}`);
+		await gotoHydrated(page, `/settings/users/${target.id}`);
 		await page.getByRole('button', { name: 'Impersonate' }).click();
 		const dialog = page.getByRole('dialog', { name: `Impersonate ${target.name}` });
 		await dialog.getByRole('button', { name: 'Continue With Passkey' }).click();
@@ -69,12 +69,12 @@ test.describe('impersonation', () => {
 		const banner = page.getByTestId('impersonation-banner');
 		await expect(banner).toContainText(`Viewing as ${target.name}`);
 		// Their account security isn't open to the administrator.
-		await page.goto(`/settings/users/${admin.id}`);
+		await gotoHydrated(page, `/settings/users/${admin.id}`);
 		await expect(page.getByRole('button', { name: 'Impersonate' })).toHaveCount(0);
 
 		await banner.getByRole('button', { name: 'End' }).click();
 		await expect(banner).toHaveCount(0);
-		await page.goto(`/settings/users/${target.id}`);
+		await gotoHydrated(page, `/settings/users/${target.id}`);
 		await expect(page.getByRole('button', { name: 'Impersonate' })).toBeVisible();
 
 		// The start, with the reason, is in the audit log as the administrator's.
@@ -96,7 +96,7 @@ test.describe('impersonation', () => {
 		const target = await person(stamp, 'Pat', ['org:read']);
 		const page = await pageAs(browser, admin.email, PASSWORD);
 
-		await page.goto('/settings/impersonation');
+		await gotoHydrated(page, '/settings/impersonation');
 		await page.getByLabel('Search by name or email').fill(target.name);
 		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		await page
@@ -112,7 +112,7 @@ test.describe('impersonation', () => {
 		await expect(banner).toContainText(`Viewing as ${target.name}`);
 
 		// Closed while impersonating, and the page says so.
-		await page.goto('/settings/impersonation');
+		await gotoHydrated(page, '/settings/impersonation');
 		await expect(page.getByTestId('not-while-impersonating')).toBeVisible();
 
 		// The owner sees it and forces it to end.
@@ -126,7 +126,7 @@ test.describe('impersonation', () => {
 		expect(ended.status(), await ended.text()).toBe(204);
 		await owner.dispose();
 
-		await page.goto('/settings/impersonation');
+		await gotoHydrated(page, '/settings/impersonation');
 		await expect(page.getByText('The impersonation ended')).toBeVisible();
 		await expect(banner).toHaveCount(0);
 		await page.context().close();
