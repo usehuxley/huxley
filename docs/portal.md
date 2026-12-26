@@ -257,6 +257,16 @@ When everyone has signed, you're emailed a link to **Download the Signed Copy**,
 
 To check that a signed copy hasn't changed, open `/verify` on the portal (**Verify a Signed Document**) and choose the PDF. The file stays on your computer: only its fingerprint is checked.
 
+### Open a secret link
+
+Your provider may send you a password as a link to a page on the portal (`/s/…`). It works a limited number of times (often once) and for a limited time, so save what it shows somewhere safe, like a password manager.
+
+1. Open the whole link, including the part after `#`: that's the key, and it never leaves your browser.
+2. If you're asked to, sign in to the portal, or type the passphrase the sender gave you another way.
+3. Click **Show the Secret**, then **Copy** (or download the file).
+
+When the link is used up or out of time, the page says so and the secret is gone: ask the sender for a new one. See [Secret links](secret-links.md).
+
 ### See invoices and projects
 
 - **Invoices** lists your company's invoices and what's left to pay. Download a **PDF** of any invoice, and click **Pay** where it's offered to pay online.

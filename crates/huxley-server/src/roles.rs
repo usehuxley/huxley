@@ -177,6 +177,12 @@ fn spawn_scheduler(
         huxley_updates::run_checker(updates_db, checker, updates_stop).await;
         Ok(())
     });
+    // Secret links' payloads go when their time runs out (ADR-148).
+    let (links_db, links_stop) = (db.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_secret_links::run_sweeper(links_db, links_stop).await;
+        Ok(())
+    });
     let (contracts_db, contracts_stop) = (db.clone(), shutdown.clone());
     tasks.spawn(async move {
         huxley_contracts::renewals::run_sweeper(contracts_db, contracts_stop).await;

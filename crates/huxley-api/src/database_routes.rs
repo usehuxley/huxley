@@ -62,6 +62,15 @@ pub struct CreateRequest {
     pub username: Option<String>,
     #[serde(default)]
     pub password: Option<String>,
+    /// How the first connection signs in to a cloud store (default
+    /// `key`): `sas` (Table Storage: the password is the token) or `entra`
+    /// (Cosmos DB, Table Storage: the user name is the app's client ID,
+    /// the password its secret).
+    #[serde(default)]
+    pub auth: Option<db::Credential>,
+    /// The Entra tenant (directory) ID, for `auth: entra`.
+    #[serde(default)]
+    pub tenant: Option<String>,
     /// The first connection's settings (default: named after the database,
     /// shared).
     #[serde(default)]
@@ -117,10 +126,31 @@ pub async fn create(
         authed
             .require_at(&state, permissions::CONNECTION_MANAGE, body.org_id)
             .await?;
+        let engine = body.document.engine;
+        let auth = body.auth.unwrap_or(db::Credential::Key);
+        if !engine.is_http() && body.auth.is_some() {
+            return Err(ApiError::validation()
+                .with_field_error("auth", "only for Cosmos DB, DynamoDB and Table Storage"));
+        }
+        if body.auth.is_some() && !auth.fits(engine) {
+            return Err(ApiError::validation().with_field_error(
+                "auth",
+                format!("{} doesn't sign in this way", engine.label()),
+            ));
+        }
+        if auth == db::Credential::Entra && trimmed(body.tenant.as_deref()).is_none() {
+            return Err(
+                ApiError::validation().with_field_error("tenant", "the tenant (directory) ID")
+            );
+        }
         // Redis may have no password, or a password without a user name
-        // (the `default` user).
-        let redis = body.document.engine == db::Engine::Redis;
-        if username.is_none() && !redis {
+        // (the `default` user). Cosmos DB and Table Storage keys and SAS
+        // tokens need no user name (the account is the host's).
+        let redis = engine == db::Engine::Redis;
+        let no_user = redis
+            || (matches!(engine, db::Engine::Cosmos | db::Engine::AzureTables)
+                && auth != db::Credential::Entra);
+        if username.is_none() && !no_user {
             return Err(ApiError::validation().with_field_error("username", "required"));
         }
         if password.is_none() && (!redis || username.is_some()) {
@@ -185,16 +215,37 @@ pub async fn create(
     .map_err(crate::integration_routes::map_store)?;
     let connection = if wants_connection {
         let first = body.connection.as_ref();
-        let (auth_scheme, settings, secrets) = match password {
+        // Cosmos DB and Table Storage: the account, from the URL.
+        let account = db::parse_url(body.document.engine, &url)
+            .ok()
+            .map_or_default(|at| match (body.document.engine, at.database) {
+                (db::Engine::AzureTables, Some(account)) => account,
+                _ => at.host.split('.').next().unwrap_or_default().to_owned(),
+            });
+        let default_user = if body.document.engine.is_http() {
+            account.as_str()
+        } else {
+            "default"
+        };
+        let (auth_scheme, mut settings, secrets) = match password {
             Some(password) => (
                 Some(db::SCHEME_KEY.to_owned()),
-                [("username".to_owned(), json!(username.unwrap_or("default")))]
-                    .into_iter()
-                    .collect(),
+                [(
+                    "username".to_owned(),
+                    json!(username.unwrap_or(default_user)),
+                )]
+                .into_iter()
+                .collect::<serde_json::Map<_, _>>(),
                 BTreeMap::from([("password".to_owned(), password.to_owned())]),
             ),
             None => (None, serde_json::Map::new(), BTreeMap::new()),
         };
+        if let Some(auth) = body.auth.filter(|a| *a != db::Credential::Key) {
+            settings.insert(db::AUTH_SETTING.into(), json!(auth));
+        }
+        if let Some(tenant) = trimmed(body.tenant.as_deref()) {
+            settings.insert(db::TENANT_SETTING.into(), json!(tenant));
+        }
         let name = first
             .and_then(|c| trimmed(c.name.as_deref()))
             .map_or_else(|| integration.summary.name.clone(), str::to_owned);
@@ -243,6 +294,9 @@ pub enum Family {
     Sql,
     /// Redis and Valkey: `redis.command`.
     Redis,
+    /// `MongoDB` and compatible, Cosmos DB, `DynamoDB`, Table Storage:
+    /// `nosql.*` steps.
+    Nosql,
 }
 
 impl From<Family> for DatabaseFamily {
@@ -250,6 +304,7 @@ impl From<Family> for DatabaseFamily {
         match f {
             Family::Sql => Self::Sql,
             Family::Redis => Self::Redis,
+            Family::Nosql => Self::Nosql,
         }
     }
 }

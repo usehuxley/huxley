@@ -187,6 +187,7 @@ export const actions: Actions = {
 		const tls = formString(form, 'tls');
 		const username = optional('username');
 		const password = formString(form, 'password') || null;
+		const auth = formString(form, 'auth');
 		const {
 			data,
 			error: problem,
@@ -200,6 +201,9 @@ export const actions: Actions = {
 				host,
 				port: Number.isInteger(port) && port > 0 ? port : null,
 				database: optional('database'),
+				region: engine === 'dynamodb' ? optional('region') : null,
+				auth: auth === 'sas' || auth === 'entra' ? auth : null,
+				tenant: auth === 'entra' ? optional('tenant') : null,
 				tls: tls === 'require' || tls === 'disable' ? tls : 'verify',
 				tlsCa: tls === 'verify' ? optional('tlsCa') : null,
 				readOnly: form.get('readOnly') === 'on',

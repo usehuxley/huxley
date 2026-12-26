@@ -3037,6 +3037,119 @@
 				]
 			}
 		},
+		"/api/portal/v1/secret-links/{token}": {
+			"get": {
+				"tags": ["secret-links"],
+				"summary": "What a link's page shows before anything is revealed. Uses no view.",
+				"operationId": "view_secret_link",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SecretLinkPublic"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/portal/v1/secret-links/{token}/open": {
+			"post": {
+				"tags": ["secret-links"],
+				"summary": "Opens a link: uses a view and hands out the encrypted payload, after\nthe contact (401 `sign-in-required`, 403 `wrong-contact`) and\npassphrase (422 `passphrase-required` or `wrong-passphrase`) checks.",
+				"operationId": "open_secret_link",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/OpenSecretLink"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OpenedSecretLink"
+								}
+							}
+						}
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
 		"/api/portal/v1/sign/mine": {
 			"get": {
 				"tags": ["portal"],
@@ -39822,6 +39935,250 @@
 				}
 			}
 		},
+		"/api/v1/secret-links": {
+			"get": {
+				"tags": ["secret-links"],
+				"summary": "Your links, and everyone's where you hold `secret_link:manage`, newest\nfirst (at most 500).",
+				"operationId": "list_secret_links",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "Only this organization's links.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "ticketId",
+						"in": "query",
+						"description": "Only links made for this ticket.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "live",
+						"in": "query",
+						"description": "Only links that can still be opened.",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "mine",
+						"in": "query",
+						"description": "Only your own (even if you may see everyone's).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/SecretLink"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["secret-links"],
+				"summary": "Makes a link (`secret_link:create` at its organization). The payload\nmust already be encrypted by the browser.",
+				"operationId": "create_secret_link",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewSecretLink"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CreatedSecretLink"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/secret-links/settings": {
+			"get": {
+				"tags": ["secret-links"],
+				"summary": "The defaults and limits for new links.",
+				"operationId": "get_secret_link_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SecretLinkSettings"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["secret-links"],
+				"summary": "Changes the defaults and limits (`secret_link:configure`). Links\nalready made keep theirs.",
+				"operationId": "update_secret_link_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SecretLinkSettings"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SecretLinkSettings"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/secret-links/{id}": {
+			"get": {
+				"tags": ["secret-links"],
+				"summary": "A link, with each time it was opened (or a try was refused).",
+				"operationId": "get_secret_link",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SecretLinkDetail"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["secret-links"],
+				"summary": "Deletes a link and its record of openings; the audit log keeps what\nhappened.",
+				"operationId": "delete_secret_link",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/secret-links/{id}/expire": {
+			"post": {
+				"tags": ["secret-links"],
+				"summary": "Expires a link now: its payload is deleted and it can't be opened.",
+				"operationId": "expire_secret_link",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SecretLink"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/security/mfa-policy": {
 			"get": {
 				"tags": ["security"],
@@ -61604,6 +61961,20 @@
 					}
 				}
 			},
+			"CreatedSecretLink": {
+				"type": "object",
+				"description": "A new link: give it to the person with the key the browser kept, as\n`{url}#{key}`.",
+				"required": ["link", "url"],
+				"properties": {
+					"link": {
+						"$ref": "#/components/schemas/SecretLink"
+					},
+					"url": {
+						"type": "string",
+						"description": "The link without its key. Shown once: only its hash is kept."
+					}
+				}
+			},
 			"CreatedTokenView": {
 				"allOf": [
 					{
@@ -62287,6 +62658,11 @@
 					}
 				}
 			},
+			"DatabaseCredential": {
+				"type": "string",
+				"description": "How a connection to a cloud store signs in (its `auth` setting).",
+				"enum": ["key", "sas", "entra"]
+			},
 			"DatabaseDocument": {
 				"type": "object",
 				"description": "What Add Database asks for.",
@@ -62317,6 +62693,10 @@
 					"readOnly": {
 						"type": "boolean"
 					},
+					"region": {
+						"type": ["string", "null"],
+						"description": "`DynamoDB`'s region, when the host doesn't name it (`DynamoDB`\nLocal, a VPC endpoint)."
+					},
 					"statementTimeout": {
 						"type": ["integer", "null"],
 						"format": "int32",
@@ -62343,12 +62723,21 @@
 			"DatabaseEngine": {
 				"type": "string",
 				"description": "Which database server it is.",
-				"enum": ["postgres", "mysql", "mssql", "redis"]
+				"enum": [
+					"postgres",
+					"mysql",
+					"mssql",
+					"redis",
+					"mongodb",
+					"cosmos",
+					"dynamodb",
+					"azure_tables"
+				]
 			},
 			"DatabaseFamilyName": {
 				"type": "string",
 				"description": "Which kind of database steps use.",
-				"enum": ["sql", "redis"]
+				"enum": ["sql", "redis", "nosql"]
 			},
 			"DatabaseFirstConnection": {
 				"type": "object",
@@ -62446,6 +62835,17 @@
 						"type": "object",
 						"required": ["orgId"],
 						"properties": {
+							"auth": {
+								"oneOf": [
+									{
+										"$ref": "#/components/schemas/DatabaseCredential",
+										"description": "How the first connection signs in to a cloud store (default\n`key`): `sas` (Table Storage: the password is the token) or `entra`\n(Cosmos DB, Table Storage: the user name is the app's client ID,\nthe password its secret)."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"connection": {
 								"oneOf": [
 									{
@@ -62467,6 +62867,10 @@
 							},
 							"password": {
 								"type": ["string", "null"]
+							},
+							"tenant": {
+								"type": ["string", "null"],
+								"description": "The Entra tenant (directory) ID, for `auth: entra`."
 							},
 							"username": {
 								"type": ["string", "null"],
@@ -74155,6 +74559,64 @@
 				},
 				"additionalProperties": false
 			},
+			"NewSecretLink": {
+				"type": "object",
+				"description": "A new link.",
+				"required": ["orgId", "payload"],
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Only this contact, signed in to the portal, may open it."
+					},
+					"expiresInHours": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "How many hours it lasts. Default: the settings'."
+					},
+					"hasFile": {
+						"type": "boolean",
+						"description": "Whether the payload has a file (for the list; the file's name is\nonly inside the payload)."
+					},
+					"label": {
+						"type": ["string", "null"],
+						"description": "For staff: what it is and who it's for. Never shown on the link."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization it's for (a client, or the provider itself)."
+					},
+					"passphrase": {
+						"type": ["string", "null"],
+						"description": "A passphrase the person must type to open it, told to them another\nway."
+					},
+					"payload": {
+						"type": "string",
+						"description": "The payload as the browser encrypted it: base64 of the 12-byte\nnonce, then the AES-256-GCM ciphertext and tag. The key stays in\nthe browser (it goes in the link's `#fragment`)."
+					},
+					"retrievalStep": {
+						"type": ["boolean", "null"],
+						"description": "Ask for a click before revealing (so link scanners and previews\ndon't use up a view). Default: the settings'."
+					},
+					"ticketId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The ticket it was made for."
+					},
+					"vaultItemId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The vault item it was made from."
+					},
+					"views": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "How many times it may be opened. Default: the settings'."
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewSnippet": {
 				"type": "object",
 				"description": "A new snippet.",
@@ -74586,6 +75048,30 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"OpenSecretLink": {
+				"type": "object",
+				"properties": {
+					"passphrase": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"OpenedSecretLink": {
+				"type": "object",
+				"description": "The encrypted payload: decrypt it with the key in the link's fragment.",
+				"required": ["payload", "viewsLeft"],
+				"properties": {
+					"payload": {
+						"type": "string",
+						"description": "Base64: the 12-byte nonce, then the AES-256-GCM ciphertext and tag."
+					},
+					"viewsLeft": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
 			},
 			"Opportunity": {
 				"type": "object",
@@ -86967,6 +87453,251 @@
 					}
 				}
 			},
+			"SecretLink": {
+				"type": "object",
+				"description": "A link, as staff see it (never its payload).",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"label",
+					"hasFile",
+					"hasPassphrase",
+					"retrievalStep",
+					"maxViews",
+					"views",
+					"expiresAt",
+					"createdAt"
+				],
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"contactName": {
+						"type": ["string", "null"]
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdByName": {
+						"type": ["string", "null"]
+					},
+					"expiredAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"expiredReason": {
+						"type": ["string", "null"],
+						"description": "`views`, `time`, `manual` or `passphrase` (too many wrong ones)."
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"hasFile": {
+						"type": "boolean"
+					},
+					"hasPassphrase": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"label": {
+						"type": "string"
+					},
+					"maxViews": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"retrievalStep": {
+						"type": "boolean"
+					},
+					"runId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ticketId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"vaultItemId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"views": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"SecretLinkDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/SecretLink"
+					},
+					{
+						"type": "object",
+						"required": ["live", "opened", "canManage"],
+						"properties": {
+							"canManage": {
+								"type": "boolean",
+								"description": "Whether you hold `secret_link:manage` there."
+							},
+							"live": {
+								"type": "boolean"
+							},
+							"opened": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/SecretLinkView"
+								},
+								"description": "Openings and refused tries, oldest first."
+							}
+						}
+					}
+				],
+				"description": "A link with who opened it."
+			},
+			"SecretLinkPublic": {
+				"type": "object",
+				"description": "What the link's page shows before anything is revealed.",
+				"required": [
+					"from",
+					"needsPassphrase",
+					"contactOnly",
+					"signedIn",
+					"signedInAsContact",
+					"retrievalStep",
+					"hasFile",
+					"viewsLeft",
+					"expiresAt"
+				],
+				"properties": {
+					"contactOnly": {
+						"type": "boolean",
+						"description": "Only a particular contact may open it, signed in to the portal."
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"from": {
+						"type": "string",
+						"description": "Who sent it: the organization the link belongs to's provider."
+					},
+					"hasFile": {
+						"type": "boolean"
+					},
+					"needsPassphrase": {
+						"type": "boolean"
+					},
+					"retrievalStep": {
+						"type": "boolean",
+						"description": "Ask for a click before revealing."
+					},
+					"signedIn": {
+						"type": "boolean",
+						"description": "The visitor is signed in to the portal (as anyone)."
+					},
+					"signedInAsContact": {
+						"type": "boolean",
+						"description": "The visitor is signed in as that contact."
+					},
+					"viewsLeft": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"SecretLinkSettings": {
+				"type": "object",
+				"description": "Instance-wide defaults and limits (Settings → Secret Links).",
+				"required": [
+					"defaultViews",
+					"maxViews",
+					"defaultHours",
+					"maxDays",
+					"allowFiles",
+					"maxFileKb",
+					"retrievalStep"
+				],
+				"properties": {
+					"allowFiles": {
+						"type": "boolean",
+						"description": "Whether links may carry a file."
+					},
+					"defaultHours": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Hours a new link lasts unless its maker says otherwise."
+					},
+					"defaultViews": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Views a new link allows unless its maker says otherwise."
+					},
+					"maxDays": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The longest a link may last, in days (1 to 90)."
+					},
+					"maxFileKb": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The largest file, in KiB (1 to 10,240)."
+					},
+					"maxViews": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The most views a link may allow (1 to 100)."
+					},
+					"retrievalStep": {
+						"type": "boolean",
+						"description": "Whether new links ask for a click before revealing, by default."
+					}
+				},
+				"additionalProperties": false
+			},
+			"SecretLinkView": {
+				"type": "object",
+				"description": "One opening of a link, or a try.",
+				"required": ["outcome", "at"],
+				"properties": {
+					"at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"ip": {
+						"type": ["string", "null"]
+					},
+					"outcome": {
+						"type": "string",
+						"description": "`opened`, `wrong_passphrase`, `sign_in_required` or `wrong_contact`."
+					},
+					"portalAccountId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"userAgent": {
+						"type": ["string", "null"]
+					}
+				}
+			},
 			"SectionBody": {
 				"type": "object",
 				"required": ["body"],
@@ -95053,6 +95784,10 @@
 		{
 			"name": "expenses",
 			"description": "Expenses: categories, mileage rates, and entries with receipts (the expenses module)"
+		},
+		{
+			"name": "secret-links",
+			"description": "One-time links for a password or a small file, encrypted in the browser (the secret_links module)"
 		},
 		{
 			"name": "vault",

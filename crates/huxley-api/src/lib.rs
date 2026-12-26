@@ -136,6 +136,7 @@ pub mod scim_routes;
 pub mod scope_routes;
 mod script_routes;
 pub mod search_routes;
+pub mod secret_link_routes;
 pub mod security_routes;
 pub mod session;
 pub mod setup_routes;

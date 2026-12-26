@@ -113,7 +113,7 @@ When the tool reports an error, the step fails like any other: tick **Continue i
 
 ## Add a database
 
-Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL; and Redis and Valkey caches, including Amazon ElastiCache and MemoryDB and Azure Cache for Redis. A database is an integration too, with connections holding its logins.
+Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL; Redis and Valkey caches, including Amazon ElastiCache and MemoryDB and Azure Cache for Redis; MongoDB, including MongoDB Atlas, Amazon DocumentDB and Azure Cosmos DB for MongoDB; and the cloud document and key-value stores Azure Cosmos DB (for NoSQL), Amazon DynamoDB and Azure Table Storage. A database is an integration too, with connections holding its logins.
 
 1. Click **Add Integration**, then **Add** under **Add a Database**.
 2. Pick the **Engine** and type the **Host**, and the **Port** and **Database** if they aren't the defaults.
@@ -123,6 +123,14 @@ Workflows can read from and write to your own databases: PostgreSQL, MySQL, Mari
    - **Disable** doesn't encrypt it. Only use this on a private network.
 4. Leave **Read Only** ticked unless workflows need to change data. A read-only database refuses **SQL Execute** steps and Redis commands that write, and runs queries in read-only transactions where the server supports it.
 5. Type the **User Name** and **Password** of a database login, then click **Add Database**. For Redis, the **Database** is its number (0 if you leave it empty); leave the user name empty when the server only has a password, or tick **No Password** when it has none.
+
+For a cloud store, the **Endpoint Host** is the account's or region's endpoint:
+
+- **Azure Cosmos DB**: `acme.documents.azure.com`, and the **Database** the containers are in. Sign in with the **Account Key** (a read-only key for a read-only database), or a **Microsoft Entra App**: its **Tenant ID**, **Client ID** and **Client Secret**, with a Cosmos DB data role on the account.
+- **Amazon DynamoDB**: `dynamodb.us-east-1.amazonaws.com` (the region comes from the host; type a **Region** for another endpoint), with an IAM user's **Access Key ID** and **Secret Access Key**. Give the user only the DynamoDB actions and tables workflows need.
+- **Azure Table Storage**: `acme.table.core.windows.net` (or a Cosmos DB for Table account's endpoint), with the **Account Key**, a **SAS Token** (for the table service, with the permissions workflows need), or a **Microsoft Entra App** with a Storage Table Data role.
+
+For an emulator (the Cosmos DB emulator, DynamoDB Local or Azurite) on your network, set **TLS** to **Disable**: it's then reached over `http://`.
 
 The login goes in a connection shared with the organizations below. To give a client its own login (or its own server), add a connection on the database's page: it can override the URL, such as `postgres://db.client.example:5432/erp`, and the TLS settings. Give the login only the rights workflows need: a login that can only read is the real guarantee that nothing changes.
 
@@ -158,6 +166,28 @@ For Redis, add a **Redis Command** step, pick the **Database** and the **Command
 ```
 
 The reply is `{{ steps.seen.output.result }}`: here `OK`, or nothing (`null`) when the key was already set.
+
+For MongoDB or a cloud store, add a **Find Documents**, **Get a Document**, **Insert Documents**, **Update Documents** or **Delete Documents** step, pick the **Database** and type the **Collection** (the MongoDB collection, the Cosmos DB container or the table). Filters, keys, documents and updates are JSON objects whose values can be expressions; Huxley sends them as data, never as part of a query's text:
+
+```yaml
+- id: customer
+  type: nosql.find
+  database: crm
+  collection: customers
+  with:
+    filter: { tenant: acme, email: "{{ trigger.email }}" }
+    projection: { name: 1, plan: 1 }
+    limit: 1
+- id: touch
+  type: nosql.update
+  database: crm
+  collection: customers
+  with:
+    key: { id: "{{ steps.customer.output.documents[0].id }}", tenant: acme }
+    update: { $set: { last_ticket: "{{ trigger.ticket.id }}" }, $inc: { tickets: 1 } }
+```
+
+A find gives `output.documents` (and `count`, `truncated`), a get `output.document` (or `null`), an insert `output.inserted_id` (or `inserted_ids`), an update `output.matched` and `modified`, and a delete `output.deleted`.
 
 ## Add an AI provider
 
@@ -496,6 +526,46 @@ A database's versions have the source format `database`, a `database` profile an
 - **Replies** become JSON: text as strings (or `{"base64": "…"}` when it isn't UTF-8), integers and doubles as numbers, nil as `null`, lists as lists, and maps and `HGETALL` as objects. A reply larger than the instance's response size limit fails the step with `kind: too_large`.
 - **Failures:** an error reply fails the step with `kind: database` and its `code` (such as `WRONGTYPE`), a rejected password with `kind: auth`, and otherwise as for SQL. Pools work as for SQL databases. Redis Cluster and Sentinel aren't supported yet: use a single endpoint (such as ElastiCache's primary endpoint with cluster mode off).
 
+### Querying MongoDB
+
+The `nosql.*` steps (ADR-143) name a fixed `collection` in the database the URL names (`mongodb://host1:27017,host2:27017/crm?replicaSet=rs0`, or `mongodb+srv://cluster0.example.net/crm`), and take their fields under `with`:
+
+| Step | Fields | Output |
+|---|---|---|
+| `nosql.find` | `filter`, `projection`, `sort`, `limit` (1 to 10000), `skip` | `{documents, count, truncated}` |
+| `nosql.get` | `id` and/or `filter`, `projection` | `{document}` |
+| `nosql.insert` | `document`, or `documents` (a list) | `{inserted_id}`, or `{inserted_ids, count}` |
+| `nosql.update` | `id` and/or `filter`, `update` (operators such as `$set`), `many`, `upsert` | `{matched, modified, upserted_id}` |
+| `nosql.delete` | `id` and/or `filter`, `many` (needs a filter) | `{deleted}` |
+
+- **Keys:** `key` works on MongoDB too: its fields are matched exactly, and an `_id` that looks like an ObjectId is one.
+- **Values** are MongoDB Extended JSON: `{"$oid": "…"}` for an ObjectId, `{"$date": "2026-01-02T03:04:05Z"}` for a date, and the same comes back in results (relaxed form). An `id` that looks like an ObjectId is one. Operators that run JavaScript on the server (`$where`, `$function`, `$accumulator`) are refused anywhere in a step. An update must be operators: replacing a whole document isn't supported.
+- **Limits:** finds return at most the step's `limit`, the database's `maxRows` and the response size limit, saying `truncated`. A find has the statement timeout as its `maxTimeMS`, and every operation the same timeout on Huxley's side.
+- **Connecting:** the official MongoDB driver (rustls), signing in with SCRAM; `authSource`, `replicaSet`, `readPreference`, `retryWrites`, `directConnection` and a few other URL options are passed on, but not options for TLS files or other sign-in mechanisms (Huxley sets TLS from the database's settings). A CA you give is kept in a file in the server's temporary folder, because the driver reads it from one. For Amazon DocumentDB add `retryWrites=false` and the Amazon CA bundle; for Cosmos DB use the connection string's host and port with TLS on.
+- **Addresses:** the driver resolves names and finds a replica set's other members itself, so Huxley checks every host in the URL (after `mongodb+srv` lookups) against the egress policy before connecting, and every server the driver has found before and after each step. A step that finds one the policy refuses fails with `kind: egress` and the client is dropped. Between the driver finding a server and Huxley's next check, the driver may open a monitoring connection to it (no credentials or data are sent on it).
+- **Failures:** `database` with the server's `code` (such as `11000` for a duplicate key), `auth`, `read_only`, `connection`, `egress`, `timeout` and `definition` (a bad filter or update).
+
+### Querying cloud stores
+
+The `nosql.*` steps (ADR-143) name a fixed `collection` and take their fields under `with`:
+
+| Step | Fields | Output |
+|---|---|---|
+| `nosql.find` | `filter`, `projection`, `sort`, `limit` (1 to 10000) | `{documents, count, truncated}` |
+| `nosql.get` | `key` (or `id`), or `filter`; `projection` | `{document}` |
+| `nosql.insert` | `document`, or `documents` (a list) | `{inserted_id}`, or `{inserted_ids, count}` |
+| `nosql.update` | `key` (or `id`) or `filter`; `update`, `many`, `upsert` | `{matched, modified, upserted_id}` |
+| `nosql.delete` | `key` (or `id`) or `filter`; `many` (needs a filter) | `{deleted}` |
+
+- **Filters** are `{field: value}` (equal) or `{field: {$op: value}}` with `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in` (a list) and `$exists` (true or false), and every condition must hold. `a.b` is the field `b` inside `a` (not on Table Storage, whose entities are flat). Cosmos DB gets SQL with every value a parameter; DynamoDB expressions with every name and value a placeholder; Table Storage a `$filter` of typed literals Huxley escapes itself.
+- **Keys:** `key` is the item's key fields: `{"id": …, "<partition key field>": …}` on Cosmos DB, the key attributes on DynamoDB, `{"PartitionKey": …, "RowKey": …}` on Table Storage. `id` alone is enough on a Cosmos DB container partitioned by `/id` and a DynamoDB table without a sort key. By `filter`, an update or delete works on the first match, or with `many: true` on up to the database's row limit.
+- **Updates** use `$set`, `$unset` and `$inc`; Table Storage takes `$set` only. Cosmos DB changes at most ten fields in one update. `upsert: true` creates the item when its `key` names one that isn't there. Inserts never overwrite an item with the same key (the step fails with `kind: database`); Cosmos DB documents without an `id` get one.
+- **Sorting:** Cosmos DB sorts when the filter fixes the partition key (finds across partitions don't sort), DynamoDB by the table's sort key when the filter fixes the partition key (a Query; other finds are Scans, which read the whole table), and Table Storage returns entities in key order. `skip` isn't supported.
+- **Values** are plain JSON both ways. DynamoDB numbers come back as numbers when that's exact and as text otherwise, binary as `{"base64": …}`. On Table Storage, numbers beyond 32 bits are stored as `Edm.Int64`, `{"$date": "2026-01-02T03:04:05Z"}` as a date and `{"base64": …}` as binary, and come back the same way; objects and lists can't be stored.
+- **Signing in:** Cosmos DB with the account key or a Microsoft Entra app; DynamoDB with an IAM access key (Signature Version 4); Table Storage with the account key (Shared Key Lite), a SAS token or an Entra app. A connection's `auth` setting says which (`key`, the default, `sas` or `entra`), with `tenant` (and, for national clouds, `authority`, such as `https://login.microsoftonline.us`) for Entra. Entra tokens are kept until shortly before they expire.
+- **Addresses:** requests go to the URL's host under the egress policy, like HTTP steps, and redirects aren't followed. Emulators on `http://` URLs need TLS set to disable.
+- **Failures:** `database` with the store's `code` (such as `ConditionalCheckFailedException` or `EntityAlreadyExists`), `auth` for a refused key or token, `read_only`, `connection`, `egress`, `timeout`, `too_large` (an answer over the response size limit) and `definition` (a filter, key or update the store can't take).
+
 ### Paging styles
 
 Set in an action's **Pagination** (the overlay's `pagination`). Paths are dot-separated paths in the response body; `items` is where each page's list is (the body itself if left out).
@@ -547,8 +617,8 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
 | `POST /api/v1/integrations/storage` | Add a storage integration (`{ "orgId", "key"?, "provider", "title"?, "description"?, "url"?, "region"?, "pathStyle"?, "account"?, "bucket"?, "credentials"?, "connectionName"?, "shared"? }`); `credentials` makes its first connection: `{ "type": "keys", "accessKeyId", "secretAccessKey" }` (S3), `{ "type": "shared_key", "accountKey" }` or `{ "type": "sas", "token" }` (Azure). Needs `integration:manage`, and `connection:manage` with credentials |
 | `GET /api/v1/integrations/storage/available?orgId=` | The storage integrations an organization's workflows can use, with the connections they'd use (needs `workflow:read` there) |
-| `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql` or `redis`; `{ "orgId", "engine", "host", "port"?, "database"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
-| `GET /api/v1/integrations/databases?orgId=&family=` | The databases an organization's workflows can use (`family`: `sql` or `redis`), with the connections they'd use |
+| `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql`, `redis`, `mongodb`, `cosmos`, `dynamodb` or `azure_tables`; `{ "orgId", "engine", "host", "port"?, "database"?, "region"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"?, "auth"?, "tenant"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |
+| `GET /api/v1/integrations/databases?orgId=&family=` | The databases an organization's workflows can use (`family`: `sql`, `redis` or `nosql`), with the connections they'd use |
 | `POST /api/v1/integrations/databases/test` | Sign in to a database through a connection (`{ "orgId", "database", "connection"? }`) and report the server's version, or the failure's `kind` and message (needs `workflow:write` or `connection:manage`) |
 | `POST /api/v1/integrations/{id}/preview`, then `PUT /api/v1/integrations/{id}/spec` | Review, then apply, a newer spec (`{ "spec", "baseVersion" }`) |
 | `PUT /api/v1/integrations/{id}/current` | Make an earlier version current (`{ "version" }`) |

@@ -8,6 +8,8 @@ import { signInPage } from '@usehuxley/e2e';
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const databaseUrl = process.env.HUXLEY_DATABASE__URL;
+// DynamoDB Local (any access key works), when there's one to use.
+const dynamodbUrl = process.env.HUXLEY_TEST_DYNAMODB_URL;
 
 test.describe('Databases', () => {
 	test.skip(!ownerEmail || !ownerPassword, 'set E2E_EMAIL and E2E_PASSWORD');
@@ -52,5 +54,34 @@ test.describe('Databases', () => {
 		// The list says what it is.
 		await page.goto('/integrations');
 		await expect(page.getByRole('row').filter({ hasText: name })).toContainText('Database');
+	});
+
+	test('a DynamoDB store is added with its region and tested', async ({ browser }) => {
+		test.skip(!dynamodbUrl, 'set HUXLEY_TEST_DYNAMODB_URL');
+		const url = new URL(dynamodbUrl!);
+		const suffix = randomBytes(3).toString('hex');
+		const name = `Orders ${suffix}`;
+		const page = await (await browser.newContext()).newPage();
+		await signInPage(page, ownerEmail, ownerPassword);
+		await page.goto('/integrations');
+		await page.getByRole('button', { name: 'Add Integration' }).click();
+		await page.getByRole('button', { name: 'Add a Database' }).click();
+		const adding = page.getByRole('dialog', { name: 'Add a Database' });
+		await adding.getByLabel('Engine', { exact: true }).selectOption('dynamodb');
+		await adding.getByLabel('Name', { exact: true }).fill(name);
+		await adding.getByLabel('Endpoint Host', { exact: true }).fill(url.hostname);
+		await adding.getByLabel('Port', { exact: true }).fill(url.port);
+		await adding.getByLabel('Region', { exact: true }).fill('eu-west-1');
+		await adding.getByLabel('TLS', { exact: true }).selectOption('disable');
+		await adding.getByLabel('Access Key ID', { exact: true }).fill('hxtest');
+		await adding.getByLabel('Secret Access Key', { exact: true }).fill('not-a-real-secret');
+		await adding.getByRole('button', { name: 'Add Database' }).click();
+
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+		await expect(page.getByText('Amazon DynamoDB database')).toBeVisible();
+		await page.getByRole('button', { name: 'Test Connection' }).click();
+		await expect(page.getByRole('status').filter({ hasText: 'Connected in' })).toContainText(
+			'DynamoDB in eu-west-1'
+		);
 	});
 });

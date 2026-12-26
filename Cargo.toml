@@ -55,6 +55,7 @@ huxley-forms = { path = "crates/huxley-forms" }
 huxley-integrations = { path = "crates/huxley-integrations" }
 huxley-crm = { path = "crates/huxley-crm" }
 huxley-servicedesk = { path = "crates/huxley-servicedesk" }
+huxley-secret-links = { path = "crates/huxley-secret-links" }
 huxley-sign = { path = "crates/huxley-sign" }
 huxley-mail = { path = "crates/huxley-mail" }
 huxley-workforce = { path = "crates/huxley-workforce" }
@@ -135,6 +136,9 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 # Money: numeric(18,4) in Postgres (design doc §8.11), as decimal strings in JSON.
 # SQL Server (ADR-143): rustls only, no native TLS or Windows auth.
 tiberius = { version = "0.13", default-features = false, features = ["tds80", "rustls", "rustls-webpki-roots", "time", "rust_decimal"] }
+# MongoDB, DocumentDB and Cosmos DB for MongoDB (ADR-143): rustls only; 3.10 is
+# the newest within the MSRV.
+mongodb = { version = "3.10", default-features = false, features = ["compat-3-0-0", "rustls-tls", "dns-resolver"] }
 rust_decimal = { version = "1", default-features = false, features = ["std", "serde-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -173,6 +177,7 @@ sha2 = "0.11"
 # NTLMv2 for the agent's proxy authentication on Linux and macOS (sc-300).
 md4 = "0.11"
 md-5 = "0.11"
+# HMAC-SHA256 for Cosmos DB and Azure Storage request signing (ADR-143).
 hmac = "0.13"
 getrandom = "0.4"
 subtle = "2.6"
