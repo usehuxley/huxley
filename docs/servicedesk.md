@@ -295,7 +295,7 @@ Requests reach the people who can escalate who are in the next tier's team or qu
 
 Whoever asked is notified either way. Escalating a ticket directly also approves a request waiting on it.
 
-These notifications come from the built-in **Service desk escalations** pack, which Huxley installs at the top organization when the service desk is turned on (see [Packs](packs.md#built-in-packs)). Its **Tell people about escalation requests** workflow is yours to open, copy or change, for example to also post requests to a chat channel. Approving and declining stay on the ticket.
+These notifications come from the built-in **Service desk escalations** pack, which Huxley installs at the top organization when the service desk is turned on (see [Packs](packs.md#built-in-packs)). Its **Tell people about escalation requests** workflow is yours to open, copy or change, for example to also post requests to a chat channel. Approving and declining stay on the ticket. If the pack has been taken away (its workflow archived or its trigger switched off), the **Tickets** page says **Service desk escalations isn't set up**, and people who can install packs click **Install** there to put it back.
 
 <Video title="Escalating a ticket" summary="45–60s: a technician opens a ticket, clicks Request Escalation and gives a reason; the banner appears; a service desk lead opens the Escalation Requests view, opens the ticket and clicks Approve; the Tier line under Details changes to Tier 2 and the ticket is unassigned in the Tier 2 queue" />
 
