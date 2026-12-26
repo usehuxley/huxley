@@ -1,0 +1,32 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-task
+  name: Tell people about sales tasks they're given
+  description: >-
+    When someone logs a sales task for someone else, or hands a task on,
+    tells the person it's for, unless they did it themselves.
+spec:
+  triggers:
+    - id: created
+      type: event
+      event: sales.activity.created
+      filter: "{{ event.payload.kind == 'task' and event.payload.ownerId is not none }}"
+    - id: handed_on
+      type: event
+      event: sales.activity.updated
+      filter: >-
+        {{ event.payload.kind == 'task' and event.payload.ownerId is not none
+           and event.payload.change.owner is defined }}
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.ownerId }}"
+        kind: sales.task
+        title: "New task: {{ inputs.subject }}"
+        message: "On {{ inputs.about }}."
+        url: "{{ inputs.link }}"
+        exclude: "{{ inputs.actorId }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

@@ -15,7 +15,13 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+mod support;
+
 const PASSWORD: &str = "storefront api passphrase";
+const NOTIFY: &str =
+    include_str!("../../huxley-packs/builtin/storefront/workflows/notify-storefront-request.yaml");
+const EMAIL: &str =
+    include_str!("../../huxley-packs/builtin/storefront/workflows/email-storefront-approvals.yaml");
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
 struct Setup {
@@ -483,12 +489,71 @@ async fn clients_request_quotes_from_the_storefront() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0]["opportunityId"], json!(opportunity));
     assert_eq!(events[0]["lines"][0]["quantity"], "2");
-    let (_, notes) = s
-        .call(&s.staff, "GET", "/api/v1/notifications", Value::Null)
-        .await;
-    assert!(
-        notes.to_string().contains("Acme asked for a quote"),
-        "{notes}"
+    assert_eq!(events[0]["ownerId"], json!(s.staff_id));
+    // The Storefront pack tells the owner (sc-333).
+    let (engine, _) = support::engine(&s.pools);
+    let request_uuid: Uuid = request_id.parse().unwrap();
+    assert!(support::on_latest_event(&engine, &s.pools.owner, s.acme, NOTIFY, request_uuid).await);
+    let told = support::told(&s.pools.owner, s.staff_id).await;
+    let (kind, title, body, link) = told.last().unwrap();
+    assert_eq!(kind, "sales.storefront_request");
+    assert_eq!(title, "Acme asked for a quote");
+    assert_eq!(
+        body,
+        &format!(
+            "Ada Client sent storefront request {}: {}",
+            req["number"],
+            opp["name"].as_str().unwrap()
+        )
+    );
+    assert_eq!(
+        link.as_deref(),
+        Some(format!("/sales/opportunities/{opportunity}").as_str())
+    );
+    // And whoever storefront_also_tell names (a team, here), but not the
+    // owner twice.
+    let tess = Uuid::now_v7();
+    let team = Uuid::now_v7();
+    for sql in [
+        "INSERT INTO users (id, email, display_name) VALUES ($1, $1::text || '@example.com', 'Tess')",
+        "INSERT INTO teams (id, name) VALUES ($2, 'Sales desk')",
+        "INSERT INTO team_members (team_id, user_id) VALUES ($2, $1)",
+        "INSERT INTO team_members (team_id, user_id) VALUES ($2, $3)",
+    ] {
+        sqlx::query(sql)
+            .bind(tess)
+            .bind(team)
+            .bind(s.staff_id)
+            .execute(&s.pools.owner)
+            .await
+            .unwrap();
+    }
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let crypto = Crypto::new(s.pools.app.clone(), huxley_crypto::testing::key_ring());
+    huxley_variables::set(
+        &mut tx,
+        &RequestContext::system(Via::System),
+        &crypto,
+        s.root,
+        "storefront_also_tell",
+        &huxley_variables::VariableInput {
+            kind: huxley_variables::VariableType::String,
+            value: json!(format!("team:{team}")),
+            description: None,
+            locked: false,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let before = told.len();
+    assert!(support::on_latest_event(&engine, &s.pools.owner, s.acme, NOTIFY, request_uuid).await);
+    let tess_told = support::told(&s.pools.owner, tess).await;
+    assert_eq!(tess_told.len(), 1, "{tess_told:?}");
+    assert_eq!(tess_told[0].1, "Acme asked for a quote");
+    assert_eq!(
+        support::told(&s.pools.owner, s.staff_id).await.len(),
+        before + 1
     );
 
     // Staff see it, and draft a quote from it.
@@ -824,10 +889,29 @@ async fn price_books_approval_changes_and_scanned_images() {
     assert_eq!(big["canEdit"], true);
     assert_eq!(big["canDecide"], false);
     let big_id = big["id"].as_str().unwrap().to_owned();
-    assert_eq!(
-        s.events("sales.storefront.approval_requested").await.len(),
-        1
-    );
+    let asked = s.events("sales.storefront.approval_requested").await;
+    assert_eq!(asked.len(), 1);
+    // The Storefront pack emails Bob, the approver, a link to it.
+    let (engine, mail) = support::engine(&s.pools);
+    let big_uuid: Uuid = big_id.parse().unwrap();
+    assert!(support::on_latest_event(&engine, &s.pools.owner, s.acme, EMAIL, big_uuid).await);
+    {
+        let sent = mail.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].to.starts_with("bob@"), "{}", sent[0].to);
+        assert_eq!(
+            sent[0].subject,
+            format!("Approval needed: storefront request {}", big["number"])
+        );
+        assert_eq!(
+            sent[0].text,
+            format!(
+                "Hello,\n\nAda Client asked for a quote from the storefront. It goes to your IT provider \
+                 once someone approves it.\n\nReview It: https://portal.example/storefront/requests/{big_id}\n\n\
+                 You're getting this because you approve requests for your organization.\n"
+            )
+        );
+    }
     assert_eq!(s.events("sales.storefront.requested").await.len(), 1);
     let (status, _) = s
         .call(
@@ -893,6 +977,24 @@ async fn price_books_approval_changes_and_scanned_images() {
     assert_eq!(opp["amount"], "1700");
     let decided = s.events("sales.storefront.approval_decided").await;
     assert_eq!(decided[0]["decision"], "approved");
+    // Ada hears, by email.
+    assert!(support::on_latest_event(&engine, &s.pools.owner, s.acme, EMAIL, big_uuid).await);
+    {
+        let sent = mail.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[1].to.starts_with("ada@"), "{}", sent[1].to);
+        assert_eq!(
+            sent[1].subject,
+            format!("Storefront request {} approved", big["number"])
+        );
+        assert!(
+            sent[1].text.contains(
+                "Bob Client approved it, and it's gone to your IT provider for a quote. They said: Go ahead"
+            ),
+            "{}",
+            sent[1].text
+        );
+    }
     let (status, _) = s
         .call(
             &bob,
@@ -918,6 +1020,14 @@ async fn price_books_approval_changes_and_scanned_images() {
     let opp = s.ok("GET", &opp_uri, Value::Null).await;
     assert_eq!(opp["amount"], "2550");
     assert_eq!(s.events("sales.storefront.request_changed").await.len(), 2);
+    // Its owner is told (by the Storefront pack).
+    assert!(support::on_latest_event(&engine, &s.pools.owner, s.acme, NOTIFY, big_uuid).await);
+    let told = support::told(&s.pools.owner, s.staff_id).await;
+    assert_eq!(told.last().unwrap().1, "Acme changed a storefront request");
+    assert_eq!(
+        told.last().unwrap().2,
+        format!("Ada Client changed storefront request {}.", big["number"])
+    );
     let (status, cancelled) = s
         .call(&ada, "POST", &format!("{uri}/cancel"), Value::Null)
         .await;
@@ -927,6 +1037,12 @@ async fn price_books_approval_changes_and_scanned_images() {
     assert_eq!(cancelled["canEdit"], false);
     let opp = s.ok("GET", &opp_uri, Value::Null).await;
     assert_eq!(opp["status"], "lost");
+    assert!(support::on_latest_event(&engine, &s.pools.owner, s.acme, NOTIFY, big_uuid).await);
+    let told = support::told(&s.pools.owner, s.staff_id).await;
+    assert_eq!(
+        told.last().unwrap().1,
+        "Acme cancelled a storefront request"
+    );
     let (status, _) = s
         .call(&ada, "POST", &format!("{uri}/cancel"), Value::Null)
         .await;
@@ -949,6 +1065,22 @@ async fn price_books_approval_changes_and_scanned_images() {
     assert_eq!(rejected["status"], "rejected", "{rejected}");
     assert_eq!(rejected["decisionNote"], "Not this quarter");
     assert_eq!(rejected["opportunityId"], Value::Null);
+    let other_uuid: Uuid = other["id"].as_str().unwrap().parse().unwrap();
+    assert!(support::on_latest_event(&engine, &s.pools.owner, s.acme, EMAIL, other_uuid).await);
+    {
+        let sent = mail.lock().unwrap();
+        let last = sent.last().unwrap();
+        assert_eq!(
+            last.subject,
+            format!("Storefront request {} not approved", other["number"])
+        );
+        assert!(
+            last.text
+                .contains("Bob Client didn't approve it. They said: Not this quarter"),
+            "{}",
+            last.text
+        );
+    }
     let (status, _) = s
         .call(
             &ada,

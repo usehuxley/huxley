@@ -11,8 +11,9 @@
 //! - A **request** keeps its lines as the items were and becomes an
 //!   opportunity for the client: source `Storefront`, the requester as its
 //!   contact, the estimate as its value, owned by the client's account
-//!   manager (else the storefront's default owner), who is told, as is the
-//!   storefront's team. Raises `sales.storefront.requested`.
+//!   manager (else the storefront's default owner). Raises
+//!   `sales.storefront.requested`; the Storefront pack's workflows tell
+//!   staff and email clients (sc-333).
 //! - A request's **status** follows its opportunity and quotes:
 //!   requested, quoted, accepted or closed; before that it may be pending
 //!   approval or rejected (by a client approver), and the client may
@@ -28,7 +29,6 @@ use std::fmt::Write as _;
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
 use huxley_db::outbox::{self, DomainEvent};
-use huxley_notify::{Notice, kinds};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -88,9 +88,6 @@ pub struct Settings {
     /// Owns the opportunity when the client has no account manager.
     pub default_owner_id: Option<Uuid>,
     pub default_owner_name: Option<String>,
-    /// Told about every request.
-    pub notify_team_id: Option<Uuid>,
-    pub notify_team_name: Option<String>,
     /// Client users' requests go to a client approver before sales.
     pub approval: bool,
     /// Only requests whose first-year estimate (one-time plus 12 months of
@@ -127,8 +124,6 @@ pub struct SettingsInput {
     pub intro: String,
     #[serde(default)]
     pub default_owner_id: Option<Uuid>,
-    #[serde(default)]
-    pub notify_team_id: Option<Uuid>,
     /// Client users' requests go to a client approver before sales.
     #[serde(default)]
     pub approval: bool,
@@ -144,10 +139,9 @@ pub async fn settings(conn: &mut PgConnection) -> SalesResult<Settings> {
     let mut s: Settings = sqlx::query_as(
         "SELECT s.show_prices, s.currency, s.all_clients, s.everyone_requests, s.allow_custom, s.intro, \
                 s.default_owner_id, u.display_name AS default_owner_name, \
-                s.notify_team_id, t.name AS notify_team_name, s.approval, s.approval_threshold, s.version \
+                s.approval, s.approval_threshold, s.version \
            FROM storefront_settings s \
-           LEFT JOIN users u ON u.id = s.default_owner_id \
-           LEFT JOIN teams t ON t.id = s.notify_team_id",
+           LEFT JOIN users u ON u.id = s.default_owner_id",
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -211,15 +205,6 @@ pub async fn set_settings(
             return Err(SalesError::invalid("defaultOwnerId", "not an active user"));
         }
     }
-    if let Some(team) = input.notify_team_id {
-        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM teams WHERE id = $1)")
-            .bind(team)
-            .fetch_one(&mut *conn)
-            .await?;
-        if !ok {
-            return Err(SalesError::invalid("notifyTeamId", "not a team"));
-        }
-    }
     check_clients(&mut *conn, "clientIds", &input.client_ids).await?;
     if input.approval_threshold.is_some_and(|t| t < Decimal::ZERO) {
         return Err(SalesError::invalid(
@@ -229,8 +214,8 @@ pub async fn set_settings(
     }
     let done = sqlx::query(
         "UPDATE storefront_settings SET show_prices = $2, currency = $3, everyone_requests = $4, \
-            allow_custom = $5, intro = $6, default_owner_id = $7, notify_team_id = $8, all_clients = $9, \
-            approval = $10, approval_threshold = $11, \
+            allow_custom = $5, intro = $6, default_owner_id = $7, all_clients = $8, \
+            approval = $9, approval_threshold = $10, \
             version = version + 1, updated_at = now() WHERE version = $1",
     )
     .bind(input.version)
@@ -240,7 +225,6 @@ pub async fn set_settings(
     .bind(input.allow_custom)
     .bind(input.intro.trim())
     .bind(input.default_owner_id)
-    .bind(input.notify_team_id)
     .bind(input.all_clients)
     .bind(input.approval)
     .bind(input.approval_threshold)
@@ -266,7 +250,7 @@ pub async fn set_settings(
             "showPrices": s.show_prices, "currency": s.currency,
             "everyoneRequests": s.everyone_requests, "allowCustom": s.allow_custom,
             "allClients": s.all_clients, "clientIds": input.client_ids,
-            "defaultOwnerId": s.default_owner_id, "notifyTeamId": s.notify_team_id,
+            "defaultOwnerId": s.default_owner_id,
             "approval": s.approval,
             "approvalThreshold": s.approval_threshold.map(|t| t.normalize().to_string()),
         })),
@@ -1553,10 +1537,6 @@ pub struct Recipient {
 #[derive(Debug, Clone)]
 pub struct Outcome {
     pub request: Request,
-    /// The company's approvers, when it waits for one of them.
-    pub approvers: Vec<Recipient>,
-    /// The requester, when an approver decided.
-    pub requester: Option<Recipient>,
 }
 
 /// The client's account manager: the first holder of that role on its
@@ -1764,50 +1744,6 @@ async fn requester_account(
     .await?)
 }
 
-fn notify_err(e: huxley_notify::NotifyError) -> SalesError {
-    match e {
-        huxley_notify::NotifyError::Db(e) => SalesError::Sqlx(e),
-        other => SalesError::Conflict(other.to_string()),
-    }
-}
-
-/// Tells the opportunity's owner and the storefront's team.
-async fn tell_staff(
-    conn: &mut PgConnection,
-    owner: Option<Uuid>,
-    team: Option<Uuid>,
-    title: &str,
-    body: &str,
-    link: &str,
-) -> SalesResult<()> {
-    let mut to: Vec<Uuid> = owner.into_iter().collect();
-    if let Some(team) = team {
-        let members: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT user_id FROM team_members WHERE team_id = $1 AND user_id IS DISTINCT FROM $2",
-        )
-        .bind(team)
-        .bind(owner)
-        .fetch_all(&mut *conn)
-        .await?;
-        to.extend(members);
-    }
-    for user_id in to {
-        huxley_notify::notify(
-            &mut *conn,
-            Notice {
-                user_id,
-                kind: kinds::STOREFRONT_REQUEST,
-                title,
-                body,
-                link: Some(link),
-            },
-        )
-        .await
-        .map_err(notify_err)?;
-    }
-    Ok(())
-}
-
 /// The client asks for what's in `input`. The request is kept and, unless
 /// it waits for a client approver (see [`Settings::approval`]), opens an
 /// opportunity for it.
@@ -1868,25 +1804,20 @@ pub async fn submit(
             .execute(&mut *conn)
             .await?;
         let r = request(&mut *conn, id).await?;
+        // The Storefront pack emails them (`email-storefront-approvals`).
         emit_request(
             &mut *conn,
             "sales.storefront.approval_requested",
             &r,
-            json!({}),
+            json!({
+                "approverEmails": approvers.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(),
+            }),
         )
         .await?;
-        return Ok(Outcome {
-            request: r,
-            approvers,
-            requester: None,
-        });
+        return Ok(Outcome { request: r });
     }
     let r = to_sales(&mut *conn, ctx, id).await?;
-    Ok(Outcome {
-        request: r,
-        approvers: Vec::new(),
-        requester: None,
-    })
+    Ok(Outcome { request: r })
 }
 
 async fn emit_request(
@@ -1904,6 +1835,8 @@ async fn emit_request(
         "requesterName": r.requester_name,
         "opportunityId": r.opportunity_id,
         "status": r.status,
+        "portalPath": format!("/storefront/requests/{}", r.id),
+        "link": r.opportunity_id.map(|o| format!("/sales/opportunities/{o}")),
         "customRequest": r.custom_request,
         "note": r.note,
         "currency": r.currency,
@@ -1931,8 +1864,8 @@ async fn emit_request(
     Ok(())
 }
 
-/// Hands a request to sales: opens its opportunity, raises
-/// `sales.storefront.requested` and tells the owner and the team.
+/// Hands a request to sales: opens its opportunity and raises
+/// `sales.storefront.requested` (the Storefront pack tells the owner).
 async fn to_sales(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> SalesResult<Request> {
     let s = settings(&mut *conn).await?;
     let r = request(&mut *conn, id).await?;
@@ -1986,16 +1919,9 @@ async fn to_sales(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> Sa
         &mut *conn,
         "sales.storefront.requested",
         &r,
-        json!({ "ownerId": owner }),
+        json!({ "ownerId": owner, "opportunityName": opportunity.name }),
     )
     .await?;
-    let title = format!("{} asked for a quote", r.org_name);
-    let body = format!(
-        "{} sent storefront request {}: {}",
-        r.requester_name, r.number, opportunity.name
-    );
-    let link = format!("/sales/opportunities/{}", opportunity.id);
-    tell_staff(&mut *conn, owner, s.notify_team_id, &title, &body, &link).await?;
     Ok(r)
 }
 
@@ -2063,6 +1989,11 @@ pub async fn decide(
     )
     .await?;
     let decided = request(&mut *conn, id).await?;
+    // The requester (unless they decided it themselves) is emailed by the
+    // Storefront pack (`email-storefront-approvals`).
+    let requester = requester_account(&mut *conn, org_id, contact)
+        .await?
+        .filter(|_| contact != Some(who.contact_id));
     emit_request(
         &mut *conn,
         "sales.storefront.approval_decided",
@@ -2072,6 +2003,7 @@ pub async fn decide(
             "decidedByContactId": who.contact_id,
             "decidedByName": who.name,
             "decisionNote": note,
+            "requesterEmail": requester.map(|r| r.email),
         }),
     )
     .await?;
@@ -2080,14 +2012,7 @@ pub async fn decide(
     } else {
         decided
     };
-    let requester = requester_account(&mut *conn, org_id, contact)
-        .await?
-        .filter(|_| contact != Some(who.contact_id));
-    Ok(Outcome {
-        request: r,
-        approvers: Vec::new(),
-        requester,
-    })
+    Ok(Outcome { request: r })
 }
 
 /// The request as the viewer may change it: theirs (or the company's, for
@@ -2137,6 +2062,7 @@ pub async fn edit(
     }
     put_lines(&mut *conn, id, before.org_id, &p.lines).await?;
     let r = request(&mut *conn, id).await?;
+    let mut owner = None;
     if let Some(o) = r.opportunity_id {
         let current = opportunities::get(&mut *conn, o).await?;
         if current.status == opportunities::Status::Open && current.currency == r.currency {
@@ -2165,10 +2091,7 @@ pub async fn edit(
             )
             .await?;
         }
-        let title = format!("{} changed a storefront request", r.org_name);
-        let body = format!("{by} changed storefront request {}.", r.number);
-        let link = format!("/sales/opportunities/{o}");
-        tell_staff(&mut *conn, current.owner_id, None, &title, &body, &link).await?;
+        owner = current.owner_id;
     }
     audit::record(
         &mut *conn,
@@ -2186,7 +2109,7 @@ pub async fn edit(
         &mut *conn,
         "sales.storefront.request_changed",
         &r,
-        json!({ "changedBy": by }),
+        json!({ "changedBy": by, "ownerId": owner }),
     )
     .await?;
     portal_request(conn, who, id).await
@@ -2211,8 +2134,10 @@ pub async fn cancel(
     .bind(by.chars().take(200).collect::<String>())
     .execute(&mut *conn)
     .await?;
+    let mut owner = None;
     if let Some(o) = r.opportunity_id {
         let current = opportunities::get(&mut *conn, o).await?;
+        owner = current.owner_id;
         if current.status == opportunities::Status::Open {
             let lost = crate::stages::list(&mut *conn)
                 .await?
@@ -2233,10 +2158,6 @@ pub async fn cancel(
                 .await?;
             }
         }
-        let title = format!("{} cancelled a storefront request", r.org_name);
-        let body = format!("{by} cancelled storefront request {}.", r.number);
-        let link = format!("/sales/opportunities/{o}");
-        tell_staff(&mut *conn, current.owner_id, None, &title, &body, &link).await?;
     }
     audit::record(
         &mut *conn,
@@ -2252,7 +2173,7 @@ pub async fn cancel(
         &mut *conn,
         "sales.storefront.request_cancelled",
         &after,
-        json!({ "cancelledBy": by }),
+        json!({ "cancelledBy": by, "ownerId": owner }),
     )
     .await?;
     portal_request(conn, who, id).await

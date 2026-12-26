@@ -662,8 +662,36 @@
       "additionalProperties": false,
       "description": "An email to send (`core.email`).",
       "properties": {
+        "button": {
+          "description": "The button's label (default `Open`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "footer": {
+          "description": "A small last line, such as why they're getting it (with `link`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "greeting": {
+          "description": "A first line, such as `Hello,` (with `link`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "html": {
-          "description": "An HTML body, sent alongside the text.",
+          "description": "An HTML body, sent alongside the text. Not with `link`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "link": {
+          "description": "A button under the text: where it goes. An `https://` address, or a\npath (starting with `/`) in the client portal of the run's\norganization (its portal domain, else the instance's portal\naddress). With it, the email has Huxley's simple layout.",
           "type": [
             "string",
             "null"

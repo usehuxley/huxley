@@ -685,6 +685,36 @@ async fn check(conn: &mut PgConnection, org_id: Uuid, input: &QuoteInput) -> Sal
 }
 
 async fn emit(conn: &mut PgConnection, event: &'static str, q: &Quote) -> SalesResult<()> {
+    emit_with(conn, event, q, json!({})).await
+}
+
+/// [`emit`], with `extra` fields.
+async fn emit_with(
+    conn: &mut PgConnection,
+    event: &'static str,
+    q: &Quote,
+    extra: serde_json::Value,
+) -> SalesResult<()> {
+    let mut payload = json!({
+        "quoteId": q.id,
+        "number": q.number,
+        "title": q.title,
+        "orgId": q.org_id,
+        "opportunityId": q.opportunity_id,
+        "status": q.status,
+        "revision": q.revision,
+        "currency": q.currency,
+        "oneTime": q.totals.one_time.normalize().to_string(),
+        "monthly": q.totals.monthly.normalize().to_string(),
+        "marginPct": q.totals.margin_pct.map(|m| m.normalize().to_string()),
+        "ownerId": q.owner_id,
+        "contactId": q.contact_id,
+        "reference": format!("Q-{}", q.number),
+        "link": format!("/sales/quotes/{}", q.id),
+    });
+    if let (Some(map), serde_json::Value::Object(more)) = (payload.as_object_mut(), extra) {
+        map.extend(more);
+    }
     outbox::emit(
         conn,
         DomainEvent {
@@ -692,21 +722,7 @@ async fn emit(conn: &mut PgConnection, event: &'static str, q: &Quote) -> SalesR
             org_id: Some(q.org_id),
             subject_type: "quote",
             subject_id: q.id,
-            payload: json!({
-                "quoteId": q.id,
-                "number": q.number,
-                "title": q.title,
-                "orgId": q.org_id,
-                "opportunityId": q.opportunity_id,
-                "status": q.status,
-                "revision": q.revision,
-                "currency": q.currency,
-                "oneTime": q.totals.one_time.normalize().to_string(),
-                "monthly": q.totals.monthly.normalize().to_string(),
-                "marginPct": q.totals.margin_pct.map(|m| m.normalize().to_string()),
-                "ownerId": q.owner_id,
-                "contactId": q.contact_id,
-            }),
+            payload,
         },
     )
     .await?;
@@ -884,12 +900,46 @@ pub async fn send(
     Ok(q)
 }
 
-/// Records the client's answer to a sent quote. Accepting takes the options
-/// named (others left out) and wins its open opportunity.
+/// How a client's answer to a quote was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecidedVia {
+    /// Recorded by staff.
+    Staff,
+    /// In the client portal.
+    Portal,
+    /// By signing it (an envelope).
+    Signature,
+}
+
+impl DecidedVia {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Staff => "staff",
+            Self::Portal => "portal",
+            Self::Signature => "signature",
+        }
+    }
+}
+
+/// Records the client's answer to a sent quote, as staff. Accepting takes
+/// the options named (others left out) and wins its open opportunity.
 pub async fn decide(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
+    input: &DecisionInput,
+) -> SalesResult<Quote> {
+    decide_via(conn, ctx, id, DecidedVia::Staff, input).await
+}
+
+/// [`decide`], given `via`. Raises `sales.quote.accepted` or
+/// `sales.quote.declined` with who decided, how and why (the Sales
+/// notifications pack tells the quote's owner).
+pub async fn decide_via(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    via: DecidedVia,
     input: &DecisionInput,
 ) -> SalesResult<Quote> {
     let current = get(&mut *conn, id).await?;
@@ -953,7 +1003,7 @@ pub async fn decide(
         .details(json!({ "by": name, "revision": q.revision, "reason": q.decline_reason })),
     )
     .await?;
-    emit(
+    emit_with(
         &mut *conn,
         if input.accept {
             "sales.quote.accepted"
@@ -961,6 +1011,10 @@ pub async fn decide(
             "sales.quote.declined"
         },
         &q,
+        json!({
+            "decidedBy": name, "via": via.as_str(), "declineReason": q.decline_reason,
+            "actorId": ctx.actor.id(),
+        }),
     )
     .await?;
     Ok(q)

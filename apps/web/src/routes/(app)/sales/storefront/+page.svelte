@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import type { SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
@@ -169,7 +170,6 @@
 	let allowCustom = $state(s0().allowCustom);
 	let intro = $state(s0().intro);
 	let defaultOwnerId = $state(s0().defaultOwnerId ?? '');
-	let notifyTeamId = $state(s0().notifyTeamId ?? '');
 	let approval = $state(s0().approval);
 	let approvalThreshold = $state(s0().approvalThreshold ?? '');
 	let settingsJson = $derived(
@@ -182,7 +182,6 @@
 			allowCustom,
 			intro,
 			defaultOwnerId: defaultOwnerId || null,
-			notifyTeamId: notifyTeamId || null,
 			approval,
 			approvalThreshold: approval && String(approvalThreshold).trim() ? approvalThreshold : null,
 			version: data.settings.version
@@ -201,6 +200,12 @@
 <PageTitle title="Storefront · Sales" />
 
 <div class="flex flex-col gap-6">
+	<ModulePacksBanner
+		module="storefront"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<header class="flex flex-wrap items-end justify-between gap-3">
 		<div>
 			<h1 class="text-2xl font-semibold text-fg">Storefront</h1>
@@ -524,19 +529,13 @@
 									options={[{ value: '', label: 'Nobody' }, ...data.people]}
 								/>
 							</Field>
-							<Field
-								label="Also tell"
-								for="sf-team"
-								hint="A team notified about every request"
-								error={errors.notifyTeamId}
-							>
-								<Select
-									id="sf-team"
-									bind:value={notifyTeamId}
-									options={[{ value: '', label: 'No team' }, ...data.teams]}
-								/>
-							</Field>
 						</div>
+						<p class="text-sm text-fg-muted">
+							The Storefront pack's workflows tell the opportunity's owner about requests and email
+							client approvers. To tell a team about every request too, set the
+							<code>storefront_also_tell</code> variable to <code>team:&lt;id&gt;</code>, or change
+							the workflow.
+						</p>
 						<Field
 							label="Intro"
 							for="sf-intro"

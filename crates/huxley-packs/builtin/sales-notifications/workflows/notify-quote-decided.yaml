@@ -1,0 +1,35 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-quote-decided
+  name: Tell the owner when a client answers a quote
+  description: >-
+    When a client accepts or declines a quote (in the portal, by signing
+    it, or as recorded by someone else), tells the quote's owner, with the
+    reason given for a decline. Add a step that tells the account manager,
+    or opens the onboarding project.
+spec:
+  triggers:
+    - id: accepted
+      type: event
+      event: sales.quote.accepted
+      filter: "{{ event.payload.ownerId is not none }}"
+    - id: declined
+      type: event
+      event: sales.quote.declined
+      filter: "{{ event.payload.ownerId is not none }}"
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.ownerId }}"
+        kind: quote.decided
+        title: >-
+          {{ inputs.reference }} {{ inputs.title }} was {{ 'accepted' if trigger.type == 'sales.quote.accepted' else 'declined' }} by {{ inputs.decidedBy }}
+        message: >-
+          {{ 'In the portal.' if inputs.via == 'portal' else ('By signing it.' if inputs.via == 'signature' else 'Recorded in Huxley.') }}{{
+          ' Why: ' ~ inputs.declineReason if inputs.declineReason else '' }}
+        url: "{{ inputs.link }}"
+        exclude: "{{ inputs.actorId }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

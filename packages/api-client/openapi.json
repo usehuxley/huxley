@@ -94809,14 +94809,6 @@
 						"type": "string",
 						"description": "Shown at the top of the portal's storefront."
 					},
-					"notifyTeamId": {
-						"type": ["string", "null"],
-						"format": "uuid",
-						"description": "Told about every request."
-					},
-					"notifyTeamName": {
-						"type": ["string", "null"]
-					},
 					"showPrices": {
 						"type": "boolean",
 						"description": "Estimated prices show unless an item says otherwise."
@@ -94865,10 +94857,6 @@
 					},
 					"intro": {
 						"type": "string"
-					},
-					"notifyTeamId": {
-						"type": ["string", "null"],
-						"format": "uuid"
 					},
 					"showPrices": {
 						"type": "boolean"

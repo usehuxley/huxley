@@ -159,7 +159,8 @@ async fn tasks_calls_and_notes_are_kept_on_a_deal() {
     let rep = login(&s.app, &rep).await;
     let opp = s.opportunity().await;
 
-    // A task for the rep, from the owner: they're told.
+    // A task for the rep, from the owner: the event says who, for the
+    // Sales notifications pack to tell them (sc-333).
     let (status, task) = s
         .activity(
             &s.owner,
@@ -171,15 +172,18 @@ async fn tasks_calls_and_notes_are_kept_on_a_deal() {
     assert_eq!(task["orgId"], json!(s.acme));
     assert!(task["doneAt"].is_null());
     let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
-    let told: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'sales.task'",
+    let event: Value = sqlx::query_scalar(
+        "SELECT payload FROM events_outbox WHERE event_type = 'sales.activity.created' AND subject_id = $1",
     )
-    .bind(rep_id)
+    .bind(task["id"].as_str().unwrap().parse::<Uuid>().unwrap())
     .fetch_one(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(told, 1);
+    assert_eq!(event["ownerId"], json!(rep_id));
+    assert_eq!(event["kind"], "task");
+    assert!(event["actorId"].is_string(), "{event}");
+    assert_eq!(event["link"], json!(format!("/sales/opportunities/{opp}")));
 
     // A call that happened, and a note (done as written).
     let (_, call) = s

@@ -706,7 +706,8 @@ pub fn escape_html(text: &str) -> String {
     out
 }
 
-/// A simple transactional email with one call-to-action link.
+/// A simple transactional email with one call-to-action link. An empty
+/// `greeting` or `footer` is left out.
 pub fn action_email(
     to: &str,
     subject: &str,
@@ -716,18 +717,36 @@ pub fn action_email(
     link: &str,
     footer: &str,
 ) -> Email {
-    let text = format!("{greeting}\n\n{body}\n\n{button}: {link}\n\n{footer}\n");
+    // An empty greeting or footer is left out.
+    let (greeting_text, greeting_html) = if greeting.is_empty() {
+        (String::new(), String::new())
+    } else {
+        (
+            format!("{greeting}\n\n"),
+            format!("<p>{}</p>", escape_html(greeting)),
+        )
+    };
+    let (footer_text, footer_html) = if footer.is_empty() {
+        (String::new(), String::new())
+    } else {
+        (
+            format!("\n{footer}\n"),
+            format!(
+                "<p style=\"color:#57606a;font-size:13px\">{}</p>",
+                escape_html(footer)
+            ),
+        )
+    };
+    let text = format!("{greeting_text}{body}\n\n{button}: {link}\n{footer_text}");
     let html = format!(
         "<!doctype html><html><body style=\"font-family:system-ui,sans-serif;color:#1f2328;line-height:1.5\">\
-         <p>{greeting}</p><p>{body}</p>\
+         {greeting_html}<p>{body}</p>\
          <p><a href=\"{link}\" style=\"display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;\
          border-radius:6px;text-decoration:none\">{button}</a></p>\
-         <p style=\"color:#57606a;font-size:13px\">{footer}</p></body></html>",
-        greeting = escape_html(greeting),
+         {footer_html}</body></html>",
         body = escape_html(body),
         button = escape_html(button),
         link = escape_html(link),
-        footer = escape_html(footer),
     );
     Email {
         to: to.to_owned(),

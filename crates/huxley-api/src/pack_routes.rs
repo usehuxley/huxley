@@ -810,7 +810,7 @@ fn module_permission(module: &str) -> Option<&'static str> {
     Some(match module {
         "billing" => permissions::BILLING_READ,
         "expenses" => permissions::EXPENSE_WRITE,
-        "sales" => permissions::SALES_READ,
+        "sales" | "storefront" => permissions::SALES_READ,
         _ => return None,
     })
 }

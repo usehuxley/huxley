@@ -361,10 +361,16 @@ async fn record(
     .bind(a.envelope_id)
     .execute(&mut *conn)
     .await?;
-    quotes::decide(
+    let via = if a.envelope_id.is_some() {
+        quotes::DecidedVia::Signature
+    } else {
+        quotes::DecidedVia::Portal
+    };
+    quotes::decide_via(
         &mut *conn,
         ctx,
         q.id,
+        via,
         &DecisionInput {
             accept: a.accept,
             name: a.name,

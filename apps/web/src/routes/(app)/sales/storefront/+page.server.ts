@@ -3,6 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { api, apiHeaders, apiUrl } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { assignees, fieldErrors } from '#lib/tickets/server.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -47,7 +48,7 @@ export const load: PageServerLoad = async (event) => {
 			.filter((o) => o.kind === 'client' && o.status === 'active')
 			.map((o) => ({ value: o.id, label: o.name })),
 		people: people?.people ?? [],
-		teams: people?.teams ?? []
+		setup: await modulePacks(event, 'storefront')
 	};
 };
 
@@ -63,6 +64,7 @@ function parse<T>(form: FormData, name: string): T | null {
 }
 
 export const actions: Actions = {
+	installModulePack,
 	saveSettings: async (event) => {
 		const form = await event.request.formData();
 		const body = parse<SettingsInput>(form, 'settings');
