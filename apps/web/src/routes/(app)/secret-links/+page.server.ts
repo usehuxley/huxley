@@ -11,8 +11,9 @@ export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const live = url.searchParams.get('live') === '1';
 	const mine = url.searchParams.get('mine') === '1';
-	const [links, settings, orgs] = await Promise.all([
+	const [links, requests, settings, orgs] = await Promise.all([
 		client.GET('/api/v1/secret-links', { params: { query: { live, mine } } }),
+		client.GET('/api/v1/secret-requests', { params: { query: { mine } } }),
 		client.GET('/api/v1/secret-links/settings'),
 		client.GET('/api/v1/orgs')
 	]);
@@ -21,6 +22,8 @@ export const load: PageServerLoad = async (event) => {
 	}
 	return {
 		links: links.data,
+		// Requests (sc-325): open and answered ones, unless "Live only" is off.
+		requests: (requests.data ?? []).filter((r) => !live || r.state !== 'closed'),
 		settings: settings.data,
 		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
 		live,

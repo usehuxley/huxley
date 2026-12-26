@@ -1229,7 +1229,7 @@ export const STEPS: StepSpec[] = [
 		type: 'core.secret_link.create',
 		label: 'Make a secret link',
 		description:
-			'A one-time link for a password, opened in the client portal. Its URL is sealed in the run’s history; send it with an email or ticket step.',
+			'A one-time link for a password or a file, opened in the client portal. Its URL is sealed in the run’s history; send it with an email or ticket step.',
 		group: 'Actions',
 		module: 'secret_links',
 		template: { with: { text: '' } },
@@ -1239,6 +1239,12 @@ export const STEPS: StepSpec[] = [
 				label: 'Secret',
 				kind: 'expression',
 				hint: 'e.g. {{ secrets.new_password }}'
+			},
+			{
+				path: 'with.file',
+				label: 'File',
+				kind: 'expression',
+				hint: 'Optional, e.g. {{ steps.export.output }} from a Get Object step'
 			},
 			{
 				path: 'with.label',

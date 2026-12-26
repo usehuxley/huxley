@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { Copy, Eye, EyeOff, KeyRound, Plus, Send } from '@lucide/svelte';
+	import { Copy, Eye, EyeOff, KeyRound, LockKeyhole, Plus, Send } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -15,6 +15,7 @@
 	import type { components } from '@usehuxley/api-client';
 
 	import SecretLinkDialog from '#lib/secret-links/SecretLinkDialog.svelte';
+	import SecretRequestDialog from '#lib/secret-links/SecretRequestDialog.svelte';
 
 	type Item = components['schemas']['VaultItem'];
 	let {
@@ -35,6 +36,10 @@
 	let sendAfterReveal = $state(false);
 	let sending: { item: Item; text: string } | null = $state(null);
 	let sendOpen = $state(false);
+	// Asking the client for an item's new secret (sc-325): saving the answer
+	// replaces it.
+	let requesting: Item | null = $state(null);
+	let requestOpen = $state(false);
 
 	const KINDS = [
 		{ value: 'login', label: 'Login' },
@@ -183,6 +188,18 @@
 										<Send size={14} /> Send
 									</Button>
 								{/if}
+							{/if}
+							{#if canManage && secretLinks}
+								<Button
+									size="sm"
+									onclick={() => {
+										requesting = item;
+										requestOpen = true;
+									}}
+									aria-label="Ask the client for {item.name}"
+								>
+									<LockKeyhole size={14} /> Request
+								</Button>
 							{/if}
 							{#if canManage}
 								<Button
@@ -371,6 +388,16 @@
 		</div>
 	</form>
 </Dialog>
+
+{#if secretLinks && requesting}
+	<SecretRequestDialog
+		bind:open={requestOpen}
+		settings={secretLinks}
+		orgId={requesting.orgId}
+		vaultItem={{ id: requesting.id, name: requesting.name }}
+		initialLabel={requesting.name}
+	/>
+{/if}
 
 {#if secretLinks && sending}
 	<SecretLinkDialog

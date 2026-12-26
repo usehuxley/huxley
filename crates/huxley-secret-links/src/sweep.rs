@@ -1,6 +1,8 @@
 //! Deletes the payloads of links whose time ran out, every minute. Links
 //! are also refused the moment they expire; this makes sure the payload
-//! doesn't outlive that, whether or not anyone tries the link again.
+//! doesn't outlive that, whether or not anyone tries the link again. The
+//! same pass ends secret requests nobody answered in time, and deletes
+//! answers kept too long (`requests::KEEP_RECEIVED_DAYS`).
 
 use std::time::Duration;
 
@@ -49,14 +51,17 @@ pub async fn run_sweeper(db: sqlx::PgPool, shutdown: tokio_util::sync::Cancellat
     loop {
         let swept = async {
             let mut tx = begin_scoped(&db, &OrgScope::System).await?;
-            let n = purge_expired(&mut tx).await?;
+            let n = purge_expired(&mut tx).await? + crate::requests::sweep(&mut tx, BATCH).await?;
             tx.commit().await?;
             Ok::<_, crate::LinkError>(n)
         }
         .await;
         match swept {
             Ok(0) => {}
-            Ok(n) => tracing::info!(expired = n, "deleted expired secret links' payloads"),
+            Ok(n) => tracing::info!(
+                expired = n,
+                "deleted expired secret links' and requests' payloads"
+            ),
             Err(e) => tracing::error!(error = %e, "secret link sweep failed"),
         }
         tokio::select! {

@@ -1438,6 +1438,31 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/secret-requests/{token}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * What a request's page shows: who's asking and for what, and the key
+		 *     to encrypt the answer to.
+		 */
+		get: operations['view_secret_request'];
+		put?: never;
+		/**
+		 * Answers a request, once: the answer must already be encrypted by the
+		 *     browser to the request's key. 401 `sign-in-required` and 403
+		 *     `wrong-contact` when it's for a particular contact.
+		 */
+		post: operations['answer_secret_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/sign/mine': {
 		parameters: {
 			query?: never;
@@ -15420,6 +15445,115 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/secret-requests': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Your requests, and everyone's where you hold `secret_link:manage`,
+		 *     newest first (at most 500). Never what was sent.
+		 */
+		get: operations['list_secret_requests'];
+		put?: never;
+		/**
+		 * Makes a request (`secret_link:create` at its organization; naming a
+		 *     vault item also takes `vault:read` there).
+		 */
+		post: operations['create_secret_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-requests/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A request (never what was sent). */
+		get: operations['get_secret_request'];
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes a request and anything sent; the audit log keeps what
+		 *     happened.
+		 */
+		delete: operations['delete_secret_request'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-requests/{id}/close': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Closes a request now: its link stops working and anything sent is
+		 *     deleted.
+		 */
+		post: operations['close_secret_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-requests/{id}/reveal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Reveals what the client sent (audited as `secret_request.revealed`).
+		 *     It stays until it's saved to the vault, the request is closed or
+		 *     deleted, or 30 days pass.
+		 */
+		post: operations['reveal_secret_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-requests/{id}/save': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Saves the text the client sent to the vault, then deletes it from the
+		 *     request (which ends). A request made for a vault item replaces that
+		 *     item's secret; any other makes a new item at the request's
+		 *     organization. Takes `vault:manage` there. Files can't go to the vault:
+		 *     reveal and download them instead.
+		 */
+		post: operations['save_secret_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/security/mfa-policy': {
 		parameters: {
 			query?: never;
@@ -24368,6 +24502,12 @@ export interface components {
 			/** @description The link without its key. Shown once: only its hash is kept. */
 			url: string;
 		};
+		/** @description A new request: send the client `url`. */
+		CreatedSecretRequest: {
+			request: components['schemas']['SecretRequest'];
+			/** @description The link to the request's page. Shown once: only its hash is kept. */
+			url: string;
+		};
 		CreatedTokenView: components['schemas']['ApiTokenView'] & {
 			/** @description Send as `Authorization: Bearer <token>`. Shown only now. */
 			tokenSecret: string;
@@ -30010,6 +30150,43 @@ export interface components {
 			 */
 			views?: number | null;
 		};
+		/** @description A new request. */
+		NewSecretRequest: {
+			/** @description Whether they may send a file (when the settings allow files). */
+			allowFile?: boolean;
+			/**
+			 * Format: uuid
+			 * @description Only this contact, signed in to the portal, may answer.
+			 */
+			contactId?: string | null;
+			/**
+			 * Format: int32
+			 * @description Hours it waits for an answer. Default: the settings' for links.
+			 */
+			expiresInHours?: number | null;
+			/** @description For staff: what it's for. Never shown on the request's page. */
+			label?: string | null;
+			/**
+			 * @description Shown to the client: what to send, e.g. "The Wi-Fi password for the
+			 *     front office". At most 1,000 characters.
+			 */
+			message?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The organization it's for (a client, or the provider itself).
+			 */
+			orgId: string;
+			/**
+			 * Format: uuid
+			 * @description The ticket it's for.
+			 */
+			ticketId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The vault item it's for: saving the answer replaces its secret.
+			 */
+			vaultItemId?: string | null;
+		};
 		/** @description A new snippet. */
 		NewSnippet: {
 			content: string;
@@ -33916,8 +34093,20 @@ export interface components {
 			/** @description Why: kept with the reveal (e.g. the ticket being worked). */
 			reason?: string | null;
 		};
+		/** @description A file in an answer. */
+		RevealedFile: {
+			/** @description Base64. */
+			data: string;
+			name: string;
+			type: string;
+		};
 		RevealedSecret: {
 			secret: string;
+		};
+		/** @description What the client sent. */
+		RevealedSecretRequest: {
+			file?: components['schemas']['RevealedFile'] | null;
+			text?: string | null;
 		};
 		/** @description What a pack would add, for an admin to approve. */
 		Review: {
@@ -34876,6 +35065,19 @@ export interface components {
 			 */
 			revision: number;
 		};
+		/** @description Where to save an answer. */
+		SaveSecretRequest: {
+			/**
+			 * @description A new item's kind (`login`, `api_key`, `wifi`, `note`, `other`).
+			 *     Default `other`.
+			 */
+			kind?: string | null;
+			/**
+			 * @description A new item's name (a request not made for a vault item). Default:
+			 *     the request's label.
+			 */
+			name?: string | null;
+		};
 		SaveTemplateInput: {
 			name: string;
 		};
@@ -34884,6 +35086,12 @@ export interface components {
 			category?: string;
 			description?: string;
 			name: string;
+		};
+		/** @description The vault item an answer was saved to. */
+		SavedSecretRequest: {
+			request: components['schemas']['SecretRequest'];
+			/** Format: uuid */
+			vaultItemId: string;
 		};
 		SayRequest: {
 			text: string;
@@ -35570,6 +35778,100 @@ export interface components {
 			/** Format: uuid */
 			portalAccountId?: string | null;
 			userAgent?: string | null;
+		};
+		/** @description A request, as staff see it (never what was sent). */
+		SecretRequest: {
+			allowFile: boolean;
+			/** Format: date-time */
+			closedAt?: string | null;
+			/**
+			 * @description Closed: `time` (no answer in time), `manual`, `saved` (to the
+			 *     vault) or `purged` (kept too long after it came).
+			 */
+			closedReason?: string | null;
+			/** Format: uuid */
+			contactId?: string | null;
+			contactName?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			createdByName?: string | null;
+			/** Format: date-time */
+			expiresAt: string;
+			/** @description The answer has a file. */
+			hasFile: boolean;
+			/** Format: uuid */
+			id: string;
+			label: string;
+			message: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: date-time */
+			receivedAt?: string | null;
+			receivedIp?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The portal account that answered, if signed in.
+			 */
+			receivedPortalAccountId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The vault item the answer was saved to.
+			 */
+			savedVaultItemId?: string | null;
+			/**
+			 * @description `open` (waiting for an answer), `received` (an answer is waiting
+			 *     for you) or `closed`.
+			 */
+			state: string;
+			/** Format: uuid */
+			ticketId?: string | null;
+			/** Format: uuid */
+			vaultItemId?: string | null;
+			vaultItemName?: string | null;
+		};
+		/** @description An answer, as the browser encrypted it. */
+		SecretRequestAnswer: {
+			/** @description The browser's ephemeral P-256 public key (uncompressed, base64). */
+			ephemeralKey: string;
+			/** @description Whether it has a file. */
+			hasFile?: boolean;
+			/** @description Base64: the 12-byte nonce, then the AES-256-GCM ciphertext and tag. */
+			payload: string;
+		};
+		/** @description A request, with what you may do with it. */
+		SecretRequestDetail: components['schemas']['SecretRequest'] & {
+			/** @description Whether you hold `secret_link:manage` there. */
+			canManage: boolean;
+			/**
+			 * @description Whether you may save the answer to the vault (`vault:manage` there,
+			 *     the `vault` module on).
+			 */
+			canSave: boolean;
+		};
+		/** @description What the request's page shows. */
+		SecretRequestPublic: {
+			/** @description A file may be sent, up to `maxFileKb`. */
+			allowFile: boolean;
+			/** @description Only a particular contact may answer, signed in to the portal. */
+			contactOnly: boolean;
+			/** Format: date-time */
+			expiresAt: string;
+			/** @description Who's asking: the provider above the request's organization. */
+			from: string;
+			/** Format: int32 */
+			maxFileKb: number;
+			/** @description What they're asking for. */
+			message: string;
+			/**
+			 * @description The request's P-256 public key (uncompressed, base64url): encrypt
+			 *     the answer to it.
+			 */
+			publicKey: string;
+			signedIn: boolean;
+			signedInAsContact: boolean;
 		};
 		SectionBody: {
 			/** @description Markdown. */
@@ -41662,6 +41964,91 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['OpenedSecretLink'];
 				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	view_secret_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretRequestPublic'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	answer_secret_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SecretRequestAnswer'];
+			};
+		};
+		responses: {
+			/** @description Received */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 			401: {
 				headers: {
@@ -69385,6 +69772,214 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['SecretLink'];
+				};
+			};
+		};
+	};
+	list_secret_requests: {
+		parameters: {
+			query?: {
+				/** @description Only this organization's requests. */
+				orgId?: string | null;
+				/** @description Only requests made for this ticket. */
+				ticketId?: string | null;
+				/** @description Only requests made for this vault item. */
+				vaultItemId?: string | null;
+				/** @description Only your own (even if you may see everyone's). */
+				mine?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretRequest'][];
+				};
+			};
+		};
+	};
+	create_secret_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewSecretRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CreatedSecretRequest'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_secret_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretRequestDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_secret_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	close_secret_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretRequest'];
+				};
+			};
+		};
+	};
+	reveal_secret_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RevealedSecretRequest'];
+				};
+			};
+			/** @description Not yours, or nothing to reveal */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	save_secret_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SaveSecretRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SavedSecretRequest'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description No text to save */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

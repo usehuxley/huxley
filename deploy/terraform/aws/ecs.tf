@@ -51,7 +51,7 @@ locals {
 
   frontends = {
     web    = { host = var.host, extra = [{ name = "BODY_SIZE_LIMIT", value = "30M" }] }
-    portal = { host = var.portal_host, extra = [] }
+    portal = { host = var.portal_host, extra = [{ name = "BODY_SIZE_LIMIT", value = "30M" }] }
   }
 }
 

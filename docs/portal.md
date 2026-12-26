@@ -280,6 +280,15 @@ Your provider may send you a password as a link to a page on the portal (`/s/…
 
 When the link is used up or out of time, the page says so and the secret is gone: ask the sender for a new one. See [Secret links](secret-links.md).
 
+### Send a secret your provider asked for
+
+Your provider may ask you for a password or a file with a link to a page on the portal (`/r/…`). The page says what they need.
+
+1. If you're asked to, sign in to the portal first.
+2. Type the secret (or choose the file, if they asked for one), then click **Send Securely**. It's encrypted in your browser, so only your provider can read it.
+
+You can answer once, and only until the time shown. After that, ask them for a new link.
+
 ### See invoices and projects
 
 - **Invoices** lists your company's invoices and what's left to pay. Download a **PDF** of any invoice, and click **Pay** where it's offered to pay online.
