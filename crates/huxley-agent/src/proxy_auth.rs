@@ -12,8 +12,9 @@
 //!   password (sc-320), when the library can (MIT Kerberos; the ticket
 //!   stays in the process, in a private in-memory cache); otherwise with
 //!   GSSAPI's default credentials, a client keytab (`KRB5_CLIENT_KTNAME`)
-//!   or a credential cache (`KRB5CCNAME`). Without a username, NTLM
-//!   through a GSSAPI NTLM mechanism (gss-ntlmssp) too.
+//!   or a credential cache (`KRB5CCNAME`). With a username, Kerberos is
+//!   tried first, and NTLM when no ticket can be got (sc-335). Without a
+//!   username, NTLM through a GSSAPI NTLM mechanism (gss-ntlmssp) too.
 //!
 //! Only the proxy named in agent.toml gets these, never one found in the
 //! environment or the OS settings: an NTLM exchange with a WPAD-supplied
@@ -177,19 +178,35 @@ mod kerberos {
     }
 }
 
+/// The schemes to try, best first. With a username, Kerberos as that
+/// account comes first where GSSAPI can take a password (sc-335): it's the
+/// stronger protocol, and many domains are turning NTLM off. When its
+/// ticket can't be got (no krb5.conf, no KDC, a wrong password), the
+/// proxy gets NTLM instead (`huxley_agent_proto::proxy_auth::open` moves
+/// on to the next scheme), and the failure is kept for a minute
+/// ([`kerberos`]), so the fallback doesn't ask the KDC on every connection.
+/// Where GSSAPI can't take a password, NTLM as that account comes first:
+/// Negotiate there would use the device's default credentials, not the
+/// configured account.
+#[cfg(not(windows))]
+fn order(username: bool, gss: bool, password: bool) -> Vec<Scheme> {
+    match (username, gss) {
+        (true, true) if password => vec![Scheme::Negotiate, Scheme::Ntlm],
+        (true, true) => vec![Scheme::Ntlm, Scheme::Negotiate],
+        (true, false) => vec![Scheme::Ntlm],
+        (false, true) => vec![Scheme::Negotiate, Scheme::Ntlm],
+        (false, false) => Vec::new(),
+    }
+}
+
 #[cfg(not(windows))]
 impl ProxyAuth for SystemAuth {
-    /// With a username, NTLM as that account comes first: it needs no
-    /// Kerberos setup on the device. A proxy that offers only Negotiate
-    /// gets Kerberos as that account where GSSAPI can take a password.
     fn schemes(&self) -> Vec<Scheme> {
-        let gss = huxley_agent_gss::available();
-        match (&self.credentials, gss) {
-            (Some(_), true) => vec![Scheme::Ntlm, Scheme::Negotiate],
-            (Some(_), false) => vec![Scheme::Ntlm],
-            (None, true) => vec![Scheme::Negotiate, Scheme::Ntlm],
-            (None, false) => Vec::new(),
-        }
+        order(
+            self.credentials.is_some(),
+            huxley_agent_gss::available(),
+            huxley_agent_gss::password_supported(),
+        )
     }
 
     fn start(&self, scheme: Scheme, proxy_host: &str) -> Result<Box<dyn AuthExchange>, String> {
@@ -233,8 +250,48 @@ mod tests {
     }
 
     #[test]
-    fn a_username_puts_ntlm_first() {
-        assert_eq!(alice().schemes().first(), Some(&Scheme::Ntlm));
+    fn a_username_puts_kerberos_first_where_gssapi_takes_a_password() {
+        use super::order;
+        use Scheme::{Negotiate, Ntlm};
+        // A username, and GSSAPI that can get a ticket from a password.
+        assert_eq!(order(true, true, true), [Negotiate, Ntlm]);
+        // GSSAPI that can't: Negotiate would be the device's own identity.
+        assert_eq!(order(true, true, false), [Ntlm, Negotiate]);
+        assert_eq!(order(true, false, false), [Ntlm]);
+        // No username: the device's own identity.
+        assert_eq!(order(false, true, true), [Negotiate, Ntlm]);
+        assert_eq!(order(false, false, false), Vec::<Scheme>::new());
+        // And this device's actual choice.
+        let first = alice().schemes().first().copied();
+        if huxley_agent_gss::password_supported() {
+            assert_eq!(first, Some(Negotiate));
+        } else {
+            assert_eq!(first, Some(Ntlm));
+        }
+    }
+
+    /// With no Kerberos set up for the account (no realm here), the first
+    /// leg of Negotiate fails and NTLM goes next (sc-335). Needs GSSAPI
+    /// that can take a password; skipped otherwise.
+    #[test]
+    fn no_ticket_fails_the_first_negotiate_leg_and_is_kept() {
+        if !huxley_agent_gss::password_supported() {
+            eprintln!("GSSAPI can't take a password here: skipped");
+            return;
+        }
+        let account = ProxyCredentials {
+            username: "nobody@NO-SUCH-REALM.HUXLEY.INVALID".into(),
+            password: "pw".into(),
+        };
+        let first = super::kerberos::credentials(&account).unwrap_err();
+        assert!(
+            first.contains("Kerberos as nobody@NO-SUCH-REALM.HUXLEY.INVALID"),
+            "{first}"
+        );
+        // The same error, from the cache: no second KDC lookup.
+        let started = std::time::Instant::now();
+        assert_eq!(super::kerberos::credentials(&account).unwrap_err(), first);
+        assert!(started.elapsed() < std::time::Duration::from_millis(50));
     }
 
     #[test]

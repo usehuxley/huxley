@@ -358,12 +358,25 @@ pub async fn can_review(
     Ok(leads_them || (manages_workforce && !has_lead))
 }
 
+/// `user`'s team leads (not themselves), as `core.notify` recipients
+/// (`user:<id>`), for workflows that tell or ask them.
+pub async fn lead_recipients(conn: &mut PgConnection, user: Uuid) -> WorkforceResult<Vec<String>> {
+    let leads: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT l.user_id FROM team_members l JOIN team_members m ON m.team_id = l.team_id \
+          WHERE m.user_id = $1 AND l.lead AND l.user_id <> $1 ORDER BY l.user_id",
+    )
+    .bind(user)
+    .fetch_all(conn)
+    .await?;
+    Ok(leads.into_iter().map(|l| format!("user:{l}")).collect())
+}
+
 async fn record(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
     action: &str,
-    by: Uuid,
+    by: Option<Uuid>,
     note: &str,
 ) -> WorkforceResult<Timesheet> {
     sqlx::query(
@@ -388,6 +401,7 @@ async fn record(
             })),
     )
     .await?;
+    let leads = lead_recipients(&mut *conn, sheet.user_id).await?;
     outbox::emit(
         &mut *conn,
         DomainEvent {
@@ -404,6 +418,8 @@ async fn record(
                 "status": sheet.status,
                 "total_minutes": sheet.total_minutes,
                 "note": note,
+                "by": by,
+                "lead_recipients": leads,
             }),
         },
     )
@@ -460,17 +476,17 @@ pub async fn submit(
             "it's already submitted or approved",
         ));
     }
-    record(conn, ctx, id, "submitted", user_id, &note).await
+    record(conn, ctx, id, "submitted", Some(user_id), &note).await
 }
 
-/// Approves or rejects a submitted timesheet (`by` may review it; a
-/// rejection needs a comment).
+/// Approves or rejects a submitted timesheet (`by` may review it, or none:
+/// an approval workflow decided it; a rejection needs a comment).
 pub async fn decide(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     id: Uuid,
     approve: bool,
-    by: Uuid,
+    by: Option<Uuid>,
     note: Option<&str>,
 ) -> WorkforceResult<Timesheet> {
     let note = text("note", note, 2000)?.unwrap_or_default();
@@ -479,7 +495,7 @@ pub async fn decide(
     }
     let changed = sqlx::query(
         "UPDATE wf_timesheets SET status = $2, decided_by = $3, decided_at = now(), version = version + 1 \
-          WHERE id = $1 AND status = 'submitted' AND user_id <> $3",
+          WHERE id = $1 AND status = 'submitted' AND ($3::uuid IS NULL OR user_id <> $3)",
     )
     .bind(id)
     .bind(if approve { "approved" } else { "rejected" })
@@ -552,7 +568,7 @@ pub async fn reopen(
     .bind(id)
     .execute(&mut *conn)
     .await?;
-    record(conn, ctx, id, action, by, &note).await
+    record(conn, ctx, id, action, Some(by), &note).await
 }
 
 /// A timesheet in a list.

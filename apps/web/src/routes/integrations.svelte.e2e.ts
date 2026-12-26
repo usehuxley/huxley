@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openNewWorkflow } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
@@ -79,7 +79,7 @@ test.describe('integrations', () => {
 
 		// A workflow calls one of its actions, picked in the visual editor.
 		const integrationPage = page.url();
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		const key = `devices-flow-${Date.now().toString(36)}`;
 		await page.getByLabel('Name').fill(`Devices ${key}`);
@@ -96,7 +96,7 @@ test.describe('integrations', () => {
 		await expect(page.getByText('Draft saved. It is ready to publish.')).toBeVisible();
 
 		// The list: connected, healthy, its steps, and the workflow that calls it.
-		await page.goto('/integrations');
+		await gotoHydrated(page, '/integrations');
 		const row = page.getByRole('table', { name: 'Integrations' }).getByRole('row').filter({
 			hasText: title
 		});
@@ -143,7 +143,7 @@ test.describe('integrations', () => {
 
 	test('a connection is edited and its secret replaced in place', async ({ browser }) => {
 		const page = await signIn(browser);
-		await page.goto('/integrations');
+		await gotoHydrated(page, '/integrations');
 		const title = `Edit devices ${Date.now().toString(36)}`;
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'Add Integration' }).click();
@@ -176,7 +176,7 @@ test.describe('integrations', () => {
 		await edit.getByRole('button', { name: 'Save Changes' }).click();
 		await expect(page.getByText('Saved Edit lab renamed.')).toBeVisible();
 		await expect(edit.getByLabel('Token')).toHaveValue('');
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.locator('body')).not.toContainText('first-t0ken-hidden');
 		await expect(page.locator('body')).not.toContainText('second-t0ken-hidden');
 		await expect(page.getByRole('form', { name: 'Edit connection' })).toContainText('Secrets set:');
@@ -186,8 +186,7 @@ test.describe('integrations', () => {
 		// CI serves packs/msgraph in its e2e registry (and sets E2E_PACK_REGISTRY).
 		test.skip(!process.env.E2E_PACK_REGISTRY, 'set E2E_PACK_REGISTRY with a registry serving it');
 		const page = await signIn(browser);
-		await page.goto('/integrations');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/integrations');
 		await page.getByRole('button', { name: 'Add Integration' }).click();
 		await expect(page.getByRole('dialog', { name: 'Add Integration' })).toBeVisible();
 		await page.getByRole('button', { name: 'Review Microsoft Graph' }).click();
@@ -196,7 +195,7 @@ test.describe('integrations', () => {
 		await expect(page.getByTestId('pack-review')).toContainText('huxley/msgraph');
 		await page.getByRole('button', { name: 'Install' }).click();
 		await expect(page.getByText('Installed huxley/msgraph')).toBeVisible();
-		await page.goto('/integrations');
+		await gotoHydrated(page, '/integrations');
 		await page
 			.getByRole('table', { name: 'Integrations' })
 			.getByRole('button', { name: 'Microsoft Graph' })
@@ -228,7 +227,7 @@ test.describe('integrations', () => {
 		await page.getByRole('button', { name: 'Save' }).last().click();
 		await expect(page.getByText('At most 60 calls per 60s per connection.')).toBeVisible();
 		// Installed: listed, and no longer offered in the catalog.
-		await page.goto('/integrations');
+		await gotoHydrated(page, '/integrations');
 		await expect(page.getByRole('table', { name: 'Integrations' })).toContainText(
 			'Microsoft Graph'
 		);

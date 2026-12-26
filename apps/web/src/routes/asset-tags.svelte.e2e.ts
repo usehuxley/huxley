@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { pdfBytes, pdfLines } from '#lib/testing/pdf.ts';
 
 // Full-stack (sc-136): asset tag labels download as a PDF, from the asset
@@ -66,7 +66,7 @@ test.describe('asset tags', () => {
 		await signIn(page);
 
 		// From the list: pick both, print on a part-used sheet with barcodes.
-		await page.goto(`/assets?org=${client}`);
+		await gotoHydrated(page, `/assets?org=${client}`);
 		const table = page.getByRole('table', { name: 'Assets' });
 		await expect(table).toContainText(`Laptop B ${stamp}`);
 		await page.getByRole('checkbox', { name: 'Pick all assets on this page' }).check();
@@ -93,7 +93,7 @@ test.describe('asset tags', () => {
 		);
 
 		// From the asset's page: the remembered choices, one label.
-		await page.goto(`/assets/${untagged}`);
+		await gotoHydrated(page, `/assets/${untagged}`);
 		await expect(page.getByRole('definition').filter({ hasText: 'ASSET-00001' })).toBeVisible();
 		await page.getByRole('button', { name: 'Print Tag' }).click();
 		const one = page.getByRole('dialog', { name: 'Print Tag' });

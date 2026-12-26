@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the knowledge module on (the e2e job's service-desk
@@ -110,8 +110,7 @@ test.describe('knowledge base', () => {
 		);
 
 		// Found by a word in its text, with the match shown.
-		await page.goto('/knowledge');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/knowledge');
 		await page.getByLabel('Search articles').fill(stamp);
 		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
 		const found = page.getByRole('list', { name: 'Articles' }).getByRole('listitem');
@@ -125,7 +124,7 @@ test.describe('knowledge base', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const { fix, ticket } = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		const suggested = page.getByRole('list', { name: 'Suggested articles' });
 		await expect(suggested).toContainText(`Unjam the ${stamp} plotter`);
 		await suggested.getByRole('button', { name: `Link Unjam the ${stamp} plotter` }).click();
@@ -149,13 +148,13 @@ test.describe('knowledge base', () => {
 		await expect(linked).toContainText(`Badge printer ${stamp}x`);
 
 		// The article shows where it was used.
-		await page.goto(`/knowledge/${fix}`);
+		await gotoHydrated(page, `/knowledge/${fix}`);
 		await expect(page.getByRole('list', { name: 'Linked Tickets' })).toContainText(
 			ticket.reference
 		);
 
 		// Unlinked from the ticket.
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		await page.getByRole('button', { name: `Unlink Badge printer ${stamp}x` }).click();
 		await expect(page.getByRole('list', { name: 'Linked articles' })).not.toContainText(
 			`Badge printer ${stamp}x`
@@ -196,7 +195,7 @@ test.describe('knowledge search snippets', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/knowledge?q=${stamp}`);
+		await gotoHydrated(page, `/knowledge?q=${stamp}`);
 		const card = page.getByRole('list', { name: 'Articles' }).getByRole('listitem').first();
 		await expect(card).toContainText(`<img src=x id=injected-${stamp}`);
 		await expect(card.locator('b').first()).toContainText(stamp);

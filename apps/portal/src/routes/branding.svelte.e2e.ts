@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: the MSP's branding (set through the API) shows on the portal
 // before anyone signs in. Needs the service-desk preset (portal on).
@@ -39,7 +39,7 @@ test.describe('portal branding', () => {
 		}
 		await api.dispose();
 
-		await page.goto('/login');
+		await gotoHydrated(page, '/login');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to E2E Support');
 		await expect(page.getByRole('img', { name: 'E2E Support' })).toBeVisible();
 		await expect(page).toHaveTitle('Sign in · E2E Support');

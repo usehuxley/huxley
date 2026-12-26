@@ -1,5 +1,5 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-136): staff upload a PDF on the Signing page, add a
 // signer, place a signature field, send it, then void it; and the
@@ -72,7 +72,7 @@ test.describe('document signing', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/signing');
+		await gotoHydrated(page, '/signing');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Signing');
 		await page.getByRole('button', { name: 'New Envelope' }).click();
 		const dialog = page.getByRole('dialog', { name: 'New Envelope' });
@@ -118,11 +118,11 @@ test.describe('document signing', () => {
 		await expect(page.getByText('Voided: Wrong version')).toBeVisible();
 
 		// It's in the list.
-		await page.goto('/signing');
+		await gotoHydrated(page, '/signing');
 		await expect(page.getByRole('table', { name: 'Envelopes' })).toContainText(`SOW ${stamp}`);
 
 		// Settings: a self-signed sealing certificate on request.
-		await page.goto('/settings/signing');
+		await gotoHydrated(page, '/settings/signing');
 		await page.getByRole('button', { name: 'Make a New Self-Signed Certificate' }).click();
 		await expect(page.getByText('Made by Huxley')).toBeVisible();
 	});
@@ -180,7 +180,7 @@ test.describe('document signing', () => {
 			route.fulfill({ contentType: 'text/html', body: '<h1>Portal signing page</h1>' })
 		);
 		await signIn(page);
-		await page.goto('/signing/mine');
+		await gotoHydrated(page, '/signing/mine');
 		const row = page.getByRole('row', { name: new RegExp(title) });
 		await row.getByRole('button', { name: 'Review and Sign' }).click();
 		// Off to the portal, not blocked by the form-action CSP.
@@ -223,7 +223,7 @@ test.describe('document signing', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/clients/${client.id}?tab=agreements`);
+		await gotoHydrated(page, `/clients/${client.id}?tab=agreements`);
 		const agreements = page.getByRole('list', { name: 'Agreements' });
 		await expect(agreements).toContainText(name);
 		await agreements.getByRole('button', { name: 'Send for Signature' }).click();
@@ -236,7 +236,7 @@ test.describe('document signing', () => {
 		await expect(page.getByRole('button', { name: 'Add Recipient' })).toBeVisible();
 
 		// It's listed as the agreement's.
-		await page.goto('/signing');
+		await gotoHydrated(page, '/signing');
 		await expect(page.getByRole('table', { name: 'Envelopes' })).toContainText(name);
 	});
 });

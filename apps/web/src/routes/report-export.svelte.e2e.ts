@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-052): a dashboard downloads as a PDF, and "Email
 // regularly" makes a published workflow that sends it.
@@ -20,7 +20,7 @@ test.describe('report export', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
-		await page.goto('/dashboards/service-desk');
+		await gotoHydrated(page, '/dashboards/service-desk');
 
 		await page.getByText('Download', { exact: true }).click();
 		const downloading = page.waitForEvent('download');

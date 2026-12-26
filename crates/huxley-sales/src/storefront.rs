@@ -1708,14 +1708,11 @@ async fn put_lines(
     Ok(())
 }
 
-/// The company's active approvers (approvers and admins), but `except`.
-async fn approvers(
-    conn: &mut PgConnection,
-    org_id: Uuid,
-    except: Uuid,
-) -> SalesResult<Vec<Recipient>> {
-    Ok(sqlx::query_as(
-        "SELECT id AS account_id, email FROM portal_accounts \
+/// The contacts of the company's active approvers (approvers and admins),
+/// but `except`.
+async fn approvers(conn: &mut PgConnection, org_id: Uuid, except: Uuid) -> SalesResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT contact_id FROM portal_accounts \
           WHERE org_id = $1 AND status = 'active' AND role IN ('client_approver', 'client_admin') \
             AND contact_id <> $2 ORDER BY created_at",
     )
@@ -1804,13 +1801,15 @@ pub async fn submit(
             .execute(&mut *conn)
             .await?;
         let r = request(&mut *conn, id).await?;
-        // The Storefront pack emails them (`email-storefront-approvals`).
+        // The Storefront pack asks them, on the approval step
+        // (`approve-storefront-request`), and `core.storefront.decide`
+        // checks whoever decides is still one of them.
         emit_request(
             &mut *conn,
             "sales.storefront.approval_requested",
             &r,
             json!({
-                "approverEmails": approvers.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(),
+                "approvers": approvers.iter().map(|c| format!("contact:{c}")).collect::<Vec<_>>(),
             }),
         )
         .await?;
@@ -1932,13 +1931,70 @@ type DecideRow = (
     Option<Uuid>,
 );
 
-/// A client approver approves or rejects a request waiting for them.
-/// Approved, it goes to sales.
+/// Who decided a request waiting for approval: a client approver, or
+/// nobody (the approval workflow decided by itself).
+#[derive(Debug, Clone, Default)]
+pub struct DecidedBy {
+    pub contact_id: Option<Uuid>,
+    pub name: Option<String>,
+}
+
+/// A client approver approves or rejects a request waiting for them, from
+/// the portal. Approved, it goes to sales.
 pub async fn decide(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     who: &Requester,
     id: Uuid,
+    approve: bool,
+    note: &str,
+) -> SalesResult<Outcome> {
+    if !who.approver || request_org(&mut *conn, id).await? != Some(who.org_id) {
+        return Err(SalesError::NotFound);
+    }
+    let by = DecidedBy {
+        contact_id: Some(who.contact_id),
+        name: Some(who.name.clone()),
+    };
+    decide_by(conn, ctx, id, &by, approve, note).await
+}
+
+/// The client approver behind portal account `account`, if they may decide
+/// request `id`: an active client approver or client admin at the
+/// request's company, and not whoever asked. The approval workflow's
+/// `core.storefront.decide` checks this, so a workflow can't widen who
+/// approves.
+pub async fn approver_for(
+    conn: &mut PgConnection,
+    id: Uuid,
+    account: Uuid,
+) -> SalesResult<Option<DecidedBy>> {
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT a.contact_id, btrim(c.first_name || ' ' || c.last_name) \
+           FROM portal_accounts a \
+           JOIN storefront_requests r ON r.org_id = a.org_id \
+           JOIN crm_contacts c ON c.id = a.contact_id \
+          WHERE a.id = $1 AND r.id = $2 AND a.status = 'active' \
+            AND a.role IN ('client_approver', 'client_admin') \
+            AND a.contact_id IS DISTINCT FROM r.contact_id",
+    )
+    .bind(account)
+    .bind(id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(found.map(|(contact, name)| DecidedBy {
+        contact_id: Some(contact),
+        name: Some(name),
+    }))
+}
+
+/// Approves or rejects a request waiting for approval, as `by`. Approved,
+/// it goes to sales.
+pub async fn decide_by(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    by: &DecidedBy,
     approve: bool,
     note: &str,
 ) -> SalesResult<Outcome> {
@@ -1951,9 +2007,6 @@ pub async fn decide(
     .fetch_optional(&mut *conn)
     .await?;
     let (org_id, status, cancelled, contact) = row.ok_or(SalesError::NotFound)?;
-    if org_id != who.org_id || !who.approver {
-        return Err(SalesError::NotFound);
-    }
     if status != Some(ApprovalStatus::Pending) || cancelled.is_some() {
         return Err(SalesError::Conflict(
             "It's no longer waiting for approval.".into(),
@@ -1970,8 +2023,12 @@ pub async fn decide(
     } else {
         ApprovalStatus::Rejected
     })
-    .bind(who.contact_id)
-    .bind(who.name.chars().take(200).collect::<String>())
+    .bind(by.contact_id)
+    .bind(
+        by.name
+            .as_ref()
+            .map(|n| n.chars().take(200).collect::<String>()),
+    )
     .bind(&note)
     .execute(&mut *conn)
     .await?;
@@ -1985,7 +2042,11 @@ pub async fn decide(
         })
         .org(org_id)
         .target("storefront_request", id)
-        .details(json!({ "by": who.name, "contactId": who.contact_id, "note": note })),
+        .details(json!({
+            "by": by.name.as_deref().unwrap_or("the approval workflow"),
+            "contactId": by.contact_id,
+            "note": note,
+        })),
     )
     .await?;
     let decided = request(&mut *conn, id).await?;
@@ -1993,15 +2054,15 @@ pub async fn decide(
     // Storefront pack (`email-storefront-approvals`).
     let requester = requester_account(&mut *conn, org_id, contact)
         .await?
-        .filter(|_| contact != Some(who.contact_id));
+        .filter(|_| by.contact_id.is_none() || contact != by.contact_id);
     emit_request(
         &mut *conn,
         "sales.storefront.approval_decided",
         &decided,
         json!({
             "decision": if approve { "approved" } else { "rejected" },
-            "decidedByContactId": who.contact_id,
-            "decidedByName": who.name,
+            "decidedByContactId": by.contact_id,
+            "decidedByName": by.name,
             "decisionNote": note,
             "requesterEmail": requester.map(|r| r.email),
         }),

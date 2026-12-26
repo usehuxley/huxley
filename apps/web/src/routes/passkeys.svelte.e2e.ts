@@ -1,5 +1,5 @@
 import { expect, request, test, type CDPSession, type Page } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated, hydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner, HUXLEY_API_URL, and
 // HUXLEY_AUTH__PUBLIC_URL=http://localhost:4173 on the API (see the CI job).
@@ -71,7 +71,7 @@ test.describe('passkeys', () => {
 
 		// Without a passkey, the password leads to the passkey setup wizard,
 		// outside the app: no other page, and no app shell.
-		await page.goto('/login?next=%2Ftickets');
+		await gotoHydrated(page, '/login?next=%2Ftickets');
 		await page.getByLabel('Email').fill(email);
 		await page.getByLabel('Password').fill(PASSWORD);
 		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -82,7 +82,7 @@ test.describe('passkeys', () => {
 		await expect(page.getByRole('navigation')).toHaveCount(0);
 		await expect(page.getByRole('button', { name: /^Your account/ })).toHaveCount(0);
 		for (const path of ['/', '/profile', '/settings', '/assistant', '/my-work?view=all']) {
-			await page.goto(path);
+			await gotoHydrated(page, path);
 			await expect(page).toHaveURL(/\/passkey-setup(\?next=.*)?$/);
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set Up Your Passkey');
 		}
@@ -93,7 +93,7 @@ test.describe('passkeys', () => {
 		});
 		expect(blocked.status()).toBe(403);
 		expect(((await blocked.json()) as { type: string }).type).toMatch(/mfa-setup-required$/);
-		await page.goto('/tickets');
+		await gotoHydrated(page, '/tickets');
 		await expect(page).toHaveURL(/\/passkey-setup\?next=%2Ftickets$/);
 
 		await page.getByRole('button', { name: 'Get Started' }).click();
@@ -122,9 +122,9 @@ test.describe('passkeys', () => {
 		await expect(page.getByRole('button', { name: /^Your account/ })).toBeVisible();
 
 		// Done: the wizard sends you on, and the passkey is on your profile.
-		await page.goto('/passkey-setup');
+		await gotoHydrated(page, '/passkey-setup');
 		await expect(page).not.toHaveURL(/passkey-setup/);
-		await page.goto('/profile');
+		await gotoHydrated(page, '/profile');
 		await expect(page.getByText('Test laptop')).toBeVisible();
 		await expect(page.getByText('10 recovery codes left')).toBeVisible();
 
@@ -156,12 +156,12 @@ test.describe('passkeys', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
-		await page.goto('/profile');
+		await gotoHydrated(page, '/profile');
 		await expect(page.getByText('9 recovery codes left')).toBeVisible();
 
 		// And the passkey alone signs in, returning to the requested page.
 		await signOut(page);
-		await page.goto('/profile');
+		await gotoHydrated(page, '/profile');
 		await expect(page).toHaveURL(/\/login\?next=%2Fprofile$/);
 		await page.getByRole('button', { name: 'Sign in with a Passkey' }).click();
 		await expect(page).toHaveURL(/\/profile$/);
@@ -170,14 +170,15 @@ test.describe('passkeys', () => {
 
 	test('the passkey setup wizard can be left by signing out', async ({ page }) => {
 		const email = await createUser();
-		await page.goto('/login');
+		await gotoHydrated(page, '/login');
 		await page.getByLabel('Email').fill(email);
 		await page.getByLabel('Password').fill(PASSWORD);
 		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 		await expect(page).toHaveURL(/\/passkey-setup$/);
+		await hydrated(page);
 		await page.getByRole('button', { name: 'Sign Out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
-		await page.goto('/passkey-setup');
+		await gotoHydrated(page, '/passkey-setup');
 		await expect(page).toHaveURL(/\/login\?next=%2F$/);
 	});
 });

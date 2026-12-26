@@ -147,25 +147,43 @@ impl Harness {
     }
 
     /// Renews as the runner does: new key, new certificate, new CA bundle.
+    /// Tries again when the connection drops: switching to new TLS settings
+    /// closes connections the old server had just taken (runners reconnect
+    /// on their own), and the gateway switches up to [`CHECK`] after each
+    /// change the test makes.
     async fn renew(&self, runner: &Runner) -> Runner {
+        let mut last = String::new();
+        for _ in 0..50 {
+            match self.try_renew(runner).await {
+                Ok(renewed) => return renewed,
+                Err(e) => last = e,
+            }
+            tokio::time::sleep(CHECK).await;
+        }
+        panic!("renewal never worked: {last}");
+    }
+
+    async fn try_renew(&self, runner: &Runner) -> Result<Runner, String> {
         let tls = ClientTls {
             ca_pem: runner.ca_pem.clone(),
             cert_pem: runner.cert_pem.clone(),
             key_pem: runner.key_pem.clone(),
             domain: "localhost".into(),
         };
-        let mut client = gateway::connect(&self.endpoint, &tls).await.unwrap();
+        let mut client = gateway::connect(&self.endpoint, &tls)
+            .await
+            .map_err(|e| format!("connect: {e:?}"))?;
         let (key_pem, csr_pem) = ca::runner_key_and_csr().unwrap();
         let renewed = client
             .renew(RenewRequest { csr_pem })
             .await
-            .unwrap()
+            .map_err(|s| format!("{:?}: {}", s.code(), s.message()))?
             .into_inner();
-        Runner {
+        Ok(Runner {
             ca_pem: renewed.ca_pem,
             cert_pem: renewed.certificate_pem,
             key_pem,
-        }
+        })
     }
 
     /// Waits until `runner` gets the expected outcome (the gateway
@@ -208,7 +226,7 @@ async fn a_rotated_ca_takes_over_without_stranding_runners() {
         ca_pem: first.ca_pem.clone(),
         ..late
     };
-    h.heartbeat(&not_renewed).await.unwrap();
+    h.until(&not_renewed, true).await;
 
     // Close to the old CA's end, the gateway's certificate moves to the
     // new one: runners with the new bundle follow; one with only the old
@@ -219,7 +237,7 @@ async fn a_rotated_ca_takes_over_without_stranding_runners() {
     )
     .await;
     h.until(&not_renewed, false).await;
-    h.heartbeat(&renewed).await.unwrap();
+    h.until(&renewed, true).await;
 
     // Once it's retired, the old CA isn't trusted or handed out.
     h.sql(

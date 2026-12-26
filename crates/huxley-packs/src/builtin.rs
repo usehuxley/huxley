@@ -93,6 +93,10 @@ const SOURCES: &[Source] = &[
                 "workflows/dashboard-decided.yaml",
                 include_str!("../builtin/dashboard-publishing/workflows/dashboard-decided.yaml"),
             ),
+            (
+                "workflows/approve-dashboard.yaml",
+                include_str!("../builtin/dashboard-publishing/workflows/approve-dashboard.yaml"),
+            ),
         ],
     },
     Source {
@@ -460,6 +464,51 @@ const SOURCES: &[Source] = &[
             include_str!("../builtin/inventory-stock-alerts/workflows/notify-low-stock.yaml"),
         )],
     },
+    // Approvals on the approval step (sc-333 slice 4).
+    Source {
+        manifest: include_str!("../builtin/purchase-approvals/pack.yaml"),
+        files: &[
+            (
+                "workflows/approve-purchase-order.yaml",
+                include_str!("../builtin/purchase-approvals/workflows/approve-purchase-order.yaml"),
+            ),
+            (
+                "workflows/notify-purchase-order-decided.yaml",
+                include_str!(
+                    "../builtin/purchase-approvals/workflows/notify-purchase-order-decided.yaml"
+                ),
+            ),
+        ],
+    },
+    Source {
+        manifest: include_str!("../builtin/workforce-approvals/pack.yaml"),
+        files: &[
+            (
+                "workflows/notify-timesheet-submitted.yaml",
+                include_str!(
+                    "../builtin/workforce-approvals/workflows/notify-timesheet-submitted.yaml"
+                ),
+            ),
+            (
+                "workflows/notify-timesheet-decided.yaml",
+                include_str!(
+                    "../builtin/workforce-approvals/workflows/notify-timesheet-decided.yaml"
+                ),
+            ),
+            (
+                "workflows/notify-time-off-requested.yaml",
+                include_str!(
+                    "../builtin/workforce-approvals/workflows/notify-time-off-requested.yaml"
+                ),
+            ),
+            (
+                "workflows/notify-time-off-decided.yaml",
+                include_str!(
+                    "../builtin/workforce-approvals/workflows/notify-time-off-decided.yaml"
+                ),
+            ),
+        ],
+    },
     Source {
         manifest: include_str!("../builtin/knowledge-reviews/pack.yaml"),
         files: &[
@@ -492,6 +541,10 @@ const SOURCES: &[Source] = &[
             (
                 "workflows/notify-storefront-request.yaml",
                 include_str!("../builtin/storefront/workflows/notify-storefront-request.yaml"),
+            ),
+            (
+                "workflows/approve-storefront-request.yaml",
+                include_str!("../builtin/storefront/workflows/approve-storefront-request.yaml"),
             ),
             (
                 "workflows/email-storefront-approvals.yaml",

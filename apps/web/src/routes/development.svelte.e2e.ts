@@ -1,5 +1,5 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, hydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-131): development stories. They turn the development
@@ -174,7 +174,7 @@ test.describe('development planning', () => {
 		const response = await saved;
 		expect(await response.text()).toContain('"type":"success"');
 		await expect(column('In Progress').getByRole('link', { name: `Cart ${stamp}` })).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(column('In Progress').getByRole('link', { name: `Cart ${stamp}` })).toBeVisible();
 	});
 });
@@ -205,7 +205,7 @@ test.describe('working a story', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/dev/stories/${story.id}`);
+		await gotoHydrated(page, `/dev/stories/${story.id}`);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Search ${stamp}`);
 
 		// A checklist.
@@ -229,6 +229,10 @@ test.describe('working a story', () => {
 			page.getByRole('region', { name: 'Linked stories' }).getByText('Blocked by')
 		).toBeVisible();
 		await page.goBack();
+		// Back on this story (the linked one has a Time section too), and
+		// interactive, before filling in its time.
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Search ${stamp}`);
+		await hydrated(page);
 
 		// Time, in words.
 		const time = page.getByRole('region', { name: 'Time' });
@@ -325,7 +329,7 @@ test.describe('git linking', () => {
 		await hook.dispose();
 		await api.dispose();
 
-		await page.goto(`/dev/stories/${story.id}`);
+		await gotoHydrated(page, `/dev/stories/${story.id}`);
 		const git = page.getByRole('region', { name: 'Git' });
 		await expect(git.getByRole('link', { name: /#12 Single sign-on/ })).toBeVisible();
 		await expect(git.getByText('Merged')).toBeVisible();

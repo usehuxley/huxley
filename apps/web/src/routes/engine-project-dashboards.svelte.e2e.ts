@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, signInPage } from '@usehuxley/e2e';
+import { apiAs, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -64,8 +64,7 @@ test.describe('dashboards in engine projects', () => {
 
 		const page = await (await browser.newContext()).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/engine/dashboards');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/engine/dashboards');
 		const table = page.getByRole('table', { name: 'Dashboards' });
 		const row = table.getByRole('row').filter({ hasText: name });
 		const menu = page.getByRole('menu', { name: `Actions for ${name}` });

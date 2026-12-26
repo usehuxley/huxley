@@ -1,4 +1,4 @@
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 
 const ownerEmail = process.env.E2E_EMAIL;
@@ -54,7 +54,7 @@ test('owners set up backups and back up now', async ({ page }) => {
 	expect(state.destinations.some((d) => d.name === 'E2E Backups')).toBe(true);
 
 	await signInPage(page, ownerEmail, ownerPassword);
-	await page.goto('/settings/backups');
+	await gotoHydrated(page, '/settings/backups');
 	await expect(page.getByRole('heading', { name: 'Backups', exact: true })).toBeVisible();
 	await page.getByLabel('Storage', { exact: true }).selectOption({ label: 'E2E Backups' });
 	await page.getByLabel('Folder', { exact: true }).fill('e2e/');
@@ -74,7 +74,7 @@ test('owners set up backups and back up now', async ({ page }) => {
 	await expect(page.getByText('Saved.')).toBeVisible();
 	await expect(page.getByText(/Next backup/)).toBeVisible();
 
-	await page.reload();
+	await reloadHydrated(page);
 	await expect(page.getByLabel('Schedule', { exact: true })).toHaveValue('weekly');
 	await expect(page.getByLabel('Time', { exact: true })).toHaveValue('01:30');
 	await expect(page.getByLabel('Folder', { exact: true })).toHaveValue('e2e/');

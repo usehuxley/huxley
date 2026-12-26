@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Huxley's own error pages, in place of SvelteKit's built-in ones.
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 
 test('an unknown address gets the not-found page', async ({ page }) => {
-	const response = await page.goto('/no-such-page-anywhere');
+	const response = await gotoHydrated(page, '/no-such-page-anywhere');
 	expect(response?.status()).toBe(404);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
 	await expect(page.getByText('Error 404')).toBeVisible();
@@ -24,7 +24,10 @@ test.describe('signed in', () => {
 			/^Good (morning|afternoon|evening), /
 		);
 
-		const response = await page.goto('/settings/users/00000000-0000-7000-8000-00000000abcd');
+		const response = await gotoHydrated(
+			page,
+			'/settings/users/00000000-0000-7000-8000-00000000abcd'
+		);
 		expect(response?.status()).toBe(404);
 		await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
 		await expect(page.getByText('User not found.')).toBeVisible();

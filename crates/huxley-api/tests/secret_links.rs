@@ -577,7 +577,8 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
         ]
     );
 
-    // A file: revealed and downloaded, not saved to the vault.
+    // A file (sc-344): saved to a new vault item as its file, sealed like
+    // a secret, and downloaded from there (logged as a reveal).
     let (_, _, made) = s
         .call(
             Some(&tech),
@@ -603,35 +604,194 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
-    let (_, _, revealed) = s
+    // Kept for the settings' days (30 by default) unless saved first.
+    let (_, _, got) = s
         .call(
             Some(&tech),
-            "POST",
-            &format!("/api/v1/secret-requests/{id}/reveal"),
+            "GET",
+            &format!("/api/v1/secret-requests/{id}"),
             None,
         )
         .await;
-    assert_eq!(revealed["file"]["name"], "cert.pfx");
-    assert_eq!(revealed["file"]["data"], "AQID");
-    let (status, _, _) = s
+    let received = time::OffsetDateTime::parse(
+        got["receivedAt"].as_str().unwrap(),
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap();
+    let keep_until = time::OffsetDateTime::parse(
+        got["keepUntil"].as_str().unwrap(),
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap();
+    assert_eq!(keep_until - received, time::Duration::days(30), "{got}");
+    // Saved without revealing it here first: the file goes to the vault.
+    let (status, _, saved) = s
         .call(
             Some(&tech),
             "POST",
             &format!("/api/v1/secret-requests/{id}/save"),
+            Some(json!({ "name": "Client certificate" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["request"]["closedReason"], "saved");
+    assert_eq!(saved["request"]["keepUntil"], Value::Null);
+    let cert_item = saved["vaultItemId"].as_str().unwrap().to_owned();
+    let (_, _, item) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/vault/items/{cert_item}"),
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let (status, _, closed) = s
+    assert_eq!(item["name"], "Client certificate");
+    assert_eq!(item["hasSecret"], false);
+    assert_eq!(
+        (
+            &item["fileName"],
+            &item["fileContentType"],
+            &item["fileSize"]
+        ),
+        (
+            &json!("cert.pfx"),
+            &json!("application/x-pkcs12"),
+            &json!(3)
+        )
+    );
+    let (status, headers, file) = s
         .call(
             Some(&tech),
             "POST",
-            &format!("/api/v1/secret-requests/{id}/close"),
+            &format!("/api/v1/vault/items/{cert_item}/file/reveal"),
+            Some(json!({ "reason": "installing it" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{file}");
+    assert_eq!(headers["cache-control"], "no-store, private");
+    assert_eq!(
+        (&file["name"], &file["data"]),
+        (&json!("cert.pfx"), &json!("AQID"))
+    );
+    let (_, _, reveals) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/vault/items/{cert_item}/reveals"),
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{closed}");
-    assert_eq!(closed["closedReason"], "manual");
+    assert_eq!(reveals[0]["what"], "file");
+    assert_eq!(reveals[0]["reason"], "installing it");
+    // The file is sealed, and no record or event carries it.
+    let sealed: Vec<u8> =
+        sqlx::query_scalar("SELECT file_sealed FROM vault_items WHERE id = $1::uuid")
+            .bind(&cert_item)
+            .fetch_one(&s.pools.owner)
+            .await
+            .unwrap();
+    assert!(!sealed.windows(3).any(|w| w == [1, 2, 3]));
+    let trail: Vec<String> = sqlx::query_scalar(
+        "SELECT details::text FROM audit_events WHERE target_id = ANY(ARRAY[$1::uuid, $2::uuid]) \
+         UNION ALL SELECT payload::text FROM events_outbox WHERE subject_id = ANY(ARRAY[$1::uuid, $2::uuid])",
+    )
+    .bind(&id)
+    .bind(&cert_item)
+    .fetch_all(&s.pools.owner)
+    .await
+    .unwrap();
+    assert!(trail.iter().any(|t| t.contains("cert.pfx")), "{trail:?}");
+    assert!(trail.iter().all(|t| !t.contains("AQID")), "{trail:?}");
+    // Removing it from the item.
+    let (status, _, cleared) = s
+        .call(
+            Some(&tech),
+            "PATCH",
+            &format!("/api/v1/vault/items/{cert_item}"),
+            Some(json!({ "version": item["version"], "clearFile": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{cleared}");
+    assert_eq!(cleared["fileName"], Value::Null);
+    let (status, _, _) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/vault/items/{cert_item}/file/reveal"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // The keep period is a setting (sc-344): an answer older than it is
+    // purged by the sweeper.
+    let (_, _, made) = s
+        .call(
+            Some(&tech),
+            "POST",
+            "/api/v1/secret-requests",
+            Some(json!({ "orgId": s.client, "label": "Old answer" })),
+        )
+        .await;
+    let id = made["request"]["id"].as_str().unwrap().to_owned();
+    let old = Plain {
+        text: Some("kept too long".into()),
+        file: None,
+    };
+    let (status, body) = answer(
+        &s,
+        &request_token(made["url"].as_str().unwrap()),
+        &old,
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    sqlx::query(
+        "UPDATE secret_requests SET received_at = now() - interval '3 days' WHERE id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&s.pools.owner)
+    .await
+    .unwrap();
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_secret_links::requests::sweep(&mut tx, 500)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, _, got) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/secret-requests/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(got["state"], "received", "kept 30 days by default");
+    sqlx::query("UPDATE secret_link_settings SET keep_received_days = 2")
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_secret_links::requests::sweep(&mut tx, 500)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query("UPDATE secret_link_settings SET keep_received_days = 30")
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    let (_, _, got) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/secret-requests/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (got["state"].as_str(), got["closedReason"].as_str()),
+        (Some("closed"), Some("purged"))
+    );
 
     // Unanswered in time: the sweeper ends it, key and all.
     let (_, _, made) = s

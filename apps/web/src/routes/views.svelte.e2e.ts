@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the servicedesk module on (the e2e job's
 // service-desk preset).
@@ -60,7 +60,7 @@ test.describe('saved ticket views', () => {
 		const name = `P1 at a client ${stamp}`;
 		await signIn(page);
 
-		await page.goto(`/tickets?view=open&org=${org}`);
+		await gotoHydrated(page, `/tickets?view=open&org=${org}`);
 		const table = page.getByRole('table', { name: 'Tickets' });
 		await expect(table).toContainText(`New mouse ${stamp}`);
 		// The filter applies on change, once the page is hydrated: a choice
@@ -106,7 +106,7 @@ test.describe('saved ticket views', () => {
 		const stamp = Date.now().toString(36);
 		const org = await clientWithTickets(stamp);
 		await signIn(page);
-		await page.goto(`/tickets?view=open&org=${org}`);
+		await gotoHydrated(page, `/tickets?view=open&org=${org}`);
 		const table = page.getByRole('table', { name: 'Tickets' });
 		await expect(table.getByRole('row')).toHaveCount(3);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });

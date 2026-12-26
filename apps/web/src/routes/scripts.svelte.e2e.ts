@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openNew } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 import { publishVersion } from '#lib/testing/workflows.ts';
@@ -150,7 +150,7 @@ test.describe('scripts', () => {
 		// Published, the version carries it; a reload keeps it.
 		await publishVersion(page, 1);
 		await expect(page.getByText('Version 1 published')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await hydrated(page);
 		await page.getByRole('tab', { name: 'Secrets' }).click();
 		await expect(page.getByLabel('Secret 1 name')).toHaveValue('api_key');
@@ -168,7 +168,7 @@ test.describe('scripts', () => {
 
 	test('an admin enrols a script runner', async ({ browser }) => {
 		const page = await signIn(browser);
-		await page.goto('/settings/runners');
+		await gotoHydrated(page, '/settings/runners');
 		const name = `runner-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await page.getByLabel('Runner name').fill(name);
 		await page.getByRole('button', { name: 'Create Token' }).click();
