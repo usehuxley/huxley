@@ -10,15 +10,21 @@ use huxley_api::{ApiConfig, AppState, router};
 use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
-use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::testing::{IsolatedDb, TestPools, ensure_root, isolated, unique};
 use huxley_db::{OrgScope, begin_scoped};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+mod support;
+
 const PASSWORD: &str = "escalation api passphrase";
+const NOTICES: &str = include_str!(
+    "../../huxley-packs/builtin/servicedesk-escalations/workflows/notify-escalation.yaml"
+);
 
 struct Setup {
+    _db: IsolatedDb,
     pools: TestPools,
     app: axum::Router,
     provider: Uuid,
@@ -38,7 +44,8 @@ async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: 
 }
 
 async fn setup() -> Option<Setup> {
-    let pools = pools().await?;
+    let db = isolated("escalation").await?;
+    let pools = db.pools.clone();
     let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
     let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
     let config = ApiConfig {
@@ -59,6 +66,7 @@ async fn setup() -> Option<Setup> {
     let acme = org(&pools, provider, huxley_orgs::OrgKind::Client, "Acme").await;
     let owner = login(&app, &user(&pools, None).await.1).await;
     Some(Setup {
+        _db: db,
         pools,
         app,
         provider,
@@ -196,6 +204,15 @@ impl Setup {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{ticket}");
         ticket
+    }
+
+    /// Runs the Service desk escalations pack's workflow on the latest
+    /// escalation event about `ticket`, as its trigger would.
+    async fn notices(&self, ticket: &Value) {
+        let (engine, _) = support::engine(&self.pools);
+        let org: Uuid = ticket["orgId"].as_str().unwrap().parse().unwrap();
+        let id: Uuid = ticket["id"].as_str().unwrap().parse().unwrap();
+        support::on_latest_event(&engine, &self.pools.owner, org, NOTICES, id).await;
     }
 
     async fn notifications(&self, cookie: &str) -> Vec<Value> {
@@ -607,6 +624,7 @@ async fn technicians_ask_and_approvers_approve_or_decline() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
 
     // The approver is told, and finds it among the requested tickets.
+    s.notices(&t).await;
     let told = s.notifications(&lead).await;
     assert!(
         told.iter()
@@ -668,6 +686,7 @@ async fn technicians_ask_and_approvers_approve_or_decline() {
         .await;
     assert_eq!(declined["status"], "declined");
     assert_eq!(declined["decisionNote"], "Try the spare controller first");
+    s.notices(&t).await;
     let told = s.notifications(&tech).await;
     assert!(
         told.iter().any(|n| n["kind"] == "ticket.escalation_decided"
@@ -715,6 +734,7 @@ async fn technicians_ask_and_approvers_approve_or_decline() {
         .ok(&tech, "GET", &format!("{}/escalation", url(&t)), None)
         .await;
     assert!(state["pending"].is_null());
+    s.notices(&t).await;
     let told = s.notifications(&tech).await;
     assert!(
         told.iter().any(|n| n["kind"] == "ticket.escalation_decided"
@@ -896,6 +916,7 @@ async fn with_nobody_at_the_next_tier_requests_go_to_approvers_at_the_provider()
         .await;
         // The provider's approver hears of it; the root owner, who holds
         // `ticket:escalate` everywhere from above the provider, doesn't.
+        s.notices(&t).await;
         assert!(told_of(&s, &admin, &reason).await, "{reason}");
         assert!(!told_of(&s, &s.owner, &reason).await, "{reason}");
         assert!(!told_of(&s, &tech, &reason).await, "{reason}");

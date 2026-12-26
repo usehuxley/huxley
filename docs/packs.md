@@ -108,13 +108,14 @@ Huxley keeps the five most recent versions installed in each organization. Under
 
 These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them.
 
-Some are **required packs**: a module relies on them for its automations, such as sending reviews and telling people the outcome, so Huxley installs them for you at the top organization with their triggers on: **Invoice review** when **Invoicing** is turned on, **Expense approval** and **Receipt reading** when **Expenses** is turned on, **Quote review** and **Sales notifications** when **Sales** is turned on, and **Storefront** when **Storefront** is turned on (for instances where the module was already on, when Huxley next starts). They're ordinary workflows: open them to see what they do, and copy or change them. Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the module's page (Billing, Expenses, Sales → Quotes or Sales → Storefront) shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-In Packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
+Some are **required packs**: a module relies on them for its automations, such as sending reviews and telling people the outcome, so Huxley installs them for you at the top organization with their triggers on: **Invoice review** when **Invoicing** is turned on, **Expense approval** and **Receipt reading** when **Expenses** is turned on, **Quote review** and **Sales notifications** when **Sales** is turned on, **Storefront** when **Storefront** is turned on, **Service desk escalations** with the service desk, **Secret links** with secret links, and **Signing** with signing (for instances where the module was already on, when Huxley next starts). They're ordinary workflows: open them to see what they do, and copy or change them. Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the module's page (Billing, Expenses, Sales → Quotes or Sales → Storefront) shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-In Packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
 
 | Pack | What it does |
 |---|---|
 | Service desk email (`huxley/servicedesk-email`) | Fetches mail for your service desk mailboxes, turns it into tickets and replies, and emails your replies back |
 | Service desk dispatch (`huxley/servicedesk-dispatch`) | Assigns new tickets by their queue's dispatch setting |
 | Service desk notifications (`huxley/servicedesk-notifications`) | Tells technicians about assignments, requester replies and SLA targets |
+| Service desk escalations (`huxley/servicedesk-escalations`) | Tells approvers about escalation requests, and requesters when they're decided |
 | Service desk chat alerts (`huxley/servicedesk-chat`) | Posts urgent tickets and missed SLAs to Slack or Microsoft Teams |
 | Service desk search by meaning (`huxley/servicedesk-search`) | Embeds tickets so they can be searched by meaning |
 | Knowledge search by meaning (`huxley/knowledge-search`) | The same for published knowledge articles |
@@ -133,6 +134,8 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Skill gaps (`huxley/skill-gaps`) | Weekly report on skill gaps and expiring certifications |
 | Quote review (`huxley/quote-review`) | Sends quotes submitted for review to their reviewers, and tells the owner the outcome |
 | Sales notifications (`huxley/sales-notifications`) | Tells people about sales tasks they're given, and a quote's owner when the client accepts or declines it |
+| Secret links (`huxley/secret-links`) | Tells whoever asked a client for a secret when it comes (never the secret) |
+| Signing (`huxley/signing`) | Tells an envelope's sender, or its quote's owner, account manager or administrators, how it ended |
 | Storefront (`huxley/storefront`) | Tells sales about storefront requests, and emails client approvers and requesters about approvals |
 | Presales scoping (`huxley/presales-scoping`) | Drafts an opportunity's scope of work with AI |
 | Sales email logging (`huxley/sales-email-logging`) | Logs sales mailbox email as activities on deals |

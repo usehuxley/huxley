@@ -15,7 +15,6 @@ huxley-crypto.workspace = true
 huxley-db.workspace = true
 huxley-mail.workspace = true
 huxley-modules.workspace = true
-huxley-notify.workspace = true
 huxley-orgs.workspace = true
 jiff.workspace = true
 serde.workspace = true

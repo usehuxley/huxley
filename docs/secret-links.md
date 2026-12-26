@@ -74,7 +74,7 @@ To send a file, give `file`: the output of a **Get Object** step (`storage.get`)
 
 To ask a client for a password or a file, click **Request a Secret**: on **Desk → Secret Links**, in a ticket's reply box, or **Request** on a vault item. Say what you need in the **Message** (they see it), choose how long the request waits, and whether they may send a file. From a ticket you can let only the requester answer, signed in to the portal. The link opens a page on the client portal; send it to them (from a ticket, **Insert Link** puts it in your reply).
 
-When they answer, you're told (a **Secret request answered** notification), and the request shows as **Answered** under **Requests** on the Secret Links page. Open it to:
+When they answer, you're told (a **Secret request answered** notification, from the built-in **Secret links** pack's workflow, installed when secret links are turned on), and the request shows as **Answered** under **Requests** on the Secret Links page. Open it to:
 
 - **Reveal** what they sent (logged), then **Copy** it or download the file.
 - **Save to Vault**: the text they sent becomes the new secret of the vault item the request was made for, or a new item (type its name; it defaults to the label). It's then deleted from the request. Needs `vault:manage` there.
@@ -139,6 +139,10 @@ Someone impersonating a staff member can see their links and requests but not ma
 ### Audit
 
 `secret_link.created`, `secret_link.opened` (with the IP address and browser), `secret_link.expired` (with why: `views`, `time`, `manual` or `passphrase`), `secret_link.deleted` and `secret_link.settings_changed` are in the audit log, and for requests `secret_request.created`, `secret_request.received` (with the IP address and browser), `secret_request.revealed`, `secret_request.closed` (with why: `time`, `manual`, `saved` or `purged`) and `secret_request.deleted`. The secret is never in it.
+
+### Events
+
+`secret_request.answered` is raised when a client answers a request, for [workflows](workflows.md) to start on. It says only that an answer came: `requestId`, `label`, `createdById` (who asked), `contactId`, `ticketId`, `hasFile`, `portalAccountId` and `link`. The answer is never in it, and no workflow step can reveal it or save it to the vault: only a person can, from the request.
 
 ### API
 

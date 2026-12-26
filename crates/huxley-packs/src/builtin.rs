@@ -408,6 +408,27 @@ const SOURCES: &[Source] = &[
             ),
         ],
     },
+    Source {
+        manifest: include_str!("../builtin/servicedesk-escalations/pack.yaml"),
+        files: &[(
+            "workflows/notify-escalation.yaml",
+            include_str!("../builtin/servicedesk-escalations/workflows/notify-escalation.yaml"),
+        )],
+    },
+    Source {
+        manifest: include_str!("../builtin/secret-links/pack.yaml"),
+        files: &[(
+            "workflows/notify-secret-answered.yaml",
+            include_str!("../builtin/secret-links/workflows/notify-secret-answered.yaml"),
+        )],
+    },
+    Source {
+        manifest: include_str!("../builtin/signing/pack.yaml"),
+        files: &[(
+            "workflows/notify-envelope-finished.yaml",
+            include_str!("../builtin/signing/workflows/notify-envelope-finished.yaml"),
+        )],
+    },
 ];
 
 /// Each built-in pack, and its bytes.

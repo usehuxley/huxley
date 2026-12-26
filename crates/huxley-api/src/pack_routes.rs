@@ -811,6 +811,9 @@ fn module_permission(module: &str) -> Option<&'static str> {
         "billing" => permissions::BILLING_READ,
         "expenses" => permissions::EXPENSE_WRITE,
         "sales" | "storefront" => permissions::SALES_READ,
+        "servicedesk" => permissions::TICKET_READ,
+        "secret_links" => permissions::SECRET_LINK_CREATE,
+        "signing" => permissions::SIGN_READ,
         _ => return None,
     })
 }

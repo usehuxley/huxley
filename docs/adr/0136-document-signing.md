@@ -141,3 +141,7 @@ Public (no session, token in path, rate-limited, in the openapi_security PUBLIC 
 - These are simple/advanced electronic signatures. They don't meet eIDAS QES, Part 11 or similar regimes, and the docs say so.
 - Codes go by email only; a signer whose mailbox is compromised can be impersonated (as with any emailed link).
 - The quote acceptance from ADR-065 stays for instances that don't require a signature.
+
+## Amendment (2026-12-26, sc-333): who hears how an envelope ended is a pack's
+
+Under ADR-011's required packs, the "how it ended" notice (signed and sealed, declined, expired) is the built-in **Signing** pack's `notify-envelope-finished` workflow (`huxley/signing`, required by `signing`), not code. `envelope.completed`, `envelope.declined` and `envelope.expired` carry `ownerId` (the sender; for an envelope with none, the quote's active owner, else the sending workflow's active creator) and `link`. With no `ownerId`, the workflow tells `account_team:Account Manager`, with `fallback: role:admin`, so the account manager role is named in the workflow (where MSPs can change it) rather than matched by name in SQL. The "your turn to sign" notice for staff signers stays in code: it's part of the signing protocol.

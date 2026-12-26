@@ -1,0 +1,65 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-escalation
+  name: Tell people about escalation requests
+  description: >-
+    When someone asks for a ticket to be escalated, tells the people who may
+    approve it that are closest to the next tier's work (its team or queue),
+    or else those at the ticket's provider (the event's approverIds). When
+    the request is approved or declined, tells the person who asked, unless
+    they decided it themselves.
+spec:
+  triggers:
+    - id: requested
+      type: event
+      event: ticket.escalation_requested
+      filter: "{{ event.payload.approverIds is defined and event.payload.approverIds }}"
+    - id: approved
+      type: event
+      event: ticket.escalated
+      filter: "{{ event.payload.requestedById is defined and event.payload.requestedById is not none }}"
+    - id: declined
+      type: event
+      event: ticket.escalation_closed
+      filter: >-
+        {{ event.payload.closed is defined and event.payload.closed == 'declined'
+           and event.payload.requestedById is not none }}
+  steps:
+    - id: ask
+      type: foreach
+      if: "{{ trigger.type == 'ticket.escalation_requested' }}"
+      items: "{{ inputs.approverIds }}"
+      as: approver
+      steps:
+        - id: tell_approver
+          type: core.notify
+          with:
+            to: "user:{{ approver }}"
+            kind: ticket.escalation_requested
+            title: "Escalation requested on {{ inputs.reference }}"
+            message: >-
+              {{ inputs.requestedByName }} asks to escalate “{{ inputs.title }}” to
+              {{ inputs.change.to }}: {{ inputs.change.reason }}
+            url: "/tickets/{{ trigger.subject_id }}"
+    - id: tell_approved
+      type: core.notify
+      if: "{{ trigger.type == 'ticket.escalated' }}"
+      with:
+        to: "user:{{ inputs.requestedById }}"
+        kind: ticket.escalation_decided
+        title: "{{ inputs.reference }} was escalated to {{ inputs.change.to }}"
+        message: >-
+          {{ inputs.decidedByName ~ ' approved your request' ~ (': ' ~ inputs.change.note if inputs.change.note else '.') }}
+        url: "/tickets/{{ trigger.subject_id }}"
+        exclude: "{{ inputs.actorId }}"
+    - id: tell_declined
+      type: core.notify
+      if: "{{ trigger.type == 'ticket.escalation_closed' }}"
+      with:
+        to: "user:{{ inputs.requestedById }}"
+        kind: ticket.escalation_decided
+        title: "Escalation of {{ inputs.reference }} declined"
+        message: "{{ inputs.decidedByName }} declined your request: {{ inputs.change.note }}"
+        url: "/tickets/{{ trigger.subject_id }}"
+        exclude: "{{ inputs.actorId }}"

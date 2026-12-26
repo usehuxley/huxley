@@ -32,6 +32,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use huxley_core::RequestContext;
 use huxley_crypto::{Binding, Crypto};
 use huxley_db::audit::{self, AuditRecord};
+use huxley_db::outbox::{self, DomainEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
@@ -682,12 +683,13 @@ struct Open {
     expires_at: OffsetDateTime,
     created_by: Option<Uuid>,
     label: String,
+    ticket_id: Option<Uuid>,
 }
 
 async fn open_row(conn: &mut PgConnection, id: Uuid, lock: bool) -> LinkResult<Open> {
     let row: Option<Open> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT org_id, message, allow_file, contact_id, public_key, expires_at, created_by, \
-                label \
+                label, ticket_id \
            FROM secret_requests WHERE id = $1 AND closed_at IS NULL AND received_at IS NULL \
             AND expires_at > now(){}",
         if lock { " FOR UPDATE" } else { "" }
@@ -746,8 +748,9 @@ pub enum Answered {
 }
 
 /// Takes the answer to a request: checks the contact and the answer's
-/// shape and size, keeps it (sealed again), and stops the link. The
-/// person who asked is told. Nothing is decrypted here.
+/// shape and size, keeps it (sealed again), and stops the link. Raises
+/// `secret_request.answered` (without the answer), for the person who
+/// asked to be told. Nothing is decrypted here.
 pub async fn submit(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -834,26 +837,41 @@ pub async fn submit(
             })),
     )
     .await?;
-    if let Some(user) = request.created_by {
-        let what = if request.label.is_empty() {
-            "the secret you asked for".to_owned()
-        } else {
-            format!("“{}”", request.label)
-        };
-        huxley_notify::notify(
-            conn,
-            huxley_notify::Notice {
-                user_id: user,
-                kind: huxley_notify::kinds::SECRET_REQUEST_ANSWERED,
-                title: &format!("A client sent {what}"),
-                body: "Reveal it, or save it to the vault, from the request.",
-                link: Some(&format!("/secret-links/requests/{}", found.id)),
-            },
-        )
-        .await
-        .map_err(|e| LinkError::Crypto(e.to_string()))?;
-    }
+    answered(conn, found.id, &request, answer.has_file, viewer).await?;
     Ok(Answered::Received)
+}
+
+/// Raises `secret_request.answered`: that it came, for workflows (the
+/// Secret links pack tells whoever asked). Never the answer, which stays
+/// sealed until a person reveals it or saves it to the vault.
+async fn answered(
+    conn: &mut PgConnection,
+    id: Uuid,
+    request: &Open,
+    has_file: bool,
+    viewer: Option<Viewer>,
+) -> LinkResult<()> {
+    outbox::emit(
+        conn,
+        DomainEvent {
+            event_type: "secret_request.answered",
+            org_id: Some(request.org_id),
+            subject_type: "secret_request",
+            subject_id: id,
+            payload: json!({
+                "requestId": id,
+                "label": request.label,
+                "createdById": request.created_by,
+                "contactId": request.contact_id,
+                "ticketId": request.ticket_id,
+                "hasFile": has_file,
+                "portalAccountId": viewer.map(|v| v.account_id),
+                "link": format!("/secret-links/requests/{id}"),
+            }),
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// Ends requests nobody answered in time, and deletes answers kept longer

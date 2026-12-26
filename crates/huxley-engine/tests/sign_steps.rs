@@ -15,6 +15,8 @@ use huxley_sign::templates::{self, TemplateField, TemplateInput, TemplateRole};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
+mod support;
+
 struct Harness {
     _db: IsolatedDb,
     pools: TestPools,
@@ -423,12 +425,16 @@ async fn person(h: &Harness, email: &str) -> Uuid {
     id
 }
 
+const FINISHED: &str =
+    include_str!("../../huxley-packs/builtin/signing/workflows/notify-envelope-finished.yaml");
+
 /// An envelope a workflow sends has no person behind it: how it ends goes
 /// to the workflow's owner (whoever created it), else the client's account
 /// manager (at the nearest organization up with one), else its
-/// administrators.
+/// administrators. The Signing pack's workflow tells them, on the event
+/// the sweep raises when it expires.
 #[tokio::test]
-#[allow(clippy::too_many_lines)] // one envelope, each fallback in turn
+#[allow(clippy::too_many_lines)] // one envelope per fallback, in turn
 async fn workflow_envelopes_tell_the_workflow_owner_or_account_team() {
     let Some(h) = harness().await else {
         return;
@@ -447,13 +453,22 @@ async fn workflow_envelopes_tell_the_workflow_owner_or_account_team() {
     .execute(&h.pools.owner)
     .await
     .unwrap();
-    let agreement = h.agreement(h.client).await;
-    let (status, outputs, error) = h
-        .run_of(
-            h.provider,
-            Some(workflow),
-            &format!(
-                r#"  steps:
+    let sweeper = huxley_sign::sweep::Sweeper {
+        db: h.pools.app.clone(),
+        storage: huxley_storage::Storage::memory(),
+        crypto: huxley_crypto::Crypto::new(h.pools.app.clone(), huxley_crypto::testing::key_ring()),
+        mailer: huxley_email::Mailer::disabled(),
+        portal_url: None,
+    };
+    // Sends an agreement from the workflow and lets it expire: who's told.
+    let expire = async || {
+        let agreement = h.agreement(h.client).await;
+        let (status, outputs, error) = h
+            .run_of(
+                h.provider,
+                Some(workflow),
+                &format!(
+                    r#"  steps:
     - id: send
       type: core.sign.send
       with:
@@ -462,24 +477,39 @@ async fn workflow_envelopes_tell_the_workflow_owner_or_account_team() {
   outputs:
     id: "{{{{ steps.send.output.id }}}}"
 "#
-            ),
+                ),
+            )
+            .await;
+        assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+        let envelope: Uuid = outputs.unwrap()["id"].as_str().unwrap().parse().unwrap();
+        sqlx::query(
+            "UPDATE sign_envelopes SET expires_at = now() - interval '1 minute' WHERE id = $1",
         )
-        .await;
-    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
-    let envelope: Uuid = outputs.unwrap()["id"].as_str().unwrap().parse().unwrap();
-    let senders = async || {
-        let mut tx = begin_scoped(&h.pools.app, &OrgScope::Orgs(vec![h.client]))
-            .await
-            .unwrap();
-        let env = huxley_sign::envelopes::get(&mut tx, envelope)
-            .await
-            .unwrap();
-        assert_eq!(env.created_by, None);
-        let who = huxley_sign::signer::senders(&mut tx, &env).await.unwrap();
-        tx.commit().await.unwrap();
-        who
+        .bind(envelope)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+        huxley_sign::sweep::once(&sweeper).await.unwrap();
+        assert!(
+            support::on_latest_event(&h.engine, &h.pools.owner, h.client, FINISHED, envelope).await,
+            "it expired"
+        );
+        let told: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "DELETE FROM notifications WHERE kind = 'envelope.finished' RETURNING user_id, title, body",
+        )
+        .fetch_all(&h.pools.owner)
+        .await
+        .unwrap();
+        told
     };
-    assert_eq!(senders().await, vec![wendy]);
+    let told = expire().await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, wendy);
+    assert!(told[0].1.starts_with("Expired: "), "{told:?}");
+    assert_eq!(
+        told[0].2,
+        "It expired before everyone signed it. Make a copy to send it again."
+    );
 
     // The owner gone: the account manager on the provider's team (above
     // the client).
@@ -498,7 +528,8 @@ async fn workflow_envelopes_tell_the_workflow_owner_or_account_team() {
     .execute(&h.pools.owner)
     .await
     .unwrap();
-    assert_eq!(senders().await, vec![manager]);
+    let told: Vec<Uuid> = expire().await.into_iter().map(|t| t.0).collect();
+    assert_eq!(told, vec![manager]);
 
     // No account manager either: the provider's administrators.
     sqlx::query("DELETE FROM crm_account_team")
@@ -515,5 +546,6 @@ async fn workflow_envelopes_tell_the_workflow_owner_or_account_team() {
     .execute(&h.pools.owner)
     .await
     .unwrap();
-    assert_eq!(senders().await, vec![admin]);
+    let told: Vec<Uuid> = expire().await.into_iter().map(|t| t.0).collect();
+    assert_eq!(told, vec![admin]);
 }

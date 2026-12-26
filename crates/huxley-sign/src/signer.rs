@@ -753,24 +753,24 @@ async fn complete(conn: &mut PgConnection, ctx: &RequestContext, env: &Envelope)
     Ok(())
 }
 
-/// Who hears how an envelope ended: whoever made it; else, for one made
-/// without a person (a client accepting a quote in the portal, or a
-/// workflow sending a quote, agreement, policy or template), the quote's
-/// owner, else the sending workflow's owner (whoever created it), else the
-/// client's account managers (the account team's "Account Manager" role,
-/// at the envelope's organization or the nearest one above with someone in
-/// it), else its administrators.
+/// Who an envelope belongs to, for how it ended: whoever made it; else,
+/// for one made without a person (a client accepting a quote in the
+/// portal, or a workflow sending a quote, agreement, policy or template),
+/// the quote's owner, else the sending workflow's owner (whoever created
+/// it), if they're still active. `None` for neither: the Signing pack's
+/// workflow then tells the client's account manager, else its
+/// administrators (sc-333).
 ///
 /// # Errors
 /// Database errors.
-pub async fn senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<Uuid>> {
+pub async fn owner(conn: &mut PgConnection, env: &Envelope) -> SignResult<Option<Uuid>> {
     if let Some(sender) = env.created_by {
-        return Ok(vec![sender]);
+        return Ok(Some(sender));
     }
-    // The account team and administrators can be on organizations above
-    // the envelope's, which a signer's transaction (scoped to the
-    // envelope's organization) can't see: look them up unscoped, then put
-    // the scope back.
+    // The sending workflow can be on an organization above the
+    // envelope's, which a signer's transaction (scoped to the envelope's
+    // organization) can't see: look it up unscoped, then put the scope
+    // back.
     let scope: Option<String> =
         sqlx::query_scalar("SELECT current_setting('huxley.org_scope', true)")
             .fetch_one(&mut *conn)
@@ -778,7 +778,7 @@ pub async fn senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<
     sqlx::query("SELECT set_config('huxley.org_scope', '*', true)")
         .execute(&mut *conn)
         .await?;
-    let found = fallback_senders(&mut *conn, env).await;
+    let found = unscoped_owner(&mut *conn, env).await;
     sqlx::query("SELECT set_config('huxley.org_scope', $1, true)")
         .bind(scope.unwrap_or_default())
         .execute(&mut *conn)
@@ -786,7 +786,7 @@ pub async fn senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<
     found
 }
 
-async fn fallback_senders(conn: &mut PgConnection, env: &Envelope) -> SignResult<Vec<Uuid>> {
+async fn unscoped_owner(conn: &mut PgConnection, env: &Envelope) -> SignResult<Option<Uuid>> {
     if let Some(quote) = env
         .source_id
         .filter(|_| matches!(env.source_kind, Source::Quote | Source::QuoteAcceptance))
@@ -798,13 +798,13 @@ async fn fallback_senders(conn: &mut PgConnection, env: &Envelope) -> SignResult
         .bind(quote)
         .fetch_optional(&mut *conn)
         .await?;
-        if let Some(owner) = owner {
-            return Ok(vec![owner]);
+        if owner.is_some() {
+            return Ok(owner);
         }
     }
     // Sent by a workflow: the person who owns it (workflows have no owner
     // field: whoever created it), if they're still an active person.
-    let owner: Option<Uuid> = sqlx::query_scalar(
+    Ok(sqlx::query_scalar(
         "SELECT w.created_by FROM sign_envelopes e \
            JOIN workflows w ON w.id = e.workflow_id \
            JOIN users u ON u.id = w.created_by AND u.status = 'active' AND u.kind = 'human' \
@@ -812,75 +812,27 @@ async fn fallback_senders(conn: &mut PgConnection, env: &Envelope) -> SignResult
     )
     .bind(env.id)
     .fetch_optional(&mut *conn)
-    .await?;
-    if let Some(owner) = owner {
-        return Ok(vec![owner]);
-    }
-    let managers: Vec<Uuid> = sqlx::query_scalar(
-        "WITH held AS ( \
-            SELECT t.user_id, nlevel(o.path) AS depth \
-              FROM crm_account_team t \
-              JOIN crm_team_roles r ON r.id = t.role_id \
-              JOIN organizations o ON o.id = t.org_id \
-              JOIN organizations here ON here.id = $1 \
-              JOIN users u ON u.id = t.user_id AND u.status = 'active' \
-             WHERE lower(btrim(r.name)) = 'account manager' AND r.archived_at IS NULL \
-               AND o.path @> here.path) \
-         SELECT DISTINCT user_id FROM held WHERE depth = (SELECT max(depth) FROM held) ORDER BY user_id",
-    )
-    .bind(env.org_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    if !managers.is_empty() {
-        return Ok(managers);
-    }
-    // Administrators at the organization: assigned there, or above it and
-    // inherited, directly or through a team.
-    Ok(sqlx::query_scalar(
-        "SELECT DISTINCT COALESCE(ra.user_id, tm.user_id) AS user_id \
-           FROM role_assignments ra \
-           JOIN roles r ON r.id = ra.role_id \
-           JOIN organizations at ON at.id = ra.org_id \
-           JOIN organizations here ON here.id = $1 \
-           LEFT JOIN team_members tm ON tm.team_id = ra.team_id \
-           JOIN users u ON u.id = COALESCE(ra.user_id, tm.user_id) AND u.status = 'active' \
-          WHERE r.key = 'admin' \
-            AND (ra.org_id = here.id OR (ra.inherit AND at.path @> here.path)) \
-          ORDER BY 1",
-    )
-    .bind(env.org_id)
-    .fetch_all(&mut *conn)
     .await?)
 }
 
-/// Tells the envelope's [`senders`] how it ended (in the app, and by email
-/// as their notification settings say).
-pub(crate) async fn notify_senders(
+/// Raises how an envelope ended (`envelope.completed`, `.declined` or
+/// `.expired`) with its [`owner`] (`ownerId`) and `link`, for the Signing
+/// pack's workflow to tell them.
+pub(crate) async fn emit_finished(
     conn: &mut PgConnection,
     env: &Envelope,
-    title: &str,
-    body: &str,
+    event: &str,
+    recipient: Option<&Recipient>,
+    extra: Option<serde_json::Value>,
 ) -> SignResult<()> {
-    let link = format!("/signing/{}", env.id);
-    for user in senders(&mut *conn, env).await? {
-        huxley_notify::notify(
-            &mut *conn,
-            huxley_notify::Notice {
-                user_id: user,
-                kind: huxley_notify::kinds::ENVELOPE_FINISHED,
-                title,
-                body,
-                link: Some(&link),
-            },
-        )
-        .await
-        .map_err(|e| SignError::Internal(e.to_string()))?;
-    }
-    Ok(())
+    let mut extra = extra.unwrap_or_else(|| json!({}));
+    extra["ownerId"] = json!(owner(&mut *conn, env).await?);
+    extra["link"] = json!(format!("/signing/{}", env.id));
+    envelopes::emit(conn, env, event, recipient, Some(extra)).await
 }
 
 /// Declines: the envelope stops; others still due to sign, and those who
-/// signed, are told; the sender is notified.
+/// signed, are told; `envelope.declined` is raised for the sender.
 ///
 /// # Errors
 /// Not their turn, no reason, or database errors.
@@ -943,7 +895,7 @@ pub async fn decline(
         .iter()
         .find(|r| r.id == s.recipient.id)
         .cloned();
-    envelopes::emit(
+    emit_finished(
         conn,
         &env,
         "envelope.declined",
@@ -951,7 +903,6 @@ pub async fn decline(
         Some(json!({"reason": reason})),
     )
     .await?;
-    notify_senders(conn, &env, &format!("Declined: {}", env.title), &why).await?;
     Ok(Outcome {
         completed: false,
         mail,

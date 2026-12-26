@@ -336,7 +336,7 @@ async fn produce(
     )
     .await?;
     let env = envelopes::get(&mut tx, id).await?;
-    envelopes::emit(
+    crate::signer::emit_finished(
         &mut tx,
         &env,
         "envelope.completed",
@@ -348,13 +348,6 @@ async fn produce(
         Ok(links) => crate::signer::completed_mail(&mut tx, &env, &links).await?,
         Err(_) => Vec::new(),
     };
-    crate::signer::notify_senders(
-        &mut tx,
-        &env,
-        &format!("Signed copy ready: {}", env.title),
-        "The signed copy is sealed and ready to download.",
-    )
-    .await?;
     tx.commit().await?;
     debug_assert_eq!(env.status, Status::Completed);
     Ok(mail)
