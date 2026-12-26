@@ -107,6 +107,28 @@
 		return { label: 'Forwarding', tone: 'success' as const };
 	};
 	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+	// Database tunnels through devices (ADR-151). Only a device's own
+	// config turns them on; Huxley can switch them off.
+	const tunnelState = (t: (typeof data.tunnels)[number]) => {
+		if (!t.enabled) return { label: 'Switched Off', tone: 'neutral' as const };
+		if (!t.connected) return { label: 'Offline', tone: 'danger' as const };
+		if (!t.allowsAny) return { label: 'Nothing Allowed', tone: 'warning' as const };
+		return { label: 'Ready', tone: 'success' as const };
+	};
+	// Pushed allowlists are signed offline by the provider's root.
+	let allowlistTarget = $state('');
+	const allowlistTargets = $derived(
+		data.orgs
+			.filter((o) => !data.tunnelAllowlists.some((l) => l.orgId === o.id))
+			.map((o) => ({ value: o.id, label: o.name }))
+	);
+	const allowlistHref = (orgId: string) =>
+		`${resolve('/(app)/settings/agents/tunnel-allowlist')}?${new URLSearchParams({ orgId })}`;
+	const draftEntries = (draft: unknown): string[] | null => {
+		const allow = (draft as { allow?: string[] | null } | null)?.allow;
+		return Array.isArray(allow) ? allow : null;
+	};
 </script>
 
 <PageTitle title="Huxley Agent · Settings" />
@@ -299,6 +321,195 @@
 						<Input id="relay-list-new" name="relays" required />
 					</Field>
 					<Button type="submit" size="sm" disabled={!listTarget}>Add Relay List</Button>
+				</form>
+			{/if}
+		</Card>
+
+		<Card
+			title="Database Tunnels"
+			description="Devices that open connections to databases on their own network for database steps. Only a device's own config turns tunnels on and lists what they may reach; Huxley can switch them off."
+		>
+			{#if data.tunnels.length}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Database tunnels">
+					{#each data.tunnels as t (t.deviceId)}
+						{@const shown = tunnelState(t)}
+						<li class="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+							<div class="min-w-0">
+								<p class="font-medium text-fg">
+									<a
+										class="hover:underline"
+										href={resolve('/(app)/endpoints/[id]', { id: t.deviceId })}
+									>
+										{t.hostname}
+									</a>
+									<Badge tone={shown.tone}>{shown.label}</Badge>
+								</p>
+								<p class="text-xs text-fg-muted">
+									{orgName(t.orgId)} · <code>agent:{t.deviceId}</code> · {plural(
+										t.localEntries,
+										'entry',
+										'entries'
+									)} in its config{#if t.pushedVersion}&nbsp;· pushed allowlist version {t.pushedVersion}
+										({plural(t.pushedEntries, 'entry', 'entries')}){/if}
+								</p>
+								<p class="text-xs text-fg-subtle">
+									{t.openTunnels} open of {t.maxTunnels} · {t.opened} opened, {t.refused} refused since
+									the agent started · last seen {when(t.lastSeenAt)}
+								</p>
+							</div>
+							{#if canManage}
+								<form method="POST" action="?/setTunnels" use:enhance>
+									<input type="hidden" name="id" value={t.deviceId} />
+									<input type="hidden" name="enabled" value={t.enabled ? 'false' : 'true'} />
+									<Button type="submit" variant="secondary" size="sm">
+										{t.enabled ? 'Switch Off' : 'Switch On'}
+									</Button>
+								</form>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="text-sm text-fg-muted">
+					No devices with tunnels. A device opens tunnels only when its own config file has a
+					<code>[tunnels]</code> section listing what it may reach.
+					<a
+						class="underline"
+						href="https://docs.usehuxley.io/agents#databases-on-a-clients-network-tunnels"
+					>
+						How to set one up
+					</a>
+				</p>
+			{/if}
+		</Card>
+
+		<Card
+			title="Tunnel Allowlists"
+			description="Allowlists pushed to a client's devices, signed offline by your signing root. A device opens a tunnel only to targets in both its own list and the pushed one, so a pushed list can narrow what the device allows but never add to it."
+		>
+			{#if data.tunnelAllowlists.length}
+				<ul class="flex flex-col divide-y divide-border" aria-label="Tunnel allowlists">
+					{#each data.tunnelAllowlists as list (list.orgId)}
+						{@const draft = draftEntries(list.draft)}
+						<li class="flex flex-col gap-2 py-2.5 text-sm">
+							<p class="font-medium text-fg">
+								{orgName(list.orgId)}
+								{#if list.signedPresent}
+									<Badge tone="success">Version {list.version}</Badge>
+								{:else}
+									<Badge tone="neutral">Not Signed Yet</Badge>
+								{/if}
+								{#if list.draft}<Badge tone="warning">Draft Waiting for Signing</Badge>{/if}
+							</p>
+							<p class="text-xs text-fg-muted">
+								{#if list.signedPresent && list.allow}
+									Devices get: {#each list.allow as e, i (e)}{i ? ', ' : ''}<code>{e}</code>{/each}
+								{:else if list.signedPresent}
+									Lifted: devices follow their own list.
+								{:else}
+									Devices follow their own list until a signed list is uploaded.
+								{/if}
+							</p>
+							{#if list.draft}
+								<p class="text-xs text-fg-muted">
+									Draft:
+									{#if draft}{#each draft as e, i (e)}{i ? ', ' : ''}<code>
+												{e}
+											</code>{/each}{:else}lift the list{/if}
+								</p>
+							{/if}
+							{#if canManage}
+								<form
+									method="POST"
+									action="?/draftTunnelAllowlist"
+									use:enhance
+									class="flex flex-wrap items-end gap-2"
+								>
+									<input type="hidden" name="orgId" value={list.orgId} />
+									<Field
+										label="Entries"
+										for="tunnel-allow-{list.orgId}"
+										hint="name:port, ip:port or cidr:port; empty lifts the list"
+									>
+										<Input
+											id="tunnel-allow-{list.orgId}"
+											name="allow"
+											value={(draft ?? list.allow ?? []).join(', ')}
+										/>
+									</Field>
+									<Button type="submit" variant="secondary" size="sm">Save Draft</Button>
+									{#if list.draft}
+										<Button
+											href={allowlistHref(list.orgId)}
+											size="sm"
+											variant="secondary"
+											data-sveltekit-reload
+										>
+											Download for Signing
+										</Button>
+									{/if}
+								</form>
+							{/if}
+							<p class="text-xs text-fg-subtle">
+								Drafted {when(list.draftedAt)} · uploaded {when(list.uploadedAt)}
+							</p>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="text-sm text-fg-muted">
+					No pushed allowlists. Devices use the allowlist in their own config.
+				</p>
+			{/if}
+			{#if canManage}
+				{#if allowlistTargets.length}
+					<form
+						method="POST"
+						action="?/draftTunnelAllowlist"
+						use:enhance
+						class="mt-3 flex flex-wrap items-end gap-2"
+					>
+						<Field label="Applies To" for="tunnel-allow-org">
+							<Select
+								id="tunnel-allow-org"
+								name="orgId"
+								required
+								bind:value={allowlistTarget}
+								options={[{ value: '', label: 'Choose…' }, ...allowlistTargets]}
+							/>
+						</Field>
+						<Field
+							label="Entries"
+							for="tunnel-allow-new"
+							hint="e.g. sql.acme.local:1433, 10.1.2.0/24:5432"
+						>
+							<Input id="tunnel-allow-new" name="allow" required />
+						</Field>
+						<Button type="submit" size="sm" disabled={!allowlistTarget}>Add Draft</Button>
+					</form>
+				{/if}
+				<form
+					method="POST"
+					action="?/uploadTunnelAllowlist"
+					enctype="multipart/form-data"
+					use:enhance
+					class="mt-3 flex flex-wrap items-end gap-2"
+				>
+					<Field
+						label="Signed Allowlist"
+						for="tunnel-allow-upload"
+						hint="The file huxley-root tunnel-sign wrote"
+					>
+						<input
+							id="tunnel-allow-upload"
+							name="allowlist"
+							type="file"
+							accept="application/json,.json"
+							required
+							class="text-sm"
+						/>
+					</Field>
+					<Button type="submit" size="sm" variant="secondary">Upload Signed Allowlist</Button>
 				</form>
 			{/if}
 		</Card>

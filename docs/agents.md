@@ -455,9 +455,9 @@ Then route a database connection through the device: see [Reach a database throu
 
 You can also manage a client's allowlist centrally. It's signed **offline by your signing root**, like the policy, so neither Huxley nor anyone who breaks into it can change what devices reach:
 
-1. Draft it: `PUT /api/v1/agents/tunnels/allowlists/{orgId}` with `{"allow": ["10.1.2.0/24:5432"]}` (or `null` to lift it), with `agent:manage`.
-2. Save `GET /api/v1/agents/tunnels/allowlists/{orgId}` to a file, and sign it where your root lives: `huxley-root tunnel-sign --root root.json --state allowlist.json --out signed.json`. It shows every entry added or removed and asks you to type `sign`.
-3. Upload it: `POST /api/v1/agents/tunnels/allowlists` with the file's contents. The client's devices fetch it within a minute and check the signature against the root they pinned at enrolment. Each new list must have a higher version, so an old one can't be replayed.
+1. Draft it under **Settings → Huxley Agent → Tunnel Allowlists** (with `agent:manage`): pick the organization under **Applies To** and type the **Entries**, then **Add Draft**. Later, change the entries and **Save Draft**; leave them empty to lift the list. (API: `PUT /api/v1/agents/tunnels/allowlists/{orgId}` with `{"allow": [...]}` or `null`.)
+2. Click **Download for Signing** to get `allowlist.json`, and sign it where your root lives: `huxley-root tunnel-sign --root root.json --state allowlist.json --out signed.json`. It shows every entry added or removed and asks you to type `sign`.
+3. Upload `signed.json` under **Signed Allowlist** and click **Upload Signed Allowlist** (API: `POST /api/v1/agents/tunnels/allowlists`). The client's devices fetch it within a minute and check the signature against the root they pinned at enrolment. Each new list must have a higher version, so an old one can't be replayed.
 
 How the two lists combine, on each device:
 
@@ -480,7 +480,7 @@ A device's tunnels serve **only its own organization's** database steps. Being a
 
 ### See and switch off tunnels
 
-`GET /api/v1/agents/tunnels` lists the devices with `[tunnels]`. For each one it gives whether it's connected for tunnels, how many entries its allowlists have (never the entries: they're the client's network), the pushed list's version, and the tunnels open, opened and refused. With `agent:manage`, `POST /api/v1/agents/devices/{id}/tunnels/disable` switches a device's tunnels off at once: the gateway refuses new ones, and the device does too at its next check-in. `…/enable` switches them back on. Both are in the audit log (`agent.tunnels_disabled`, `agent.tunnels_enabled`). The trigger event `agent.tunnels_added` fires when a device first reports `[tunnels]`.
+**Settings → Huxley Agent → Database Tunnels** (API: `GET /api/v1/agents/tunnels`) lists the devices with `[tunnels]`, with the `agent:<device ID>` to give a connection's **Route**. For each one it shows whether it's connected for tunnels, how many entries its allowlists have (never the entries: they're the client's network), the pushed list's version, and the tunnels open, opened and refused. With `agent:manage`, **Switch Off** turns a device's tunnels off at once: the gateway refuses new ones, and the device does too at its next check-in. **Switch On** undoes it (API: `POST /api/v1/agents/devices/{id}/tunnels/disable` and `…/enable`). Both are in the audit log (`agent.tunnels_disabled`, `agent.tunnels_enabled`). The trigger event `agent.tunnels_added` fires when a device first reports `[tunnels]`.
 
 ### What a tunnel can and can't do
 

@@ -3227,6 +3227,61 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/devices/{id}/tunnels': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A device's tunnels; `null` when its local config has no `[tunnels]`. */
+		get: operations['get_agent_device_tunnels'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/devices/{id}/tunnels/disable': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Switches a device's tunnels off: the gateway refuses new tunnels at
+		 *     once, and the device at its next heartbeat. Huxley can't turn tunnels
+		 *     on for a device; only its local config can.
+		 */
+		post: operations['disable_agent_tunnels'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/devices/{id}/tunnels/enable': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Switches a device's tunnels back on after they were switched off. */
+		post: operations['enable_agent_tunnels'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/evidence': {
 		parameters: {
 			query?: never;
@@ -3626,6 +3681,78 @@ export interface paths {
 		put?: never;
 		/** Stops a token working. Devices already enrolled with it stay. */
 		post: operations['revoke_agent_token'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tunnels': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Devices with `[tunnels]` in their local config, in organizations where
+		 *     the caller holds `agent:read`: what each last reported (allowlist sizes,
+		 *     never entries) and the Tunnels switch.
+		 */
+		get: operations['list_agent_tunnels'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tunnels/allowlists': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Pushed tunnel allowlists in organizations where the caller holds
+		 *     `agent:read`.
+		 */
+		get: operations['list_agent_tunnel_allowlists'];
+		put?: never;
+		/**
+		 * Uploads a signed allowlist: checked against the provider's registered
+		 *     root and the version held. The organization's devices fetch it at their
+		 *     next heartbeat and check it again against the root they pinned.
+		 */
+		post: operations['upload_agent_tunnel_allowlist'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tunnels/allowlists/{org_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An organization's pushed tunnel allowlist: the signed one its devices
+		 *     get, and the draft waiting for `huxley-root tunnel-sign`. `null` when
+		 *     it has neither.
+		 */
+		get: operations['get_agent_tunnel_allowlist'];
+		/**
+		 * Drafts an organization's pushed allowlist, for the provider's root to
+		 *     sign offline (`huxley-root tunnel-sign`). Nothing changes on devices
+		 *     until the signed list is uploaded.
+		 */
+		put: operations['draft_agent_tunnel_allowlist'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -20960,6 +21087,30 @@ export interface components {
 		};
 		/** @enum {string} */
 		AlignmentStatus: 'aligned' | 'misaligned' | 'not_applicable' | 'not_reviewed';
+		/** @description What Huxley holds for one organization's pushed allowlist. */
+		AllowlistState: {
+			/** @description The signed list's entries; none when lifted or not signed yet. */
+			allow?: string[] | null;
+			/** @description The signed object, for `huxley-root tunnel-sign` to diff against. */
+			current?: Record<string, never> | null;
+			/** @description What to sign next, if an administrator changed the entries. */
+			draft?: Record<string, never> | null;
+			/** Format: date-time */
+			draftedAt?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			providerOrgId: string;
+			/** @description Whether a signed list exists. */
+			signedPresent: boolean;
+			/** Format: date-time */
+			uploadedAt?: string | null;
+			/**
+			 * Format: int64
+			 * @description The signed version devices get (0: none yet).
+			 */
+			version: number;
+		};
 		AnalyticsCatalog: {
 			/** @description What `within` filters accept, e.g. `last_30_days`. */
 			ranges: string[];
@@ -25500,6 +25651,14 @@ export interface components {
 			reason: string;
 			/** Format: int32 */
 			version: number;
+		};
+		/** @description A new draft of an organization's pushed allowlist. */
+		DraftTunnelAllowlist: {
+			/**
+			 * @description `name:port`, `ip:port` or `cidr:port` each (at most 256); `null`
+			 *     lifts the pushed list, so devices follow their local list alone.
+			 */
+			allow?: string[] | null;
 		};
 		DraftedArticle: {
 			/** Format: uuid */
@@ -39002,6 +39161,50 @@ export interface components {
 					/** @enum {string} */
 					status: 'unsigned';
 			  };
+		/** @description A device's tunnels, as it last reported them. */
+		TunnelsView: {
+			/** @description Whether the device's allowlists allow any target at all. */
+			allowsAny: boolean;
+			/** Format: date-time */
+			changedAt?: string | null;
+			/** @description Whether it holds a control stream on a gateway now. */
+			connected: boolean;
+			/** Format: uuid */
+			deviceId: string;
+			/** @description Switched off in Huxley when false. */
+			enabled: boolean;
+			/** Format: date-time */
+			firstSeenAt: string;
+			hostname: string;
+			/** Format: date-time */
+			lastSeenAt: string;
+			/**
+			 * Format: int32
+			 * @description Entries in its local allowlist, and in the pushed one it holds
+			 *     (never the entries themselves: they're the client's network).
+			 */
+			localEntries: number;
+			/** Format: int32 */
+			maxTunnels: number;
+			/** Format: int32 */
+			openTunnels: number;
+			/**
+			 * Format: int64
+			 * @description Since its network process started.
+			 */
+			opened: number;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: int32 */
+			pushedEntries: number;
+			/**
+			 * Format: int64
+			 * @description The pushed allowlist's version it holds (0: none).
+			 */
+			pushedVersion: number;
+			/** Format: int64 */
+			refused: number;
+		};
 		/** @description One preference: `value` is null when it was never set (or was cleared). */
 		UiPreference: {
 			key: string;
@@ -39126,6 +39329,10 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			/** @description The policy as `huxley-root sign-policy` wrote it. */
+			signed: Record<string, never>;
+		};
+		/** @description A signed tunnel allowlist, from `huxley-root tunnel-sign`. */
+		UploadTunnelAllowlist: {
 			signed: Record<string, never>;
 		};
 		/** @description Using a template. */
@@ -45276,6 +45483,96 @@ export interface operations {
 			};
 		};
 	};
+	get_agent_device_tunnels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelsView'] | null;
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	disable_agent_tunnels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelsView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	enable_agent_tunnels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelsView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_agent_evidence: {
 		parameters: {
 			query: {
@@ -46049,6 +46346,171 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_tunnels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelsView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_tunnel_allowlists: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AllowlistState'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	upload_agent_tunnel_allowlist: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['UploadTunnelAllowlist'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AllowlistState'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_tunnel_allowlist: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The organization whose devices it's for */
+				org_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AllowlistState'] | null;
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	draft_agent_tunnel_allowlist: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The organization whose devices it's for */
+				org_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DraftTunnelAllowlist'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AllowlistState'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

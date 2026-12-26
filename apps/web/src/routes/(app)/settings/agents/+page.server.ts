@@ -6,17 +6,30 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [devices, tokens, orgs, scripts, relays, relayLists, siteRelayLists, sites] =
-		await Promise.all([
-			client.GET('/api/v1/agents/devices'),
-			client.GET('/api/v1/agents/tokens'),
-			client.GET('/api/v1/orgs'),
-			client.GET('/api/v1/scripts'),
-			client.GET('/api/v1/agents/relays'),
-			client.GET('/api/v1/agents/relay-lists'),
-			client.GET('/api/v1/agents/site-relay-lists'),
-			client.GET('/api/v1/agents/sites')
-		]);
+	const [
+		devices,
+		tokens,
+		orgs,
+		scripts,
+		relays,
+		relayLists,
+		siteRelayLists,
+		sites,
+		tunnels,
+		tunnelAllowlists
+	] = await Promise.all([
+		client.GET('/api/v1/agents/devices'),
+		client.GET('/api/v1/agents/tokens'),
+		client.GET('/api/v1/orgs'),
+		client.GET('/api/v1/scripts'),
+		client.GET('/api/v1/agents/relays'),
+		client.GET('/api/v1/agents/relay-lists'),
+		client.GET('/api/v1/agents/site-relay-lists'),
+		client.GET('/api/v1/agents/sites'),
+		// Database tunnels through devices (ADR-151).
+		client.GET('/api/v1/agents/tunnels'),
+		client.GET('/api/v1/agents/tunnels/allowlists')
+	]);
 	// 404 means agents are off (agents.enabled).
 	if (devices.response.status === 404) {
 		return {
@@ -27,6 +40,8 @@ export const load: PageServerLoad = async (event) => {
 			relayLists: [],
 			siteRelayLists: [],
 			sites: [],
+			tunnels: [],
+			tunnelAllowlists: [],
 			orgs: [],
 			approvers: [],
 			scripts: []
@@ -67,6 +82,8 @@ export const load: PageServerLoad = async (event) => {
 		relayLists: relayLists.data ?? [],
 		siteRelayLists: siteRelayLists.data ?? [],
 		sites: sites.data ?? [],
+		tunnels: tunnels.data ?? [],
+		tunnelAllowlists: tunnelAllowlists.data ?? [],
 		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
 		approvers,
 		// Published scripts, for which ones need approvals from the CLI.
@@ -325,6 +342,89 @@ export const actions: Actions = {
 			return fail(response.status, { message: problemMessage(problem, 'Could not remove it.') });
 		}
 		return { message: 'Removed the relay list. Devices drop it at their next check-in.' };
+	},
+	setTunnels: async (event) => {
+		const form = await event.request.formData();
+		const id = formString(form, 'id');
+		const on = formString(form, 'enabled') === 'true';
+		const client = api(event);
+		const params = { params: { path: { id } } };
+		const {
+			data,
+			error: problem,
+			response
+		} = on
+			? await client.POST('/api/v1/agents/devices/{id}/tunnels/enable', params)
+			: await client.POST('/api/v1/agents/devices/{id}/tunnels/disable', params);
+		if (!data) {
+			return fail(response.status, { message: problemMessage(problem, 'Could not change it.') });
+		}
+		return {
+			message: on
+				? `Switched tunnels on ${data.hostname} back on.`
+				: `Switched off tunnels on ${data.hostname}. Huxley opens no new ones through it.`
+		};
+	},
+	/** A new draft of an organization's pushed tunnel allowlist, for the
+	 * signing root to sign offline. Empty lifts the list. */
+	draftTunnelAllowlist: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const entries = formString(form, 'allow')
+			.split(/[\s,]+/)
+			.map((e) => e.trim())
+			.filter((e) => e !== '');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/agents/tunnels/allowlists/{org_id}', {
+			params: { path: { org_id: orgId } },
+			body: { allow: entries.length ? entries : null }
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not save the draft.')
+			});
+		}
+		return {
+			message:
+				'Saved the draft. Download it, sign it with huxley-root tunnel-sign, and upload the signed file: devices change nothing until then.'
+		};
+	},
+	uploadTunnelAllowlist: async (event) => {
+		const form = await event.request.formData();
+		const file = form.get('allowlist');
+		if (!(file instanceof File) || file.size === 0) {
+			return fail(400, { message: 'Choose the file huxley-root tunnel-sign wrote.' });
+		}
+		if (file.size > 2 * 1024 * 1024) {
+			return fail(400, { message: 'That file is too large to be a signed allowlist.' });
+		}
+		let upload: { signed?: unknown };
+		try {
+			upload = JSON.parse(await file.text()) as typeof upload;
+		} catch {
+			return fail(400, { message: "That file isn't JSON." });
+		}
+		if (typeof upload !== 'object' || upload === null || !upload.signed) {
+			return fail(400, { message: "That file isn't a signed allowlist from huxley-root." });
+		}
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/agents/tunnels/allowlists', {
+			body: { signed: upload.signed as Record<string, never> }
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not upload the allowlist.')
+			});
+		}
+		return {
+			message: `Uploaded allowlist version ${data.version}. Devices pick it up within a minute.`
+		};
 	},
 	revokeApprover: async (event) => {
 		const id = formString(await event.request.formData(), 'id');
