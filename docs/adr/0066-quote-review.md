@@ -21,3 +21,7 @@ Phase 10 calls for internal review of quotes before they go out: thin margins, b
 - Review policy stays in workflows, where admins already keep approvals, and the quote only holds the outcome.
 - Without the pack installed, quotes that need review stay in review until someone with the override sends them; the settings page says so.
 - The third outcome is available to any workflow's approvals, not just quotes.
+
+## Amendment (2026-12-26, sc-333)
+
+The outcome notice moved out of code into the pack: its own workflow, triggered by the decision events, tells the quote's owner with `core.notify` (kind `quote.reviewed`), so it can be seen and changed. The pack is a required pack (ADR-011 amendment): installed with its module.

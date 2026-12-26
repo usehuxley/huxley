@@ -14,8 +14,13 @@ use huxley_engine::{Engine, RunStatus, StartRun};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
+mod support;
+
 const WORKFLOW: &str =
     include_str!("../../huxley-packs/builtin/invoice-review/workflows/review-invoice.yaml");
+const NOTICE: &str = include_str!(
+    "../../huxley-packs/builtin/invoice-review/workflows/notify-invoice-reviewed.yaml"
+);
 
 /// Two people (a biller and the reviewer the rules name), a client, and a
 /// draft invoice for it: `(client, biller, reviewer, invoice)`, in `tx`.
@@ -208,12 +213,20 @@ async fn an_invoice_changed_by_hand_is_reviewed_then_approved() {
     assert_eq!(i.status, Status::Approved);
     assert_eq!(i.review_status, ReviewStatus::Approved);
     assert!(i.due_on.is_some());
-    let told: String = sqlx::query_scalar(
-        "SELECT title FROM notifications WHERE user_id = $1 AND kind = 'invoice.reviewed'",
-    )
-    .bind(biller)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    assert!(told.ends_with("for Acme was approved"), "{told}");
+    tx.commit().await.unwrap();
+    // The pack's notice workflow tells the biller, who submitted it.
+    assert!(support::on_latest_event(&engine, &pools.owner, client, NOTICE, id).await);
+    let told = support::told(&pools.owner, biller).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    let (kind, title, body, link) = &told[0];
+    assert_eq!(kind, "invoice.reviewed");
+    assert!(
+        title.starts_with("INV-") && title.ends_with(" for Acme was approved"),
+        "{title}"
+    );
+    assert_eq!(body, "Reviewer: Fine");
+    assert_eq!(
+        link.as_deref(),
+        Some(format!("/billing/invoices/{id}").as_str())
+    );
 }

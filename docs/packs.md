@@ -108,7 +108,7 @@ Huxley keeps the five most recent versions installed in each organization. Under
 
 These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them.
 
-Three are installed for you, at the top organization with their triggers on, because their module doesn't work without them: **Invoice review** when **Invoicing** is turned on, and **Expense approval** and **Receipt reading** when **Expenses** is turned on (for instances where the module was already on, when Huxley next starts). Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the Billing or Expenses page shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-In Packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
+Some are **required packs**: a module relies on them for its automations, such as sending reviews and telling people the outcome, so Huxley installs them for you at the top organization with their triggers on: **Invoice review** when **Invoicing** is turned on, **Expense approval** and **Receipt reading** when **Expenses** is turned on, and **Quote review** when **Sales** is turned on (for instances where the module was already on, when Huxley next starts). They're ordinary workflows: open them to see what they do, and copy or change them. Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the module's page (Billing, Expenses or Sales → Quotes) shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-In Packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
 
 | Pack | What it does |
 |---|---|
@@ -131,11 +131,11 @@ Three are installed for you, at the top organization with their triggers on, bec
 | Calendar sync (`huxley/calendar-sync`) | Reads people's busy time from Microsoft 365 or calendar feeds |
 | Timesheet reminders (`huxley/timesheet-reminders`) | Reminds people about unsubmitted or incomplete timesheets |
 | Skill gaps (`huxley/skill-gaps`) | Weekly report on skill gaps and expiring certifications |
-| Quote review (`huxley/quote-review`) | Sends quotes submitted for review to their reviewers |
+| Quote review (`huxley/quote-review`) | Sends quotes submitted for review to their reviewers, and tells the owner the outcome |
 | Presales scoping (`huxley/presales-scoping`) | Drafts an opportunity's scope of work with AI |
 | Sales email logging (`huxley/sales-email-logging`) | Logs sales mailbox email as activities on deals |
-| Invoice review (`huxley/invoice-review`) | Sends invoices submitted for review to their reviewers |
-| Expense approval (`huxley/expense-approval`) | Sends expense reports to the person's team leads |
+| Invoice review (`huxley/invoice-review`) | Sends invoices submitted for review to their reviewers, and tells the submitter the outcome |
+| Expense approval (`huxley/expense-approval`) | Sends expense reports to the person's team leads, and tells the person the outcome |
 | Receipt reading (`huxley/receipt-reading`) | Has AI read receipts added to expenses, for the person to confirm |
 | Dashboard publishing (`huxley/dashboard-publishing`) | Tells people when a dashboard is submitted, approved or sent back |
 | Business review cadence (`huxley/advisory-reviews`) | Prepares the next QBR, EBR or security review when one is due |

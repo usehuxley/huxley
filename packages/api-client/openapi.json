@@ -32952,7 +32952,7 @@
 		"/api/v1/packs/module-packs/{module}": {
 			"get": {
 				"tags": ["packs"],
-				"summary": "Whether the built-in packs a module relies on (`billing`: invoice\nreview; `expenses`: expense approval and receipt reading) are installed\nand working.",
+				"summary": "Whether the built-in packs a module relies on (its required packs, such\nas invoice review for `billing`) are installed and working.",
 				"operationId": "list_module_packs",
 				"parameters": [
 					{
@@ -69055,26 +69055,6 @@
 				},
 				"additionalProperties": false
 			},
-			"FinancePack": {
-				"type": "object",
-				"description": "Whether a module's built-in pack is doing its job.",
-				"required": ["key", "name", "module", "active"],
-				"properties": {
-					"active": {
-						"type": "boolean",
-						"description": "Installed at the top organization, with a published workflow whose\nautomatic trigger is on."
-					},
-					"key": {
-						"type": "string"
-					},
-					"module": {
-						"type": "string"
-					},
-					"name": {
-						"type": "string"
-					}
-				}
-			},
 			"Finding": {
 				"type": "object",
 				"required": [
@@ -76359,7 +76339,7 @@
 					"packs": {
 						"type": "array",
 						"items": {
-							"$ref": "#/components/schemas/FinancePack"
+							"$ref": "#/components/schemas/RequiredPack"
 						}
 					}
 				}
@@ -86133,6 +86113,26 @@
 					}
 				],
 				"description": "A report, with the open approval for the caller to decide."
+			},
+			"RequiredPack": {
+				"type": "object",
+				"description": "Whether a module's built-in pack is doing its job.",
+				"required": ["key", "name", "module", "active"],
+				"properties": {
+					"active": {
+						"type": "boolean",
+						"description": "Installed at the top organization, with a published workflow whose\nautomatic trigger is on."
+					},
+					"key": {
+						"type": "string"
+					},
+					"module": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
 			},
 			"Requirement": {
 				"type": "object",

@@ -926,31 +926,13 @@ pub async fn decide(
                 "quoteId": id, "reviewId": review, "reference": format!("Q-{}", q.number),
                 "title": q.title, "orgId": q.org_id, "revision": q.revision,
                 "by": by, "comment": comment, "ownerId": q.owner_id,
+                "link": format!("/sales/quotes/{id}"),
             }),
         },
     )
     .await?;
-    if let Some(owner) = q.owner_id {
-        let title = match decision {
-            Decision::Approved => format!("Q-{} {} was approved", q.number, q.title),
-            Decision::ChangesRequested => {
-                format!("Changes requested on Q-{} {}", q.number, q.title)
-            }
-            Decision::Rejected => format!("Q-{} {} was rejected", q.number, q.title),
-        };
-        let body = comment
-            .clone()
-            .map_or_else(|| format!("By {by}."), |c| format!("{by}: {c}"));
-        tell(
-            &mut *conn,
-            owner,
-            kinds::QUOTE_REVIEWED,
-            &title,
-            &body,
-            &format!("/sales/quotes/{id}"),
-        )
-        .await?;
-    }
+    // The owner hears about it from the Quote review pack's
+    // `notify-quote-reviewed` workflow (sc-333).
     state(conn, id).await
 }
 

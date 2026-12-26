@@ -44,3 +44,7 @@ Billing runs can be approved in one pass, with exceptions flagged. Phase 11's ex
 
 - The accounting sync (B3) only takes approved invoices, so a review gates the sync with no further checks.
 - Quote and invoice review share a shape but not code. If a third kind of review appears, extract the common part.
+
+## Amendment (2026-12-26, sc-333)
+
+The outcome notice moved out of code into the pack: its own workflow, triggered by the decision events, tells whoever submitted the invoice (`submittedById` on the events) with `core.notify` (kind `invoice.reviewed`), so it can be seen and changed. The pack is a required pack (ADR-011 amendment): installed with its module.

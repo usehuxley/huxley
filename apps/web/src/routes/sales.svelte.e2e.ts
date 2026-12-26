@@ -1,7 +1,6 @@
 import { expect, request, test, type Page } from '@playwright/test';
 import { signInApi, signInPage } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
-import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack: needs the API and the service-desk preset (crm). The contracts
 // and sales modules are optional: the test turns them on.
@@ -243,18 +242,14 @@ test.describe('quotes', () => {
 			}),
 			201
 		);
-		// The Quote review pack, at the client.
-		const pack = await json<{ uploadId: string; version: string }>(
-			api.post(`/api/v1/packs/builtin/huxley/quote-review?orgId=${client.id}`)
+		// Turning Sales on installed the Quote review pack at the top, with
+		// its triggers on (sc-333).
+		const setup = await json<{ packs: { key: string; active: boolean }[] }>(
+			api.get('/api/v1/packs/module-packs/sales')
 		);
-		const installed = await json<{ items: { workflows: Record<string, string> } }>(
-			api.post(`/api/v1/packs/uploads/${pack.uploadId}/install`, {
-				data: { orgId: client.id, version: pack.version }
-			})
-		);
-		for (const id of Object.values(installed.items.workflows)) {
-			await switchOnTriggers(api, id);
-		}
+		expect(setup.packs).toEqual([
+			expect.objectContaining({ key: 'huxley/quote-review', active: true })
+		]);
 		const quote = await json<{ id: string }>(
 			api.post('/api/v1/quotes', {
 				data: {

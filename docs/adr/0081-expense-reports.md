@@ -24,3 +24,7 @@
 
 - Billing (E4) takes only approved billable entries, so approval gates what clients are charged.
 - Reimbursement (E5) moves approved reports to `reimbursed`.
+
+## Amendment (2026-12-26, sc-333)
+
+The outcome notice moved out of code into the pack: its own workflow, triggered by the decision events, tells the person whose report it is with `core.notify` (kind `expense.reviewed`), so it can be seen and changed. The pack is a required pack (ADR-011 amendment): installed with its module.

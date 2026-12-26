@@ -168,10 +168,16 @@ const SOURCES: &[Source] = &[
     },
     Source {
         manifest: include_str!("../builtin/quote-review/pack.yaml"),
-        files: &[(
-            "workflows/review-quote.yaml",
-            include_str!("../builtin/quote-review/workflows/review-quote.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/review-quote.yaml",
+                include_str!("../builtin/quote-review/workflows/review-quote.yaml"),
+            ),
+            (
+                "workflows/notify-quote-reviewed.yaml",
+                include_str!("../builtin/quote-review/workflows/notify-quote-reviewed.yaml"),
+            ),
+        ],
     },
     Source {
         manifest: include_str!("../builtin/receipt-reading/pack.yaml"),
@@ -182,17 +188,29 @@ const SOURCES: &[Source] = &[
     },
     Source {
         manifest: include_str!("../builtin/expense-approval/pack.yaml"),
-        files: &[(
-            "workflows/approve-expenses.yaml",
-            include_str!("../builtin/expense-approval/workflows/approve-expenses.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/approve-expenses.yaml",
+                include_str!("../builtin/expense-approval/workflows/approve-expenses.yaml"),
+            ),
+            (
+                "workflows/notify-expenses-decided.yaml",
+                include_str!("../builtin/expense-approval/workflows/notify-expenses-decided.yaml"),
+            ),
+        ],
     },
     Source {
         manifest: include_str!("../builtin/invoice-review/pack.yaml"),
-        files: &[(
-            "workflows/review-invoice.yaml",
-            include_str!("../builtin/invoice-review/workflows/review-invoice.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/review-invoice.yaml",
+                include_str!("../builtin/invoice-review/workflows/review-invoice.yaml"),
+            ),
+            (
+                "workflows/notify-invoice-reviewed.yaml",
+                include_str!("../builtin/invoice-review/workflows/notify-invoice-reviewed.yaml"),
+            ),
+        ],
     },
     Source {
         manifest: include_str!("../builtin/project-scope-approvals/pack.yaml"),

@@ -9,7 +9,7 @@
 		canInstall,
 		message = null
 	}: {
-		module: 'billing' | 'expenses';
+		module: string;
 		packs: { key: string; name: string; active: boolean }[];
 		canInstall: boolean;
 		message?: string | null;
@@ -20,7 +20,9 @@
 			'Invoices submitted for review wait, because nothing sends them to reviewers.',
 		'huxley/expense-approval':
 			'Submitted expense reports wait, because nothing sends them to be approved.',
-		'huxley/receipt-reading': 'Receipts added to expenses aren’t read by AI.'
+		'huxley/receipt-reading': 'Receipts added to expenses aren’t read by AI.',
+		'huxley/quote-review':
+			'Quotes submitted for review wait, because nothing sends them to reviewers.'
 	};
 	let missing = $derived(packs.filter((p) => !p.active));
 </script>

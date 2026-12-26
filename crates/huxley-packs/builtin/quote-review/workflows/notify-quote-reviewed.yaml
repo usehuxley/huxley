@@ -1,0 +1,38 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-quote-reviewed
+  name: Tell the owner how a quote review went
+  description: >-
+    When a quote review is decided, tells the quote's owner whether it was
+    approved, sent back for changes or rejected, with the reviewer's
+    comment. Change who hears, or add a step that tells the sales manager.
+spec:
+  triggers:
+    - id: approved
+      type: event
+      event: quote.approved
+      filter: "{{ event.payload.ownerId is not none }}"
+    - id: changes
+      type: event
+      event: quote.changes_requested
+      filter: "{{ event.payload.ownerId is not none }}"
+    - id: rejected
+      type: event
+      event: quote.rejected
+      filter: "{{ event.payload.ownerId is not none }}"
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.ownerId }}"
+        kind: quote.reviewed
+        title: >-
+          {{ 'Changes requested on ' ~ inputs.reference ~ ' ' ~ inputs.title
+             if trigger.type == 'quote.changes_requested'
+             else inputs.reference ~ ' ' ~ inputs.title ~ ' was '
+               ~ ('rejected' if trigger.type == 'quote.rejected' else 'approved') }}
+        message: "{{ inputs.by ~ ': ' ~ inputs.comment if inputs.comment else 'By ' ~ inputs.by ~ '.' }}"
+        url: "/sales/quotes/{{ inputs.quoteId }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

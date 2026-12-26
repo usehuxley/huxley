@@ -799,14 +799,24 @@ pub async fn set_connection(
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ModulePacks {
-    pub packs: Vec<crate::finance_packs::FinancePack>,
+    pub packs: Vec<crate::required_packs::RequiredPack>,
     /// Whether the caller may install them (at the top organization).
     pub can_install: bool,
 }
 
-/// Whether the built-in packs a module relies on (`billing`: invoice
-/// review; `expenses`: expense approval and receipt reading) are installed
-/// and working.
+/// The permission that lets someone use `module` (and so see whether its
+/// required packs are set up), for each module with required packs.
+fn module_permission(module: &str) -> Option<&'static str> {
+    Some(match module {
+        "billing" => permissions::BILLING_READ,
+        "expenses" => permissions::EXPENSE_WRITE,
+        "sales" => permissions::SALES_READ,
+        _ => return None,
+    })
+}
+
+/// Whether the built-in packs a module relies on (its required packs, such
+/// as invoice review for `billing`) are installed and working.
 #[utoipa::path(get, path = "/api/v1/packs/module-packs/{module}", operation_id = "list_module_packs", tag = "packs",
     params(("module" = String, Path)),
     responses((status = 200, body = ModulePacks), (status = 404, body = ApiError, content_type = "application/problem+json")))]
@@ -823,14 +833,10 @@ pub async fn module_packs(
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    let (permission, module_key) = match module.as_str() {
-        "billing" => (permissions::BILLING_READ, "billing"),
-        "expenses" => (permissions::EXPENSE_WRITE, "expenses"),
-        _ => return Err(ApiError::not_found()),
-    };
+    let permission = module_permission(&module).ok_or_else(ApiError::not_found)?;
     // Anyone who can use the module somewhere may see whether it's set up.
     match authed
-        .permission_scope(&state, permission, Some(module_key))
+        .permission_scope(&state, permission, Some(module.as_str()))
         .await?
     {
         OrgScope::Orgs(orgs) if orgs.is_empty() => return Err(ApiError::forbidden()),
@@ -839,7 +845,7 @@ pub async fn module_packs(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let packs = crate::finance_packs::status(&mut tx, &module)
+    let packs = crate::required_packs::status(&mut tx, &module)
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
@@ -867,7 +873,7 @@ pub async fn install_module_pack(
     Path((module, owner, name)): Path<(String, String, String)>,
 ) -> ApiResult<Json<ModulePacks>> {
     let key = format!("{owner}/{name}");
-    if !crate::finance_packs::PACKS
+    if !crate::required_packs::PACKS
         .iter()
         .any(|(m, k)| *m == module && *k == key)
     {
@@ -886,10 +892,10 @@ pub async fn install_module_pack(
     authed
         .require_at(&state, permissions::WORKFLOW_WRITE, root)
         .await?;
-    crate::finance_packs::install_at_root(&mut tx, &authed.user.ctx, state.engine.expr(), &key)
+    crate::required_packs::install_at_root(&mut tx, &authed.user.ctx, state.engine.expr(), &key)
         .await
         .map_err(install_err)?;
-    let packs = crate::finance_packs::status(&mut tx, &module)
+    let packs = crate::required_packs::status(&mut tx, &module)
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;

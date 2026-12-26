@@ -198,7 +198,7 @@ Review rules are kept at the top organization. In **Settings → Billing → Inv
 4. Under **Reviewed by**, list reviewers as `role:<key>`, `team:<id>` or `user:<id>`, separated by commas. The first decision counts.
 5. Click **Save**.
 
-Reviews run through the built-in **Invoice review** pack. Huxley installs it at the top organization, with its trigger on, when **Invoicing** is turned on, so there's nothing to do. If it's been taken away since (its workflow archived, unpublished or its trigger switched off), **Business → Billing** says **Invoice review isn't set up**: people who can install packs click **Install** there to put it back. See [Packs](packs.md#built-in-packs).
+Reviews run through the built-in **Invoice review** pack: its **Review invoices before they go out** workflow asks the reviewers, and **Tell the submitter how an invoice review went** tells whoever submitted the invoice. Copy or change either in the workflow editor, for example to tell the client's account manager too. Huxley installs the pack at the top organization, with its triggers on, when **Invoicing** is turned on, so there's nothing to do. If it's been taken away since (a workflow of it archived, unpublished or its trigger switched off), **Business → Billing** says **Invoice review isn't set up**: people who can install packs click **Install** there to put it back. See [Packs](packs.md#built-in-packs).
 
 ### Permissions
 
@@ -219,7 +219,7 @@ Commenting on an invoice needs `billing:write`, or being a reviewer of its open 
 For workflows:
 
 - `invoice.approved`, `invoice.sent`, `invoice.voided`.
-- Review: `invoice.submitted_for_review` (with the reasons, the reviewers, what changed and the client's previous total), `invoice.review_approved`, `invoice.changes_requested`, `invoice.rejected`. The `core.invoice.review` step records a decision.
+- Review: `invoice.submitted_for_review` (with the reasons, the reviewers, what changed and the client's previous total), `invoice.review_approved`, `invoice.changes_requested`, `invoice.rejected` (each with the reviewer as `by`, their `comment`, and `submittedById`, who submitted it; `invoice.submitted_for_review` has `submittedById` too). The `core.invoice.review` step records a decision.
 - Accounting sync: `invoice.sync_requested` (the prepared invoice, for sync packs), `invoice.synced`, `invoice.sync_failed`. A sync pack reports back with the `core.invoice.sync_result` step.
 - Payment status: `invoice.paid`, `company.credit_hold`, `company.credit_hold_released`. Workflows read unpaid invoices with `core.invoice.unpaid` and record status with `core.invoice.status`.
 

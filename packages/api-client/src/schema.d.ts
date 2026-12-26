@@ -12386,9 +12386,8 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Whether the built-in packs a module relies on (`billing`: invoice
-		 *     review; `expenses`: expense approval and receipt reading) are installed
-		 *     and working.
+		 * Whether the built-in packs a module relies on (its required packs, such
+		 *     as invoice review for `billing`) are installed and working.
 		 */
 		get: operations['list_module_packs'];
 		put?: never;
@@ -26541,17 +26540,6 @@ export interface components {
 			op: components['schemas']['Op'];
 			value?: components['schemas']['Value'];
 		};
-		/** @description Whether a module's built-in pack is doing its job. */
-		FinancePack: {
-			/**
-			 * @description Installed at the top organization, with a published workflow whose
-			 *     automatic trigger is on.
-			 */
-			active: boolean;
-			key: string;
-			module: string;
-			name: string;
-		};
 		Finding: {
 			/** Format: uuid */
 			assessmentId?: string | null;
@@ -29745,7 +29733,7 @@ export interface components {
 		ModulePacks: {
 			/** @description Whether the caller may install them (at the top organization). */
 			canInstall: boolean;
-			packs: components['schemas']['FinancePack'][];
+			packs: components['schemas']['RequiredPack'][];
 		};
 		/** @description A module's state for the instance. */
 		ModuleState: components['schemas']['Module'] & {
@@ -33970,6 +33958,17 @@ export interface components {
 			approvalId?: string | null;
 			/** @description The caller is one of its approvers. */
 			canDecide: boolean;
+		};
+		/** @description Whether a module's built-in pack is doing its job. */
+		RequiredPack: {
+			/**
+			 * @description Installed at the top organization, with a published workflow whose
+			 *     automatic trigger is on.
+			 */
+			active: boolean;
+			key: string;
+			module: string;
+			name: string;
 		};
 		Requirement: {
 			/**

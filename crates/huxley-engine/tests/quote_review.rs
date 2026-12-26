@@ -14,8 +14,12 @@ use huxley_sales::review::{self, ReviewStatus};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
+mod support;
+
 const WORKFLOW: &str =
     include_str!("../../huxley-packs/builtin/quote-review/workflows/review-quote.yaml");
+const NOTICE: &str =
+    include_str!("../../huxley-packs/builtin/quote-review/workflows/notify-quote-reviewed.yaml");
 
 struct Harness {
     _db: IsolatedDb,
@@ -249,9 +253,12 @@ async fn reviewers_send_a_quote_back_for_changes() {
     );
     assert_eq!(state.history[0].comment.as_deref(), Some("Keep it to 20%"));
     assert!(!state.can_send);
-    // The owner heard.
+    // The pack's notice workflow tells the owner.
+    tx.commit().await.unwrap();
+    assert!(support::on_latest_event(&h.engine, &h.pools.owner, h.client, NOTICE, q.id).await);
     let told = h.told(owner).await;
-    assert!(told.starts_with("Changes requested on Q-"), "{told}");
+    assert_eq!(told, format!("Changes requested on Q-{} Laptops", q.number));
+    let mut tx = h.tx().await;
 
     // Fixed and resubmitted: the reviewer sees what changed.
     let now = quotes::get(&mut tx, q.id).await.unwrap();

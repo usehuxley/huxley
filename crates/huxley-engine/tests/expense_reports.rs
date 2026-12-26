@@ -14,8 +14,13 @@ use huxley_expenses::reports::{self, ReportStatus, SubmitInput};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
+mod support;
+
 const WORKFLOW: &str =
     include_str!("../../huxley-packs/builtin/expense-approval/workflows/approve-expenses.yaml");
+const NOTICE: &str = include_str!(
+    "../../huxley-packs/builtin/expense-approval/workflows/notify-expenses-decided.yaml"
+);
 
 async fn person(pools: &TestPools, name: &str) -> Uuid {
     let id = Uuid::now_v7();
@@ -212,14 +217,22 @@ async fn a_lead_sends_a_report_back_then_approves_it() {
     assert_eq!(back.comment.as_deref(), Some("Add the hotel receipt"));
     assert_eq!(back.entries[0].status, Status::Rejected);
     entries::update(&mut tx, &ctx, e.id, &hotel).await.unwrap();
-    let told: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'expense.reviewed'",
-    )
-    .bind(tech)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    assert_eq!(told, 1);
+    tx.commit().await.unwrap();
+    // The pack's notice workflow tells the technician.
+    assert!(support::on_latest_event(&engine, &pools.owner, msp, NOTICE, r.id).await);
+    let told = support::told(&pools.owner, tech).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, "expense.reviewed");
+    assert_eq!(
+        told[0].1,
+        format!("Changes asked for on EXP-{} {}", r.number, r.title)
+    );
+    assert_eq!(told[0].2, "Lead: Add the hotel receipt");
+    assert_eq!(
+        told[0].3.as_deref(),
+        Some(format!("/expenses/reports/{}", r.id).as_str())
+    );
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     let again = reports::submit(
         &mut tx,
         &ctx,
@@ -249,4 +262,11 @@ async fn a_lead_sends_a_report_back_then_approves_it() {
     assert_eq!(done.entries[0].status, Status::Approved);
     assert_eq!(done.totals[0].reimbursable.normalize().to_string(), "180");
     assert!(entries::update(&mut tx, &ctx, e.id, &hotel).await.is_err());
+    tx.commit().await.unwrap();
+    assert!(support::on_latest_event(&engine, &pools.owner, msp, NOTICE, again.id).await);
+    let told = support::told(&pools.owner, tech).await;
+    assert_eq!(
+        told[1].1,
+        format!("EXP-{} Acme trip was approved", again.number)
+    );
 }

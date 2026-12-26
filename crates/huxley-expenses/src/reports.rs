@@ -420,27 +420,15 @@ pub async fn decide(
             subject_type: "expense_report",
             subject_id: id,
             payload: json!({
-                "reportId": id, "reference": format!("EXP-{}", r.number), "userId": r.user_id,
-                "by": by, "comment": comment, "link": format!("/expenses/reports/{id}"),
+                "reportId": id, "reference": format!("EXP-{}", r.number), "title": r.title,
+                "userId": r.user_id, "by": by, "comment": comment,
+                "link": format!("/expenses/reports/{id}"),
             }),
         },
     )
     .await?;
-    let title = match decision {
-        Decision::Approved => format!("EXP-{} {} was approved", r.number, r.title),
-        Decision::ChangesRequested => format!("Changes asked for on EXP-{} {}", r.number, r.title),
-        Decision::Rejected => format!("EXP-{} {} was rejected", r.number, r.title),
-    };
-    let body = comment.map_or_else(|| format!("By {by}."), |c| format!("{by}: {c}"));
-    tell(
-        &mut *conn,
-        r.user_id,
-        kinds::EXPENSE_REVIEWED,
-        &title,
-        &body,
-        &format!("/expenses/reports/{id}"),
-    )
-    .await?;
+    // The person hears about it from the Expense approval pack's
+    // `notify-expenses-decided` workflow (sc-333).
     Ok(r)
 }
 
