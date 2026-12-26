@@ -17,16 +17,19 @@ export const SHOW_PRICE = [
 ];
 
 export const REQUEST_STATUSES = [
+	{ value: 'pending_approval', label: 'Awaiting Client Approval' },
 	{ value: 'requested', label: 'Requested' },
 	{ value: 'quoted', label: 'Quoted' },
 	{ value: 'accepted', label: 'Accepted' },
+	{ value: 'rejected', label: 'Rejected by Client' },
+	{ value: 'cancelled', label: 'Cancelled' },
 	{ value: 'closed', label: 'Closed' }
 ] as const;
 
 export function requestTone(status: string): BadgeTone {
 	return status === 'requested'
 		? 'accent'
-		: status === 'quoted'
+		: status === 'quoted' || status === 'pending_approval'
 			? 'info'
 			: status === 'accepted'
 				? 'success'

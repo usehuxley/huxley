@@ -16,6 +16,9 @@ export const REQUEST_STATUS: Record<
 	string,
 	{ label: string; tone: 'accent' | 'info' | 'success' | 'neutral' }
 > = {
+	pending_approval: { label: 'Awaiting Approval', tone: 'info' },
+	rejected: { label: 'Not Approved', tone: 'neutral' },
+	cancelled: { label: 'Cancelled', tone: 'neutral' },
 	requested: { label: 'Requested', tone: 'accent' },
 	quoted: { label: 'Quoted', tone: 'info' },
 	accepted: { label: 'Accepted', tone: 'success' },

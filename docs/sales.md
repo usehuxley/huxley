@@ -167,6 +167,7 @@ Turn on the **Storefront** module under **Settings → Modules** (it needs **Sal
 - **Currency:** for generic items and the opportunities made.
 - **Default owner:** owns requests from clients without an **Account Manager** on their [account team](crm.md). **Also tell:** a team notified about every request.
 - **Intro:** shown at the top of the storefront.
+- **Client users' requests need a client approver first:** a client user's request waits for one of the company's client approvers or admins (who are emailed a link) before it reaches you. **Only from** limits that to requests whose first-year estimate (one-time plus 12 months of recurring) is at least an amount; blank means every request. Approvers' and admins' own requests, and requests from companies with no active approver, come straight to you. Unpriced items count as nothing toward the amount.
 
 **Categories:** **New Category** adds a top-level category; **Add Subcategory** adds one under it (two levels). A category with items or subcategories can't be deleted.
 
@@ -175,14 +176,27 @@ Turn on the **Storefront** module under **Settings → Modules** (it needs **Sal
 - **A catalog product** takes its name, description, unit, billing and price from the [catalog](catalog.md) unless you fill them in. **A generic item** needs a **Name**.
 - **Estimated price** (and **Up to**, for a range like $500–$1,500), **Currency**, **Billing** and **Unit**.
 - **Price shown:** **As the storefront setting**, **Always show it** or **Never show it**. Costs are never shown to clients.
-- **Image:** PNG, JPEG, WebP or GIF, up to 5 MB.
+- **Image:** PNG, JPEG, WebP or GIF, up to 5 MB. With [upload scanning](attachment-scanning.md) on, images are scanned like attachments: clients see one once it's scanned clean, and a quarantined image is never shown (delete it from **Settings → Malware Scanning** to take it off the item).
 - **Shown To:** every client offered the storefront, or only some. **Offered** off hides it. An item whose product is retired doesn't show.
 
-**Requests** tab: what clients asked for, newest first, with who asked, the estimate and the status: **Requested**, **Quoted** (a quote for its opportunity was sent), **Accepted** (a quote was accepted or the opportunity won) or **Closed** (the opportunity was lost or deleted).
+**Requests** tab: what clients asked for, newest first, with who asked, the estimate and the status: **Awaiting Client Approval**, **Rejected by Client**, **Requested**, **Quoted** (a quote for its opportunity was sent), **Accepted** (a quote was accepted or the opportunity won), **Cancelled** (by the client) or **Closed** (the opportunity was lost or deleted).
+
+Until a quote is sent, the client can **change** a request (quantities, notes, what isn't listed) or **cancel** it. A change updates the opportunity's value and description and notifies its owner; a cancel closes the opportunity as lost (in the first lost stage, with the note "Cancelled in the portal") and notifies its owner. After that, changes go through the quote.
 
 When a request comes in, Huxley opens an opportunity for the client at the first open stage, with **Source** `Storefront`, the requester as **Contact**, the estimate as its value (lines in another currency left out), and the items and notes in its description. The client's account manager (or the default owner) owns it and gets a notification (**A client asked for a quote from the storefront**, which they can switch off in their notification settings).
 
-**Draft Quote** (on the request, or **Draft Quote From It** on the opportunity) makes a draft quote with the request's lines: catalog products at their catalog price, generic items at their estimate, and anything unlisted as a line to price. Review and send it as usual: the client sees it on the request in the portal.
+**Draft Quote** (on the request, or **Draft Quote From It** on the opportunity) makes a draft quote with the request's lines: catalog products at the client's price (see [price books](#price-books)), generic items at their estimate, and anything unlisted as a line to price. Review and send it as usual: the client sees it on the request in the portal.
+
+## Give clients their own prices {#price-books}
+
+A **price book** is a named list of product prices, with an optional **discount** off the list price of every product it doesn't list. Give one to a client and its quotes and its [storefront](#storefront) use those prices. Go to **Sales → Price Books**; you need **configure sales** to change them.
+
+- **Own Prices:** add products and their price for the book's clients.
+- **Discount (%):** off the list price of the products it doesn't list.
+- **Clients:** a client has one price book; picking it here moves it from any other. Sub-organizations use their parent's book unless they have their own.
+- **Active:** untick to send its clients back to list prices without losing the book.
+
+A product's price for a client is the book's own price, else the list price less the book's discount, else the list price. New quote lines for a product take that price (you can still change it on the line); lines already on a quote keep theirs. In the storefront, a product item shows the book's own price; a discount applies when the item has no estimate of its own.
 
 ## Get a quote reviewed {#internal-review}
 
@@ -300,7 +314,8 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 - Opportunities: `/api/v1/opportunities`, with `POST /{id}/move` and `GET /{id}/history`.
 - Quotes: `/api/v1/quotes`, with `/{id}/send`, `/{id}/decision`, `/{id}/revisions`, `/{id}/pdf`, `/{id}/signature`, `/{id}/review` and `/{id}/comments`.
 - Sales orders: `/api/v1/sales-orders`, with `/{id}/allocate`, `/{id}/purchase`, `/{id}/fulfil`, `/{id}/agreement`, `/{id}/project`, `/{id}/close` and `/{id}/cancel`.
-- Storefront: `/api/v1/storefront/settings`, `/api/v1/storefront/categories`, `/api/v1/storefront/items` (with `/{id}/image`) and `/api/v1/storefront/requests` (with `POST /{id}/quote`). The portal's side is under `/api/portal/v1/storefront`.
+- Storefront: `/api/v1/storefront/settings`, `/api/v1/storefront/categories`, `/api/v1/storefront/items` (with `/{id}/image`) and `/api/v1/storefront/requests` (with `POST /{id}/quote`). The portal's side is under `/api/portal/v1/storefront`, including `PUT /requests/{id}` (change), `POST /requests/{id}/cancel` and `POST /requests/{id}/decision` (approvers).
+- Price books: `/api/v1/price-books` (and `/{id}`), and `GET /api/v1/orgs/{id}/pricing` for how a client is priced.
 - Pipeline settings: `/api/v1/sales/stages`, `/api/v1/sales/reasons`, `/api/v1/sales/review-rules`, `/api/v1/sales/forecast` and `/api/v1/sales/quotas`. Sources: `/api/v1/picklists/sales-sources`.
 
 **Events** for [workflows](workflows.md), for example to tell the account manager when a deal is won or start onboarding:
@@ -308,7 +323,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 - Leads and opportunities: `sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`, `sales.activity.created`.
 - Meetings (for calendars): `sales.meeting.booked`, `sales.meeting.moved` and `sales.meeting.cancelled`, each with `activityId`, `subject`, `userId`, `previousUserId`, `opportunityId`, `leadId`, `startsAt` and `endsAt`.
 - Quotes: `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`.
-- Storefront: `sales.storefront.requested`, with `requestId`, `number`, `orgId`, `orgName`, `contactId`, `requesterName`, `opportunityId`, `ownerId`, `lines` (`itemId`, `productId`, `name`, `quantity`, `note`), `customRequest`, `note`, `currency`, `amount` and `recurring`.
+- Storefront: `sales.storefront.requested` (it reached sales), with `requestId`, `number`, `orgId`, `orgName`, `contactId`, `requesterName`, `opportunityId`, `ownerId`, `status`, `lines` (`itemId`, `productId`, `name`, `quantity`, `note`), `customRequest`, `note`, `currency`, `amount` and `recurring`. The same fields come with `sales.storefront.approval_requested` (it waits for a client approver), `sales.storefront.approval_decided` (plus `decision`, `decidedByContactId`, `decidedByName`, `decisionNote`), `sales.storefront.request_changed` (plus `changedBy`) and `sales.storefront.request_cancelled` (plus `cancelledBy`).
 - Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected`.
 - Orders: `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed`, `sales_order.cancelled`.
 

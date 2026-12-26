@@ -17,6 +17,8 @@ pub enum Source {
     VendorDocument,
     /// A document uploaded for signing (ADR-136).
     SignDocument,
+    /// A storefront item's image (ADR-147).
+    StorefrontImage,
 }
 
 impl Source {
@@ -28,6 +30,7 @@ impl Source {
             Self::EvidenceRequest => "evidence_request",
             Self::VendorDocument => "vendor_document",
             Self::SignDocument => "sign_document",
+            Self::StorefrontImage => "storefront_image",
         }
     }
 }

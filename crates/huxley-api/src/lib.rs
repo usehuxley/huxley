@@ -116,6 +116,7 @@ pub mod portal_site_routes;
 pub mod portal_sso_routes;
 pub mod portal_storefront_routes;
 pub mod portal_ticket_routes;
+pub mod price_book_routes;
 pub mod problem;
 pub mod problem_routes;
 pub mod project_routes;

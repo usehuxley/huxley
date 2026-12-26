@@ -241,7 +241,11 @@ If you're an approver, your IT provider may ask you to approve things, such as a
 2. Click **Add** on what you need (click an item's name or picture to read more). It goes into **Your Request**, where you can change how many, add a note to each, describe **Something that isn't listed**, and add **Anything we should know?**.
 3. Click **Request a Quote**. Your provider gets it and sends you a quote.
 
-**Your Requests** shows what you've asked for and where each one is: **Requested**, **Quoted** (with a link to the quote), **Accepted** or **Closed**. Approvers and admins see the whole company's requests. Prices in the storefront are estimates; the quote has the real ones. If you can't send a request, ask an approver at your company.
+**Your Requests** shows what you've asked for and where each one is: **Awaiting Approval**, **Not Approved**, **Requested**, **Quoted** (with a link to the quote), **Accepted**, **Cancelled** or **Closed**. Approvers and admins see the whole company's requests. Prices in the storefront are estimates (your provider may have prices just for your company); the quote has the real ones. If you can't send a request, ask an approver at your company.
+
+Until it's quoted, open a request to **Change Request** (how many, notes, what isn't listed; set a quantity to 0 to remove it) or **Cancel Request**.
+
+If your provider asks for approval, a client user's request waits for an approver at your company, who is emailed. Approvers open it and click **Approve** (it goes to your provider) or **Reject**, with an optional note; the requester is emailed the decision.
 
 ### Accept or decline a quote
 

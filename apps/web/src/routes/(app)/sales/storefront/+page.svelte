@@ -170,6 +170,8 @@
 	let intro = $state(s0().intro);
 	let defaultOwnerId = $state(s0().defaultOwnerId ?? '');
 	let notifyTeamId = $state(s0().notifyTeamId ?? '');
+	let approval = $state(s0().approval);
+	let approvalThreshold = $state(s0().approvalThreshold ?? '');
 	let settingsJson = $derived(
 		JSON.stringify({
 			showPrices,
@@ -181,6 +183,8 @@
 			intro,
 			defaultOwnerId: defaultOwnerId || null,
 			notifyTeamId: notifyTeamId || null,
+			approval,
+			approvalThreshold: approval && String(approvalThreshold).trim() ? approvalThreshold : null,
 			version: data.settings.version
 		})
 	);
@@ -254,6 +258,10 @@
 												</a>
 											{/if}
 											{#if est}· about {est}{/if}
+											{#if r.approvalStatus === 'approved' && r.decidedByName}
+												· approved by {r.decidedByName}
+											{/if}
+											{#if r.cancelledByName}· cancelled by {r.cancelledByName}{/if}
 										</p>
 										<ul class="mt-1 text-sm text-fg">
 											{#each r.lines as l (l.id)}
@@ -310,7 +318,7 @@
 										<tr>
 											<td class="py-2 pr-3">
 												<div class="flex items-center gap-3">
-													{#if i.hasImage}
+													{#if i.hasImage && i.imageScan !== 'infected'}
 														<img
 															src="/sales/storefront/items/{i.id}/image?v={i.version}"
 															alt=""
@@ -474,6 +482,27 @@
 							<input type="checkbox" bind:checked={allowCustom} />
 							Clients can ask for something that isn't listed
 						</label>
+						<label class="flex items-center gap-2 text-sm text-fg">
+							<input type="checkbox" bind:checked={approval} />
+							Client users' requests need a client approver first
+						</label>
+						{#if approval}
+							<div class="ml-6 max-w-xs">
+								<Field
+									label="Only from"
+									for="sf-threshold"
+									hint="First-year estimate (one-time plus 12 months). Leave blank for every request."
+									error={errors.approvalThreshold}
+								>
+									<Input
+										id="sf-threshold"
+										inputmode="decimal"
+										bind:value={approvalThreshold}
+										placeholder="Every request"
+									/>
+								</Field>
+							</div>
+						{/if}
 						<div class="grid gap-3 sm:grid-cols-2">
 							<Field
 								label="Currency"
@@ -620,6 +649,15 @@
 				class="text-sm text-fg"
 			/>
 		</Field>
+		{#if editing?.hasImage && editing.imageScan && editing.imageScan !== 'clean'}
+			<p class="text-sm {editing.imageScan === 'infected' ? 'text-danger' : 'text-fg-muted'}">
+				{editing.imageScan === 'infected'
+					? 'The malware scan quarantined this image: clients never see it.'
+					: editing.imageScan === 'failed'
+						? "The malware scan couldn't check this image: clients don't see it."
+						: 'Waiting for the malware scan: clients see the image once it passes.'}
+			</p>
+		{/if}
 		{#if editing?.hasImage}
 			<label class="flex items-center gap-2 text-sm text-fg">
 				<input type="checkbox" name="removeImage" bind:checked={removeImage} /> Remove the image
