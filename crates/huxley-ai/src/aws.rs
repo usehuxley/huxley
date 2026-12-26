@@ -206,6 +206,37 @@ impl std::fmt::Debug for Credentials {
     }
 }
 
+/// The Huxley server's own role's credentials (EKS IRSA, ECS or EKS Pod
+/// Identity, or the EC2 instance profile), for another part of Huxley
+/// that has its own operator switch (database steps, `engine.database_identity`).
+/// It doesn't look at [`AwsConfig::server_role`], Bedrock's switch, but
+/// uses its STS and metadata endpoints. Cached like Bedrock's, shared
+/// with it.
+pub async fn server_role(
+    http: &reqwest::Client,
+    config: &AwsConfig,
+    region: &str,
+) -> Result<Credentials, AiError> {
+    let cache = cache_key(Uuid::nil(), &Source::Server, None, region);
+    let found = CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.get(&cache).cloned())
+        .filter(fresh);
+    let server = if let Some(found) = found {
+        found
+    } else {
+        let server = server_credentials(http, config, region).await?;
+        store(cache, &server);
+        server
+    };
+    Ok(Credentials {
+        id: server.id,
+        secret: server.secret,
+        token: Some(server.token),
+    })
+}
+
 /// `role` (an ARN, and the external ID its trust policy may ask for)
 /// assumed with `base` through STS (`config`'s endpoint, or the
 /// region's), for the connection `connection_id`. Cached like Bedrock's

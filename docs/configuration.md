@@ -185,6 +185,10 @@ See [Malware scanning](attachment-scanning.md).
 | `HUXLEY_ENGINE__EGRESS__MAX_TRANSFER_BYTES` | `5368709120` | The largest object a `storage.put` step copies from a URL (`from_url`), sent in parts (5 GiB by default) |
 | `HUXLEY_ENGINE__AI__AWS__SERVER_ROLE` | `false` | Let Amazon Bedrock connections with no credentials use this server's own AWS role: EKS IRSA, ECS or EKS Pod Identity, or the EC2 instance profile (IMDSv2). Only connections owned by an MSP organization can use it. Turn it on only if everyone who can manage connections there may spend from that AWS account. The metadata endpoints are reached directly, not through the egress policy, which still blocks them for workflows. |
 | `HUXLEY_ENGINE__AI__AWS__STS_ENDPOINT` | `https://sts.<region>.amazonaws.com` | The STS endpoint Bedrock connections assume roles through, for example a VPC endpoint |
+| `HUXLEY_ENGINE__DATABASE_IDENTITY__AWS` | `false` | Let database connections that opt in (`identity: server`) sign in with this server's own AWS role, for DynamoDB and AWS IAM sign-ins (ADR-155). Only connections owned by an organization listed in `ORGS` can use it. |
+| `HUXLEY_ENGINE__DATABASE_IDENTITY__AZURE` | `false` | The same for this server's Azure managed identity (AKS workload identity, App Service, or the VM's, with `AZURE_CLIENT_ID` for a user-assigned one), for Microsoft Entra sign-ins |
+| `HUXLEY_ENGINE__DATABASE_IDENTITY__ORGS` | `[]` | The organization IDs whose connections may use the server's identity, for example `[0193…, 0194…]`. Empty: none. Their admins can reach whatever the role or identity can, so give it only the database rights those organizations' workflows need. Their clients use it only through connections the listed organization shares. |
+| `HUXLEY_ENGINE__DATABASE_IDENTITY__AZURE_IMDS_ENDPOINT` | `http://169.254.169.254` | The Azure instance metadata endpoint |
 | `HUXLEY_ENGINE__AI__AWS__IMDS_ENDPOINT` | `http://169.254.169.254` | The EC2 instance metadata endpoint, for example `http://[fd00:ec2::254]` on IPv6-only instances |
 
 The egress settings also apply to audit streams; see [Streaming it to a SIEM](operations.md#streaming-it-to-a-siem).
