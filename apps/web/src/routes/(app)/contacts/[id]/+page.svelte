@@ -2,6 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import PortalAccessCard from '#lib/portal/PortalAccessCard.svelte';
 	import NpsCard from '#lib/crm/NpsCard.svelte';
+	import MarketingCard from '#lib/marketing/MarketingCard.svelte';
 	import ActionsCard from '#lib/forms/ActionsCard.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -80,6 +81,8 @@
 			name={contact.name}
 		/>
 	{/if}
+
+	{#if data.marketing}<MarketingCard marketing={data.marketing} />{/if}
 
 	<Card title="Details">
 		<form

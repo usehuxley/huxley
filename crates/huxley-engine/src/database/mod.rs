@@ -15,8 +15,14 @@
 //!   [`Pool`].
 //! - **Logs** never carry credentials, parameters or rows.
 
+pub(crate) mod azure;
+pub(crate) mod cosmos;
+pub(crate) mod dynamodb;
+pub(crate) mod mongodb;
+pub(crate) mod nosql;
 pub(crate) mod redis;
 pub(crate) mod sql;
+pub(crate) mod tables;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -57,6 +63,8 @@ pub(crate) struct Target {
     pub(crate) at: db::Target,
     pub(crate) username: String,
     pub(crate) password: Zeroizing<String>,
+    /// The connection's settings (never secrets): `auth`, `tenant`, ….
+    pub(crate) settings: Json,
 }
 
 impl std::fmt::Debug for Target {
@@ -79,6 +87,7 @@ impl Target {
             self.username.as_bytes(),
             self.password.as_bytes(),
             format!("{:?}", self.profile.tls).as_bytes(),
+            self.settings.to_string().as_bytes(),
             self.profile
                 .tls_ca
                 .as_deref()
@@ -193,6 +202,13 @@ impl<T> Pool<T> {
 pub(crate) struct Pools {
     pub(crate) sql: Pool<sql::SqlConn>,
     pub(crate) redis: Pool<redis::RedisConn>,
+    /// HTTP clients for cloud stores with their own TLS settings.
+    pub(crate) http: Pool<reqwest::Client>,
+    /// Entra access tokens, and what stores told us about their
+    /// collections (key schemas, partition keys).
+    pub(crate) tokens: nosql::Cache<azure::Token>,
+    pub(crate) schemas: nosql::Cache<Json>,
+    pub(crate) mongo: Pool<mongodb::MongoConn>,
 }
 
 /// The addresses a connection to the target may use, under the egress
@@ -355,6 +371,11 @@ impl Engine {
             Ok(at) => at,
             Err(message) => return Ok(Err(error("connection", message))),
         };
+        if profile.engine.is_http()
+            && let Err(message) = db::check_http_tls(&resolved.base_url, profile.tls)
+        {
+            return Ok(Err(error("connection", message)));
+        }
         Ok(Ok(Target {
             connection_id,
             connection_key: view.key,
@@ -364,6 +385,7 @@ impl Engine {
             at,
             username,
             password,
+            settings: view.settings.clone(),
         }))
     }
 
@@ -405,6 +427,7 @@ impl Engine {
         let result = match family {
             DatabaseFamily::Sql => sql::ping(self, &target).await,
             DatabaseFamily::Redis => Box::pin(redis::ping(self, &target)).await,
+            DatabaseFamily::Nosql => Box::pin(nosql::ping(self, &target)).await,
         };
         Ok(result.map(|server| {
             json!({

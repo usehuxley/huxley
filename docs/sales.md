@@ -28,7 +28,7 @@ The **Sales** space is where you follow a deal from first contact to signed orde
 **Add a lead**
 
 1. Go to **Sales → Leads** and click **New Lead**.
-2. Fill in the **Company**, the person's **First name**, **Last name**, **Email** and **Phone**, and where they came from (**Source**).
+2. Fill in the **Company**, the person's **First name**, **Last name**, **Email** and **Phone**, and where they came from (**Source**). With the [Marketing](marketing.md) module on, also pick the **Campaign** it came from; converting the lead keeps it on the opportunity.
 3. Click **Add Lead**.
 
 Use **Search leads** (company, person or email) and the **Status** filter (**New**, **Working**, **Disqualified**, **Converted**) to find them.
@@ -56,7 +56,7 @@ Click **Disqualify**, say **Why** (for example "No budget"), and click **Disqual
 **Create an opportunity**
 
 1. Click **New Opportunity** on **Sales → Pipeline**.
-2. Choose the **Client** and the **Stage**, then give it a **Name**, the **One-time value**, the **Monthly recurring** value and the **Expected close** date. Optionally set the **Owner**, **Contact**, **Source** and **Description**.
+2. Choose the **Client** and the **Stage**, then give it a **Name**, the **One-time value**, the **Monthly recurring** value and the **Expected close** date. Optionally set the **Owner**, **Contact**, **Source**, **Campaign** (with [Marketing](marketing.md) on) and **Description**.
 3. Click **Create Opportunity**.
 
 **The opportunity page**

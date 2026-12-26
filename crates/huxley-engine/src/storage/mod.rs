@@ -110,7 +110,7 @@ pub(crate) struct Call<'a> {
 }
 
 impl Call<'_> {
-    fn new<'a>(method: Method, bucket: &'a str, key: Option<&'a str>) -> Call<'a> {
+    pub(crate) fn new<'a>(method: Method, bucket: &'a str, key: Option<&'a str>) -> Call<'a> {
         Call {
             method,
             bucket,
@@ -408,7 +408,7 @@ fn properties(provider: Provider, key: &str, headers: &HeaderMap) -> Map<String,
 
 /// A response's failure, read from its body (an XML `<Error>`) or, for a
 /// HEAD, its headers.
-async fn failed(response: reqwest::Response, what: &str) -> Json {
+pub(crate) async fn failed(response: reqwest::Response, what: &str) -> Json {
     let status = response.status().as_u16();
     let header_code = header(response.headers(), "x-ms-error-code");
     let body = read_body(response, MAX_ERROR_BYTES)
@@ -492,7 +492,11 @@ fn body(with: &Json) -> Result<(Vec<u8>, &'static str), Json> {
 }
 
 /// Sends a call: addressed and signed for the target's provider.
-async fn send(egress: &Egress, target: &Target, call: Call<'_>) -> Result<reqwest::Response, Json> {
+pub(crate) async fn send(
+    egress: &Egress,
+    target: &Target,
+    call: Call<'_>,
+) -> Result<reqwest::Response, Json> {
     let (url, headers, body) = match target.profile.provider {
         Provider::S3 => s3::prepare(target, call, std::time::SystemTime::now())?,
         Provider::AzureBlob => azure::prepare(target, call, OffsetDateTime::now_utc())?,

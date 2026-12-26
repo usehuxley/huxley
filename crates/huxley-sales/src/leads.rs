@@ -51,6 +51,9 @@ pub struct Lead {
     pub disqualified_reason: Option<String>,
     pub owner_id: Option<Uuid>,
     pub owner_name: Option<String>,
+    /// The marketing campaign it came from (ADR-146).
+    pub campaign_id: Option<Uuid>,
+    pub campaign_name: Option<String>,
     pub converted_org_id: Option<Uuid>,
     pub converted_contact_id: Option<Uuid>,
     pub converted_opportunity_id: Option<Uuid>,
@@ -81,6 +84,9 @@ pub struct LeadInput {
     pub notes: String,
     #[serde(default)]
     pub owner_id: Option<Uuid>,
+    /// The marketing campaign it came from (ADR-146).
+    #[serde(default)]
+    pub campaign_id: Option<Uuid>,
     /// `new` or `working` (disqualify or convert to change otherwise).
     #[serde(default)]
     pub status: Option<Status>,
@@ -97,6 +103,8 @@ pub struct Filter {
     pub owner_id: Option<Uuid>,
     /// In the company, the person or the email.
     pub q: Option<String>,
+    /// From this marketing campaign.
+    pub campaign_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -128,9 +136,10 @@ pub struct Converted {
 
 const SELECT: &str = "SELECT l.id, l.org_id, l.company_name, l.first_name, l.last_name, l.email, \
         l.phone, l.source, l.notes, l.status, l.disqualified_reason, l.owner_id, \
-        u.display_name AS owner_name, l.converted_org_id, l.converted_contact_id, \
+        u.display_name AS owner_name, l.campaign_id, mc.name AS campaign_name, l.converted_org_id, l.converted_contact_id, \
         l.converted_opportunity_id, l.converted_at, l.version, l.created_at, l.updated_at \
-   FROM sales_leads l LEFT JOIN users u ON u.id = l.owner_id";
+   FROM sales_leads l LEFT JOIN users u ON u.id = l.owner_id \
+   LEFT JOIN marketing_campaigns mc ON mc.id = l.campaign_id";
 
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> SalesResult<Lead> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE l.id = $1")))
@@ -146,6 +155,7 @@ pub async fn list(conn: &mut PgConnection, filter: &Filter) -> SalesResult<Vec<L
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE ($1::text IS NULL OR l.status = $1) \
             AND ($2::uuid IS NULL OR l.owner_id = $2) \
+            AND ($4::uuid IS NULL OR l.campaign_id = $4) \
             AND ($3::text IS NULL OR l.company_name ILIKE '%' || $3 || '%' \
                  OR l.email ILIKE '%' || $3 || '%' \
                  OR (coalesce(l.first_name, '') || ' ' || coalesce(l.last_name, '')) ILIKE '%' || $3 || '%') \
@@ -154,6 +164,7 @@ pub async fn list(conn: &mut PgConnection, filter: &Filter) -> SalesResult<Vec<L
     .bind(filter.status)
     .bind(filter.owner_id)
     .bind(q)
+    .bind(filter.campaign_id)
     .fetch_all(conn)
     .await?)
 }
@@ -210,6 +221,7 @@ async fn emit(conn: &mut PgConnection, event: &'static str, lead: &Lead) -> Sale
                 "status": lead.status,
                 "opportunityId": lead.converted_opportunity_id,
                 "clientId": lead.converted_org_id,
+                "campaignId": lead.campaign_id,
             }),
         },
     )
@@ -225,11 +237,12 @@ pub async fn create(
     input: &LeadInput,
 ) -> SalesResult<Lead> {
     let c = check(input)?;
+    opportunities::check_campaign(&mut *conn, input.campaign_id).await?;
     let id = huxley_core::new_id();
     sqlx::query(
         "INSERT INTO sales_leads (id, org_id, company_name, first_name, last_name, email, phone, \
-            source, notes, status, owner_id, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            source, notes, status, owner_id, created_by, campaign_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(id)
     .bind(org_id)
@@ -243,6 +256,7 @@ pub async fn create(
     .bind(input.status.unwrap_or(Status::New))
     .bind(input.owner_id)
     .bind(ctx.actor.id())
+    .bind(input.campaign_id)
     .execute(&mut *conn)
     .await?;
     let lead = get(&mut *conn, id).await?;
@@ -267,6 +281,9 @@ pub async fn update(
 ) -> SalesResult<Lead> {
     let c = check(input)?;
     let current = get(&mut *conn, id).await?;
+    if input.campaign_id != current.campaign_id {
+        opportunities::check_campaign(&mut *conn, input.campaign_id).await?;
+    }
     if current.status == Status::Converted {
         return Err(SalesError::Conflict(
             "it's converted; change its opportunity instead".into(),
@@ -280,7 +297,7 @@ pub async fn update(
             phone = $7, source = $8, notes = $9, owner_id = $10, \
             status = CASE WHEN $11::text IS NULL THEN status ELSE $11 END, \
             disqualified_reason = CASE WHEN $11::text IS NULL THEN disqualified_reason ELSE NULL END, \
-            version = version + 1, updated_at = now() \
+            campaign_id = $12, version = version + 1, updated_at = now() \
           WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -294,6 +311,7 @@ pub async fn update(
     .bind(&input.notes)
     .bind(input.owner_id)
     .bind(input.status)
+    .bind(input.campaign_id)
     .execute(&mut *conn)
     .await?;
     if done.rows_affected() == 0 {
@@ -441,6 +459,9 @@ pub async fn convert(
     }
     if opportunity.owner_id.is_none() {
         opportunity.owner_id = lead.owner_id;
+    }
+    if opportunity.campaign_id.is_none() {
+        opportunity.campaign_id = lead.campaign_id;
     }
     if opportunity.source.is_none() {
         opportunity.source.clone_from(&lead.source);

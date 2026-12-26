@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { Copy, Eye, EyeOff, KeyRound, Plus } from '@lucide/svelte';
+	import { Copy, Eye, EyeOff, KeyRound, Plus, Send } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -14,8 +14,27 @@
 	} from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 
+	import SecretLinkDialog from '#lib/secret-links/SecretLinkDialog.svelte';
+
 	type Item = components['schemas']['VaultItem'];
-	let { items, canManage }: { items: Item[]; canManage: boolean } = $props();
+	let {
+		items,
+		canManage,
+		orgId = '',
+		secretLinks = null
+	}: {
+		items: Item[];
+		canManage: boolean;
+		orgId?: string;
+		/** Secret link settings, when you may send items as secret links (sc-319). */
+		secretLinks?: components['schemas']['SecretLinkSettings'] | null;
+	} = $props();
+
+	// Sending an item as a secret link: revealed (with a reason, audited), then
+	// encrypted in the browser for the link.
+	let sendAfterReveal = $state(false);
+	let sending: { item: Item; text: string } | null = $state(null);
+	let sendOpen = $state(false);
 
 	const KINDS = [
 		{ value: 'login', label: 'Login' },
@@ -56,6 +75,13 @@
 		reason = '';
 		if (!res.ok || body.secret === undefined) {
 			toast.push({ title: body.message ?? 'Could not reveal it.', tone: 'danger' });
+			return;
+		}
+		if (sendAfterReveal) {
+			sendAfterReveal = false;
+			const text = item.username ? `${item.username}\n${body.secret}` : body.secret;
+			sending = { item, text };
+			sendOpen = true;
 			return;
 		}
 		clearTimeout(hideTimer);
@@ -135,12 +161,26 @@
 									<Button
 										size="sm"
 										onclick={() => {
+											sendAfterReveal = false;
 											revealing = item;
 											revealOpen = true;
 										}}
 										aria-label="Reveal the secret of {item.name}"
 									>
 										<Eye size={14} /> Reveal
+									</Button>
+								{/if}
+								{#if secretLinks}
+									<Button
+										size="sm"
+										onclick={() => {
+											sendAfterReveal = true;
+											revealing = item;
+											revealOpen = true;
+										}}
+										aria-label="Send {item.name} as a secret link"
+									>
+										<Send size={14} /> Send
 									</Button>
 								{/if}
 							{/if}
@@ -216,7 +256,10 @@
 	{/if}
 </Card>
 
-<Dialog bind:open={revealOpen} title="Reveal {revealing?.name ?? ''}">
+<Dialog
+	bind:open={revealOpen}
+	title="{sendAfterReveal ? 'Send' : 'Reveal'} {revealing?.name ?? ''}"
+>
 	<form
 		class="flex flex-col gap-4"
 		onsubmit={(e) => {
@@ -224,13 +267,17 @@
 			void reveal();
 		}}
 	>
-		<p class="text-sm text-fg-muted">The reveal is recorded with your name and the reason.</p>
+		<p class="text-sm text-fg-muted">
+			{sendAfterReveal
+				? 'It’s revealed to your browser, which encrypts it for a one-time link. The reveal is recorded with your name and the reason.'
+				: 'The reveal is recorded with your name and the reason.'}
+		</p>
 		<Field label="Reason" for="vault-reason" hint="Optional, e.g. the ticket you're working">
 			<Input id="vault-reason" bind:value={reason} maxlength={500} autocomplete="off" />
 		</Field>
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (revealOpen = false)}>Cancel</Button>
-			<Button type="submit" variant="primary">Reveal</Button>
+			<Button type="submit" variant="primary">{sendAfterReveal ? 'Next' : 'Reveal'}</Button>
 		</div>
 	</form>
 </Dialog>
@@ -324,3 +371,14 @@
 		</div>
 	</form>
 </Dialog>
+
+{#if secretLinks && sending}
+	<SecretLinkDialog
+		bind:open={sendOpen}
+		settings={secretLinks}
+		{orgId}
+		vaultItemId={sending.item.id}
+		initialText={sending.text}
+		initialLabel={sending.item.name}
+	/>
+{/if}

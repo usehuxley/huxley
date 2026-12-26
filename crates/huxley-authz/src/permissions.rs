@@ -67,6 +67,7 @@ permissions! {
     EMAIL_MANAGE = "platform:email:manage", Instance, "Set up how Huxley sends its own email (SMTP or Microsoft Graph) and send test messages";
     UPDATES_MANAGE = "platform:updates:manage", Instance, "See which Huxley version is running and check for new releases";
     RETENTION_MANAGE = "platform:retention:manage", Instance, "Set how long workflow runs, events, notifications and AI call records are kept";
+    BACKUP_MANAGE = "platform:backup:manage", Instance, "Set up built-in system backups (where they go, the public keys they're encrypted to, the schedule), run one now and see their history";
     AUDIT_STREAM_MANAGE = "platform:audit_streams:manage", Instance, "Stream the audit log to a SIEM, and change or remove the streams";
     FILE_SCAN_MANAGE = "platform:file_scans:manage", Instance, "See uploads the malware scan quarantined or couldn't check, and scan them again or delete them";
     INTEGRATION_READ = "integration:read", Org, "View integrations and their actions";
@@ -117,6 +118,9 @@ permissions! {
     AGENT_APPROVE = "agent:approve", Org, "Approve script versions to run on Huxley Agent devices, signing each approval with your passkey";
     CMDB_CONFIGURE = "cmdb:configure", Instance, "Keep asset types and their fields";
     VAULT_MANAGE = "vault:manage", Org, "Add, change and delete credential vault items and their secrets";
+    SECRET_LINK_CREATE = "secret_link:create", Org, "Make secret links (one-time links for a password or file) for an organization, and see and expire your own";
+    SECRET_LINK_MANAGE = "secret_link:manage", Org, "See, expire and delete everyone's secret links at an organization";
+    SECRET_LINK_CONFIGURE = "secret_link:configure", Instance, "Set secret links' defaults and limits";
     CATALOG_READ = "catalog:read", Org, "View the product catalog: products, services and bundles";
     CATALOG_MANAGE = "catalog:manage", Org, "Add, change and retire products, services and bundles, with their costs and prices";
     COST_READ = "cost:read", Org, "See costs and margins: product costs, quote and order line costs, quote margins, estimate costs, purchase and stock costs";
@@ -135,6 +139,9 @@ permissions! {
     SALES_WRITE = "sales:write", Org, "Capture and work leads, convert them, and create, change and move opportunities";
     SALES_CONFIGURE = "sales:configure", Instance, "Keep the pipeline's stages, the win and loss reasons, and the quote review rules";
     SALES_OVERRIDE = "sales:review:override", Org, "Send a quote that needs review without an approved review (it's recorded)";
+    MARKETING_READ = "marketing:read", Org, "View marketing campaigns, their members and results, and lists";
+    MARKETING_MANAGE = "marketing:manage", Org, "Create and change campaigns and lists, add members, record responses and contacts' consent, and send campaign email";
+    MARKETING_CONFIGURE = "marketing:configure", Instance, "Set up marketing: the consent mode, sending rate, tracking and email footer";
     SIGN_READ = "sign:read", Org, "View documents sent for signature, their audit trails and signed copies";
     SIGN_SEND = "sign:send", Org, "Send documents for signature, and remind, void and copy them";
     SIGN_TEMPLATE_WRITE = "sign:template:write", Org, "Create, change and delete signing templates";

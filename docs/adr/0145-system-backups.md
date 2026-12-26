@@ -1,0 +1,86 @@
+# ADR-145: Built-in system backups: encrypted with age, uploaded to a storage integration
+
+- **Status:** Accepted
+- **Date:** 2026-12-24
+
+## Context
+
+The product owner asked (sc-311) for a setting that backs Huxley up on a schedule, encrypted, to an S3 bucket or an Azure blob container.
+
+Until now backups were the operator's job ([Backup and restore](../backup.md)): `pg_dump` of the database, a copy of file storage, and the key-encryption key kept apart. That still works, but many MSPs run Huxley from the Compose stack or a marketplace image and never set it up. A backup the application makes itself can be turned on from the UI, watched, and alerted on.
+
+Constraints:
+
+- **The server image is distroless** (`gcr.io/distroless/cc-debian13`): no `pg_dump`, no shell. Bundling `pg_dump` means copying it and its libraries (libpq, OpenSSL, LDAP, GSSAPI, compression) into the image, and keeping its major version at or above every PostgreSQL an operator might run (16 to 18 today). The Helm chart and cloud templates use the same image.
+- **Backups leave the instance** for a bucket someone else runs. They must be encrypted before they leave, and a backup must be restorable when the instance (and its key-encryption key service, and its database) are gone.
+- **Size.** Databases of several gigabytes and file stores larger than that must not be held in memory or written to a local disk (containers often have a read-only root and little scratch space).
+- Buckets and their credentials are already integrations (ADR-142), with SigV4, Shared Key, SAS and Entra ID, through the engine's egress policy.
+
+## Decision
+
+### What's backed up
+
+One file per backup, `<prefix>huxley-backup-<UTC time>.tar.gz.age`: a **tar archive, gzipped, encrypted with age**. Decrypted (`age -d -i key.txt … | tar tz`) it holds:
+
+| Entry | What |
+|---|---|
+| `huxley-backup.json` | The manifest: format version, Huxley and PostgreSQL versions, when, the migrations applied, every table and its columns, the partitions the database made at runtime (months of runs) with their bounds, each sequence's position, and whether files follow |
+| `db/<schema>.<table>/<part>.copy` | Each table's rows in PostgreSQL's `COPY` text format, in parts of about 32 MiB |
+| `files/<key>` | Every object in file storage (`storage.url`): attachments, receipts, inbound email, spilled workflow payloads, signed documents |
+| `end.json` | Counts of tables, rows, files and bytes: a restore that doesn't reach it fails |
+
+- **The database is read from one snapshot**: a `REPEATABLE READ, READ ONLY` transaction on the owner's connection (`direct_url` when the pool is behind PgBouncer), so every table is from the same moment and RLS doesn't hide rows. Tables in `public` and `datasets` are read (`_sqlx_migrations` is described by the manifest instead); partitioned tables are read through their parent; generated columns are left out (they're computed again).
+- **Rows, not DDL.** Huxley's migrations define its schema, so the backup doesn't carry it: a restore migrates to the backup's migration and loads the rows. What the database creates at runtime is the exception, and the manifest carries it: dataset tables (rebuilt from the `datasets` rows by `huxley_dataset_apply`, ADR-029) and run partitions (recreated from their bounds). A table in the backup that doesn't exist after that fails the restore.
+- **Files are read after the snapshot**, so every file the database refers to is in the backup (extras are harmless), as `docs/backup.md` already advised. **Include Stored Files** can be turned off when file storage is a bucket with its own versioning or replication.
+- **Not included**, as before: the **key-encryption key** (`crypto.kek` or the key service), configuration and secrets (`huxley.toml`, the environment), PostgreSQL roles' passwords and logins outside the database (the datasets console and agent gateway logins), and the backups' own private keys. Without the key-encryption key, connection credentials, vault entries and other sealed fields restore but can't be read.
+
+### Why not `pg_dump`
+
+We considered three ways to get the database out:
+
+1. **Bundle `pg_dump`** in the image. Standard and complete, but it changes the image's base, adds C libraries and their CVEs to every deployment, has to be at least the server's major version, and still needs a way to restore without a shell in the image.
+2. **Leave the database to the operator** and back up only files. Doesn't answer the story.
+3. **A logical export in Huxley**, as above. It only has to cover Huxley's own schema, which the migrations already describe; it needs nothing in the image; the archive streams; and `huxley backup restore` loads it with the same binary.
+
+We chose 3. It's not a general PostgreSQL backup: no point-in-time recovery, no objects created by hand outside Huxley's schemas (they're reported, not copied). For those, managed PostgreSQL backups or `pg_dump` (still documented) remain the tools; built-in backups are the off-site, encrypted copy any instance can have from the UI.
+
+### Encryption
+
+- **age** (the `age` crate, MIT or Apache-2.0), to **public keys the owners paste**: `age1pq1…` (ML-KEM-768 with X25519, age 1.3's post-quantum recipients; the default `huxley backup keygen` makes, in line with ADR-120) or classic `age1…` X25519 keys for older tools. Several keys may be given (two people, or a primary and a break-glass key in a safe); any one restores. age won't mix post-quantum and classic keys in one file, so the settings refuse that.
+- The **private key never reaches Huxley**: it's made offline with `huxley backup keygen` or `age-keygen -pq`, and needed only to restore. A pasted private key is refused with a message saying so. The instance's own data keys aren't used: a backup has to be readable when the instance and its key service are gone.
+- age's payload is ChaCha20-Poly1305 in 64 KiB chunks (STREAM), so it's encrypted as it's written, a cut-off or altered file fails to decrypt, and the format is readable by `age`, `rage` and other implementations without Huxley.
+
+### Upload and retention
+
+- The destination is a **storage integration of the root organization and one of its own connections** (ADR-142), a bucket (default: the integration's) and a key prefix.
+- The archive is made on a blocking thread (tar, gzip level 3, age) and its output uploaded as it comes: **S3 multipart uploads** in 32 MiB parts (up to 320 GiB; aborted on failure) or **Azure block blobs** (Put Block, Put Block List; uncommitted blocks expire on their own). Each request goes through the egress client and policy and is retried on network errors, 429 and 5xx. Smaller backups go in one request.
+- An archive that fails sends its error to the upload, which stops without completing, so a partial file never looks like a backup.
+- **Retention** after each successful backup: keep the newest **Keep Backups** (default 14), and with **Delete After (Days)**, none older; the newest is never deleted. Only files named `huxley-backup-<time>.tar.gz.age` directly under the prefix are considered.
+
+### Schedule, runs and alerts
+
+- **Settings → Backups** (`/settings/backups`, under Security) has the destination, public keys, files on or off, the schedule (Daily or Weekly at a time, or a five-field cron, in a time zone; default 02:00 UTC daily), retention, **Back Up Now**, the status and the history. It needs the new instance permission **`platform:backup:manage`**. Changes are audited (`backup.settings_changed`, with the public keys, not secret).
+- `system_backups` records each backup (`queued`, `running`, `succeeded`, `failed`, with size, counts, the object key and the error). A partial unique index allows one queued or running backup at a time; Back Up Now while one is active answers 409.
+- **The scheduler role runs them.** Every 20 seconds a scheduler process queues the scheduled backup when due (a missed time backs up once, then the schedule continues), claims the oldest queued one (`FOR UPDATE SKIP LOCKED`), and runs it with a heartbeat every 30 seconds. A running backup whose heartbeat is older than three minutes is marked failed (`interrupted`) by any scheduler.
+- **When a backup fails**, the people holding `platform:backup:manage` get a notification (`system.backup_failed`, in the app and by email), the audit log gets `backup.failed`, and the event `backup.failed` (on the root organization) can start a workflow. Success is audited as `backup.succeeded` with the event `backup.succeeded`.
+- **Metrics** for monitoring outside Huxley: `huxley.backup.last_success` (Unix time) and `huxley.backup.failures` (failures since the last success), reported while backups are on, with alert rules `HuxleyBackupFailing` and `HuxleyBackupStale` (no success for two days).
+
+### Restore
+
+`huxley backup restore <file | - | s3://… | az://…> --identity key.txt`, with Huxley's configuration pointing at the target database and file storage:
+
+1. Decrypts and reads the archive as it downloads.
+2. Checks the binary has every migration the backup had (restore with the same Huxley or a newer one), and that the database is empty (or, with `--replace`, not past the backup's migration).
+3. Migrates to the backup's migration, then in **one transaction**: recreates the partitions, drops the foreign keys, turns user triggers off (so the audit chain, `updated_at` and other triggers don't rewrite restored rows), empties the tables, loads each with `COPY … FROM STDIN`, builds the dataset tables and loads them, sets the sequences, adds the foreign keys back (checking every row), turns triggers on, and **commits only once `end.json` has been read** and its counts match.
+4. Writes the files to file storage as they come (unless `--no-files`).
+5. Then `huxley migrate` (when the binary is newer) and `huxley admin verify-restore`, as for any restore.
+
+A restore needs the same key-encryption key as the instance that made the backup. `huxley backup now` makes a backup from the command line with the saved settings.
+
+## Consequences
+
+- Any instance can have encrypted off-site backups from the UI, watched by notifications, audit, events and metrics, without changing the image.
+- The export knows only Huxley's schemas. A new kind of runtime DDL (beyond dataset tables and run partitions) needs adding to the manifest; the restore fails loudly if it meets a table it can't place, and CI restores a filled database and compares every table.
+- Restores need the Huxley CLI (or `age` and `tar` to look inside, and `psql \copy` by hand in an emergency). The format is versioned (`format: 1`).
+- The archive is a full backup each time: no incrementals. Large file stores are better left to bucket versioning, with Include Stored Files off.
+- Follow-ups: restoring from Settings into a new instance; a "test restore" that downloads and decrypts the newest backup on a schedule; incremental file backups; more than one destination.

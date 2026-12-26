@@ -74,6 +74,7 @@ export default defineConfig({
 					{ text: 'Assets', link: '/assets' },
 					{ text: 'Knowledge base', link: '/knowledge' },
 					{ text: 'Credential vault', link: '/vault' },
+					{ text: 'Secret links', link: '/secret-links' },
 					{ text: 'Projects', link: '/projects' },
 					{ text: 'Changes and problems', link: '/changes' },
 					{ text: 'Satisfaction and NPS', link: '/csat' },
@@ -86,6 +87,7 @@ export default defineConfig({
 				text: 'Business',
 				items: [
 					{ text: 'Sales and quoting', link: '/sales' },
+					{ text: 'Marketing', link: '/marketing' },
 					{ text: 'Product catalog', link: '/catalog' },
 					{ text: 'Inventory', link: '/inventory' },
 					{ text: 'Purchasing', link: '/purchasing' },

@@ -6,6 +6,7 @@ import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
 import { picklist } from '#lib/picklists/server.ts';
 import { assignees } from '#lib/tickets/server.ts';
+import { campaignOptions } from '#lib/marketing/server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -17,7 +18,9 @@ export const load: PageServerLoad = async (event) => {
 		picklist(event, 'sales-sources'),
 		defaultCurrency(event)
 	]);
+	const { user } = await event.parent();
 	return {
+		campaigns: await campaignOptions(event, user),
 		clients: (orgs.data ?? [])
 			.filter((o) => o.kind === 'client' && o.status === 'active')
 			.map((o) => ({ value: o.id, label: o.name })),

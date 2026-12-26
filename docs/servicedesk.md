@@ -143,6 +143,8 @@ The reply box (under the conversation, or above it when it's newest first) write
 
 Under a reply that was emailed you'll see who it was emailed to, or why sending failed. Replies that came from the requester by email have a **By email** badge.
 
+**Send a password.** Don't type a password into a reply: it would stay in the ticket and the requester's mailbox. Click **Secret Link** under the box instead, type the password (or **Generate a Password**), choose how many views and how long, and click **Insert Link**. A one-time link goes into your reply where the cursor is. See [Secret links](secret-links.md).
+
 **Use a canned response.** If your team has saved responses, **Insert a response** above the box lists them. Choosing one adds its text to the box (after anything you've already written) and switches to its kind of note. Names, the ticket's reference and similar details are filled in for you. Edit it before you send it if you need to.
 
 ### Change the status

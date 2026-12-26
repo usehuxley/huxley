@@ -557,8 +557,8 @@
 			</p>
 		{:else if current.kind === 'database'}
 			<p class="text-[13.5px]">
-				A database: workflows use it with <b>SQL Query</b>, <b>SQL Execute</b> or
-				<b>Redis Command</b> steps, as
+				A database: workflows use it with SQL, <b>Redis Command</b> or NoSQL steps (such as
+				<b>Find Documents</b>), as
 				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
 					database: {current.key}
 				</code>.
@@ -800,12 +800,13 @@
 					</span>
 					<div>
 						<b class="font-bold">Add a Database</b>
-						<div class="text-xs text-fg-subtle">SQL and Redis</div>
+						<div class="text-xs text-fg-subtle">SQL, Redis, NoSQL</div>
 					</div>
 				</div>
 				<p class="flex-1 text-[13.5px] text-fg-muted">
-					PostgreSQL, MySQL, MariaDB, SQL Server or Redis, including Amazon RDS, Aurora, ElastiCache
-					and Azure: workflows query it with SQL or Redis steps.
+					PostgreSQL, MySQL, MariaDB, SQL Server, Redis, MongoDB, Cosmos DB, DynamoDB or Azure Table
+					Storage, including Amazon RDS, Aurora, ElastiCache and DocumentDB: for SQL, Redis and
+					NoSQL steps.
 				</p>
 				<div class="flex">
 					<Button

@@ -74,6 +74,7 @@ pub mod kinds {
     pub const STOREFRONT_REQUEST: &str = "sales.storefront_request";
     pub const DEV_MENTIONED: &str = "dev.mentioned";
     pub const UPDATE_AVAILABLE: &str = "system.update_available";
+    pub const BACKUP_FAILED: &str = "system.backup_failed";
     pub const AI_BUDGET: &str = "ai.budget_alert";
     pub const ANNOUNCEMENT: &str = "announcement.message";
     pub const ENVELOPE_FINISHED: &str = "envelope.finished";
@@ -139,6 +140,14 @@ pub mod kinds {
         Kind {
             key: UPDATE_AVAILABLE,
             description: "A new version of Huxley is available (owners only)",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: None,
+        },
+        Kind {
+            key: BACKUP_FAILED,
+            description: "A system backup failed (people who manage backups)",
             in_app: true,
             email: true,
             mandatory: false,

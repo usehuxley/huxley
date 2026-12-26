@@ -533,6 +533,7 @@ impl<'a> Walker<'a> {
             | Step::SignSend(_)
             | Step::SignVoid(_)
             | Step::SignGet(_)
+            | Step::SecretLinkCreate(_)
             | Step::ScopeContext(_)
             | Step::ScopeWrite(_)
             | Step::ScopeEstimateContext(_)
@@ -583,6 +584,17 @@ impl<'a> Walker<'a> {
                 let value = json!({
                     "database": s.database, "connection": s.connection, "command": s.command,
                     "args": s.args, "timeout": s.timeout,
+                });
+                self.external(step, &value, frame)
+            }
+            Step::NosqlFind(s)
+            | Step::NosqlGet(s)
+            | Step::NosqlInsert(s)
+            | Step::NosqlUpdate(s)
+            | Step::NosqlDelete(s) => {
+                let value = json!({
+                    "database": s.database, "connection": s.connection,
+                    "collection": s.collection, "with": s.operation, "timeout": s.timeout,
                 });
                 self.external(step, &value, frame)
             }
@@ -667,7 +679,8 @@ impl<'a> Walker<'a> {
                     StepStatus::Running,
                 );
                 record.input = Some(input);
-                record.tainted = tainted;
+                // A secret link's text is the secret: sealed in the history.
+                record.tainted = tainted || matches!(step, Step::SecretLinkCreate(_));
                 self.schedules.push(Schedule {
                     step_key: record.step_key.clone(),
                     run_at: None,
@@ -1159,6 +1172,7 @@ fn with_block(step: &Step) -> Json {
         Step::SignSend(s) => serde_json::to_value(&s.send),
         Step::SignVoid(s) => serde_json::to_value(&s.void),
         Step::SignGet(s) => serde_json::to_value(&s.get),
+        Step::SecretLinkCreate(s) => serde_json::to_value(&s.create),
         Step::ScopeContext(s) => serde_json::to_value(&s.scope),
         Step::ScopeWrite(s) => serde_json::to_value(&s.write),
         Step::ScopeEstimateContext(s) => serde_json::to_value(&s.scope),

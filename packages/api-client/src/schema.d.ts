@@ -1400,6 +1400,44 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/secret-links/{token}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** What a link's page shows before anything is revealed. Uses no view. */
+		get: operations['view_secret_link'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/secret-links/{token}/open': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Opens a link: uses a view and hands out the encrypted payload, after
+		 *     the contact (401 `sign-in-required`, 403 `wrong-contact`) and
+		 *     passphrase (422 `passphrase-required` or `wrong-passphrase`) checks.
+		 */
+		post: operations['open_secret_link'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/sign/mine': {
 		parameters: {
 			query?: never;
@@ -5748,6 +5786,40 @@ export interface paths {
 		 *     after.
 		 */
 		put: operations['set_contact_companies'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/contacts/{id}/marketing': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A contact's consent (and its history), and the campaigns they're in. */
+		get: operations['get_contact_marketing'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/contacts/{id}/marketing/consent': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Records a contact's marketing consent. */
+		put: operations['set_contact_consent'];
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -10856,6 +10928,364 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/marketing/audience': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** How many contacts a dynamic list's filter matches, and some of them. */
+		post: operations['preview_marketing_audience'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaign-options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Campaigns to pick as a lead's or opportunity's source. */
+		get: operations['campaign_options'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Campaigns you can see. */
+		get: operations['list_campaigns'];
+		put?: never;
+		post: operations['create_campaign'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_campaign'];
+		put: operations['update_campaign'];
+		post?: never;
+		delete: operations['delete_campaign'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/emails': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A campaign's emails, newest first. */
+		get: operations['list_campaign_emails'];
+		put?: never;
+		/** A new draft. */
+		post: operations['create_campaign_email'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/members': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_campaign_members'];
+		put?: never;
+		/** Adds contacts, or everyone on a list now, to a campaign. */
+		post: operations['add_campaign_members'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/members/remove': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['remove_campaign_members'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/members/status': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Sets members' status (responded, registered, attended…). */
+		post: operations['set_campaign_member_status'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/campaigns/{id}/results': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Members by status and, with the sales module and `sales:read`, the
+		 *     leads, opportunities, value won and ROI.
+		 */
+		get: operations['campaign_results'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/contacts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Contacts to add to a campaign or list. */
+		get: operations['search_marketing_contacts'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_campaign_email'];
+		/** Changes a draft. */
+		put: operations['update_campaign_email'];
+		post?: never;
+		/** Deletes a draft or a cancelled email. */
+		delete: operations['delete_campaign_email'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/cancel': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Stops it; recipients not yet sent to are skipped. */
+		post: operations['cancel_campaign_email'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['preview_campaign_email'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/recipients': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Who it went (or goes) to, and why any were skipped. */
+		get: operations['list_campaign_email_recipients'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/schedule': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Sends it now or at a time. Recipients are worked out when it starts. */
+		post: operations['schedule_campaign_email'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/emails/{id}/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Sends it once to one address, marked [Test], with sample merge fields.
+		 *     Unsubscribing from a test changes nothing.
+		 */
+		post: operations['test_campaign_email'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/lists': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_marketing_lists'];
+		put?: never;
+		post: operations['create_marketing_list'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/lists/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_marketing_list'];
+		put: operations['update_marketing_list'];
+		post?: never;
+		delete: operations['delete_marketing_list'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/lists/{id}/contacts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Who's on a list now (a dynamic list's filter, resolved). */
+		get: operations['list_marketing_list_contacts'];
+		put?: never;
+		post: operations['add_marketing_list_contacts'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/lists/{id}/contacts/remove': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['remove_marketing_list_contacts'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_marketing_settings'];
+		put: operations['update_marketing_settings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/me/ui-preferences/{key}': {
 		parameters: {
 			query?: never;
@@ -12001,6 +12431,55 @@ export interface paths {
 		 *     destination.
 		 */
 		post: operations['test_audit_stream'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/platform/backup': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_backup'];
+		put: operations['put_backup'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/platform/backup/run': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Queues a backup now; a scheduler process starts it within seconds. */
+		post: operations['run_backup'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/platform/backup/runs': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_backup_runs'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -14640,6 +15119,89 @@ export interface paths {
 		get: operations['search_tickets'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-links': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Your links, and everyone's where you hold `secret_link:manage`, newest
+		 *     first (at most 500).
+		 */
+		get: operations['list_secret_links'];
+		put?: never;
+		/**
+		 * Makes a link (`secret_link:create` at its organization). The payload
+		 *     must already be encrypted by the browser.
+		 */
+		post: operations['create_secret_link'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-links/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The defaults and limits for new links. */
+		get: operations['get_secret_link_settings'];
+		/**
+		 * Changes the defaults and limits (`secret_link:configure`). Links
+		 *     already made keep theirs.
+		 */
+		put: operations['update_secret_link_settings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-links/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A link, with each time it was opened (or a try was refused). */
+		get: operations['get_secret_link'];
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes a link and its record of openings; the audit log keeps what
+		 *     happened.
+		 */
+		delete: operations['delete_secret_link'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/secret-links/{id}/expire': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Expires a link now: its payload is deleted and it can't be opened. */
+		post: operations['expire_secret_link'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -18875,6 +19437,15 @@ export interface components {
 			 */
 			kind: string;
 		};
+		/** @description Contacts to add: by id, or everyone on a list. */
+		AddCampaignMembers: {
+			contactIds?: string[];
+			/**
+			 * Format: uuid
+			 * @description Everyone on this list now.
+			 */
+			listId?: string | null;
+		};
 		AddSample: components['schemas']['TriageSampleInput'] & {
 			/** Format: uuid */
 			orgId: string;
@@ -18889,6 +19460,18 @@ export interface components {
 		Added: {
 			/** Format: int64 */
 			added: number;
+		};
+		AddedCampaignMembers: {
+			/**
+			 * Format: int64
+			 * @description New members.
+			 */
+			added: number;
+			/**
+			 * Format: int64
+			 * @description Already in the campaign.
+			 */
+			already: number;
 		};
 		/** @description A client in the advisory list. */
 		AdvisedClient: {
@@ -20853,6 +21436,23 @@ export interface components {
 			id: string;
 			name: string;
 		};
+		AudiencePreview: {
+			/**
+			 * Format: int64
+			 * @description How many contacts match.
+			 */
+			count: number;
+			/** @description The first 50 of them. */
+			sample: components['schemas']['MarketingContact'][];
+		};
+		AudiencePreviewRequest: {
+			filter?: components['schemas']['MarketingAudience'];
+			/**
+			 * Format: uuid
+			 * @description The provider organization whose contacts (and those below) it reaches.
+			 */
+			orgId: string;
+		};
 		/** @description What a dashboard can be published to. */
 		Audiences: {
 			roles: components['schemas']['AudienceOption'][];
@@ -21104,6 +21704,122 @@ export interface components {
 		};
 		BTreeMap: {
 			[key: string]: number;
+		};
+		/** @description A storage integration backups can go to. */
+		BackupDestination: {
+			connections: components['schemas']['BackupDestinationConnection'][];
+			defaultBucket?: string | null;
+			/** Format: uuid */
+			integrationId: string;
+			name: string;
+			/** @description `s3` or `azure_blob`. */
+			provider: string;
+		};
+		BackupDestinationConnection: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
+		/** @description A backup, queued, running or finished. */
+		BackupRun: {
+			bucket?: string | null;
+			error?: string | null;
+			/** Format: int64 */
+			fileBytes?: number | null;
+			/** Format: int32 */
+			files?: number | null;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			objectKey?: string | null;
+			/**
+			 * Format: int32
+			 * @description Old backups deleted after this one.
+			 */
+			pruned?: number | null;
+			/** Format: date-time */
+			queuedAt: string;
+			/** Format: uuid */
+			requestedBy?: string | null;
+			/** Format: int64 */
+			rows?: number | null;
+			/**
+			 * Format: int64
+			 * @description Bytes uploaded (compressed and encrypted).
+			 */
+			sizeBytes?: number | null;
+			/** Format: date-time */
+			startedAt?: string | null;
+			/** @description `queued`, `running`, `succeeded` or `failed`. */
+			status: string;
+			/** Format: int32 */
+			tables?: number | null;
+			/** @description `schedule` or `manual`. */
+			trigger: string;
+		};
+		/** @description Backup settings (Settings → Backups). */
+		BackupSettings: {
+			/** @description The bucket or container; none: the integration's default. */
+			bucket?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Its connection: the root organization's own.
+			 */
+			connectionId?: string | null;
+			/** @description Back up on the schedule. */
+			enabled: boolean;
+			/**
+			 * @description Back up stored files (attachments, receipts, inbound email, large
+			 *     workflow data) too.
+			 */
+			includeFiles: boolean;
+			/**
+			 * Format: uuid
+			 * @description The storage integration (ADR-142) backups go to, at the root
+			 *     organization.
+			 */
+			integrationId?: string | null;
+			/**
+			 * Format: int32
+			 * @description Keep this many backups.
+			 */
+			keepCount: number;
+			/**
+			 * Format: int32
+			 * @description And none older than this many days (none: no age limit).
+			 */
+			keepDays?: number | null;
+			/** @description Key prefix, such as `huxley-backups/`. */
+			prefix?: string;
+			/**
+			 * @description age public keys (`age1pq1…` post-quantum, or `age1…`): anyone with
+			 *     one of the matching private keys can restore. Huxley never has them.
+			 */
+			recipients?: string[];
+			/** @description Five-field cron, such as `0 2 * * *` (02:00 every day). */
+			schedule: string;
+			/** @description IANA time zone the schedule is in. */
+			timezone: string;
+		};
+		/** @description Settings and where backups stand. */
+		BackupState: {
+			active?: components['schemas']['BackupRun'] | null;
+			/**
+			 * @description Where backups can go: the root organization's storage integrations
+			 *     and their connections.
+			 */
+			destinations: components['schemas']['BackupDestination'][];
+			lastFailure?: components['schemas']['BackupRun'] | null;
+			lastSuccess?: components['schemas']['BackupRun'] | null;
+			/**
+			 * Format: date-time
+			 * @description When the schedule next backs up (none: off).
+			 */
+			nextRunAt?: string | null;
+			settings: components['schemas']['BackupSettings'];
+			/** Format: date-time */
+			updatedAt: string;
 		};
 		/**
 		 * @description How an Amazon Bedrock connection signs in (ADR-140).
@@ -21506,6 +22222,247 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		Campaign: {
+			actualCost: string;
+			budget: string;
+			/** Format: date-time */
+			createdAt: string;
+			currency: string;
+			description: string;
+			/** Format: date */
+			endsOn?: string | null;
+			expectedRevenue: string;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['CampaignKind'];
+			/**
+			 * Format: int64
+			 * @description How many contacts are in it.
+			 */
+			members: number;
+			name: string;
+			/**
+			 * Format: int64
+			 * @description `CMP-` and this number.
+			 */
+			number: number;
+			/**
+			 * Format: uuid
+			 * @description The provider organization running it.
+			 */
+			orgId: string;
+			orgName: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			/**
+			 * Format: int64
+			 * @description How many of them responded (responded, registered, attended or converted).
+			 */
+			responded: number;
+			/** Format: date */
+			startsOn?: string | null;
+			status: components['schemas']['CampaignStatus'];
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		CampaignEmail: {
+			/** @description Markdown, with merge fields such as `{{contact.firstName}}`. */
+			body: string;
+			/** Format: int64 */
+			bounced: number;
+			/** Format: uuid */
+			campaignId: string;
+			/** Format: int64 */
+			clicked: number;
+			/** Format: date-time */
+			createdAt: string;
+			createdByName?: string | null;
+			/** Format: int64 */
+			failed: number;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: int64 */
+			opened: number;
+			/** Format: int64 */
+			pending: number;
+			/** Format: int64 */
+			recipients: number;
+			/** Format: date-time */
+			scheduledAt?: string | null;
+			/** Format: int64 */
+			sent: number;
+			/** Format: int64 */
+			skipped: number;
+			/** Format: date-time */
+			startedAt?: string | null;
+			status: components['schemas']['CampaignEmailStatus'];
+			/**
+			 * @description Members with these statuses get it; empty: every member who hasn't
+			 *     unsubscribed or bounced.
+			 */
+			statuses: string[];
+			subject: string;
+			trackClicks: boolean;
+			trackOpens: boolean;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		CampaignEmailInput: {
+			body?: string;
+			statuses?: components['schemas']['MemberStatus'][];
+			subject: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		CampaignEmailPreview: {
+			/** @description The email as HTML, for the first member (or blank merge fields). */
+			html: string;
+			subject: string;
+		};
+		/** @description One recipient of an email. */
+		CampaignEmailRecipient: {
+			address?: string | null;
+			/** Format: date-time */
+			clickedAt?: string | null;
+			/** Format: uuid */
+			contactId: string;
+			error?: string | null;
+			name: string;
+			/** Format: date-time */
+			openedAt?: string | null;
+			orgName: string;
+			/** Format: date-time */
+			sentAt?: string | null;
+			/**
+			 * @description Why it wasn't sent: `no_address`, `suppressed`, `opted_out`,
+			 *     `not_opted_in` or `cancelled`.
+			 */
+			skipReason?: string | null;
+			status: components['schemas']['CampaignEmailSendStatus'];
+		};
+		CampaignEmailSchedule: {
+			/**
+			 * Format: date-time
+			 * @description When to send it; now if left out.
+			 */
+			at?: string | null;
+		};
+		/** @enum {string} */
+		CampaignEmailSendStatus: 'pending' | 'sent' | 'failed' | 'skipped' | 'bounced';
+		/** @enum {string} */
+		CampaignEmailStatus: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled';
+		CampaignEmailTest: {
+			/** @description Where to send it; your own address if left out. */
+			to?: string | null;
+		};
+		CampaignEmailTestSent: {
+			to: string;
+		};
+		CampaignInput: {
+			actualCost?: string | null;
+			budget?: string | null;
+			currency?: string;
+			description?: string;
+			/** Format: date */
+			endsOn?: string | null;
+			expectedRevenue?: string | null;
+			kind?: components['schemas']['CampaignKind'];
+			name: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			/** Format: date */
+			startsOn?: string | null;
+			status?: components['schemas']['CampaignStatus'];
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		/** @enum {string} */
+		CampaignKind: 'email' | 'event' | 'webinar' | 'advertising' | 'content' | 'other';
+		CampaignMember: {
+			/** Format: date-time */
+			addedAt: string;
+			consent?: components['schemas']['ConsentStatus'] | null;
+			/** Format: uuid */
+			contactId: string;
+			email?: string | null;
+			jobTitle?: string | null;
+			/** Format: uuid */
+			listId?: string | null;
+			listName?: string | null;
+			name: string;
+			note?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/** Format: date-time */
+			respondedAt?: string | null;
+			status: components['schemas']['MemberStatus'];
+			/** Format: date-time */
+			updatedAt: string;
+		};
+		/** @description A campaign as a choice (for an opportunity's or lead's source campaign). */
+		CampaignOption: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int64 */
+			number: number;
+			status: components['schemas']['CampaignStatus'];
+		};
+		/**
+		 * @description How a campaign did: its members by status, and (for those who see
+		 *     sales) what it brought in.
+		 */
+		CampaignResults: {
+			members: components['schemas']['StatusCount'][];
+			sales?: components['schemas']['CampaignSalesResults'] | null;
+		};
+		/**
+		 * @description What a campaign brought in: its leads and opportunities, the value won,
+		 *     and the return on what it cost.
+		 */
+		CampaignSalesResults: {
+			actualCost: string;
+			/** @description Actual cost over leads, when there are leads. */
+			costPerLead?: string | null;
+			currency: string;
+			/** Format: int64 */
+			leads: number;
+			/** Format: int64 */
+			lost: number;
+			/** Format: int64 */
+			open: number;
+			/** Format: int64 */
+			opportunities: number;
+			/**
+			 * Format: int64
+			 * @description Opportunities in another currency than the campaign's, left out of the values.
+			 */
+			otherCurrency: number;
+			/** @description Open first-year value. */
+			pipelineValue: string;
+			/** @description (Won value − actual cost) ÷ actual cost, as a percentage, when there's a cost. */
+			roiPercent?: string | null;
+			/** Format: int64 */
+			won: number;
+			/** @description Won first-year value: one-time plus twelve months of recurring. */
+			wonValue: string;
+		};
+		/** @enum {string} */
+		CampaignStatus: 'planned' | 'active' | 'completed' | 'cancelled';
 		CancelRunResponse: {
 			/** @description False if the run had already finished. */
 			cancelled: boolean;
@@ -22454,6 +23411,18 @@ export interface components {
 			/** Format: date-time */
 			updatedAt: string;
 		};
+		/**
+		 * @description Who campaign email may go to.
+		 * @enum {string}
+		 */
+		ConsentMode: 'opt_out' | 'opt_in';
+		/**
+		 * @description Where a consent change came from.
+		 * @enum {string}
+		 */
+		ConsentSource: 'manual' | 'import' | 'form' | 'api' | 'workflow' | 'email_link' | 'one_click';
+		/** @enum {string} */
+		ConsentStatus: 'opted_in' | 'opted_out';
 		Contact: {
 			/** Format: date-time */
 			archivedAt?: string | null;
@@ -22488,6 +23457,18 @@ export interface components {
 			updatedAt: string;
 			/** Format: int32 */
 			version: number;
+		};
+		/** @description A campaign a contact is in. */
+		ContactCampaign: {
+			/** Format: date-time */
+			addedAt: string;
+			/** Format: uuid */
+			campaignId: string;
+			campaignStatus: components['schemas']['CampaignStatus'];
+			name: string;
+			/** Format: int64 */
+			number: number;
+			status: components['schemas']['MemberStatus'];
 		};
 		/** @description A contact's companies. */
 		ContactCompaniesInput: {
@@ -22529,6 +23510,13 @@ export interface components {
 			 * @description The version you read (updates only).
 			 */
 			version?: number | null;
+		};
+		ContactMarketing: {
+			campaigns: components['schemas']['ContactCampaign'][];
+			/** @description Whether the caller may record the contact's consent. */
+			canManage: boolean;
+			consent: components['schemas']['MarketingConsent'];
+			history: components['schemas']['MarketingConsentChange'][];
 		};
 		/** @description A page of contacts. */
 		ContactPage: {
@@ -23104,6 +24092,15 @@ export interface components {
 			/** @description Shown once: the link is `<web app>/f/<token>`. */
 			token: string;
 		};
+		/**
+		 * @description A new link: give it to the person with the key the browser kept, as
+		 *     `{url}#{key}`.
+		 */
+		CreatedSecretLink: {
+			link: components['schemas']['SecretLink'];
+			/** @description The link without its key. Shown once: only its hash is kept. */
+			url: string;
+		};
 		CreatedTokenView: components['schemas']['ApiTokenView'] & {
 			/** @description Send as `Authorization: Bearer <token>`. Shown only now. */
 			tokenSecret: string;
@@ -23407,6 +24404,11 @@ export interface components {
 			connection?: components['schemas']['ConnectionView'] | null;
 			integration: components['schemas']['IntegrationDetail'];
 		};
+		/**
+		 * @description How a connection to a cloud store signs in (its `auth` setting).
+		 * @enum {string}
+		 */
+		DatabaseCredential: 'key' | 'sas' | 'entra';
 		/** @description What Add Database asks for. */
 		DatabaseDocument: {
 			database?: string | null;
@@ -23418,6 +24420,11 @@ export interface components {
 			/** Format: int32 */
 			port?: number | null;
 			readOnly?: boolean;
+			/**
+			 * @description `DynamoDB`'s region, when the host doesn't name it (`DynamoDB`
+			 *     Local, a VPC endpoint).
+			 */
+			region?: string | null;
 			/**
 			 * Format: int32
 			 * @description Seconds.
@@ -23437,12 +24444,13 @@ export interface components {
 		 * @description Which database server it is.
 		 * @enum {string}
 		 */
-		DatabaseEngine: 'postgres' | 'mysql' | 'mssql' | 'redis';
+		DatabaseEngine:
+			'postgres' | 'mysql' | 'mssql' | 'redis' | 'mongodb' | 'cosmos' | 'dynamodb' | 'azure_tables';
 		/**
 		 * @description Which kind of database steps use.
 		 * @enum {string}
 		 */
-		DatabaseFamilyName: 'sql' | 'redis';
+		DatabaseFamilyName: 'sql' | 'redis' | 'nosql';
 		DatabaseFirstConnection: {
 			key?: string | null;
 			name?: string | null;
@@ -23489,6 +24497,7 @@ export interface components {
 		};
 		/** @description A new database: its document and, optionally, its first connection. */
 		DatabaseRequest: components['schemas']['DatabaseDocument'] & {
+			auth?: components['schemas']['DatabaseCredential'] | null;
 			connection?: components['schemas']['DatabaseFirstConnection'] | null;
 			/**
 			 * @description The integration's key. Default: one made from the title (or the
@@ -23498,6 +24507,8 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			password?: string | null;
+			/** @description The Entra tenant (directory) ID, for `auth: entra`. */
+			tenant?: string | null;
 			/**
 			 * @description The first connection's user name (with `password`). Leave both out
 			 *     to add connections later.
@@ -27271,6 +28282,12 @@ export interface components {
 			range: string;
 		};
 		Lead: {
+			/**
+			 * Format: uuid
+			 * @description The marketing campaign it came from (ADR-146).
+			 */
+			campaignId?: string | null;
+			campaignName?: string | null;
 			companyName: string;
 			/** Format: date-time */
 			convertedAt?: string | null;
@@ -27306,6 +28323,11 @@ export interface components {
 			version: number;
 		};
 		LeadInput: {
+			/**
+			 * Format: uuid
+			 * @description The marketing campaign it came from (ADR-146).
+			 */
+			campaignId?: string | null;
 			companyName: string;
 			email?: string | null;
 			firstName?: string | null;
@@ -27683,6 +28705,140 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 		};
+		/** @description Who a dynamic list holds: contacts matching every part that's set. */
+		MarketingAudience: {
+			/** @description The company's status: active, inactive, onboarding or offboarding. */
+			companyStatuses?: string[];
+			/** @description The company has one of these tags. */
+			companyTagIds?: string[];
+			/** @description The contact has one of these tags. */
+			contactTagIds?: string[];
+			/** @description The contact's job title contains this. */
+			jobTitle?: string | null;
+			/** @description Only contacts who opted in to marketing. */
+			optedInOnly?: boolean;
+			/** @description Contacts of these companies, or of the organizations below them. */
+			orgIds?: string[];
+			/** @description The company's relationship: client, prospect, partner or vendor. */
+			relationships?: string[];
+			/** @description Only contacts with an email address. */
+			withEmail?: boolean;
+		};
+		MarketingChanged: {
+			/**
+			 * Format: int64
+			 * @description How many changed.
+			 */
+			changed: number;
+		};
+		/** @description A contact's consent, and whether their address is suppressed. */
+		MarketingConsent: {
+			/** Format: date-time */
+			changedAt?: string | null;
+			changedByName?: string | null;
+			/** Format: uuid */
+			contactId: string;
+			note?: string | null;
+			source?: components['schemas']['ConsentSource'] | null;
+			status?: components['schemas']['ConsentStatus'] | null;
+			suppressed?: components['schemas']['SuppressionReason'] | null;
+		};
+		MarketingConsentChange: {
+			/** Format: date-time */
+			changedAt: string;
+			changedByName?: string | null;
+			note?: string | null;
+			source: string;
+			status?: components['schemas']['ConsentStatus'] | null;
+		};
+		MarketingConsentInput: {
+			/** @description How it was given, e.g. "Asked at the QBR". */
+			note?: string | null;
+			source?: components['schemas']['ConsentSource'] | null;
+			status?: components['schemas']['ConsentStatus'] | null;
+		};
+		/** @description A contact, as lists and campaigns show them. */
+		MarketingContact: {
+			consent?: components['schemas']['ConsentStatus'] | null;
+			/** Format: uuid */
+			contactId: string;
+			email?: string | null;
+			jobTitle?: string | null;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The contact's company.
+			 */
+			orgId: string;
+			orgName: string;
+		};
+		MarketingContactIds: {
+			contactIds: string[];
+		};
+		MarketingList: {
+			/** Format: date-time */
+			createdAt: string;
+			description: string;
+			filter: components['schemas']['MarketingAudience'];
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['MarketingListKind'];
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: int64
+			 * @description Static lists: how many contacts are on it. Dynamic lists: null
+			 *     (resolved when it's used).
+			 */
+			size?: number | null;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		MarketingListInput: {
+			description?: string;
+			/** @description Dynamic lists only. */
+			filter?: components['schemas']['MarketingAudience'];
+			/** @description Fixed once it's made. */
+			kind: components['schemas']['MarketingListKind'];
+			name: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		/** @enum {string} */
+		MarketingListKind: 'static' | 'dynamic';
+		MarketingSettings: {
+			consentMode: components['schemas']['ConsentMode'];
+			/** @description Shown at the end of every campaign email, e.g. a postal address. */
+			footer: string;
+			/**
+			 * Format: int32
+			 * @description Campaign emails sent per minute, at most.
+			 */
+			sendRate: number;
+			/** @description Count clicks by sending links through Huxley. */
+			trackClicks: boolean;
+			/** @description Count opens with a tracking image. */
+			trackOpens: boolean;
+			/** Format: int32 */
+			version: number;
+		};
+		MarketingSettingsInput: {
+			consentMode: components['schemas']['ConsentMode'];
+			footer?: string;
+			/** Format: int32 */
+			sendRate: number;
+			trackClicks?: boolean;
+			trackOpens?: boolean;
+			/** Format: int32 */
+			version: number;
+		};
 		/** @description One cell of the priority matrix. */
 		MatrixCell: {
 			/** Format: int32 */
@@ -27928,6 +29084,17 @@ export interface components {
 		MemberBody: {
 			lead?: boolean | null;
 		};
+		/** @enum {string} */
+		MemberStatus:
+			| 'targeted'
+			| 'sent'
+			| 'responded'
+			| 'registered'
+			| 'attended'
+			| 'no_show'
+			| 'converted'
+			| 'unsubscribed'
+			| 'bounced';
 		MergeInto: {
 			/** @description …or by reference (e.g. `T-1042`). */
 			into?: string | null;
@@ -28214,6 +29381,14 @@ export interface components {
 		NewAuditLink: components['schemas']['AuditLink'] & {
 			token: string;
 		};
+		NewCampaign: {
+			campaign: components['schemas']['CampaignInput'];
+			/**
+			 * Format: uuid
+			 * @description The provider organization running it.
+			 */
+			orgId: string;
+		};
 		NewDevEpic: {
 			epic: components['schemas']['DevEpicInput'];
 			/** Format: uuid */
@@ -28273,6 +29448,14 @@ export interface components {
 			otherId?: string | null;
 			/** @description …or by reference (e.g. `T-1042`, or just its number). */
 			reference?: string | null;
+		};
+		NewMarketingList: {
+			list: components['schemas']['MarketingListInput'];
+			/**
+			 * Format: uuid
+			 * @description The provider organization it belongs to.
+			 */
+			orgId: string;
 		};
 		NewNote: {
 			body: string;
@@ -28362,6 +29545,62 @@ export interface components {
 			/** @description Secret slots a Huxley Agent run fills from the vault; default: none. */
 			secrets?: components['schemas']['ScriptSecretSlot'][];
 			source: string;
+		};
+		/** @description A new link. */
+		NewSecretLink: {
+			/**
+			 * Format: uuid
+			 * @description Only this contact, signed in to the portal, may open it.
+			 */
+			contactId?: string | null;
+			/**
+			 * Format: int32
+			 * @description How many hours it lasts. Default: the settings'.
+			 */
+			expiresInHours?: number | null;
+			/**
+			 * @description Whether the payload has a file (for the list; the file's name is
+			 *     only inside the payload).
+			 */
+			hasFile?: boolean;
+			/** @description For staff: what it is and who it's for. Never shown on the link. */
+			label?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The organization it's for (a client, or the provider itself).
+			 */
+			orgId: string;
+			/**
+			 * @description A passphrase the person must type to open it, told to them another
+			 *     way.
+			 */
+			passphrase?: string | null;
+			/**
+			 * @description The payload as the browser encrypted it: base64 of the 12-byte
+			 *     nonce, then the AES-256-GCM ciphertext and tag. The key stays in
+			 *     the browser (it goes in the link's `#fragment`).
+			 */
+			payload: string;
+			/**
+			 * @description Ask for a click before revealing (so link scanners and previews
+			 *     don't use up a view). Default: the settings'.
+			 */
+			retrievalStep?: boolean | null;
+			/**
+			 * Format: uuid
+			 * @description The ticket it was made for.
+			 */
+			ticketId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The vault item it was made from.
+			 */
+			vaultItemId?: string | null;
+			/**
+			 * Format: int32
+			 * @description How many times it may be opened. Default: the settings'.
+			 */
+			views?: number | null;
 		};
 		/** @description A new snippet. */
 		NewSnippet: {
@@ -28580,9 +29819,25 @@ export interface components {
 			/** @description A scope template's key. */
 			template: string;
 		};
+		OpenSecretLink: {
+			passphrase?: string | null;
+		};
+		/** @description The encrypted payload: decrypt it with the key in the link's fragment. */
+		OpenedSecretLink: {
+			/** @description Base64: the 12-byte nonce, then the AES-256-GCM ciphertext and tag. */
+			payload: string;
+			/** Format: int32 */
+			viewsLeft: number;
+		};
 		Opportunity: {
 			/** @description Expected one-time value. */
 			amount: string;
+			/**
+			 * Format: uuid
+			 * @description The marketing campaign it came from (ADR-146).
+			 */
+			campaignId?: string | null;
+			campaignName?: string | null;
 			/** Format: date */
 			closeDate?: string | null;
 			/** Format: date-time */
@@ -28645,6 +29900,11 @@ export interface components {
 		};
 		OpportunityInput: {
 			amount?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The marketing campaign it came from (ADR-146).
+			 */
+			campaignId?: string | null;
 			/** Format: date */
 			closeDate?: string | null;
 			/** Format: uuid */
@@ -33745,6 +35005,112 @@ export interface components {
 			subtitle: string;
 			title: string;
 		};
+		/** @description A link, as staff see it (never its payload). */
+		SecretLink: {
+			/** Format: uuid */
+			contactId?: string | null;
+			contactName?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			createdByName?: string | null;
+			/** Format: date-time */
+			expiredAt?: string | null;
+			/** @description `views`, `time`, `manual` or `passphrase` (too many wrong ones). */
+			expiredReason?: string | null;
+			/** Format: date-time */
+			expiresAt: string;
+			hasFile: boolean;
+			hasPassphrase: boolean;
+			/** Format: uuid */
+			id: string;
+			label: string;
+			/** Format: int32 */
+			maxViews: number;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			retrievalStep: boolean;
+			/** Format: uuid */
+			runId?: string | null;
+			/** Format: uuid */
+			ticketId?: string | null;
+			/** Format: uuid */
+			vaultItemId?: string | null;
+			/** Format: int32 */
+			views: number;
+		};
+		/** @description A link with who opened it. */
+		SecretLinkDetail: components['schemas']['SecretLink'] & {
+			/** @description Whether you hold `secret_link:manage` there. */
+			canManage: boolean;
+			live: boolean;
+			/** @description Openings and refused tries, oldest first. */
+			opened: components['schemas']['SecretLinkView'][];
+		};
+		/** @description What the link's page shows before anything is revealed. */
+		SecretLinkPublic: {
+			/** @description Only a particular contact may open it, signed in to the portal. */
+			contactOnly: boolean;
+			/** Format: date-time */
+			expiresAt: string;
+			/** @description Who sent it: the organization the link belongs to's provider. */
+			from: string;
+			hasFile: boolean;
+			needsPassphrase: boolean;
+			/** @description Ask for a click before revealing. */
+			retrievalStep: boolean;
+			/** @description The visitor is signed in to the portal (as anyone). */
+			signedIn: boolean;
+			/** @description The visitor is signed in as that contact. */
+			signedInAsContact: boolean;
+			/** Format: int32 */
+			viewsLeft: number;
+		};
+		/** @description Instance-wide defaults and limits (Settings → Secret Links). */
+		SecretLinkSettings: {
+			/** @description Whether links may carry a file. */
+			allowFiles: boolean;
+			/**
+			 * Format: int32
+			 * @description Hours a new link lasts unless its maker says otherwise.
+			 */
+			defaultHours: number;
+			/**
+			 * Format: int32
+			 * @description Views a new link allows unless its maker says otherwise.
+			 */
+			defaultViews: number;
+			/**
+			 * Format: int32
+			 * @description The longest a link may last, in days (1 to 90).
+			 */
+			maxDays: number;
+			/**
+			 * Format: int32
+			 * @description The largest file, in KiB (1 to 10,240).
+			 */
+			maxFileKb: number;
+			/**
+			 * Format: int32
+			 * @description The most views a link may allow (1 to 100).
+			 */
+			maxViews: number;
+			/** @description Whether new links ask for a click before revealing, by default. */
+			retrievalStep: boolean;
+		};
+		/** @description One opening of a link, or a try. */
+		SecretLinkView: {
+			/** Format: date-time */
+			at: string;
+			ip?: string | null;
+			/** @description `opened`, `wrong_passphrase`, `sign_in_required` or `wrong_contact`. */
+			outcome: string;
+			/** Format: uuid */
+			portalAccountId?: string | null;
+			userAgent?: string | null;
+		};
 		SectionBody: {
 			/** @description Markdown. */
 			body: string;
@@ -33861,6 +35227,12 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			use: components['schemas']['AiUse'];
+		};
+		SetCampaignMemberStatus: {
+			contactIds: string[];
+			/** @description Replaces the members' note when given. */
+			note?: string | null;
+			status: components['schemas']['MemberStatus'];
 		};
 		SetCurrentRequest: {
 			/** Format: int32 */
@@ -35078,6 +36450,12 @@ export interface components {
 			 */
 			version: number;
 		};
+		/** @description How many members a campaign has in each status. */
+		StatusCount: {
+			/** Format: int64 */
+			count: number;
+			status: string;
+		};
 		StatusReport: {
 			author: string;
 			/** @description Written by a workflow (usually an AI draft), not a person. */
@@ -35642,6 +37020,11 @@ export interface components {
 			queueName?: string | null;
 			teamName?: string | null;
 		};
+		/**
+		 * @description Why an address is suppressed.
+		 * @enum {string}
+		 */
+		SuppressionReason: 'unsubscribed' | 'bounced' | 'complaint' | 'manual';
 		/** @description What a sweep removed. */
 		Swept: {
 			/**
@@ -39703,6 +41086,92 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['RiskAcceptance'];
+				};
+			};
+		};
+	};
+	view_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLinkPublic'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	open_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				token: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OpenSecretLink'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OpenedSecretLink'];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -48079,6 +49548,60 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_contact_marketing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ContactMarketing'];
+				};
+			};
+		};
+	};
+	set_contact_consent: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingConsentInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingConsent'];
+				};
+			};
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -57702,6 +59225,8 @@ export interface operations {
 				ownerId?: string;
 				/** @description In the company, the person or the email. */
 				q?: string;
+				/** @description From this marketing campaign. */
+				campaignId?: string;
 			};
 			header?: never;
 			path?: never;
@@ -58315,6 +59840,839 @@ export interface operations {
 			};
 		};
 	};
+	preview_marketing_audience: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AudiencePreviewRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AudiencePreview'];
+				};
+			};
+		};
+	};
+	campaign_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignOption'][];
+				};
+			};
+		};
+	};
+	list_campaigns: {
+		parameters: {
+			query?: {
+				status?: components['schemas']['CampaignStatus'];
+				kind?: components['schemas']['CampaignKind'];
+				ownerId?: string;
+				/** @description In the name, or the number. */
+				q?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Campaign'][];
+				};
+			};
+		};
+	};
+	create_campaign: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewCampaign'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Campaign'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_campaign: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Campaign'];
+				};
+			};
+		};
+	};
+	update_campaign: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Campaign'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_campaign: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_campaign_emails: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'][];
+				};
+			};
+		};
+	};
+	create_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignEmailInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_campaign_members: {
+		parameters: {
+			query?: {
+				status?: components['schemas']['MemberStatus'];
+				/** @description In the name, the email or the company. */
+				q?: string;
+				/** @description At most this many (default 500, at most 50000). */
+				limit?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignMember'][];
+				};
+			};
+		};
+	};
+	add_campaign_members: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AddCampaignMembers'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AddedCampaignMembers'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	remove_campaign_members: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingContactIds'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingChanged'];
+				};
+			};
+		};
+	};
+	set_campaign_member_status: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetCampaignMemberStatus'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingChanged'];
+				};
+			};
+		};
+	};
+	campaign_results: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignResults'];
+				};
+			};
+		};
+	};
+	search_marketing_contacts: {
+		parameters: {
+			query: {
+				/** @description Contacts of this organization and those below it. */
+				orgId: string;
+				/** @description In the name, the email or the company. */
+				q?: string;
+				/** @description At most this many (default 50). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingContact'][];
+				};
+			};
+		};
+	};
+	get_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+		};
+	};
+	update_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignEmailInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	cancel_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	preview_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmailPreview'];
+				};
+			};
+		};
+	};
+	list_campaign_email_recipients: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmailRecipient'][];
+				};
+			};
+		};
+	};
+	schedule_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignEmailSchedule'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	test_campaign_email: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CampaignEmailTest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CampaignEmailTestSent'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_marketing_lists: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingList'][];
+				};
+			};
+		};
+	};
+	create_marketing_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewMarketingList'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingList'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_marketing_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingList'];
+				};
+			};
+		};
+	};
+	update_marketing_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingListInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingList'];
+				};
+			};
+		};
+	};
+	delete_marketing_list: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_marketing_list_contacts: {
+		parameters: {
+			query?: {
+				/** @description In the name, the email or the company. */
+				q?: string;
+				/** @description At most this many (default 500, at most 50000). */
+				limit?: number;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingContact'][];
+				};
+			};
+		};
+	};
+	add_marketing_list_contacts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingContactIds'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingChanged'];
+				};
+			};
+		};
+	};
+	remove_marketing_list_contacts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingContactIds'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingChanged'];
+				};
+			};
+		};
+	};
+	get_marketing_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSettings'];
+				};
+			};
+		};
+	};
+	update_marketing_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingSettingsInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSettings'];
+				};
+			};
+		};
+	};
 	get_ui_preference: {
 		parameters: {
 			query?: never;
@@ -58754,6 +61112,8 @@ export interface operations {
 				closeBefore?: string;
 				/** @description At most this many (default 500). */
 				limit?: number;
+				/** @description From this marketing campaign. */
+				campaignId?: string;
 			};
 			header?: never;
 			path?: never;
@@ -60650,6 +63010,113 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['StreamTest'];
+				};
+			};
+		};
+	};
+	get_backup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupState'];
+				};
+			};
+		};
+	};
+	put_backup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BackupSettings'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupState'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	run_backup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			202: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupRun'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_backup_runs: {
+		parameters: {
+			query?: {
+				/** @description At most this many (default 50). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupRun'][];
 				};
 			};
 		};
@@ -65718,6 +68185,192 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_secret_links: {
+		parameters: {
+			query?: {
+				/** @description Only this organization's links. */
+				orgId?: string | null;
+				/** @description Only links made for this ticket. */
+				ticketId?: string | null;
+				/** @description Only links that can still be opened. */
+				live?: boolean;
+				/** @description Only your own (even if you may see everyone's). */
+				mine?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLink'][];
+				};
+			};
+		};
+	};
+	create_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewSecretLink'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CreatedSecretLink'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_secret_link_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLinkSettings'];
+				};
+			};
+		};
+	};
+	update_secret_link_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SecretLinkSettings'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLinkSettings'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLinkDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	expire_secret_link: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SecretLink'];
 				};
 			};
 		};

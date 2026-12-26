@@ -16,7 +16,8 @@ export function opportunityBody(form: FormData) {
 			'pipeline' | 'best_case' | 'commit' | 'omitted',
 		ownerId: formString(form, 'ownerId') || null,
 		contactId: formString(form, 'contactId') || null,
-		source: formString(form, 'source') || null
+		source: formString(form, 'source') || null,
+		campaignId: formString(form, 'campaignId') || null
 	};
 }
 

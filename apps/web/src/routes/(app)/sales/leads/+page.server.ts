@@ -4,6 +4,7 @@ import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { picklist } from '#lib/picklists/server.ts';
 import { fieldErrors } from '#lib/sales/server.ts';
+import { campaignOptions } from '#lib/marketing/server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -30,6 +31,7 @@ export const load: PageServerLoad = async (event) => {
 			.filter((o) => o.kind === 'provider' && o.status === 'active')
 			.map((o) => ({ value: o.id, label: o.name })),
 		sources,
+		campaigns: await campaignOptions(event, user),
 		canWrite: user.grantedPermissions.includes('sales:write')
 	};
 };
@@ -51,6 +53,7 @@ export const actions: Actions = {
 					email: formString(form, 'email') || null,
 					phone: formString(form, 'phone') || null,
 					source: formString(form, 'source') || null,
+					campaignId: formString(form, 'campaignId') || null,
 					notes: formString(form, 'notes')
 				}
 			}

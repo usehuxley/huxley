@@ -18,12 +18,14 @@
 		ownerId?: string | null;
 		contactId?: string | null;
 		source?: string | null;
+		campaignId?: string | null;
 	};
 	let {
 		values = {},
 		people,
 		sources = [],
 		contacts = [],
+		campaigns = [],
 		errors = {},
 		stageProbability,
 		defaultCurrency = 'USD'
@@ -33,6 +35,8 @@
 		/** The Lead and Opportunity Sources list (Settings → Sales Pipeline). */
 		sources?: { name: string }[];
 		contacts?: SelectOption[];
+		/** Marketing campaigns to pick as the source; empty keeps the one it has. */
+		campaigns?: SelectOption[];
 		errors?: Record<string, string>;
 		/** The stage's chance of winning, shown as the default. */
 		stageProbability?: number;
@@ -137,6 +141,18 @@
 		/>
 	</Field>
 </div>
+{#if campaigns.length > 0}
+	<Field label="Campaign" for="campaignId" error={errors.campaignId}>
+		<Select
+			id="campaignId"
+			name="campaignId"
+			value={values.campaignId ?? ''}
+			options={[{ value: '', label: 'None' }, ...campaigns]}
+		/>
+	</Field>
+{:else if values.campaignId}
+	<input type="hidden" name="campaignId" value={values.campaignId} />
+{/if}
 <Field label="Description" for="description" error={errors.description}>
 	<textarea id="description" name="description" rows="4" maxlength={8000} class={textarea}
 		>{values.description ?? ''}</textarea

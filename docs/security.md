@@ -19,6 +19,7 @@ All of these are under **Settings**, in the **Security** group unless noted.
 | Send the audit log to your SIEM | **Settings → Audit Streaming** | `platform:audit_streams:manage` | [Streaming it to a SIEM](operations.md#streaming-it-to-a-siem) |
 | Review uploads that failed a malware scan | **Settings → Malware Scanning** | `platform:file_scans:manage` | [Malware scanning](attachment-scanning.md) |
 | Set how long run history and other records are kept | **Settings → Data Retention** | `platform:retention:manage` | [Data retention](operations.md#data-retention) |
+| Back up the database and files, encrypted, to a bucket | **Settings → Backups** | `platform:backup:manage` | [Built-in backups](backup.md#built-in-backups) |
 | Disable a user, or reset their passkeys | **Settings → Users** (Organization group) | `user:update` | [Users](accounts.md#change-or-disable-a-user) |
 | Control API tokens for integrations | **Settings → Service Accounts** (Organization group) | `service_account:manage` | [Service accounts](accounts.md#service-accounts) |
 

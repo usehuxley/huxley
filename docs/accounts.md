@@ -171,6 +171,7 @@ Teams pushed by your identity provider over [SCIM](scim.md) have their members m
 | **Administrator** | Everything except granting or removing Owner. |
 | **Technician** | Day-to-day work: tickets, clients, assets, knowledge, running workflows and similar. |
 | **Sales** | Works leads and opportunities, and looks up clients and the catalog. |
+| **Marketing** | Runs marketing campaigns and lists and records contacts' consent, and looks up clients and contacts. |
 | **Read-only** | Looks at organizations, users, roles, the audit log and most records without changing anything. |
 
 Built-in roles can't be changed. When they don't fit, make your own.
@@ -404,6 +405,7 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `platform:email:manage` | Set up how Huxley sends its own email (SMTP or Microsoft Graph) and send test messages | Whole instance |
 | `platform:updates:manage` | See which Huxley version is running and check for new releases | Whole instance |
 | `platform:retention:manage` | Set how long workflow runs, events, notifications and AI call records are kept | Whole instance |
+| `platform:backup:manage` | Set up built-in system backups (where they go, the public keys they're encrypted to, the schedule), run one now and see their history | Whole instance |
 | `platform:audit_streams:manage` | Stream the audit log to a SIEM, and change or remove the streams | Whole instance |
 | `platform:file_scans:manage` | See uploads the malware scan quarantined or couldn't check, and scan them again or delete them | Whole instance |
 
@@ -466,6 +468,9 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `kb:publish` | Approve, reject, publish and archive knowledge base articles, and keep their categories | Per organization |
 | `vault:read` | See credential vault items (never their secrets) and who revealed them | Per organization |
 | `vault:reveal` | Reveal credential vault secrets (each reveal is logged and audited) | Per organization |
+| `secret_link:create` | Make [secret links](secret-links.md) for an organization, and see and expire your own | Per organization |
+| `secret_link:manage` | See, expire and delete everyone's secret links at an organization | Per organization |
+| `secret_link:configure` | Set secret links' defaults and limits | Whole instance |
 | `asset:read` | View assets, their relationships and impact | Per organization |
 | `asset:write` | Add, change, relate and delete assets | Per organization |
 | `cmdb:configure` | Keep asset types and their fields | Whole instance |
@@ -511,6 +516,9 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `sales:write` | Capture and work leads, convert them, and create, change and move opportunities | Per organization |
 | `sales:configure` | Keep the pipeline's stages, the win and loss reasons, and the quote review rules | Whole instance |
 | `sales:review:override` | Send a quote that needs review without an approved review (it's recorded) | Per organization |
+| `marketing:read` | View marketing campaigns, their members and results, lists, and contacts' marketing consent | Per organization |
+| `marketing:manage` | Add and change campaigns and lists, add members and record their responses, and record consent | Per organization |
+| `marketing:configure` | Set how marketing email works: the consent rule, the send rate, tracking and the footer | Whole instance |
 
 ### Supply chain
 

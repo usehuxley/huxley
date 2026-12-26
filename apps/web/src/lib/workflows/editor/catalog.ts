@@ -1193,6 +1193,56 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.envelope_id', label: 'Envelope', kind: 'expression' }]
 	},
 	{
+		type: 'core.secret_link.create',
+		label: 'Make a secret link',
+		description:
+			'A one-time link for a password, opened in the client portal. Its URL is sealed in the run’s history; send it with an email or ticket step.',
+		group: 'Actions',
+		module: 'secret_links',
+		template: { with: { text: '' } },
+		fields: [
+			{
+				path: 'with.text',
+				label: 'Secret',
+				kind: 'expression',
+				hint: 'e.g. {{ secrets.new_password }}'
+			},
+			{
+				path: 'with.label',
+				label: 'Label',
+				kind: 'expression',
+				hint: 'For staff; never shown on the link'
+			},
+			{
+				path: 'with.views',
+				label: 'Views',
+				kind: 'expression',
+				hint: 'Default from Settings → Secret Links'
+			},
+			{
+				path: 'with.expires_in',
+				label: 'Expires after',
+				kind: 'expression',
+				hint: 'e.g. 24h or 7d'
+			},
+			{ path: 'with.passphrase', label: 'Passphrase', kind: 'expression' },
+			{
+				path: 'with.contact_id',
+				label: 'Only this contact',
+				kind: 'expression',
+				hint: 'Signed in to the portal'
+			},
+			{ path: 'with.retrieval_step', label: 'Ask for a click first', kind: 'boolean' },
+			{ path: 'with.ticket_id', label: 'Ticket', kind: 'expression' },
+			{
+				path: 'with.org_id',
+				label: 'For organization',
+				kind: 'expression',
+				hint: 'Default: the run’s'
+			}
+		]
+	},
+	{
 		type: 'core.scope.context',
 		label: 'Read a scope to draft',
 		description:
@@ -2093,6 +2143,178 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'nosql.find',
+		label: 'Find Documents',
+		description:
+			'Find documents in a MongoDB collection, Cosmos DB container, DynamoDB table or Azure table; filters are data, never text.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { filter: {} } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'collection',
+				label: 'Collection',
+				kind: 'text',
+				kept: true,
+				hint: 'The collection, container or table'
+			},
+			{
+				path: 'with.filter',
+				label: 'Filter',
+				kind: 'json',
+				hint: 'Which documents, e.g. {"email": "{{ trigger.email }}"}; values may be expressions'
+			},
+			{
+				path: 'with.projection',
+				label: 'Fields (optional)',
+				kind: 'json',
+				hint: 'e.g. {"name": 1, "email": 1}'
+			},
+			{
+				path: 'with.sort',
+				label: 'Sort (optional)',
+				kind: 'json',
+				hint: 'e.g. {"created": -1}: Cosmos DB with the partition key in the filter, DynamoDB by the sort key'
+			},
+			{
+				path: 'with.limit',
+				label: 'At most this many',
+				kind: 'number',
+				hint: "1 to 10000; the database's limit applies too"
+			}
+		]
+	},
+	{
+		type: 'nosql.get',
+		label: 'Get a Document',
+		description: 'Get one document or item from a document store, by its key or a filter.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { key: {} } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'collection',
+				label: 'Collection',
+				kind: 'text',
+				kept: true,
+				hint: 'The collection, container or table'
+			},
+			{
+				path: 'with.key',
+				label: 'Key (or a filter)',
+				kind: 'json',
+				hint: 'The item’s key fields: {"id", partition key} (Cosmos DB), the key attributes (DynamoDB), {"PartitionKey", "RowKey"} (Table Storage)'
+			},
+			{
+				path: 'with.filter',
+				label: 'Filter',
+				kind: 'json',
+				hint: 'Which documents, e.g. {"email": "{{ trigger.email }}"}; values may be expressions'
+			}
+		]
+	},
+	{
+		type: 'nosql.insert',
+		label: 'Insert Documents',
+		description: 'Insert a document (or several) into a document store.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { document: {} } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'collection',
+				label: 'Collection',
+				kind: 'text',
+				kept: true,
+				hint: 'The collection, container or table'
+			},
+			{
+				path: 'with.document',
+				label: 'Document',
+				kind: 'json',
+				hint: 'An object; values may be expressions'
+			},
+			{
+				path: 'with.documents',
+				label: 'Documents (instead)',
+				kind: 'json',
+				hint: 'A list of objects'
+			}
+		]
+	},
+	{
+		type: 'nosql.update',
+		label: 'Update Documents',
+		description: 'Change documents in a document store with update operators.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { filter: {}, update: { $set: {} } } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'collection',
+				label: 'Collection',
+				kind: 'text',
+				kept: true,
+				hint: 'The collection, container or table'
+			},
+			{
+				path: 'with.key',
+				label: 'Key (or a filter)',
+				kind: 'json',
+				hint: 'The item’s key fields: {"id", partition key} (Cosmos DB), the key attributes (DynamoDB), {"PartitionKey", "RowKey"} (Table Storage)'
+			},
+			{
+				path: 'with.filter',
+				label: 'Filter',
+				kind: 'json',
+				hint: 'Which documents, e.g. {"email": "{{ trigger.email }}"}; values may be expressions'
+			},
+			{
+				path: 'with.update',
+				label: 'Update',
+				kind: 'json',
+				hint: 'Operators, e.g. {"$set": {"status": "done"}, "$inc": {"visits": 1}}'
+			},
+			{ path: 'with.many', label: 'Every matching document', kind: 'boolean' },
+			{ path: 'with.upsert', label: 'Insert one if none match', kind: 'boolean' }
+		]
+	},
+	{
+		type: 'nosql.delete',
+		label: 'Delete Documents',
+		description: 'Delete documents from a document store, by key or filter.',
+		group: 'Actions',
+		template: { database: '', collection: '', with: { filter: {} } },
+		fields: [
+			{ path: 'database', label: 'Database', kind: 'database' },
+			{ path: 'connection', label: 'Connection', kind: 'databaseConnection' },
+			{
+				path: 'collection',
+				label: 'Collection',
+				kind: 'text',
+				kept: true,
+				hint: 'The collection, container or table'
+			},
+			{
+				path: 'with.key',
+				label: 'Key (or a filter)',
+				kind: 'json',
+				hint: 'The item’s key fields: {"id", partition key} (Cosmos DB), the key attributes (DynamoDB), {"PartitionKey", "RowKey"} (Table Storage)'
+			},
+			{
+				path: 'with.filter',
+				label: 'Filter',
+				kind: 'json',
+				hint: 'Which documents, e.g. {"email": "{{ trigger.email }}"}; values may be expressions'
+			},
+			{ path: 'with.many', label: 'Every matching document', kind: 'boolean' }
+		]
+	},
+	{
 		type: 'approval',
 		label: 'Approval',
 		description: 'Pause until someone approves, rejects or (if allowed) asks for changes.',
@@ -2415,6 +2637,12 @@ export function summary(step: Step): string {
 			return [text(step.database), text(step.sql).replace(/\s+/g, ' ').slice(0, 60)]
 				.filter(Boolean)
 				.join(' · ');
+		case 'nosql.find':
+		case 'nosql.get':
+		case 'nosql.insert':
+		case 'nosql.update':
+		case 'nosql.delete':
+			return [text(step.database), text(step.collection)].filter(Boolean).join(' · ');
 		case 'redis.command':
 			return [text(step.database), text(step.command)].filter(Boolean).join(' · ');
 		case 'storage.list':

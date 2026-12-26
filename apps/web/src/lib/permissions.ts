@@ -32,6 +32,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Security'
 	},
 	{
+		key: 'secret-links',
+		label: 'Secret Links',
+		permission: 'secret_link:configure',
+		module: 'secret_links',
+		group: 'Security'
+	},
+	{
 		key: 'file-scans',
 		label: 'Malware Scanning',
 		permission: 'platform:file_scans:manage',
@@ -41,6 +48,12 @@ export const SETTINGS_SECTIONS = [
 		key: 'retention',
 		label: 'Data Retention',
 		permission: 'platform:retention:manage',
+		group: 'Security'
+	},
+	{
+		key: 'backups',
+		label: 'Backups',
+		permission: 'platform:backup:manage',
 		group: 'Security'
 	},
 	{
@@ -146,6 +159,13 @@ export const SETTINGS_SECTIONS = [
 		label: 'Sales Pipeline',
 		permission: 'sales:configure',
 		module: 'sales',
+		group: 'Business'
+	},
+	{
+		key: 'marketing',
+		label: 'Marketing',
+		permission: 'marketing:configure',
+		module: 'marketing',
 		group: 'Business'
 	},
 	{

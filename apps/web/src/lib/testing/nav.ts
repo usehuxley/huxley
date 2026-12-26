@@ -34,6 +34,8 @@ const SPACE_OF: Record<string, string> = {
 	Dashboards: 'Engine',
 	'Reports & Dashboards': 'Home',
 	Catalog: 'Sales',
+	Campaigns: 'Sales',
+	Lists: 'Sales',
 	Storefront: 'Sales',
 	Inventory: 'Business',
 	Purchasing: 'Business',

@@ -87,6 +87,7 @@ fn platform_routes() -> Router<AppState> {
                 .merge(crate::agent_task_routes::update_routes()),
         )
         .merge(crate::retention_routes::routes())
+        .merge(crate::backup_routes::routes())
         .merge(crate::email_routes::routes())
         .merge(crate::update_routes::routes())
         .merge(crate::audit_stream_routes::routes())
@@ -104,6 +105,8 @@ fn organizing_routes() -> Router<AppState> {
         .merge(crate::dev_routes::routes())
         .merge(crate::dev_collab_routes::routes())
         .merge(crate::dev_git_routes::routes())
+        .merge(crate::marketing_routes::routes())
+        .merge(crate::marketing_email_routes::routes())
 }
 
 #[allow(clippy::too_many_lines)] // every route group
@@ -149,6 +152,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/timesheets", crate::timesheet_routes::routes())
         .nest("/kb", kb_routes::routes())
         .nest("/vault", vault_routes::routes())
+        .nest("/secret-links", crate::secret_link_routes::routes())
         .nest("/search", search_routes::routes())
         .nest("/audit", audit_routes::routes())
         .nest("/modules", module_routes::routes())
@@ -256,6 +260,7 @@ fn portal_api(state: &AppState) -> Router<AppState> {
         .merge(crate::announcement_routes::portal_routes())
         .merge(crate::portal_email_routes::portal_routes())
         .merge(crate::portal_sign_routes::routes())
+        .merge(crate::secret_link_routes::portal_routes())
         .route_layer(middleware::from_fn(crate::metrics::track))
         .layer(middleware::from_fn(csrf::require_header))
 }
@@ -294,6 +299,8 @@ fn hook_routes() -> Router<AppState> {
             axum::routing::post(crate::portal_email_routes::one_click)
                 .get(crate::portal_email_routes::one_click_page),
         )
+        // Campaign email's unsubscribe page and tracking (ADR-146).
+        .merge(crate::marketing_email_routes::hook_routes())
         // Forms filled in through public links.
         .route(
             "/public/forms/{token}",

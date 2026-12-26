@@ -164,6 +164,16 @@
 		<Field label="Source" for="source">
 			<Select id="source" name="source" value="" options={picklistOptions(data.sources, null)} />
 		</Field>
+		{#if data.campaigns.length > 0}
+			<Field label="Campaign" for="campaignId" error={errors.campaignId}>
+				<Select
+					id="campaignId"
+					name="campaignId"
+					value=""
+					options={[{ value: '', label: 'None' }, ...data.campaigns]}
+				/>
+			</Field>
+		{/if}
 		{#if form?.message}<p class="text-sm text-danger" role="alert">{form.message}</p>{/if}
 	</form>
 	{#snippet footer()}
