@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: with more than one organization, the engine lists and the
 // Studio list have an Organization column (and filter).
@@ -63,8 +63,7 @@ test.describe('engine item organizations', () => {
 		await signInPage(page, ownerEmail, ownerPassword);
 
 		// The workflows list: an Organization column naming each one's.
-		await page.goto('/workflows');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/workflows');
 		const table = page.getByRole('table', { name: 'Workflows' });
 		await expect(table.getByRole('columnheader', { name: 'Organization' })).toBeVisible();
 		await page.getByRole('textbox', { name: 'Search workflows' }).fill(stamp);
@@ -83,8 +82,7 @@ test.describe('engine item organizations', () => {
 		await expect(page.getByRole('textbox', { name: 'Search workflows' })).toHaveValue('');
 
 		// The Studio list: the same column for projects, and the same filter.
-		await page.goto('/engine/studio');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/engine/studio');
 		const projects = page.getByRole('table', { name: 'Projects' });
 		await expect(projects.getByRole('columnheader', { name: 'Organization' })).toBeVisible();
 		await page.getByRole('textbox', { name: 'Search projects' }).fill(stamp);

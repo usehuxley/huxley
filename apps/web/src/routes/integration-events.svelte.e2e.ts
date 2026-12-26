@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API (with a worker) and HUXLEY_API_URL. An
 // integration declares events; a test event is posted to its connection's
@@ -86,7 +86,7 @@ test.describe('integration events', () => {
 		await vendor.dispose();
 
 		await signIn(page);
-		await page.goto(`/integrations/${integration.id}`);
+		await gotoHydrated(page, `/integrations/${integration.id}`);
 		await page
 			.getByRole('list', { name: 'Connections' })
 			.getByRole('link', { name: `Lab ${suffix}`, exact: true })
@@ -96,7 +96,7 @@ test.describe('integration events', () => {
 		// No workflow wants it, so once dispatched it's unhandled.
 		const events = page.getByRole('list', { name: 'Received Events' });
 		await expect(async () => {
-			await page.reload();
+			await reloadHydrated(page);
 			await expect(events.getByRole('link', { name: /device\.offline/ })).toContainText(
 				'Unhandled',
 				{ timeout: 1000 }

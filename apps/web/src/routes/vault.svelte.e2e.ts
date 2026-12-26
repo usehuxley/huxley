@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { encryptForRequest } from '@usehuxley/ui/secret-links';
 
 // Full-stack: needs the API and the service-desk preset (Clients). The
@@ -53,7 +53,7 @@ test.describe('credential vault', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const client = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/clients/${client}?tab=vault`);
+		await gotoHydrated(page, `/clients/${client}?tab=vault`);
 		const panel = page.getByRole('tabpanel');
 		await expect(panel.getByText('No passwords yet')).toBeVisible();
 
@@ -80,7 +80,7 @@ test.describe('credential vault', () => {
 		await expect(page.getByTestId('vault-secret')).toContainText(`Hunter2-${stamp}`);
 		await list.getByRole('button', { name: 'Hide the secret of Firewall admin' }).click();
 		await expect(page.locator('body')).not.toContainText(`Hunter2-${stamp}`);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('list', { name: 'Passwords' })).toContainText('Last revealed');
 
 		// A new secret replaces the old.
@@ -135,13 +135,12 @@ test.describe('credential vault', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/secret-links/requests/${asked.id}`);
-		await page.locator('html[data-hydrated]').waitFor();
+		await gotoHydrated(page, `/secret-links/requests/${asked.id}`);
 		await page.getByLabel('Vault item name').fill(`VPN cert ${stamp}`);
 		await page.getByRole('button', { name: 'Save to Vault' }).click();
 		await expect(page.getByText('Saved to the vault, and deleted from here.')).toBeVisible();
 
-		await page.goto(`/clients/${client}?tab=vault`);
+		await gotoHydrated(page, `/clients/${client}?tab=vault`);
 		const list = page.getByRole('list', { name: 'Passwords' });
 		await expect(list).toContainText(`VPN cert ${stamp}`);
 		await expect(list).toContainText('vpn.pem');
@@ -151,7 +150,7 @@ test.describe('credential vault', () => {
 		const download = page.waitForEvent('download');
 		await page.getByRole('dialog').getByRole('button', { name: 'Download' }).click();
 		expect((await download).suggestedFilename()).toBe('vpn.pem');
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('list', { name: 'Passwords' })).toContainText('Last revealed');
 	});
 
@@ -159,7 +158,7 @@ test.describe('credential vault', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const client = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/clients/${client}?tab=documentation`);
+		await gotoHydrated(page, `/clients/${client}?tab=documentation`);
 		await expect(page.getByRole('tabpanel').getByText('No documentation yet.')).toBeVisible();
 		await page.getByRole('link', { name: 'New Document' }).click();
 		await page.getByLabel('Title').fill(`Network ${stamp}`);
@@ -167,7 +166,7 @@ test.describe('credential vault', () => {
 		await expect(page.getByLabel('Organization', { exact: true })).toHaveValue(client);
 		await page.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Network ${stamp}`);
-		await page.goto(`/clients/${client}?tab=documentation`);
+		await gotoHydrated(page, `/clients/${client}?tab=documentation`);
 		await expect(page.getByRole('list', { name: 'Documentation' })).toContainText(
 			`Network ${stamp}`
 		);

@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -73,8 +73,7 @@ test.describe('interface changes', () => {
 
 		await signInPage(page, ownerEmail, ownerPassword);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good /);
-		await page.goto(`/workflows/${id}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/workflows/${id}`);
 		await page.getByRole('button', { name: 'Publish v2', exact: true }).click();
 
 		const changes = page.getByRole('region', { name: 'What publishing changes' });

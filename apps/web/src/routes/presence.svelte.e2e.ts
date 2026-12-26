@@ -1,5 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the servicedesk module on (the e2e job's
 // service-desk preset).
@@ -60,12 +60,12 @@ test.describe('ticket presence', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const [techEmail, ticket] = await setUp(stamp);
 		const owner = await signIn(browser, ownerEmail!, ownerPassword!);
-		await owner.goto(`/tickets/${ticket}`);
+		await gotoHydrated(owner, `/tickets/${ticket}`);
 		const tech = await signIn(browser, techEmail, PASSWORD);
-		await tech.goto(`/tickets/${ticket}`);
+		await gotoHydrated(tech, `/tickets/${ticket}`);
 		// Each sees the other by their next check-in (reloading checks in now).
 		await expect(async () => {
-			await tech.reload();
+			await reloadHydrated(tech);
 			await expect(tech.getByTestId('presence')).toHaveText('E2E User is also viewing', {
 				timeout: 2000
 			});
@@ -73,7 +73,7 @@ test.describe('ticket presence', () => {
 
 		// The owner learns of the technician (on the next check-in or reload)…
 		await expect(async () => {
-			await owner.reload();
+			await reloadHydrated(owner);
 			await expect(owner.getByTestId('presence')).toHaveText(`Tess ${stamp} is also viewing`, {
 				timeout: 2000
 			});
@@ -82,7 +82,7 @@ test.describe('ticket presence', () => {
 		// …and that they're writing.
 		await tech.locator('#note-body').pressSequentially('On it');
 		await expect(async () => {
-			await owner.reload();
+			await reloadHydrated(owner);
 			await expect(owner.getByTestId('presence')).toHaveText(`Tess ${stamp} is writing`, {
 				timeout: 2000
 			});
@@ -91,7 +91,7 @@ test.describe('ticket presence', () => {
 		// The technician leaves: the owner is alone again.
 		await tech.context().close();
 		await expect(async () => {
-			await owner.reload();
+			await reloadHydrated(owner);
 			await expect(owner.getByTestId('presence')).toHaveCount(0, { timeout: 2000 });
 		}).toPass({ timeout: 20_000 });
 	});

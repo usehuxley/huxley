@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the service-desk preset (crm). The
@@ -147,7 +147,7 @@ test.describe('product catalog', () => {
 		await page.getByLabel('Filter by kind').getByRole('checkbox', { name: 'Bundle' }).click();
 		await expect(page).toHaveURL(/[?&]kind=bundle/);
 		await expect(page).toHaveURL(new RegExp(`[?&]q=${stamp}`));
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search the catalog')).toHaveValue(stamp);
 		await expect(page.getByRole('button', { name: 'Kind: Bundle' })).toBeVisible();
 		await expect(table.getByRole('row')).toHaveCount(2);
@@ -206,7 +206,7 @@ test.describe('product catalog', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/vendors/${vendorId}?tab=products`);
+		await gotoHydrated(page, `/vendors/${vendorId}?tab=products`);
 		const products = page.getByRole('list', { name: 'Catalog products' });
 		await expect(products.getByRole('listitem')).toHaveCount(2);
 		const theirs = products.getByRole('listitem').filter({ hasText: `Theirs ${stamp}` });

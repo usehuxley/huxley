@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-048): a ticket in a queue with two members shows who
 // should take it, with reasons; Assign gives it to them.
@@ -63,7 +63,7 @@ test.describe('dispatch recommendations', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
-		await page.goto(`/tickets/${id}`);
+		await gotoHydrated(page, `/tickets/${id}`);
 		const recommended = page.getByRole('list', { name: 'Recommended people' });
 		await expect(recommended.getByRole('listitem').first()).toContainText(`Rhea ${stamp}`);
 		await expect(recommended).toContainText('0 open tickets (the lightest load)');

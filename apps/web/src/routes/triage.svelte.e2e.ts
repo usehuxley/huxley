@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
@@ -137,7 +137,7 @@ test.describe('AI Triage', () => {
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 				/^Good (morning|afternoon|evening), /
 			);
-			await page.goto(`/settings/triage?org=${clientId}`);
+			await gotoHydrated(page, `/settings/triage?org=${clientId}`);
 
 			// One more sample from the page.
 			await page.getByLabel('Ticket text').fill('I need a second monitor');
@@ -152,7 +152,7 @@ test.describe('AI Triage', () => {
 			await expect(page.getByText('Running 4 samples through the workflow.')).toBeVisible();
 			const latest = page.getByRole('region', { name: 'Latest evaluation' });
 			await expect(async () => {
-				await page.reload();
+				await reloadHydrated(page);
 				await expect(latest.getByText('Below the target')).toBeVisible({ timeout: 1000 });
 			}).toPass({ timeout: 30_000 });
 			await expect(latest).toContainText('75%');

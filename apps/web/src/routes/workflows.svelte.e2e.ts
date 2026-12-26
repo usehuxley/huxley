@@ -1,5 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openNewWorkflow } from '#lib/testing/lists.ts';
 import { openMore, publishVersion, startRun } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
@@ -60,7 +60,7 @@ test.describe('workflows', () => {
 	test('triggers are added, switched off and removed on the canvas', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `triggers-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Triggers ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -142,7 +142,7 @@ test.describe('workflows', () => {
 	test('a feed trigger polls a feed address', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `feed-trigger-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Feed Trigger ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -184,7 +184,7 @@ test.describe('workflows', () => {
 	test('a long workflow scrolls inside the YAML editor, not the page', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `long-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Long ${key}`);
 		// The key follows the name until it's changed; cleared, it follows again.
@@ -276,7 +276,7 @@ test.describe('workflows', () => {
 	test('a workflow is renamed and described from the editor', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `details-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Details ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -347,8 +347,7 @@ spec:
 		await api.dispose();
 
 		const page = await signIn(browser);
-		await page.goto('/workflows');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/workflows');
 		const table = page.getByRole('table', { name: 'Workflows' });
 		const north = `Folder test north ${stamp}`;
 		const south = `Folder test south ${stamp}`;
@@ -460,7 +459,7 @@ spec:
 		await drawer.getByRole('button', { name: 'Done' }).click();
 		const tagged = page.getByRole('button', { name: 'Tags (1)' });
 		await expect(tagged).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await tagged.click();
 		await expect(drawer.getByRole('checkbox', { name: `Flow ${stamp}` })).toBeChecked();
 		await drawer.getByRole('checkbox', { name: `Flow ${stamp}` }).uncheck();
@@ -474,7 +473,7 @@ spec:
 		const word = `greeting_${suffix}`;
 
 		// Set a variable and a secret on the root organization.
-		await page.goto('/settings/organizations');
+		await gotoHydrated(page, '/settings/organizations');
 		await page.getByRole('link', { name: 'E2E MSP' }).first().click();
 		await page.getByLabel('Variable', { exact: true }).fill(word);
 		await page.getByLabel('Value', { exact: true }).fill('Howdy');
@@ -489,7 +488,7 @@ spec:
 		await expect(variables).not.toContainText('super-secret-value');
 
 		// A workflow in that organization reads it.
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		const key = `vars-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
@@ -512,7 +511,7 @@ spec:
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		const flag = `flag_${suffix}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		const key = `resume-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
@@ -546,14 +545,14 @@ spec:
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByLabel('Run outputs')).toContainText('"greeting": "HEY Bo"');
 
-		await page.goto('/runs?status=succeeded');
+		await gotoHydrated(page, '/runs?status=succeeded');
 		await expect(page.getByRole('list', { name: 'Runs' })).toContainText(`Greeter ${key}`);
 	});
 
 	test('a script step opens on the canvas', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `script-step-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Script step ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -574,7 +573,7 @@ spec:
 		test.setTimeout(90_000);
 		const page = await signIn(browser);
 		const key = `visual-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Visual ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -646,8 +645,7 @@ spec:
 		await minimap.click();
 		await expect(minimap).toHaveAttribute('aria-pressed', 'false');
 		await expect(map).toHaveCount(0);
-		await page.reload();
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await reloadHydrated(page);
 		await expect(minimap).toHaveAttribute('aria-pressed', 'false');
 		await expect(map).toHaveCount(0);
 		await minimap.click();
@@ -713,13 +711,13 @@ spec:
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		const bot = `Runner ${suffix}`;
-		await page.goto('/settings/service-accounts');
+		await gotoHydrated(page, '/settings/service-accounts');
 		await page.getByRole('button', { name: 'New Service Account' }).click();
 		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(bot);
 		await page.getByRole('button', { name: 'Create Service Account' }).click();
 		await expect(page.getByRole('heading', { name: bot })).toBeVisible();
 
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		const key = `runas-${suffix}`;
 		await page.getByLabel('Name').fill(`Greeter ${key}`);
@@ -731,7 +729,7 @@ spec:
 		await page.getByLabel('Service account').selectOption({ label: bot });
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByText('Triggered runs now act as that account.')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await openMore(page, 'Runs As…');
 		await expect(page.getByLabel('Service account')).toHaveValue(/.+/);
 		await expect(page.getByLabel('Service account').locator('option:checked')).toHaveText(bot);
@@ -740,7 +738,7 @@ spec:
 	test('an approval waits for a decision', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `approve-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Approve ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -773,7 +771,7 @@ spec:
 		await card.getByRole('button', { name: 'Approve' }).last().click();
 		await expect(page.getByText('Approved.')).toBeVisible();
 
-		await page.goto(run);
+		await gotoHydrated(page, run);
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByLabel('Run outputs')).toContainText('"decision": "approved"');
 		await expect(page.getByLabel('Run outputs')).toContainText('"comment": "Go ahead"');
@@ -782,7 +780,7 @@ spec:
 	test('a template becomes a draft, with its form', async ({ browser }) => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByRole('link', { name: 'Start From a Template Instead' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Templates');
@@ -797,14 +795,14 @@ spec:
 		await page.getByRole('button', { name: 'Create Draft' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Requests ${suffix}`);
 		// Its form is there to fill in once the workflow is published.
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await expect(page.getByRole('link', { name: 'Request', exact: true }).first()).toBeVisible();
 	});
 
 	test('a workflow saved as a template can be used again', async ({ browser }) => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Original ${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -814,13 +812,13 @@ spec:
 		await page.getByRole('button', { name: 'Save as Template', exact: true }).click();
 		await expect(page.getByText(`Saved as the template “Reusable ${suffix}”`)).toBeVisible();
 
-		await page.goto('/workflows/templates');
+		await gotoHydrated(page, '/workflows/templates');
 		await page.getByRole('link', { name: new RegExp(`Reusable ${suffix}`) }).click();
 		await page.getByLabel('Name').fill(`Copy ${suffix}`);
 		await page.getByRole('button', { name: 'Create Draft' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Copy ${suffix}`);
 
-		await page.goto('/workflows/templates');
+		await gotoHydrated(page, '/workflows/templates');
 		await page.getByRole('button', { name: `Delete Reusable ${suffix}` }).click();
 		await expect(page.getByText('Template deleted.')).toBeVisible();
 		await expect(page.getByRole('link', { name: new RegExp(`Reusable ${suffix}`) })).toHaveCount(0);
@@ -829,7 +827,7 @@ spec:
 	test('expressions preview with the last run', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `preview-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Preview ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -869,7 +867,7 @@ spec:
 		const page = await signIn(browser);
 		await page.setViewportSize({ width: 1440, height: 900 });
 		const key = `expand-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Expand ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -914,7 +912,7 @@ spec:
 	test('a run can be run again from a step', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `rerun-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Rerun ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -1003,7 +1001,7 @@ paths:
 
 		const page = await signIn(browser);
 		const key = `pick-${suffix}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Pick ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -1045,7 +1043,7 @@ paths:
 		await expect(yaml).not.toContainText('id: ""');
 
 		// Opened again, the saved step shows its integration and action.
-		await page.reload();
+		await reloadHydrated(page);
 		await page.getByRole('radio', { name: 'Design' }).click();
 		await page.getByRole('button', { name: 'Step call, Integration action' }).click();
 		await expect(integration).toHaveValue(`psa-${suffix}`);
@@ -1055,7 +1053,7 @@ paths:
 	test('a GraphQL step is added in the visual editor', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `gql-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`GraphQL ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);
@@ -1087,7 +1085,7 @@ paths:
 	test('a feed step is added in the visual editor', async ({ browser }) => {
 		const page = await signIn(browser);
 		const key = `feed-${Date.now().toString(36)}`;
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Feed ${key}`);
 		await page.getByLabel('Key', { exact: true }).fill(key);

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { expect, request, test, type Page } from '@playwright/test';
 
 // Full-stack: an MCP client signs in with OAuth through the consent page.
@@ -70,7 +70,7 @@ test.describe('OAuth for MCP clients', () => {
 		const name = `Agent ${Date.now().toString(36)}`;
 		const flow = await startSignIn(page, name);
 
-		await page.goto(flow.url);
+		await gotoHydrated(page, flow.url);
 		await expect(page.getByRole('heading', { name: `Connect ${name}?` })).toBeVisible();
 		await expect(page.getByText('anything your roles allow')).toBeVisible();
 		await expect(page.getByText('127.0.0.1', { exact: true })).toBeVisible();
@@ -94,7 +94,7 @@ test.describe('OAuth for MCP clients', () => {
 		const { access_token: access } = (await tokens.json()) as { access_token: string };
 		expect(await mcpStatus(access)).toBe(200);
 
-		await page.goto('/profile');
+		await gotoHydrated(page, '/profile');
 		const apps = page.getByRole('list', { name: 'Connected Apps' });
 		const row = apps.getByRole('listitem').filter({ hasText: name });
 		await expect(row).toContainText('Full access');
@@ -107,7 +107,7 @@ test.describe('OAuth for MCP clients', () => {
 	test('cancelling sends the app an access_denied error', async ({ page }) => {
 		await signIn(page);
 		const flow = await startSignIn(page, `Declined ${Date.now().toString(36)}`);
-		await page.goto(flow.url);
+		await gotoHydrated(page, flow.url);
 		await page.getByRole('button', { name: 'Cancel' }).click();
 		const back = await flow.landed;
 		expect(back.searchParams.get('error')).toBe('access_denied');

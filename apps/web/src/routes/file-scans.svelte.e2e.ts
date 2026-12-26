@@ -1,5 +1,5 @@
 import { createServer, type Server, type Socket } from 'node:net';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { expect, request, test, type Page } from '@playwright/test';
 
 // Full-stack: the API runs with uploads.scan set to ClamAV at
@@ -100,13 +100,13 @@ test.describe('malware scanning', () => {
 		expect(await download.text()).toContain('found a threat');
 
 		// The organization's files show it quarantined, without a link.
-		await page.goto(`/settings/organizations/${root}`);
+		await gotoHydrated(page, `/settings/organizations/${root}`);
 		const row = page.getByRole('listitem').filter({ hasText: filename });
 		await expect(row.getByText('Quarantined')).toBeVisible();
 		await expect(row.getByRole('link', { name: filename })).toHaveCount(0);
 
 		// Administrators see it, with the finding, and delete it.
-		await page.goto('/settings/file-scans');
+		await gotoHydrated(page, '/settings/file-scans');
 		const scanner = page.getByLabel('Scanner');
 		await expect(scanner).toContainText('Answering');
 		await expect(scanner).toContainText('ClamAV 1.4.7/e2e');
