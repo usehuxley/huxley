@@ -310,6 +310,31 @@ pub async fn end_in(
     reason: &str,
     at: Option<OffsetDateTime>,
 ) -> AuthResult<bool> {
+    finish(conn, ctx, id, reason, at, None).await
+}
+
+/// Ends someone's impersonation from outside it (sc-329): an administrator
+/// with `impersonation:manage`, or the one who started it from another
+/// session. Recorded as `impersonation.ended` with the reason `forced`, the
+/// actor being who ended it (`ctx`'s), and the administrator who started
+/// it in the details. Returns whether it was still going.
+pub async fn force_end_in(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    by: Uuid,
+) -> AuthResult<bool> {
+    finish(conn, ctx, id, "forced", None, Some(by)).await
+}
+
+async fn finish(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    reason: &str,
+    at: Option<OffsetDateTime>,
+    forced_by: Option<Uuid>,
+) -> AuthResult<bool> {
     let ended: Option<Ended> = sqlx::query_as(
         "UPDATE impersonations SET ended_at = coalesce($3, now()), end_reason = $2 \
           WHERE id = $1 AND ended_at IS NULL \
@@ -335,12 +360,19 @@ pub async fn end_in(
         (None, Some(a)) => ("portal_account", a),
         (None, None) => return Ok(true),
     };
-    // Recorded as the administrator's, outside the impersonation.
-    let mut own = ctx.clone().with_actor(Actor::User(admin));
+    // Recorded as the administrator's (or, when forced, whoever ended it),
+    // outside the impersonation.
+    let mut own = ctx
+        .clone()
+        .with_actor(Actor::User(forced_by.unwrap_or(admin)));
     own.impersonation = None;
+    let details = match forced_by {
+        None => json!({ "impersonationId": id, "reason": reason }),
+        Some(_) => json!({ "impersonationId": id, "reason": reason, "adminId": admin }),
+    };
     let mut record = AuditRecord::new("impersonation.ended")
         .target(kind, target)
-        .details(json!({ "impersonationId": id, "reason": reason }));
+        .details(details);
     if let Some(org) = org {
         record = record.org(org);
     }

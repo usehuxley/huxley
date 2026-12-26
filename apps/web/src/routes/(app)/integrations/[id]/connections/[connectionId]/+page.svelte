@@ -6,11 +6,13 @@
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Badge, Button, Card, Tabs } from '@usehuxley/ui';
 	import ConnectionEditor from '#lib/integrations/ConnectionEditor.svelte';
+	import NotWhileImpersonating from '#lib/impersonation/NotWhileImpersonating.svelte';
 	import { describeAuth, describeNoAuth, profileOf } from '#lib/integrations/connections.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 	let connection = $derived(data.connection);
+	// Null while impersonating: its URL carries the hook token (ADR-144).
 	let endpoint = $derived(data.endpoint);
 	let granted = $derived(data.user.grantedPermissions);
 	let canReplay = $derived(granted.includes('workflow:run'));
@@ -21,9 +23,11 @@
 	let tab = $state(page.url.searchParams.get('tab') === 'setup' ? 'setup' : 'events');
 	let copied = $state('');
 
-	let url = $derived(endpoint.url ?? (endpoint.path ? `${data.origin}${endpoint.path}` : ''));
+	let url = $derived(
+		endpoint ? (endpoint.url ?? (endpoint.path ? `${data.origin}${endpoint.path}` : '')) : ''
+	);
 	let typeOptions = $derived([
-		...new Set([...endpoint.types.map((t) => t.name), data.filters.type].filter(Boolean))
+		...new Set([...(endpoint?.types ?? []).map((t) => t.name), data.filters.type].filter(Boolean))
 	]);
 
 	type Event = (typeof data.events)[number];
@@ -141,7 +145,7 @@
 				<ConnectionEditor
 					{connection}
 					definition={data.integration.definition}
-					eventSecretField={endpoint.secret === 'field' ? (endpoint.secretField ?? null) : null}
+					eventSecretField={endpoint?.secret === 'field' ? (endpoint.secretField ?? null) : null}
 					message={form && 'editMessage' in form ? (form.editMessage ?? null) : null}
 				/>
 			{:else}
@@ -165,7 +169,7 @@
 		</Card>
 	</div>
 
-	{#if !endpoint.declared}
+	{#if endpoint && !endpoint.declared}
 		<Card title="Events">
 			<p class="text-sm text-fg-muted">
 				{data.integration.name} doesn’t declare any events, so this connection can’t receive callbacks.
@@ -350,6 +354,13 @@
 							</Card>
 						</div>
 					</div>
+				{:else if !endpoint}
+					<Card>
+						<NotWhileImpersonating
+							title="The Event Endpoint Isn’t Available While Impersonating"
+							why="Its inbound URL carries the connection’s hook token, so it’s closed while you’re viewing as someone else. The events inbox still works. End the impersonation to see the setup."
+						/>
+					</Card>
 				{:else}
 					<div class="flex flex-col gap-4">
 						<Card

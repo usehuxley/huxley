@@ -86,4 +86,49 @@ test.describe('impersonation', () => {
 		await owner.dispose();
 		await page.context().close();
 	});
+
+	test('a scoped administrator picks someone in Settings, and an owner forces it to end', async ({
+		browser
+	}) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		// No user:read: the users page is closed to them, the picker isn't.
+		const admin = await person(stamp, 'Sky', ['org:read', 'user:impersonate']);
+		const target = await person(stamp, 'Pat', ['org:read']);
+		const page = await pageAs(browser, admin.email, PASSWORD);
+
+		await page.goto('/settings/impersonation');
+		await page.getByLabel('Search by name or email').fill(target.name);
+		await page.getByRole('button', { name: 'Search', exact: true }).click();
+		await page
+			.getByRole('list', { name: 'People you may impersonate' })
+			.getByRole('listitem')
+			.filter({ hasText: target.name })
+			.getByRole('button', { name: 'Impersonate' })
+			.click();
+		const dialog = page.getByRole('dialog', { name: `Impersonate ${target.name}` });
+		await dialog.getByLabel('Reason').fill(`e2e ${stamp}: a scoped admin checks`);
+		await dialog.getByRole('button', { name: 'Continue With Passkey' }).click();
+		const banner = page.getByTestId('impersonation-banner');
+		await expect(banner).toContainText(`Viewing as ${target.name}`);
+
+		// Closed while impersonating, and the page says so.
+		await page.goto('/settings/impersonation');
+		await expect(page.getByTestId('not-while-impersonating')).toBeVisible();
+
+		// The owner sees it and forces it to end.
+		const owner = await apiAs();
+		const active = (await (await owner.get('/api/v1/impersonation/active')).json()) as {
+			items: { id: string; reason: string; adminName: string }[];
+		};
+		const going = active.items.find((i) => i.reason.includes(stamp));
+		expect(going?.adminName).toBe(admin.name);
+		const ended = await owner.post(`/api/v1/impersonation/${going!.id}/end`);
+		expect(ended.status(), await ended.text()).toBe(204);
+		await owner.dispose();
+
+		await page.goto('/settings/impersonation');
+		await expect(page.getByText('The impersonation ended')).toBeVisible();
+		await expect(banner).toHaveCount(0);
+		await page.context().close();
+	});
 });

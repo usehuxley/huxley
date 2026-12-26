@@ -762,3 +762,238 @@ async fn owner_opens_the_portal_as_a_contact_read_only() {
         .await;
     assert_eq!(gone.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn picker_active_list_force_end_and_audit_filters() {
+    let Some(db) = isolated("impersonation_followups").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let owner_id = s.owner_id().await;
+    let base = ["org:read", "crm:read", "crm:manage"];
+    // A scoped admin: `user:impersonate` without `user:read` (sc-329).
+    let admin = s
+        .person(
+            "Avery",
+            &["org:read", "crm:read", "crm:manage", "user:impersonate"],
+            s.acme,
+            true,
+        )
+        .await;
+    let admin_email = s.email_of(admin).await;
+    let admin_cookie = huxley_testkit::sign_in(&s.app, &admin_email, PASSWORD).await;
+    let peer = s.person("Pia", &base, s.acme, false).await;
+    let elsewhere = s.person("Gus", &base, s.globex, false).await;
+    let stronger = s
+        .person("Vic", &["org:read", "vault:reveal"], s.acme, false)
+        .await;
+    let plain = s.person("Rae", &base, s.acme, false).await;
+    let plain_cookie = huxley_testkit::sign_in(&s.app, &s.email_of(plain).await, PASSWORD).await;
+
+    // The users page needs `user:read`; the picker doesn't, and lists only
+    // people within reach.
+    let users = s
+        .call(&admin_cookie, "GET", "/api/v1/users", Value::Null)
+        .await;
+    assert_eq!(users.status, StatusCode::FORBIDDEN, "{}", users.body);
+    let picked = s
+        .call(
+            &admin_cookie,
+            "GET",
+            "/api/v1/impersonation/candidates",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(picked.status, StatusCode::OK, "{}", picked.body);
+    let ids: Vec<Value> = picked
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].clone())
+        .collect();
+    assert!(ids.contains(&json!(peer)), "{}", picked.body);
+    assert!(ids.contains(&json!(plain)), "{}", picked.body);
+    for out in [elsewhere, stronger, admin, owner_id] {
+        assert!(!ids.contains(&json!(out)), "{out}: {}", picked.body);
+    }
+    let searched = s
+        .call(
+            &admin_cookie,
+            "GET",
+            "/api/v1/impersonation/candidates?q=pi",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(
+        searched.body.as_array().unwrap().len(),
+        1,
+        "{}",
+        searched.body
+    );
+    let r = s
+        .call(
+            &plain_cookie,
+            "GET",
+            "/api/v1/impersonation/candidates",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    // Start one; it's in the admin's list and the owner's.
+    let started = s
+        .impersonate(
+            &admin_cookie,
+            &admin_email,
+            json!({ "userId": peer }),
+            REASON,
+        )
+        .await;
+    assert_eq!(started.status, StatusCode::CREATED, "{}", started.body);
+    let imp_id = started.body["id"].as_str().unwrap().to_owned();
+    let both = format!("{admin_cookie}; {}", started.cookies[0]);
+    // A change made under it, for the audit filters.
+    let contact = s
+        .call(
+            &both,
+            "POST",
+            &format!("/api/v1/orgs/{}/contacts", s.acme),
+            json!({ "firstName": "Pat", "lastName": "Client" }),
+        )
+        .await;
+    assert_eq!(contact.status, StatusCode::CREATED, "{}", contact.body);
+    let mine = s
+        .call(
+            &admin_cookie,
+            "GET",
+            "/api/v1/impersonation/active",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.body);
+    assert_eq!(mine.body["everyone"], false);
+    assert_eq!(mine.body["items"][0]["id"], json!(imp_id));
+    assert_eq!(mine.body["items"][0]["targetName"], "Pia");
+    let all = s
+        .call(&s.owner, "GET", "/api/v1/impersonation/active", Value::Null)
+        .await;
+    assert_eq!(all.body["everyone"], true, "{}", all.body);
+    assert_eq!(all.body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(all.body["items"][0]["adminName"], "Avery");
+    // Nobody else sees or ends it.
+    let r = s
+        .call(
+            &plain_cookie,
+            "GET",
+            "/api/v1/impersonation/active",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = s
+        .call(
+            &plain_cookie,
+            "POST",
+            &format!("/api/v1/impersonation/{imp_id}/end"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    // Not while impersonating.
+    let r = s
+        .call(&both, "GET", "/api/v1/impersonation/active", Value::Null)
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+
+    // The owner forces it to end: the admin is back in their own session.
+    let r = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/impersonation/{imp_id}/end"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let r = s.call(&both, "GET", "/api/v1/auth/me", Value::Null).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    let (actor, details) = s.audit("impersonation.ended").await.pop().unwrap();
+    assert_eq!(actor, Some(owner_id));
+    assert_eq!(details["reason"], "forced");
+    assert_eq!(details["adminId"], json!(admin));
+    let gone = s
+        .call(&s.owner, "GET", "/api/v1/impersonation/active", Value::Null)
+        .await;
+    assert_eq!(gone.body["items"], json!([]));
+    // Again: nothing to do.
+    let r = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/impersonation/{imp_id}/end"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+
+    // The audit log finds the impersonation's events by its id, and by
+    // whom it was for.
+    let actions = |body: &Value| -> Vec<String> {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["action"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let by_id = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/audit?impersonationId={imp_id}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(by_id.status, StatusCode::OK, "{}", by_id.body);
+    let found = actions(&by_id.body);
+    for action in [
+        "impersonation.started",
+        "impersonation.request",
+        "impersonation.ended",
+    ] {
+        assert!(found.contains(&action.to_owned()), "{found:?}");
+    }
+    let for_peer = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/audit?onBehalfOf={peer}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(actions(&for_peer.body), found, "{}", for_peer.body);
+    let under = s
+        .call(
+            &s.owner,
+            "GET",
+            "/api/v1/audit?impersonated=true",
+            Value::Null,
+        )
+        .await;
+    for e in under.body["items"].as_array().unwrap() {
+        assert_eq!(e["details"]["impersonation"]["id"], json!(imp_id), "{e}");
+        assert_eq!(e["actorId"], json!(admin), "{e}");
+        assert_eq!(e["onBehalfOfName"], "Pia", "{e}");
+    }
+    assert_ne!(under.body["items"], json!([]));
+    let other = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/audit?onBehalfOf={elsewhere}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(other.body["items"], json!([]));
+}

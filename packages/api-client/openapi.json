@@ -10997,6 +10997,35 @@
 							"type": ["string", "null"],
 							"format": "uuid"
 						}
+					},
+					{
+						"name": "impersonated",
+						"in": "query",
+						"description": "Only what was done while impersonating someone (ADR-144): events\nwhose details name an impersonation.",
+						"required": false,
+						"schema": {
+							"type": ["boolean", "null"]
+						}
+					},
+					{
+						"name": "impersonationId",
+						"in": "query",
+						"description": "Only one impersonation's events: what was done under it, and its\nstart and end.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "onBehalfOf",
+						"in": "query",
+						"description": "Only what was done on behalf of this person (a staff member's user\nid, or a portal account's id) while impersonating them, and the\nstarts and ends of their impersonations.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
 					}
 				],
 				"responses": {
@@ -24300,6 +24329,75 @@
 				}
 			}
 		},
+		"/api/v1/impersonation/active": {
+			"get": {
+				"tags": ["auth"],
+				"summary": "The impersonations going on now (sc-329): everyone's with\n`impersonation:manage`, else your own (with `user:impersonate` or\n`portal:impersonate`). Newest first.",
+				"operationId": "list_active_impersonations",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ActiveImpersonations"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/impersonation/candidates": {
+			"get": {
+				"tags": ["auth"],
+				"summary": "Staff members you may impersonate (sc-329): the picker for\nadministrators who hold `user:impersonate` without `user:read`. Only\npeople the rules allow (ADR-144) are listed, so it shows no one you\ncouldn't already see as. Up to 25, by name; search to narrow.",
+				"operationId": "impersonation_candidates",
+				"parameters": [
+					{
+						"name": "q",
+						"in": "query",
+						"description": "A name or email containing this.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ImpersonationCandidate"
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "You don't hold `user:impersonate` anywhere",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/impersonation/end": {
 			"post": {
 				"tags": ["auth"],
@@ -24350,6 +24448,47 @@
 					},
 					"409": {
 						"description": "You have no passkey",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/impersonation/{id}/end": {
+			"post": {
+				"tags": ["auth"],
+				"summary": "Ends an impersonation now, from outside it (sc-329): anyone's with\n`impersonation:manage` (recorded as forced, by you), or one of your own\nfrom another session or tab. The administrator's next request finds it\nover, and a portal session it opened stops working. Ending one that's\nalready over does nothing.",
+				"operationId": "force_end_impersonation",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Ended (or it was over)"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -52039,6 +52178,86 @@
 				},
 				"additionalProperties": false
 			},
+			"ActiveImpersonation": {
+				"type": "object",
+				"description": "An impersonation that's going on.",
+				"required": [
+					"id",
+					"adminId",
+					"adminName",
+					"targetType",
+					"targetId",
+					"reason",
+					"portalOpened",
+					"startedAt",
+					"expiresAt"
+				],
+				"properties": {
+					"adminId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "Who started it."
+					},
+					"adminName": {
+						"type": "string"
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The contact's company (portal)."
+					},
+					"orgName": {
+						"type": ["string", "null"]
+					},
+					"portalOpened": {
+						"type": "boolean",
+						"description": "Portal: whether its one-time link has been opened."
+					},
+					"reason": {
+						"type": "string"
+					},
+					"startedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"targetId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"targetName": {
+						"type": ["string", "null"]
+					},
+					"targetType": {
+						"type": "string",
+						"description": "`user` (a staff member) or `portal_account` (a client's contact)."
+					}
+				}
+			},
+			"ActiveImpersonations": {
+				"type": "object",
+				"description": "The impersonations going on now.",
+				"required": ["items", "everyone"],
+				"properties": {
+					"everyone": {
+						"type": "boolean",
+						"description": "Everyone's (you hold `impersonation:manage`), or only yours."
+					},
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ActiveImpersonation"
+						}
+					}
+				}
+			},
 			"ActiveRun": {
 				"type": "object",
 				"description": "A run that hasn't finished.",
@@ -56978,6 +57197,10 @@
 					"occurredAt": {
 						"type": "string",
 						"format": "date-time"
+					},
+					"onBehalfOfName": {
+						"type": ["string", "null"],
+						"description": "Done while impersonating (ADR-144): the name of whom the actor acted\nfor, from `details.impersonation.onBehalfOf` (a staff member or a\nportal contact)."
 					},
 					"orgId": {
 						"type": ["string", "null"],
@@ -69891,6 +70114,23 @@
 					},
 					"viaName": {
 						"type": "string"
+					}
+				}
+			},
+			"ImpersonationCandidate": {
+				"type": "object",
+				"description": "A staff member you may impersonate.",
+				"required": ["id", "displayName", "email"],
+				"properties": {
+					"displayName": {
+						"type": "string"
+					},
+					"email": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
 					}
 				}
 			},

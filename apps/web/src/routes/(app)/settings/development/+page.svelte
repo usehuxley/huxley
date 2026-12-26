@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NotWhileImpersonating from '#lib/impersonation/NotWhileImpersonating.svelte';
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Button, Card, Input, Select, toast } from '@usehuxley/ui';
@@ -214,5 +215,14 @@
 			<Button type="submit" size="sm"><Plus size={15} /> Add Label</Button>
 		</form>
 	</Card>
-	<GitSources sources={data.sources} origin={data.origin} {secret} />
+	{#if data.sourcesBlocked}
+		<Card>
+			<NotWhileImpersonating
+				title="Git Sources Aren’t Available While Impersonating"
+				why="Their webhook tokens are secrets, so they’re closed while you’re viewing as someone else. End the impersonation to see them."
+			/>
+		</Card>
+	{:else}
+		<GitSources sources={data.sources} origin={data.origin} {secret} />
+	{/if}
 </div>

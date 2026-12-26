@@ -26,6 +26,14 @@ export const SETTINGS_SECTIONS = [
 	{ key: 'sso', label: 'Single Sign-On', permission: 'security:policy:manage', group: 'Security' },
 	{ key: 'audit', label: 'Audit Log', permission: 'audit:read', group: 'Security' },
 	{
+		key: 'impersonation',
+		label: 'Impersonation',
+		// Any of these (ADR-144): impersonate staff, open the portal as a
+		// contact, or see and end everyone's impersonations.
+		permission: ['user:impersonate', 'portal:impersonate', 'impersonation:manage'],
+		group: 'Security'
+	},
+	{
 		key: 'audit-streams',
 		label: 'Audit Streaming',
 		permission: 'platform:audit_streams:manage',
@@ -233,14 +241,18 @@ export const SETTINGS_GROUPS = [
 	'Platform'
 ] as const;
 
-/** Sections the user may see; a module's sections only while it's on (all of them, for a list). */
+/**
+ * Sections the user may see: those whose permission (any of them, for a
+ * list) they hold, and a module's sections only while it's on (all of
+ * them, for a list).
+ */
 export function visibleSections(
 	granted: readonly string[],
 	modules: readonly string[] = []
 ): SettingsSection[] {
 	return SETTINGS_SECTIONS.filter(
 		(s) =>
-			granted.includes(s.permission) &&
+			[s.permission].flat().some((p) => granted.includes(p)) &&
 			(!('module' in s) || [s.module].flat().every((m) => modules.includes(m)))
 	);
 }

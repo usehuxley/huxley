@@ -2,6 +2,7 @@
      it): company details, contacts, sites and the modules' records. -->
 <script lang="ts">
 	import RecordPdfCard from '#lib/reports/RecordPdfCard.svelte';
+	import NotWhileImpersonating from '#lib/impersonation/NotWhileImpersonating.svelte';
 	import PageTitle from '#lib/PageTitle.svelte';
 	import ActionsCard from '#lib/forms/ActionsCard.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
@@ -203,6 +204,7 @@
 				? [{ value: 'documentation', label: `Documentation (${data.documents.length})` }]
 				: []),
 			...(data.vault ? [{ value: 'vault', label: `Passwords (${data.vault.length})` }] : []),
+			...(data.vaultBlocked ? [{ value: 'vault', label: 'Passwords' }] : []),
 			...(data.agreements
 				? [{ value: 'agreements', label: `Agreements (${data.agreements.length})` }]
 				: []),
@@ -679,6 +681,14 @@
 						<RecordPdfCard {pdf} />
 					{/each}
 				</div>
+			{/if}
+			{#if value === 'vault' && data.vaultBlocked}
+				<Card>
+					<NotWhileImpersonating
+						title="Passwords Aren’t Available While Impersonating"
+						why="The credential vault is closed while you’re viewing as someone else, even to list. End the impersonation to see it."
+					/>
+				</Card>
 			{/if}
 			{#if value === 'vault' && data.vault}
 				<VaultPanel
