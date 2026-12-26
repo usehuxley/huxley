@@ -7,14 +7,17 @@
 //! - **Finds** are SQL queries whose values are all parameters (`@p0`…);
 //!   field names are quoted property paths (`c["a"]["b"]`) of characters
 //!   checked to need no escaping. A filter that fixes the partition key
-//!   runs in one partition and may sort; other finds run across
-//!   partitions, which the gateway serves without sorting.
+//!   runs in one partition. Other finds run across partitions; the
+//!   gateway won't sort those, so a sorted one runs in each partition key
+//!   range (with `TOP` and `ORDER BY`) and Huxley merges the answers in
+//!   Cosmos DB's order.
 //! - **Items** are addressed by `id` and the partition key, read from the
 //!   container (and kept five minutes): `key` holds both, `id` alone is
 //!   enough when the partition key is `/id`.
 //! - **Updates** are partial document updates (`set`, `remove`, `incr`; at
 //!   most ten changes), so other fields are untouched.
 
+use std::cmp::Ordering;
 use std::time::Duration;
 
 use huxley_integrations::database::Credential;
@@ -33,6 +36,8 @@ const VERSION: &str = "2020-07-15";
 const MAX_PATCH: usize = 10;
 /// System properties left out of documents.
 const SYSTEM: &[&str] = &["_rid", "_self", "_attachments"];
+/// Partition key ranges a sorted find across partitions asks at once.
+const RANGES_AT_ONCE: usize = 8;
 
 /// Where the account is, and the database.
 struct Account {
@@ -226,13 +231,42 @@ fn property(path: &[String]) -> String {
     out
 }
 
-/// The query for a find: SQL with every value a parameter, and the
-/// partition its filter fixes, if it does.
-fn query(
+/// The partition a find's filter fixes, if it does.
+fn fixed_partition(
     with: &Map<String, Json>,
     paths: &[Vec<String>],
-    top: Option<u64>,
-) -> Result<(Json, Option<Vec<Json>>), Json> {
+) -> Result<Option<Vec<Json>>, Json> {
+    let conds = conditions(with.get("filter"))?;
+    Ok(paths
+        .iter()
+        .map(|p| {
+            conds
+                .iter()
+                .find(|c| c.cmp == Cmp::Eq && &c.path == p)
+                .map(|c| c.value.clone())
+        })
+        .collect())
+}
+
+/// How a query runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// In the partition its filter fixes.
+    Partition,
+    /// Across partitions, in no set order (the gateway runs it).
+    Across,
+    /// In one partition key range at a time, sorted, for Huxley to merge.
+    PerRange,
+}
+
+/// A find's query body, the partition it's fixed to, and fields added to
+/// its projection.
+type Query = (Json, Option<Vec<Json>>, Vec<String>);
+
+/// The query for a find: SQL with every value a parameter, the partition
+/// its filter fixes (if it does), and the fields added to its projection
+/// so that answers from several ranges can be merged in order.
+fn query(with: &Map<String, Json>, paths: &[Vec<String>], top: Option<u64>) -> Result<Query, Json> {
     let conds = conditions(with.get("filter"))?;
     let mut parameters = Vec::new();
     let mut clauses = Vec::new();
@@ -253,16 +287,25 @@ fn query(
         };
         clauses.push(clause);
     }
-    let partition: Option<Vec<Json>> = paths
-        .iter()
-        .map(|p| {
-            conds
-                .iter()
-                .find(|c| c.cmp == Cmp::Eq && &c.path == p)
-                .map(|c| c.value.clone())
-        })
-        .collect();
-    let fields = projection_of(with)?;
+    let partition = fixed_partition(with, paths)?;
+    let sort = sort_of(with)?;
+    let scope = match (&partition, sort.is_empty()) {
+        (Some(_), _) => Scope::Partition,
+        (None, true) => Scope::Across,
+        (None, false) => Scope::PerRange,
+    };
+    let mut fields = projection_of(with)?;
+    // Merging needs the sort fields, even if the projection leaves them
+    // out; they're taken off again afterwards.
+    let mut added = Vec::new();
+    if scope == Scope::PerRange && !fields.is_empty() {
+        for (path, _) in &sort {
+            if !fields.contains(&path[0]) && !added.contains(&path[0]) {
+                added.push(path[0].clone());
+            }
+        }
+        fields.extend(added.iter().cloned());
+    }
     let select = if fields.is_empty() {
         "*".to_owned()
     } else {
@@ -272,8 +315,8 @@ fn query(
             .collect();
         format!("VALUE {{{}}}", parts.join(", "))
     };
-    let top = match (top, &partition) {
-        (Some(n), Some(_)) => format!("TOP {n} "),
+    let top = match (top, scope) {
+        (Some(n), Scope::Partition | Scope::PerRange) => format!("TOP {n} "),
         _ => String::new(),
     };
     let mut sql = format!("SELECT {top}{select} FROM c");
@@ -281,21 +324,7 @@ fn query(
         sql.push_str(" WHERE ");
         sql.push_str(&clauses.join(" AND "));
     }
-    let sort = sort_of(with)?;
     if !sort.is_empty() {
-        if partition.is_none() {
-            return Err(error(
-                "definition",
-                format!(
-                    "Cosmos DB sorts within one partition: put the partition key ({}) in with.filter",
-                    paths
-                        .iter()
-                        .map(|p| path_text(p))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            ));
-        }
         let parts: Vec<String> = sort
             .iter()
             .map(|(p, asc)| format!("{} {}", property(p), if *asc { "ASC" } else { "DESC" }))
@@ -303,7 +332,124 @@ fn query(
         sql.push_str(" ORDER BY ");
         sql.push_str(&parts.join(", "));
     }
-    Ok((json!({ "query": sql, "parameters": parameters }), partition))
+    Ok((
+        json!({ "query": sql, "parameters": parameters }),
+        partition,
+        added,
+    ))
+}
+
+/// Where one query runs.
+enum Run<'p> {
+    Partition(&'p [Json]),
+    Across,
+    Range(&'p str),
+}
+
+/// What running a query in one place gave.
+enum Answer {
+    /// At most the limit, and whether there were more.
+    Documents(Vec<Json>, bool),
+    /// The range split or merged since the ranges were read.
+    Gone,
+}
+
+/// Cosmos DB's order of values in `ORDER BY`: undefined, null,
+/// true/false, numbers, text, then lists and objects (which sort as
+/// equal).
+fn cosmos_order(a: Option<&Json>, b: Option<&Json>) -> Ordering {
+    fn rank(v: Option<&Json>) -> u8 {
+        match v {
+            None => 0,
+            Some(Json::Null) => 1,
+            Some(Json::Bool(_)) => 2,
+            Some(Json::Number(_)) => 3,
+            Some(Json::String(_)) => 4,
+            Some(Json::Array(_)) => 5,
+            Some(Json::Object(_)) => 6,
+        }
+    }
+    match (a, b) {
+        (Some(Json::Bool(x)), Some(Json::Bool(y))) => x.cmp(y),
+        (Some(Json::Number(x)), Some(Json::Number(y))) => x
+            .as_f64()
+            .unwrap_or_default()
+            .total_cmp(&y.as_f64().unwrap_or_default()),
+        (Some(Json::String(x)), Some(Json::String(y))) => x.cmp(y),
+        _ => rank(a).cmp(&rank(b)),
+    }
+}
+
+/// Merges ranges' sorted answers into one sorted list (stable, so ties
+/// keep the ranges' order).
+fn merge_sorted(answers: Vec<Vec<Json>>, sort: &[(Vec<String>, bool)]) -> Vec<Json> {
+    let mut all: Vec<Json> = answers.into_iter().flatten().collect();
+    all.sort_by(|x, y| {
+        sort.iter()
+            .map(|(path, asc)| {
+                let o = cosmos_order(at_path(x, path), at_path(y, path));
+                if *asc { o } else { o.reverse() }
+            })
+            .find(|o| o.is_ne())
+            .unwrap_or(Ordering::Equal)
+    });
+    all
+}
+
+/// The container's partition key ranges that are live now (a range that
+/// split or merged is listed as the new ranges' parent).
+async fn ranges(ctx: &Ctx<'_>, a: &Account, container: &str) -> Result<Vec<String>, Json> {
+    let link = format!("dbs/{}/colls/{container}", a.database);
+    let path = format!(
+        "dbs/{}/colls/{}/pkranges",
+        nosql::segment(&a.database),
+        nosql::segment(container)
+    );
+    let mut all = Vec::new();
+    let mut continuation: Option<String> = None;
+    for _ in 0..nosql::MAX_PAGES {
+        let mut req = request(ctx, a, reqwest::Method::GET, "pkranges", &link, &path).await?;
+        if let Some(c) = &continuation {
+            req = req.header("x-ms-continuation", c);
+        }
+        let (status, headers, body) = ctx.send(req).await?;
+        if !status.is_success() {
+            return Err(ctx.failure(status, &body));
+        }
+        let answer = nosql::json_body(&body)?;
+        all.extend(
+            answer["PartitionKeyRanges"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+        );
+        continuation = headers
+            .get("x-ms-continuation")
+            .and_then(|v| v.to_str().ok())
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned);
+        if continuation.is_none() {
+            break;
+        }
+    }
+    Ok(live_ranges(&all))
+}
+
+/// The ids of ranges no other range names as its parent.
+fn live_ranges(all: &[Json]) -> Vec<String> {
+    let parents: std::collections::HashSet<&str> = all
+        .iter()
+        .flat_map(|r| r["parents"].as_array().into_iter().flatten())
+        .filter_map(Json::as_str)
+        .collect();
+    let mut ids: Vec<String> = all
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .filter(|id| !parents.contains(id))
+        .map(str::to_owned)
+        .collect();
+    ids.dedup();
+    ids
 }
 
 /// A document without the system properties no one needs.
@@ -317,6 +463,8 @@ fn clean(mut document: Json) -> Json {
 }
 
 /// Runs a query: at most `limit` documents (and whether there were more).
+/// A sorted find across partitions runs in every partition key range,
+/// and the answers are merged.
 async fn search(
     ctx: &Ctx<'_>,
     a: &Account,
@@ -325,7 +473,75 @@ async fn search(
     with: &Map<String, Json>,
     limit: u64,
 ) -> Result<(Vec<Json>, bool), Json> {
-    let (body, partition) = query(with, paths, Some(limit + 1))?;
+    let (body, partition, added) = query(with, paths, Some(limit + 1))?;
+    if let Some(values) = &partition {
+        return match run_query(ctx, a, container, &body, Run::Partition(values), limit).await? {
+            Answer::Documents(d, more) => Ok((d, more)),
+            Answer::Gone => Err(error("database", "Cosmos DB answered 410 Gone")),
+        };
+    }
+    let sort = sort_of(with)?;
+    if sort.is_empty() {
+        return match run_query(ctx, a, container, &body, Run::Across, limit).await? {
+            Answer::Documents(d, more) => Ok((d, more)),
+            Answer::Gone => Err(error("database", "Cosmos DB answered 410 Gone")),
+        };
+    }
+    // Once more with fresh ranges if one split while the find ran.
+    for _ in 0..2 {
+        let ids = ranges(ctx, a, container).await?;
+        let mut answers: Vec<Answer> = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(RANGES_AT_ONCE) {
+            let mut asked = Vec::with_capacity(chunk.len());
+            for id in chunk {
+                asked.push(run_query(ctx, a, container, &body, Run::Range(id), limit));
+            }
+            answers.extend(futures_util::future::try_join_all(asked).await?);
+        }
+        if answers.iter().any(|x| matches!(x, Answer::Gone)) {
+            continue;
+        }
+        let mut more = false;
+        let lists = answers
+            .into_iter()
+            .map(|x| match x {
+                Answer::Documents(d, m) => {
+                    more |= m;
+                    d
+                }
+                Answer::Gone => Vec::new(),
+            })
+            .collect();
+        let mut documents = Vec::new();
+        let mut bytes = 0;
+        for mut document in merge_sorted(lists, &sort) {
+            if let Some(o) = document.as_object_mut() {
+                for name in &added {
+                    o.remove(name);
+                }
+            }
+            if keep(&mut documents, &mut bytes, document, limit, ctx.max_bytes) {
+                return Ok((documents, true));
+            }
+        }
+        return Ok((documents, more));
+    }
+    Err(error(
+        "database",
+        "the container's partition key ranges kept changing while the find ran",
+    ))
+}
+
+/// Runs a query in one place: a partition, across partitions, or one
+/// partition key range.
+async fn run_query(
+    ctx: &Ctx<'_>,
+    a: &Account,
+    container: &str,
+    body: &Json,
+    run: Run<'_>,
+    limit: u64,
+) -> Result<Answer, Json> {
     let link = format!("dbs/{}/colls/{container}", a.database);
     let path = format!(
         "dbs/{}/colls/{}/docs",
@@ -342,14 +558,22 @@ async fn search(
             .header("x-ms-documentdb-isquery", "True")
             .header("x-ms-max-item-count", (limit + 1).min(1000).to_string())
             .body(body.to_string());
-        req = match &partition {
-            Some(values) => req.header("x-ms-documentdb-partitionkey", partition_header(values)),
-            None => req.header("x-ms-documentdb-query-enablecrosspartition", "True"),
+        req = match run {
+            Run::Partition(values) => {
+                req.header("x-ms-documentdb-partitionkey", partition_header(values))
+            }
+            Run::Across => req.header("x-ms-documentdb-query-enablecrosspartition", "True"),
+            Run::Range(id) => req
+                .header("x-ms-documentdb-query-enablecrosspartition", "True")
+                .header("x-ms-documentdb-partitionkeyrangeid", id),
         };
         if let Some(c) = &continuation {
             req = req.header("x-ms-continuation", c);
         }
         let (status, headers, answer) = ctx.send(req).await?;
+        if status == StatusCode::GONE && matches!(run, Run::Range(_)) {
+            return Ok(Answer::Gone);
+        }
         if !status.is_success() {
             return Err(ctx.failure(status, &answer));
         }
@@ -362,7 +586,7 @@ async fn search(
                 limit,
                 ctx.max_bytes,
             ) {
-                return Ok((documents, true));
+                return Ok(Answer::Documents(documents, true));
             }
         }
         continuation = headers
@@ -374,7 +598,7 @@ async fn search(
             break;
         }
     }
-    Ok((documents, continuation.is_some()))
+    Ok(Answer::Documents(documents, continuation.is_some()))
 }
 
 /// The items an update or delete works on: the one `key` names, or those
@@ -713,9 +937,10 @@ mod tests {
             "filter": { "tenant": "acme", "n": { "$gte": 2 }, "tags": { "$in": ["a"] },
                         "gone": { "$exists": false }, "a.b": "x\"y" },
             "sort": { "n": -1 }, "projection": { "name": 1 } });
-        let (body, partition) =
+        let (body, partition, added) =
             query(with.as_object().unwrap(), &paths(&["tenant"]), Some(6)).unwrap();
         assert_eq!(partition, Some(vec![json!("acme")]));
+        assert_eq!(added, Vec::<String>::new());
         let sql = body["query"].as_str().unwrap();
         assert!(
             sql.starts_with("SELECT TOP 6 VALUE {\"name\": c[\"name\"]} FROM c WHERE "),
@@ -733,12 +958,50 @@ mod tests {
         assert_eq!(body["parameters"].as_array().unwrap().len(), 4);
         // Across partitions: no TOP, and no sorting.
         let with = json!({ "filter": { "n": 1 } });
-        let (body, partition) =
+        let (body, partition, _) =
             query(with.as_object().unwrap(), &paths(&["tenant"]), Some(6)).unwrap();
         assert_eq!(partition, None);
         assert_eq!(body["query"], "SELECT * FROM c WHERE c[\"n\"] = @p0");
-        let with = json!({ "filter": { "n": 1 }, "sort": { "n": 1 } });
-        assert!(query(with.as_object().unwrap(), &paths(&["tenant"]), None).is_err());
+        // Sorted across partitions: TOP and ORDER BY for each range, with
+        // the sort fields added to the projection for merging.
+        let with = json!({ "filter": { "n": 1 }, "sort": { "n": 1, "at.when": -1 }, "projection": { "name": 1 } });
+        let (body, partition, added) =
+            query(with.as_object().unwrap(), &paths(&["tenant"]), Some(6)).unwrap();
+        assert_eq!(partition, None);
+        assert_eq!(added, vec!["n".to_owned(), "at".to_owned()]);
+        assert_eq!(
+            body["query"],
+            "SELECT TOP 6 VALUE {\"name\": c[\"name\"], \"n\": c[\"n\"], \"at\": c[\"at\"]} FROM c WHERE c[\"n\"] = @p0 ORDER BY c[\"n\"] ASC, c[\"at\"][\"when\"] DESC"
+        );
+    }
+
+    #[test]
+    fn ranges_answers_merge_in_cosmos_order() {
+        let sort = vec![(vec!["n".to_owned()], false), (vec!["id".to_owned()], true)];
+        let merged = merge_sorted(
+            vec![
+                vec![
+                    json!({ "id": "a", "n": 9 }),
+                    json!({ "id": "c", "n": 2 }),
+                    json!({ "id": "e" }),
+                ],
+                vec![
+                    json!({ "id": "b", "n": 9 }),
+                    json!({ "id": "d", "n": "x" }),
+                    json!({ "id": "f", "n": null }),
+                ],
+            ],
+            &sort,
+        );
+        let ids: Vec<&str> = merged.iter().map(|d| d["id"].as_str().unwrap()).collect();
+        // Descending: text above numbers, then null, then undefined.
+        assert_eq!(ids, ["d", "a", "b", "c", "f", "e"]);
+        let live = live_ranges(&[
+            json!({ "id": "0" }),
+            json!({ "id": "1", "parents": ["0"] }),
+            json!({ "id": "2", "parents": ["0"] }),
+        ]);
+        assert_eq!(live, ["1", "2"]);
     }
 
     #[test]

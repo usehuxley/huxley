@@ -64904,12 +64904,27 @@
 						"format": "int32",
 						"minimum": 0
 					},
+					"readFrom": {
+						"$ref": "#/components/schemas/DatabaseRedisReadFrom",
+						"description": "Redis: send reads to replicas."
+					},
 					"readOnly": {
 						"type": "boolean"
 					},
 					"region": {
 						"type": ["string", "null"],
 						"description": "`DynamoDB`'s region, when the host doesn't name it (`DynamoDB`\nLocal, a VPC endpoint)."
+					},
+					"sentinelMaster": {
+						"type": ["string", "null"],
+						"description": "Redis Sentinel: the master's name (the host is then a Sentinel)."
+					},
+					"sentinels": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "More Sentinels, `host:port`."
 					},
 					"statementTimeout": {
 						"type": ["integer", "null"],
@@ -65025,6 +65040,17 @@
 						"type": "boolean",
 						"description": "Write steps are refused, and queries run read only where the\nserver can enforce it."
 					},
+					"redis": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/DatabaseRedisOptions",
+								"description": "Redis: Sentinel and replica reads."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"statementTimeout": {
 						"type": "integer",
 						"format": "int32",
@@ -65039,6 +65065,31 @@
 						"description": "PEM certificates to trust instead of the public roots."
 					}
 				}
+			},
+			"DatabaseRedisOptions": {
+				"type": "object",
+				"description": "How Huxley finds a Redis database's servers (`database.redis`).",
+				"properties": {
+					"readFrom": {
+						"$ref": "#/components/schemas/DatabaseRedisReadFrom"
+					},
+					"sentinelMaster": {
+						"type": ["string", "null"],
+						"description": "Redis Sentinel: the name of the master the Sentinels monitor. The\nURL's host (and `sentinels`) are then Sentinels, asked where the\nmaster (and its replicas) are."
+					},
+					"sentinels": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "More Sentinels (`host:port`), asked in turn when the URL's doesn't\nanswer."
+					}
+				}
+			},
+			"DatabaseRedisReadFrom": {
+				"type": "string",
+				"description": "Where Redis reads go (`database.redis.read_from`).",
+				"enum": ["primary", "replica"]
 			},
 			"DatabaseRequest": {
 				"allOf": [

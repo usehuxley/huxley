@@ -587,6 +587,7 @@ mod tests {
             read_only: false,
             max_rows: 10,
             statement_timeout: 30,
+            redis: None,
         };
         assert_eq!(
             statement_timeout(&profile, &json!({})),

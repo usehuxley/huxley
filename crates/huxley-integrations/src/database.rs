@@ -14,6 +14,14 @@
 //!   limits: { max_rows: 1000, statement_timeout: 30s }
 //! ```
 //!
+//! A Redis database may also say how to find its servers:
+//!
+//! ```yaml
+//!   redis:
+//!     sentinel: { master: mymaster, nodes: ["sentinel-2:26379"] }
+//!     read_from: replica
+//! ```
+//!
 //! It becomes a [`Definition`] with `source_format: database`, the URL as
 //! its one server, one auth scheme (the engine's credentials) and no
 //! actions: connections, sharing and per-client overrides then work as for
@@ -309,6 +317,119 @@ impl Credential {
     }
 }
 
+/// Where Redis reads go (`database.redis.read_from`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = DatabaseRedisReadFrom)]
+pub enum ReadFrom {
+    /// Every command goes to the primary (a cluster slot's master).
+    #[default]
+    Primary,
+    /// Read-only commands go to a replica when there is one (a cluster
+    /// slot's replica, after `READONLY`, or one Sentinel reports healthy);
+    /// writes still go to the primary.
+    Replica,
+}
+
+/// How Huxley finds a Redis database's servers (`database.redis`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseRedisOptions)]
+pub struct RedisOptions {
+    /// Redis Sentinel: the name of the master the Sentinels monitor. The
+    /// URL's host (and `sentinels`) are then Sentinels, asked where the
+    /// master (and its replicas) are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentinel_master: Option<String>,
+    /// More Sentinels (`host:port`), asked in turn when the URL's doesn't
+    /// answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sentinels: Vec<String>,
+    #[serde(default)]
+    pub read_from: ReadFrom,
+}
+
+/// The most Sentinels a database lists besides the URL's.
+pub const MAX_SENTINELS: usize = 10;
+
+/// A `host:port` (an IPv6 host in brackets), as a Sentinel's address.
+pub fn host_port(text: &str) -> Option<(String, u16)> {
+    let (host, port) = text.trim().rsplit_once(':')?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let port = port.parse::<u16>().ok().filter(|p| *p > 0)?;
+    let good = !host.is_empty()
+        && host.len() <= 253
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | ':' | '_'));
+    good.then(|| (host.to_owned(), port))
+}
+
+/// Reads `database.redis`.
+fn redis_options(engine: Engine, value: &Json) -> Result<Option<RedisOptions>, ImportError> {
+    let o = match value {
+        Json::Null => return Ok(None),
+        Json::Object(o) if engine == Engine::Redis => o,
+        Json::Object(_) => return Err(bad("database.redis is only for Redis")),
+        _ => return Err(bad("database.redis must be an object")),
+    };
+    for key in o.keys() {
+        if !["sentinel", "read_from"].contains(&key.as_str()) {
+            return Err(bad(format!(
+                "database.redis: {key:?} isn't sentinel or read_from"
+            )));
+        }
+    }
+    let mut out = RedisOptions::default();
+    match o.get("sentinel") {
+        None | Some(Json::Null) => {}
+        Some(Json::Object(s)) => {
+            let master = s
+                .get("master")
+                .and_then(text)
+                .filter(|m| {
+                    m.len() <= 200
+                        && m.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                })
+                .ok_or_else(|| {
+                    bad("database.redis.sentinel.master is the master's name (letters, digits, - _ .)")
+                })?;
+            out.sentinel_master = Some(master);
+            match s.get("nodes") {
+                None | Some(Json::Null) => {}
+                Some(Json::Array(list)) if list.len() <= MAX_SENTINELS => {
+                    for node in list {
+                        let node = node
+                            .as_str()
+                            .filter(|n| host_port(n).is_some())
+                            .ok_or_else(|| {
+                                bad("database.redis.sentinel.nodes are host:port addresses")
+                            })?;
+                        out.sentinels.push(node.trim().to_owned());
+                    }
+                }
+                Some(_) => {
+                    return Err(bad(format!(
+                        "database.redis.sentinel.nodes is a list of at most {MAX_SENTINELS} host:port addresses"
+                    )));
+                }
+            }
+        }
+        Some(_) => return Err(bad("database.redis.sentinel must be an object")),
+    }
+    match o.get("read_from") {
+        None | Some(Json::Null) => {}
+        Some(v) => {
+            out.read_from = v
+                .as_str()
+                .and_then(|t| serde_json::from_value(json!(t)).ok())
+                .ok_or_else(|| bad("database.redis.read_from is primary or replica"))?;
+        }
+    }
+    Ok(Some(out))
+}
+
 /// What a database integration is (`Definition::database`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -327,6 +448,9 @@ pub struct Profile {
     pub max_rows: u32,
     /// Seconds.
     pub statement_timeout: u32,
+    /// Redis: Sentinel and replica reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redis: Option<RedisOptions>,
 }
 
 /// Whether a definition is a database's.
@@ -719,6 +843,7 @@ pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
     if engine.is_http() {
         check_http_tls(&filled, tls).map_err(|e| bad(format!("database.tls: {e}")))?;
     }
+    let redis = redis_options(engine, &db["redis"])?;
     let read_only = match &db["read_only"] {
         Json::Null => false,
         Json::Bool(b) => *b,
@@ -771,6 +896,7 @@ pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
         read_only,
         max_rows,
         statement_timeout,
+        redis,
     });
     Ok(imported)
 }
@@ -830,6 +956,15 @@ pub struct DocumentInput {
     /// Seconds.
     #[serde(default)]
     pub statement_timeout: Option<u32>,
+    /// Redis Sentinel: the master's name (the host is then a Sentinel).
+    #[serde(default)]
+    pub sentinel_master: Option<String>,
+    /// More Sentinels, `host:port`.
+    #[serde(default)]
+    pub sentinels: Vec<String>,
+    /// Redis: send reads to replicas.
+    #[serde(default)]
+    pub read_from: ReadFrom,
 }
 
 /// Encodes a database name for a URL's path.
@@ -928,6 +1063,33 @@ pub fn document(input: &DocumentInput) -> Json {
     }
     if !limits.is_empty() {
         db["limits"] = Json::Object(limits);
+    }
+    if input.engine == Engine::Redis {
+        let mut redis = Map::new();
+        if let Some(master) = input
+            .sentinel_master
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+        {
+            let nodes: Vec<&str> = input
+                .sentinels
+                .iter()
+                .map(|n| n.trim())
+                .filter(|n| !n.is_empty())
+                .collect();
+            let mut sentinel = json!({ "master": master });
+            if !nodes.is_empty() {
+                sentinel["nodes"] = json!(nodes);
+            }
+            redis.insert("sentinel".into(), sentinel);
+        }
+        if input.read_from == ReadFrom::Replica {
+            redis.insert("read_from".into(), json!("replica"));
+        }
+        if !redis.is_empty() {
+            db["redis"] = Json::Object(redis);
+        }
     }
     json!({ "database": db })
 }
@@ -1228,6 +1390,42 @@ mod tests {
         assert!(p.read_only);
         assert_eq!(p.max_rows, 50);
         assert_eq!(p.statement_timeout, 120);
+    }
+
+    #[test]
+    fn redis_sentinel_and_replica_reads() {
+        let doc = json!({ "database": { "engine": "redis", "url": "redis://sentinel-1:26379",
+            "redis": { "sentinel": { "master": "mymaster", "nodes": ["sentinel-2:26379", "[::1]:26380"] },
+                       "read_from": "replica" } } });
+        let p = imported(&doc).unwrap().definition.database.unwrap();
+        let r = p.redis.unwrap();
+        assert_eq!(r.sentinel_master.as_deref(), Some("mymaster"));
+        assert_eq!(r.sentinels, ["sentinel-2:26379", "[::1]:26380"]);
+        assert_eq!(r.read_from, ReadFrom::Replica);
+        assert_eq!(host_port("[::1]:26380"), Some(("::1".into(), 26380)));
+        for bad in [
+            json!({ "sentinel": { "master": "a b" } }),
+            json!({ "sentinel": { "master": "m", "nodes": ["nohost"] } }),
+            json!({ "read_from": "nearest" }),
+            json!({ "cluster": true }),
+        ] {
+            let doc =
+                json!({ "database": { "engine": "redis", "url": "redis://r:6379", "redis": bad } });
+            assert!(imported(&doc).is_err(), "{bad}");
+        }
+        let doc = json!({ "database": { "engine": "postgres", "url": "postgres://h/db",
+            "redis": { "read_from": "replica" } } });
+        assert!(imported(&doc).is_err());
+        let input: DocumentInput = serde_json::from_value(json!({
+            "engine": "redis", "host": "s1", "port": 26379, "sentinelMaster": "mymaster",
+            "sentinels": ["s2:26379", " "], "readFrom": "replica" }))
+        .unwrap();
+        let doc = document(&input);
+        assert_eq!(
+            doc["database"]["redis"],
+            json!({ "sentinel": { "master": "mymaster", "nodes": ["s2:26379"] }, "read_from": "replica" })
+        );
+        assert!(imported(&doc).is_ok());
     }
 
     #[test]
