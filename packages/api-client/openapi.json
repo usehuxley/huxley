@@ -41397,7 +41397,7 @@
 		"/api/v1/secret-requests/{id}/reveal": {
 			"post": {
 				"tags": ["secret-links"],
-				"summary": "Reveals what the client sent (audited as `secret_request.revealed`).\nIt stays until it's saved to the vault, the request is closed or\ndeleted, or 30 days pass.",
+				"summary": "Reveals what the client sent (audited as `secret_request.revealed`).\nIt stays until it's saved to the vault, the request is closed or\ndeleted, or the settings' `keepReceivedDays` pass (30 by default).",
 				"operationId": "reveal_secret_request",
 				"parameters": [
 					{
@@ -41436,7 +41436,7 @@
 		"/api/v1/secret-requests/{id}/save": {
 			"post": {
 				"tags": ["secret-links"],
-				"summary": "Saves the text the client sent to the vault, then deletes it from the\nrequest (which ends). A request made for a vault item replaces that\nitem's secret; any other makes a new item at the request's\norganization. Takes `vault:manage` there. Files can't go to the vault:\nreveal and download them instead.",
+				"summary": "Saves what the client sent to the vault, then deletes it from the\nrequest (which ends). Text becomes the item's secret; a file becomes\nthe item's file (sc-344), sealed the same way. A request made for a\nvault item replaces what that item holds; any other makes a new item\nat the request's organization. Takes `vault:manage` there, and a\nperson: workflows can't save answers.",
 				"operationId": "save_secret_request",
 				"parameters": [
 					{
@@ -41479,7 +41479,7 @@
 						}
 					},
 					"422": {
-						"description": "No text to save",
+						"description": "Nothing to save",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -49093,6 +49093,54 @@
 						}
 					},
 					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/vault/items/{id}/file/reveal": {
+			"post": {
+				"tags": ["vault"],
+				"summary": "Reveals an item's file to download (`vault:reveal`, sc-344). Logged with\nwho, when and the reason like a secret's reveal, audited and raised as\n`vault.file_revealed`. The response isn't cached.",
+				"operationId": "reveal_vault_file",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RevealRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RevealedVaultFile"
+								}
+							}
+						}
+					},
+					"409": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -86482,6 +86530,23 @@
 					}
 				}
 			},
+			"RevealedVaultFile": {
+				"type": "object",
+				"description": "An item's file, revealed.",
+				"required": ["name", "contentType", "data"],
+				"properties": {
+					"contentType": {
+						"type": "string"
+					},
+					"data": {
+						"type": "string",
+						"description": "The file, base64."
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
 			"Review": {
 				"type": "object",
 				"description": "What a pack would add, for an admin to approve.",
@@ -90489,7 +90554,8 @@
 					"maxDays",
 					"allowFiles",
 					"maxFileKb",
-					"retrievalStep"
+					"retrievalStep",
+					"keepReceivedDays"
 				],
 				"properties": {
 					"allowFiles": {
@@ -90505,6 +90571,11 @@
 						"type": "integer",
 						"format": "int32",
 						"description": "Views a new link allows unless its maker says otherwise."
+					},
+					"keepReceivedDays": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Days an answered secret request keeps what the client sent, unless\nit's saved to the vault or the request is closed first (1 to\n[`requests::MAX_KEEP_RECEIVED_DAYS`], sc-344)."
 					},
 					"maxDays": {
 						"type": "integer",
@@ -90609,6 +90680,11 @@
 					"id": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"keepUntil": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When an answer waiting here is deleted, unless it's saved to the\nvault or the request is closed first (the settings'\n`keepReceivedDays` after it came)."
 					},
 					"label": {
 						"type": "string"
@@ -98274,6 +98350,21 @@
 					"version"
 				],
 				"properties": {
+					"fileChangedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"fileContentType": {
+						"type": ["string", "null"]
+					},
+					"fileName": {
+						"type": ["string", "null"],
+						"description": "The file it holds, if any (sc-344): its name, type and size in\nbytes. The file itself comes out only through a reveal."
+					},
+					"fileSize": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
 					"hasSecret": {
 						"type": "boolean",
 						"description": "Whether it holds a secret to reveal."
@@ -98337,6 +98428,10 @@
 				"description": "Changes to an item: what's given changes.",
 				"required": ["version"],
 				"properties": {
+					"clearFile": {
+						"type": "boolean",
+						"description": "Remove the file."
+					},
 					"clearSecret": {
 						"type": "boolean",
 						"description": "Remove the secret."
@@ -98436,7 +98531,7 @@
 			"VaultReveal": {
 				"type": "object",
 				"description": "A reveal, as logged.",
-				"required": ["itemName", "reason", "revealedAt"],
+				"required": ["itemName", "reason", "what", "revealedAt"],
 				"properties": {
 					"itemId": {
 						"type": ["string", "null"],
@@ -98454,6 +98549,10 @@
 					},
 					"userName": {
 						"type": ["string", "null"]
+					},
+					"what": {
+						"type": "string",
+						"description": "`secret` or `file` (a file downloaded)."
 					}
 				}
 			},

@@ -110,6 +110,10 @@ pub struct Settings {
     pub max_file_kb: i32,
     /// Whether new links ask for a click before revealing, by default.
     pub retrieval_step: bool,
+    /// Days an answered secret request keeps what the client sent, unless
+    /// it's saved to the vault or the request is closed first (1 to
+    /// [`requests::MAX_KEEP_RECEIVED_DAYS`], sc-344).
+    pub keep_received_days: i32,
 }
 
 impl Settings {
@@ -150,6 +154,12 @@ impl Settings {
         if !(1..=10_240).contains(&self.max_file_kb) {
             return Err(LinkError::invalid("maxFileKb", "1 to 10240 KiB"));
         }
+        if !(1..=requests::MAX_KEEP_RECEIVED_DAYS).contains(&self.keep_received_days) {
+            return Err(LinkError::invalid(
+                "keepReceivedDays",
+                format!("1 to {} days", requests::MAX_KEEP_RECEIVED_DAYS),
+            ));
+        }
         Ok(())
     }
 }
@@ -158,7 +168,7 @@ impl Settings {
 pub async fn settings(conn: &mut PgConnection) -> LinkResult<Settings> {
     Ok(sqlx::query_as(
         "SELECT default_views, max_views, default_hours, max_days, allow_files, max_file_kb, \
-                retrieval_step FROM secret_link_settings",
+                retrieval_step, keep_received_days FROM secret_link_settings",
     )
     .fetch_one(conn)
     .await?)
@@ -175,7 +185,7 @@ pub async fn update_settings(
     sqlx::query(
         "UPDATE secret_link_settings SET default_views = $1, max_views = $2, default_hours = $3, \
                 max_days = $4, allow_files = $5, max_file_kb = $6, retrieval_step = $7, \
-                updated_at = now()",
+                keep_received_days = $8, updated_at = now()",
     )
     .bind(new.default_views)
     .bind(new.max_views)
@@ -184,6 +194,7 @@ pub async fn update_settings(
     .bind(new.allow_files)
     .bind(new.max_file_kb)
     .bind(new.retrieval_step)
+    .bind(new.keep_received_days)
     .execute(&mut *conn)
     .await?;
     audit::record(
@@ -1093,8 +1104,21 @@ mod tests {
             allow_files: true,
             max_file_kb: 1024,
             retrieval_step: true,
+            keep_received_days: 30,
         };
         assert!(good.validate().is_ok());
+        // An answer is kept 1 to 90 days (sc-344).
+        for days in [0, 91] {
+            assert!(
+                Settings {
+                    keep_received_days: days,
+                    ..good.clone()
+                }
+                .validate()
+                .is_err(),
+                "{days}"
+            );
+        }
         assert!(
             Settings {
                 default_views: 11,

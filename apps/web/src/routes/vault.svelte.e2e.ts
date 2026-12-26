@@ -1,5 +1,6 @@
 import { expect, request, test, type Page } from '@playwright/test';
 import { signInApi, signInPage } from '@usehuxley/e2e';
+import { encryptForRequest } from '@usehuxley/ui/secret-links';
 
 // Full-stack: needs the API and the service-desk preset (Clients). The
 // vault module is optional: the test turns it on.
@@ -95,6 +96,63 @@ test.describe('credential vault', () => {
 		await page.getByRole('button', { name: 'Edit Firewall admin' }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 		await expect(page.getByRole('tabpanel').getByText('No passwords yet')).toBeVisible();
+	});
+
+	test('a file a client sends is saved to the vault and downloaded', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const client = await setUp(stamp);
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const on = await api.put('/api/v1/modules/secret_links', { data: { enabled: true } });
+		expect(on.status(), await on.text()).toBe(200);
+		const made = await api.post('/api/v1/secret-requests', {
+			data: { orgId: client, label: `Cert ${stamp}`, allowFile: true }
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		const { url, request: asked } = (await made.json()) as {
+			url: string;
+			request: { id: string };
+		};
+		// The client answers with a file, encrypted as their browser does.
+		const token = new URL(url).pathname.split('/').pop()!;
+		const shown = (await (await api.get(`/api/portal/v1/secret-requests/${token}`)).json()) as {
+			publicKey: string;
+		};
+		const sealed = await encryptForRequest(shown.publicKey, {
+			file: {
+				name: 'vpn.pem',
+				type: 'application/x-pem-file',
+				data: new TextEncoder().encode(`key-${stamp}`)
+			}
+		});
+		const sent = await api.post(`/api/portal/v1/secret-requests/${token}`, {
+			data: { ...sealed, hasFile: true }
+		});
+		expect(sent.status(), await sent.text()).toBe(204);
+		await api.dispose();
+
+		await signIn(page);
+		await page.goto(`/secret-links/requests/${asked.id}`);
+		await page.locator('html[data-hydrated]').waitFor();
+		await page.getByLabel('Vault item name').fill(`VPN cert ${stamp}`);
+		await page.getByRole('button', { name: 'Save to Vault' }).click();
+		await expect(page.getByText('Saved to the vault, and deleted from here.')).toBeVisible();
+
+		await page.goto(`/clients/${client}?tab=vault`);
+		const list = page.getByRole('list', { name: 'Passwords' });
+		await expect(list).toContainText(`VPN cert ${stamp}`);
+		await expect(list).toContainText('vpn.pem');
+		await expect(page.locator('body')).not.toContainText(`key-${stamp}`);
+		await list.getByRole('button', { name: `Download the file of VPN cert ${stamp}` }).click();
+		await page.getByLabel('Reason').fill('Installing it');
+		const download = page.waitForEvent('download');
+		await page.getByRole('dialog').getByRole('button', { name: 'Download' }).click();
+		expect((await download).suggestedFilename()).toBe('vpn.pem');
+		await page.reload();
+		await expect(page.getByRole('list', { name: 'Passwords' })).toContainText('Last revealed');
 	});
 
 	test("a client's documentation lists its articles", async ({ page }) => {
