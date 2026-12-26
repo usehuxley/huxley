@@ -132,6 +132,8 @@ async fn a_run_makes_a_link_and_keeps_it_out_of_its_history() {
     .unwrap();
     assert!(!everything.contains("Tr0ub4dor"), "{everything}");
     assert!(!everything.contains("hxl_"), "{everything}");
+
+    files_from_storage(&pools, &engine, client).await;
 }
 
 const FILE_WORKFLOW: &str = r#"apiVersion: usehuxley.io/v1
@@ -161,28 +163,13 @@ spec:
         label: Nothing
 ";
 
-#[tokio::test]
-async fn a_run_makes_a_link_for_a_file_from_storage() {
-    let Some(pools) = pools().await else { return };
-    let root = ensure_root(&pools).await;
-    let ctx = RequestContext::system(Via::System);
-    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    for module in ["crm", "secret_links"] {
-        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
-            .await
-            .unwrap();
-    }
-    let provider = huxley_orgs::create(&mut tx, &ctx, root, Provider, &unique("File MSP"))
-        .await
-        .unwrap()
-        .id;
-    tx.commit().await.unwrap();
-    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let engine = Engine::with_config(pools.app.clone(), crypto, &EngineConfig::default())
-        .with_portal_url(Some("https://portal.example.test".into()));
-
+/// Files (sc-325): a `storage.get` output as it is, and neither text nor
+/// a file. Part of `a_run_makes_a_link_and_keeps_it_out_of_its_history`:
+/// any engine drains any queued run, so a second test running alongside it
+/// would take its runs (with the wrong portal address).
+async fn files_from_storage(pools: &TestPools, engine: &Engine, org: Uuid) {
     // A storage.get output, as it is: the file's name comes from its key.
-    let (id, status) = run(&pools, &engine, provider, FILE_WORKFLOW).await;
+    let (id, status) = run(pools, engine, org, FILE_WORKFLOW).await;
     let error: Option<Json> = sqlx::query_scalar("SELECT error FROM runs WHERE id = $1")
         .bind(id)
         .fetch_one(&pools.owner)
@@ -207,7 +194,7 @@ async fn a_run_makes_a_link_for_a_file_from_storage() {
     assert!(!everything.contains("Tr0ub4dor"), "{everything}");
 
     // Neither text nor a file: nothing to send.
-    let (id, status) = run(&pools, &engine, provider, EMPTY_WORKFLOW).await;
+    let (id, status) = run(pools, engine, org, EMPTY_WORKFLOW).await;
     assert_eq!(status, RunStatus::Failed);
     let error: Option<Json> = sqlx::query_scalar("SELECT error FROM runs WHERE id = $1")
         .bind(id)
