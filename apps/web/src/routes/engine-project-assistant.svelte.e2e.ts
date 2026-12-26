@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
-import { apiAs, signInPage, useAi } from '@usehuxley/e2e';
+import { apiAs, signInPage, useAi, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-127 slice 5): an engine project's Assistant tab. A mock
 // OpenAI-compatible model, given the project's knowledge in its
@@ -141,8 +141,7 @@ test.describe('engine project assistant', () => {
 
 			const page = await (await browser.newContext()).newPage();
 			await signInPage(page, ownerEmail, ownerPassword);
-			await page.goto(`/engine/studio/${projectId}`);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, `/engine/studio/${projectId}`);
 
 			// The Assistant tab: no conversations yet, and starters to pick from.
 			const tabs = page.getByRole('tablist', { name: 'Project' });
@@ -271,8 +270,7 @@ test.describe('engine project assistant', () => {
 
 			const page = await (await browser.newContext()).newPage();
 			await signInPage(page, ownerEmail, ownerPassword);
-			await page.goto(`/engine/studio/${projectId}?tab=assistant`);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, `/engine/studio/${projectId}?tab=assistant`);
 			await page.getByLabel('Message').fill('Make a request form');
 			await page.getByRole('button', { name: 'Ask', exact: true }).click();
 

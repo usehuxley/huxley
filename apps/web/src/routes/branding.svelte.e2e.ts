@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Platform branding lives at the top organization, so it changes every
 // page at once. All of its checks are here, in one file (run in order): the
@@ -31,14 +31,14 @@ test('by default the sign-in pages show the Huxley robot, with the robot favicon
 	request
 }) => {
 	for (const path of ['/login', '/forgot-password']) {
-		await page.goto(path);
+		await gotoHydrated(page, path);
 		const logo = page.getByTestId('sign-in-logo');
 		await expect(logo).toBeVisible();
 		await expect(logo).toHaveAttribute('src', /huxley-mark/);
 		// The old lettered square is gone.
 		await expect(page.locator('main').getByText('H', { exact: true })).toHaveCount(0);
 	}
-	await page.goto('/login');
+	await gotoHydrated(page, '/login');
 	await expect(page.getByRole('heading', { level: 1, name: 'Sign In to Huxley' })).toHaveClass(
 		/\bsr-only\b/
 	);
@@ -65,7 +65,7 @@ test.describe('with the API', () => {
 	}) => {
 		const name = `Acme Ops ${Date.now().toString(36)}`;
 		await signInPage(page, email, password);
-		await page.goto('/settings/organizations');
+		await gotoHydrated(page, '/settings/organizations');
 		await page.getByRole('link', { name: 'E2E MSP', exact: true }).click();
 		await expect(page.getByRole('heading', { name: 'Organization Settings' })).toBeVisible();
 		const settingsUrl = page.url();
@@ -93,7 +93,7 @@ test.describe('with the API', () => {
 			await expect(iconRow).toContainText('Set here');
 
 			// The app's own tabs pick it up.
-			await page.goto('/');
+			await gotoHydrated(page, '/');
 			await expect(page).toHaveTitle(new RegExp(` · ${name}$`));
 			const appIcons = await iconHrefs(page);
 			expect(appIcons).toHaveLength(2);
@@ -102,7 +102,7 @@ test.describe('with the API', () => {
 			// Signed out: the sign-in page is rebranded too.
 			const context = await browser.newContext();
 			const anon = await context.newPage();
-			await anon.goto('/login');
+			await gotoHydrated(anon, '/login');
 			await expect(anon).toHaveTitle(`Sign In · ${name}`);
 			await expect(anon.getByRole('heading', { level: 1, name: `Sign In to ${name}` })).toHaveCount(
 				1
@@ -117,12 +117,12 @@ test.describe('with the API', () => {
 			expect(served.headers()['content-security-policy']).toContain('sandbox');
 			expect(served.headers()['cache-control']).toContain('immutable');
 			expect((await served.body()).toString()).toContain('<rect');
-			await anon.goto('/forgot-password');
+			await gotoHydrated(anon, '/forgot-password');
 			await expect(anon.getByTestId('sign-in-logo')).toHaveAttribute('src', /^\/branding\/logo/);
 			await context.close();
 		} finally {
 			// Back to Huxley's own, for everyone else.
-			await page.goto(settingsUrl);
+			await gotoHydrated(page, settingsUrl);
 			for (const label of ['Platform name', 'Staff sign-in logo', 'Favicon']) {
 				const inherit = page.getByRole('button', { name: `Inherit ${label}`, exact: true });
 				if (await inherit.count()) {
@@ -131,7 +131,7 @@ test.describe('with the API', () => {
 				}
 			}
 		}
-		await page.goto('/');
+		await gotoHydrated(page, '/');
 		await expect(page).toHaveTitle(/ · Huxley$/);
 		expect(await iconHrefs(page)).toEqual([
 			'/favicon-32x32.png',

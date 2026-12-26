@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import { signInPage } from '@usehuxley/e2e';
+import { apiAs, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -50,7 +50,7 @@ test.describe('audit streaming', () => {
 		const stamp = Date.now().toString(36);
 		const port = (server.address() as AddressInfo).port;
 		await signIn(page);
-		await page.goto('/settings/audit-streams');
+		await gotoHydrated(page, '/settings/audit-streams');
 
 		await page.getByRole('button', { name: 'New Stream' }).click();
 		const dialog = page.getByRole('dialog');
@@ -83,7 +83,23 @@ test.describe('audit streaming', () => {
 		)!;
 		expect(delivery.headers['x-api-key']).toBe(`key-${stamp}`);
 		expect(String(delivery.records[0].hash)).toMatch(/^[0-9a-f]{64}$/);
-		await page.reload();
+		// The worker records the delivery once the destination has answered,
+		// which can be after the request arrived here: wait for that first.
+		const api = await apiAs(email, password);
+		await expect
+			.poll(
+				async () => {
+					const streams = (await (await api.get('/api/v1/platform/audit-streams')).json()) as {
+						name: string;
+						lastShippedAt: string | null;
+					}[];
+					return streams.find((s) => s.name === `SIEM ${stamp}`)?.lastShippedAt ?? null;
+				},
+				{ timeout: 30_000 }
+			)
+			.not.toBeNull();
+		await api.dispose();
+		await reloadHydrated(page);
 		// Other activity keeps adding records, so it's "sent", not necessarily "up to date".
 		await expect(row).toContainText(/sent (just now|\d+ \w+ ago)/);
 

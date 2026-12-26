@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the servicedesk module on (the e2e job's
 // service-desk preset).
@@ -11,8 +11,7 @@ const preset = process.env.E2E_PRESET ?? 'automation';
 /** Goes to `url` and waits until the app is hydrated: a choice made in a
  * select before then (server-rendered, no handler yet) does nothing. */
 async function open(page: Page, url: string) {
-	await page.goto(url);
-	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await gotoHydrated(page, url);
 }
 
 async function signIn(page: Page) {
@@ -114,7 +113,7 @@ test.describe('canned responses', () => {
 		await page.getByRole('button', { name: 'Type', exact: true }).click();
 		await page.getByLabel('Filter by type').getByRole('checkbox', { name: 'Incident' }).click();
 		await expect(page.getByText('No templates match')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search templates')).toHaveValue(stamp);
 		await expect(page.getByRole('button', { name: 'Type: Incident' })).toBeVisible();
 		await page.getByRole('button', { name: 'Clear Filters' }).click();

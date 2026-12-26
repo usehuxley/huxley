@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { expect, test } from '@playwright/test';
 
 // Full-stack: needs the API with a bootstrapped owner (see page.svelte.e2e.ts).
@@ -18,7 +18,7 @@ test.describe('attachments', () => {
 			/^Good (morning|afternoon|evening), /
 		);
 
-		await page.goto('/settings/organizations');
+		await gotoHydrated(page, '/settings/organizations');
 		await page.getByRole('link', { name: 'E2E MSP' }).click();
 		await page.getByLabel('File').setInputFiles({
 			name,

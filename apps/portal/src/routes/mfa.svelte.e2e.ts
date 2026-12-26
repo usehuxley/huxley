@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { signInApi } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated } from '@usehuxley/e2e';
 import { expect, request, test, type Page } from '@playwright/test';
 
 // Full-stack with real email. A link or password sign-in always needs a
@@ -99,12 +99,12 @@ test.describe('portal two-factor sign-in', () => {
 		const { email, account } = await invite(stamp);
 		const first = await linkIn(email);
 		const link = new URL(first);
-		await page.goto(link.pathname + link.search);
+		await gotoHydrated(page, link.pathname + link.search);
 		await page.getByRole('button', { name: 'Sign In' }).click();
 
 		// Setting up a second step comes first, wherever they go.
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two-Factor Sign-In');
-		await page.goto('/tickets');
+		await gotoHydrated(page, '/tickets');
 		await expect(page).toHaveURL(/\/profile\/security$/);
 		await expect(page.getByTestId('mfa-required')).toBeVisible();
 		await page.getByRole('button', { name: 'Set up an Authenticator App' }).click();
@@ -125,7 +125,7 @@ test.describe('portal two-factor sign-in', () => {
 		await api.post(`/api/v1/portal-accounts/${account}/invitation`);
 		await api.dispose();
 		const second = new URL(await linkIn(email, first));
-		await page.goto(second.pathname + second.search);
+		await gotoHydrated(page, second.pathname + second.search);
 		await page.getByRole('button', { name: 'Sign In' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm It’s You');
 		await expect(page.getByRole('button', { name: 'Use a Passkey' })).toHaveCount(0);
@@ -144,7 +144,7 @@ test.describe('portal two-factor sign-in', () => {
 		await addVirtualAuthenticator(page);
 		const first = await linkIn(email);
 		const link = new URL(first);
-		await page.goto(link.pathname + link.search);
+		await gotoHydrated(page, link.pathname + link.search);
 		await page.getByRole('button', { name: 'Sign In' }).click();
 		await expect(page).toHaveURL(/\/profile\/security$/);
 
@@ -159,13 +159,13 @@ test.describe('portal two-factor sign-in', () => {
 		await page.getByRole('button', { name: 'Remove Bea’s laptop' }).click();
 		await expect(page.getByRole('alert')).toContainText('last second factor');
 
-		await page.goto('/');
+		await gotoHydrated(page, '/');
 		await page.getByRole('button', { name: 'Sign Out' }).click();
 		const api = await staff();
 		await api.post(`/api/v1/portal-accounts/${account}/invitation`);
 		await api.dispose();
 		const second = new URL(await linkIn(email, first));
-		await page.goto(second.pathname + second.search);
+		await gotoHydrated(page, second.pathname + second.search);
 		await page.getByRole('button', { name: 'Sign In' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm It’s You');
 		await page.getByRole('button', { name: 'Use a Passkey' }).click();

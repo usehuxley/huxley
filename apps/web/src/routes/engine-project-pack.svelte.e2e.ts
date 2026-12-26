@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, signInPage } from '@usehuxley/e2e';
+import { apiAs, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -89,8 +89,7 @@ test.describe('engine project pack', () => {
 
 		const page = await (await browser.newContext({ acceptDownloads: true })).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto(`/engine/studio/${projectId}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/engine/studio/${projectId}`);
 		await page.getByRole('tablist', { name: 'Project' }).getByRole('tab', { name: 'Pack' }).click();
 		await expect(page).toHaveURL(/\?tab=pack$/);
 
@@ -157,8 +156,7 @@ test.describe('engine project pack', () => {
 		// Uploading it is reviewed like any pack (here, where its items are
 		// already: conflicts).
 		const upload = async (org: string) => {
-			await page.goto(`/settings/packs?org=${org}`);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, `/settings/packs?org=${org}`);
 			await page.getByLabel('Pack file').setInputFiles({
 				name: file.suggestedFilename(),
 				mimeType: 'application/octet-stream',
@@ -196,8 +194,7 @@ test.describe('engine project pack', () => {
 		}[];
 		const installed = there.find((p) => p.key === `pk-${stamp}`)!;
 		expect(installed.counts.workflows).toBe(1);
-		await page.goto(`/engine/studio/${installed.id}?tab=knowledge`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/engine/studio/${installed.id}?tab=knowledge`);
 		await expect(page.getByText(`Conventions ${stamp}`).first()).toBeVisible();
 		await expect(page.getByText('What this project is for.').first()).toBeVisible();
 	});

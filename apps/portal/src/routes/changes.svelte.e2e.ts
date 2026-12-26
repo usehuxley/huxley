@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi, gotoHydrated } from '@usehuxley/e2e';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack (ADR-054, the Phase 9 exit criterion): a high-risk normal
@@ -197,7 +197,7 @@ test.describe('change approvals', () => {
 		await expect
 			.poll(
 				async () => {
-					await page.goto('/approvals');
+					await gotoHydrated(page, '/approvals');
 					return page.getByRole('link', { name: title }).isVisible();
 				},
 				{ timeout: 20_000 }

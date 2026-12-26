@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { pageAs, signInApi } from '@usehuxley/e2e';
+import { pageAs, signInApi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test } from '@playwright/test';
@@ -186,7 +186,7 @@ test.describe('single sign-on', () => {
 		try {
 			// Start from a page that needs Users access: the mapped Read-only
 			// role grants it, and sign-in returns there.
-			await page.goto('/settings/users');
+			await gotoHydrated(page, '/settings/users');
 			await expect(page).toHaveURL(/\/login\?next=%2Fsettings%2Fusers$/);
 			await page.getByRole('link', { name: `Sign in with Mock ${suffix}` }).click();
 			await expect(page).toHaveURL(/\/settings\/users$/);
@@ -276,7 +276,7 @@ test.describe('single sign-on', () => {
 							automaticPresenceSimulation: true
 						}
 					});
-					await page.goto('/login');
+					await gotoHydrated(page, '/login');
 					await page.getByRole('link', { name: `Sign in with Mfa ${suffix}` }).click();
 					await expect(page).toHaveURL(/\/passkey-setup$/);
 					await expect(page.getByText('your single sign-on didn’t provide one')).toBeVisible();
@@ -400,7 +400,7 @@ test.describe('single sign-on', () => {
 							automaticPresenceSimulation: true
 						}
 					});
-					await page.goto('/login?next=%2Fprofile');
+					await gotoHydrated(page, '/login?next=%2Fprofile');
 					await page.getByRole('link', { name: `Sign in with Again ${suffix}` }).click();
 					await expect(page).toHaveURL(/\/profile$/);
 					// Another device, signed in as the same person.
@@ -409,7 +409,7 @@ test.describe('single sign-on', () => {
 						.browser()!
 						.newContext({ baseURL: new URL(page.url()).origin });
 					const otherPage = await other.newPage();
-					await otherPage.goto('/login?next=%2Fprofile');
+					await gotoHydrated(otherPage, '/login?next=%2Fprofile');
 					await otherPage.getByRole('link', { name: `Sign in with Again ${suffix}` }).click();
 					await expect(otherPage).toHaveURL(/\/profile$/);
 					const [first, second] = activeSessions();
@@ -443,7 +443,7 @@ test.describe('single sign-on', () => {
 
 						// The provider's page now warns administrators (sc-299).
 						const admin = await pageAs(page.context().browser()!);
-						await admin.goto(`/settings/sso/${provider.id}`);
+						await gotoHydrated(admin, `/settings/sso/${provider.id}`);
 						await expect(admin.getByRole('status', { name: 'auth_time' })).toContainText(
 							`Sign In Again doesn’t work with Again ${suffix}`
 						);
@@ -457,7 +457,7 @@ test.describe('single sign-on', () => {
 						admin.once('dialog', (d) => void d.accept());
 						await row.getByRole('button', { name: /^Give .+ a Passkey Grant$/ }).click();
 						await expect(row).toContainText('Grant waiting until');
-						await admin.goto(`/settings/users/${kai}`);
+						await gotoHydrated(admin, `/settings/users/${kai}`);
 						await expect(admin.getByTestId('grant-waiting')).toContainText('Waiting until');
 						await admin.context().close();
 
@@ -466,7 +466,7 @@ test.describe('single sign-on', () => {
 						await page.getByRole('button', { name: 'Add a Passkey' }).click();
 						await expect(page.getByRole('alert')).toContainText('Sign out, sign in');
 						await page.context().clearCookies({ name: 'hx_session' });
-						await page.goto('/login?next=%2Fprofile');
+						await gotoHydrated(page, '/login?next=%2Fprofile');
 						await page.getByRole('link', { name: `Sign in with Again ${suffix}` }).click();
 						await expect(page).toHaveURL(/\/profile$/);
 						// Older than 5 minutes (still after the grant): the grant lets it.
@@ -496,7 +496,7 @@ test.describe('single sign-on', () => {
 					expect(
 						sql(`SELECT revoked_at IS NOT NULL FROM sessions WHERE id = '${first}'`).trim()
 					).toBe('t');
-					await otherPage.reload();
+					await reloadHydrated(otherPage);
 					await expect(otherPage).toHaveURL(/\/profile$/);
 					await other.close();
 
@@ -514,7 +514,7 @@ test.describe('single sign-on', () => {
 	}
 
 	test('a callback that did not start in this browser is refused', async ({ page }) => {
-		await page.goto('/login/oidc/callback?code=x&state=hxo_forged');
+		await gotoHydrated(page, '/login/oidc/callback?code=x&state=hxo_forged');
 		await expect(page).toHaveURL(/\/login\?sso_error=failed$/);
 		await expect(page.getByRole('alert')).toHaveText(
 			"Single sign-on couldn't be completed. Try again."
