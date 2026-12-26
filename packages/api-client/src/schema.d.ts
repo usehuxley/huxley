@@ -11246,6 +11246,55 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/marketing/forms': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_marketing_forms'];
+		put?: never;
+		post: operations['create_marketing_form'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/forms/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_marketing_form'];
+		put: operations['update_marketing_form'];
+		post?: never;
+		delete: operations['delete_marketing_form'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/forms/{id}/signups': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The latest sign-ups (500), newest first: the record of consent. */
+		get: operations['list_marketing_form_signups'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/marketing/lists': {
 		parameters: {
 			query?: never;
@@ -28925,14 +28974,32 @@ export interface components {
 		/** @enum {string} */
 		MarketingListKind: 'static' | 'dynamic';
 		MarketingSettings: {
+			bounceMailboxAddress?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The mailbox bounce reports arrive in (its purpose is
+			 *     `marketing_bounces`); its address is campaign email's Return-Path.
+			 */
+			bounceMailboxId?: string | null;
+			bounceMailboxName?: string | null;
 			consentMode: components['schemas']['ConsentMode'];
 			/** @description Shown at the end of every campaign email, e.g. a postal address. */
 			footer: string;
+			fromAddress?: string | null;
+			/** @description Campaign email's From name and address (none: the system mailer's). */
+			fromName?: string | null;
+			/** @description Where replies to campaign email go (none: the From address). */
+			replyTo?: string | null;
 			/**
 			 * Format: int32
 			 * @description Campaign emails sent per minute, at most.
 			 */
 			sendRate: number;
+			/**
+			 * @description More domains the sender may use, besides the system mailer's and
+			 *     the mailboxes'.
+			 */
+			senderDomains: string[];
 			/** @description Count clicks by sending links through Huxley. */
 			trackClicks: boolean;
 			/** @description Count opens with a tracking image. */
@@ -28941,14 +29008,114 @@ export interface components {
 			version: number;
 		};
 		MarketingSettingsInput: {
+			/** Format: uuid */
+			bounceMailboxId?: string | null;
 			consentMode: components['schemas']['ConsentMode'];
 			footer?: string;
+			fromAddress?: string | null;
+			fromName?: string | null;
+			replyTo?: string | null;
 			/** Format: int32 */
 			sendRate: number;
+			senderDomains?: string[];
 			trackClicks?: boolean;
 			trackOpens?: boolean;
 			/** Format: int32 */
 			version: number;
+		};
+		/** @description One sign-up: the record of consent. */
+		MarketingSignup: {
+			company: string;
+			/** Format: date-time */
+			confirmedAt?: string | null;
+			/** @description The consent text as it was shown. */
+			consentText: string;
+			/** @description The contacts it opted in. */
+			contactIds: string[];
+			/** Format: date-time */
+			createdAt: string;
+			email: string;
+			firstName: string;
+			/** Format: uuid */
+			id: string;
+			ip?: string | null;
+			lastName: string;
+			/**
+			 * @description `pending` (waiting for the emailed confirmation), `confirmed` or
+			 *     `expired`.
+			 */
+			status: string;
+			userAgent?: string | null;
+		};
+		/** @description A sign-up form. */
+		MarketingSignupForm: {
+			active: boolean;
+			/** @description Asks for a company name. */
+			askCompany: boolean;
+			/**
+			 * Format: uuid
+			 * @description A campaign new sign-ups join, as registered.
+			 */
+			campaignId?: string | null;
+			campaignName?: string | null;
+			/** @description Emails a confirmation link first (double opt-in). */
+			confirm: boolean;
+			/** @description What people agree to, by the box they tick. */
+			consentText: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Shown above the fields (Markdown-free plain text). */
+			intro: string;
+			/**
+			 * Format: uuid
+			 * @description A static list new sign-ups go on.
+			 */
+			listId?: string | null;
+			listName?: string | null;
+			/** @description Staff's name for it. */
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The provider organization running it; new contacts are made here.
+			 */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: int64
+			 * @description Sign-ups recorded (confirmed).
+			 */
+			signups: number;
+			/** @description In its public address, `/hooks/marketing/forms/<slug>`. */
+			slug: string;
+			/** @description Shown once they've signed up. */
+			thanks: string;
+			/** @description The page's heading. */
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		MarketingSignupFormInput: {
+			active?: boolean;
+			askCompany?: boolean;
+			/** Format: uuid */
+			campaignId?: string | null;
+			confirm?: boolean;
+			consentText: string;
+			intro?: string;
+			/** Format: uuid */
+			listId?: string | null;
+			name: string;
+			thanks?: string;
+			title: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
 		};
 		/** @description One cell of the priority matrix. */
 		MatrixCell: {
@@ -29559,6 +29726,14 @@ export interface components {
 			otherId?: string | null;
 			/** @description …or by reference (e.g. `T-1042`, or just its number). */
 			reference?: string | null;
+		};
+		NewMarketingForm: {
+			form: components['schemas']['MarketingSignupFormInput'];
+			/**
+			 * Format: uuid
+			 * @description The provider organization it belongs to.
+			 */
+			orgId: string;
 		};
 		NewMarketingList: {
 			list: components['schemas']['MarketingListInput'];
@@ -60763,6 +60938,142 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_marketing_forms: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignupForm'][];
+				};
+			};
+		};
+	};
+	create_marketing_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewMarketingForm'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignupForm'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_marketing_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignupForm'];
+				};
+			};
+		};
+	};
+	update_marketing_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingSignupFormInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignupForm'];
+				};
+			};
+		};
+	};
+	delete_marketing_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_marketing_form_signups: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignup'][];
 				};
 			};
 		};

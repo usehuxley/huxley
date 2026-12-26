@@ -525,7 +525,7 @@ Mail sent to a service desk mailbox becomes new tickets and replies, and your te
 **A mailbox's settings:**
 
 - **Belongs to**, **Name** and **Address**.
-- **What it's for:** **Tickets** (each message opens or updates a ticket) or **Sales email**. A sales mailbox never opens tickets; its messages are filed on contacts and leads instead (see [Sales](sales.md#logging-email)).
+- **What it's for:** **Tickets** (each message opens or updates a ticket), **Sales email** or **Bounce reports**. A sales mailbox never opens tickets; its messages are filed on contacts and leads instead (see [Sales](sales.md#logging-email)). A bounce reports mailbox never opens tickets either; Huxley reads campaign email's bounce reports from it (see [Marketing](marketing.md#bounces)).
 - **How mail arrives:**
   - **Fetched over IMAP:** give the **IMAP server**, **Port**, **Security**, **Username**, **Password** and **Folder** (the inbox if empty). The password is encrypted and never shown again; leave it empty when saving to keep it.
   - **Microsoft 365 (Microsoft Graph):** give the **Microsoft Graph connection** (empty for the one the organization uses), the **Mailbox** to read (a user or shared mailbox; empty for the address above) and the **Folder**. The connection comes from the Microsoft Graph pack (`huxley/msgraph`, from the [pack registry](packs.md#integration-packs)); its app registration needs the **Mail.ReadWrite** application permission, and **Mail.Send** to send replies.

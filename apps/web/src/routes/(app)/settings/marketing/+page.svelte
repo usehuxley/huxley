@@ -65,6 +65,51 @@
 				>{s.footer}</textarea
 			>
 		</Field>
+		<h3 class="text-sm font-semibold text-fg md:col-span-2">Sender</h3>
+		<p class="-mt-2 text-xs text-fg-muted md:col-span-2">
+			Campaign email comes from the system email address unless you set one here. Set up SPF and
+			DKIM for its domain first, or receiving servers may mark it as spam.
+			<a class="underline" href="https://docs.usehuxley.io/marketing#sender">How to set it up</a>
+		</p>
+		<Field label="From Name" for="fromName" hint="e.g. Acme News.">
+			<Input id="fromName" name="fromName" maxlength={100} value={s.fromName ?? ''} />
+		</Field>
+		<Field
+			label="From Address"
+			for="fromAddress"
+			hint="On the system email’s domain, a mailbox’s domain, or a sending domain below."
+		>
+			<Input
+				id="fromAddress"
+				name="fromAddress"
+				type="email"
+				maxlength={320}
+				value={s.fromAddress ?? ''}
+			/>
+		</Field>
+		<Field label="Reply-To" for="replyTo" hint="Where replies go. Empty: the From address.">
+			<Input id="replyTo" name="replyTo" type="email" maxlength={320} value={s.replyTo ?? ''} />
+		</Field>
+		<Field
+			label="Sending Domains"
+			for="senderDomains"
+			hint="More domains the From address may use, separated by commas, once their SPF and DKIM are set up."
+		>
+			<Input id="senderDomains" name="senderDomains" value={s.senderDomains.join(', ')} />
+		</Field>
+		<Field
+			label="Bounce Mailbox"
+			for="bounceMailboxId"
+			hint="Bounce reports go to this mailbox, and Huxley reads them: an address that bounces for good is suppressed. Set a mailbox’s purpose to Bounce reports to list it here."
+			class="md:col-span-2"
+		>
+			<Select
+				id="bounceMailboxId"
+				name="bounceMailboxId"
+				value={s.bounceMailboxId ?? ''}
+				options={[{ value: '', label: 'None' }, ...data.bounceMailboxes]}
+			/>
+		</Field>
 		<div class="md:col-span-2"><Button type="submit" variant="primary">Save</Button></div>
 	</form>
 </Card>

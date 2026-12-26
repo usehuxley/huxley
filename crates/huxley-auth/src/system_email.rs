@@ -426,6 +426,7 @@ impl AuthService {
                 text: format!("{body}\n"),
                 reply: None,
                 attachments: Vec::new(),
+                sender: None,
                 list_unsubscribe: None,
             })
             .await

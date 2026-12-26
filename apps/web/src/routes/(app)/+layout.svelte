@@ -195,7 +195,8 @@
 								'/marketing/campaigns',
 								'Campaigns'
 							),
-							...item(on('marketing') && can('marketing:read'), '/marketing/lists', 'Lists')
+							...item(on('marketing') && can('marketing:read'), '/marketing/lists', 'Lists'),
+							...item(on('marketing') && can('marketing:read'), '/marketing/forms', 'Sign-Up Forms')
 						]
 					}
 				]

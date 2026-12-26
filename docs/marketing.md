@@ -45,7 +45,7 @@ Contacts already in the campaign stay as they are. Adding a list takes who's on 
 
 ## Campaign email
 
-Send email to a campaign's members from the campaign page. Huxley sends it through the system email set up in **Settings → Email**, at the rate set in **Settings → Marketing**.
+Send email to a campaign's members from the campaign page. Huxley sends it through the system email set up in **Settings → Email**, at the rate set in **Settings → Marketing**. It comes from the system email address unless you set a [marketing sender](#sender).
 
 **Write an email**
 
@@ -69,6 +69,49 @@ Once it's scheduled, an email can't be changed. Cancel it and write a new one.
 **Opens and clicks** are only counted when **Count opens** or **Count clicks** is on in **Settings → Marketing** at the time the email is sent. Opens are counted with a tracking image, which many mail apps block, so the open count is a low estimate. Clicks go through Huxley first and then on to the link.
 
 **The unsubscribe page.** The link in each email opens a page that asks before it changes anything, because mail scanners open links. Clicking **Unsubscribe** suppresses the address. The page then offers **Subscribe Again**, which is the only way to lift it. The page needs `auth.public_url` to be set and `/hooks/*` to reach the API (it does in the supplied deployments).
+
+### The sender {#sender}
+
+By default campaign email comes from the system email address (**Settings → Email**). To send it from its own address, such as `news@yourmsp.com`, set **Sender** in **Settings → Marketing**:
+
+- **From Name** and **From Address:** who it's from.
+- **Reply-To:** where replies go, if not to the From address.
+- **Sending Domains:** the From address must be on a domain Huxley already sends or receives for: the system email's domain or a mailbox's domain. To use another domain, add it here once its SPF and DKIM are set up.
+
+Before you use a new address, set up its domain so receiving servers trust the mail:
+
+1. **SPF.** The domain's SPF record (a TXT record) must allow the server that sends Huxley's email. With Microsoft 365 that's `include:spf.protection.outlook.com`; with another SMTP service, use the include it gives you. A domain has one SPF record: add the include to it rather than adding a second record.
+2. **DKIM.** Turn on DKIM signing for the domain at your mail service (Microsoft 365: Defender → Email authentication → DKIM; other services publish CNAME or TXT records for you to add).
+3. **DMARC.** Publish a DMARC record (`_dmarc.yourdomain`), starting with `p=none` and a report address, then tighten it once reports show the mail passes.
+4. **Send a test** and check the headers at the receiving end: `spf=pass`, `dkim=pass` and `dmarc=pass`.
+
+Your mail service must also let Huxley's account send as the address: with Microsoft Graph, give the app **Send As** on that mailbox (or use a shared mailbox it can send as); with SMTP, the login must be allowed to send from it. If it isn't, sends fail and show under **Delivery**.
+
+### Bounce reports {#bounces}
+
+When a receiving server can't deliver an email after accepting it, it sends a bounce report (a delivery status notification) to the email's return address. Huxley can read these and stop emailing addresses that bounce for good:
+
+1. Add a mailbox under **Settings → Mailboxes** for an address such as `bounces@yourmsp.com`, and set **What it's for** to **Bounce reports**. Huxley fetches it (IMAP or Microsoft Graph) or you forward to it like any mailbox.
+2. In **Settings → Marketing**, choose it as the **Bounce Mailbox**.
+
+Campaign email then goes out with that address as its return address (the envelope sender, over SMTP), so bounce reports arrive there. With Microsoft Graph the return address is always the sending mailbox; forward bounce reports from it to the bounce mailbox with a mail rule.
+
+Each report is read once. A permanent failure (status 5.x.x) for an address a campaign email went to in the last 30 days suppresses the address, marks those members **Bounced**, and sets the email's recipient to **Bounced**. Temporary failures (4.x.x) change nothing. Reports about other addresses are ignored, so a forged report can only affect an address Huxley emailed recently. Messages in a bounce mailbox never open tickets.
+
+### Sign-up forms {#signup-forms}
+
+**Marketing → Sign-Up Forms** makes public pages where people opt in to your email, for a newsletter or an event. Link to a form from your website or an email.
+
+1. Click **New Form**, give it a **Name** (for staff), a **Heading** and the **Consent Text** people agree to, for example _Email me news and offers. I can unsubscribe at any time._ New forms start off.
+2. On the form's page, add an **Intro**, choose a static **List** and a **Campaign** new sign-ups join (as **Registered**), and a **Thank-You Text**. **Email a confirmation link first** is on by default (double opt-in). **Ask for a company name** adds a field.
+3. Turn it **On** and copy the **Public Link**.
+
+People fill in their email (and name), tick the consent box and click **Sign Up**. With confirmation on, they're emailed a link and nothing is recorded until they follow it; an unconfirmed sign-up expires after 7 days. Once confirmed:
+
+- every contact with that address in the form's organization (or below) is opted in, with the source **A form** and a note naming the form and the time. This also lifts their own earlier unsubscribe. If there's no such contact, one is made at the form's organization.
+- they're added to the form's list and campaign.
+
+**Sign-Ups** on the form's page is the record of consent: each address, what they agreed to as it was shown, when they signed up and confirmed, and the IP address and browser they used. The form's page needs `auth.public_url` set and email working (**Settings → Email**) for the confirmation link. Sign-ups are rate limited per client IP address, and a hidden field catches simple bots.
 
 ## Consent and unsubscribes
 
@@ -104,6 +147,13 @@ Campaigns raise events workflows can start on with an **event** trigger:
 
 For example, when a member becomes **Registered** for a webinar, send them the joining link; when they **Attended**, create a follow-up task for their account manager.
 
+Two steps change campaigns from a workflow (both act on campaigns in the run's organization or below):
+
+- **Add to campaign** (`core.marketing.add_to_campaign`) adds contacts (`contact_ids`: one id or a list) or everyone on a list (`list_id`) to a campaign. Give a `status` to set it too, such as `registered` for a webinar sign-up from a form.
+- **Set campaign member status** (`core.marketing.set_member_status`) records how members responded: `registered`, `attended`, `no_show`, `converted` and so on, with an optional `note`. Contacts who aren't members are skipped.
+
+For example, a workflow on your webinar platform's attendance webhook can mark each attendee **Attended**.
+
 ## Settings
 
 **Settings → Marketing**:
@@ -112,3 +162,5 @@ For example, when a member becomes **Registered** for a webinar, send them the j
 - **Emails a minute:** how fast campaign email goes out, at most.
 - **Count opens** and **Count clicks:** both off by default. Opens use a tracking image; clicks go through Huxley first. Only the first open and first click of each recipient are kept.
 - **Footer:** shown at the end of every campaign email, such as your postal address (anti-spam laws ask for one).
+- **Sender:** the From name and address, Reply-To and extra sending domains for campaign email (see [The sender](#sender)).
+- **Bounce Mailbox:** the mailbox bounce reports arrive in (see [Bounce reports](#bounces)).

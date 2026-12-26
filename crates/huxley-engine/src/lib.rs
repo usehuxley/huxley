@@ -42,6 +42,7 @@ pub mod insights;
 mod journal;
 mod kb;
 mod lookup;
+mod marketing;
 mod mcp;
 mod mcp_auth;
 pub mod metrics;

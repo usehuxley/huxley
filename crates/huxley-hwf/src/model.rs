@@ -745,6 +745,12 @@ pub enum Step {
     /// Log an email on the contacts and leads it's to or from (the `sales` module).
     #[serde(rename = "core.sales.log_email")]
     SalesLogEmail(SalesLogEmailStep),
+    /// Add contacts to a marketing campaign (the `marketing` module).
+    #[serde(rename = "core.marketing.add_to_campaign")]
+    MarketingAddToCampaign(MarketingAddToCampaignStep),
+    /// Set campaign members' status, e.g. attended (the `marketing` module).
+    #[serde(rename = "core.marketing.set_member_status")]
+    MarketingSetMemberStatus(MarketingSetMemberStatusStep),
     /// Send a document for signature from a template (the `signing` module).
     #[serde(rename = "core.sign.send")]
     SignSend(SignSendStep),
@@ -1539,6 +1545,16 @@ step!(SalesLogEmailStep {
     pub log: SalesLogEmail,
 });
 
+step!(MarketingAddToCampaignStep {
+    #[serde(rename = "with")]
+    pub add: MarketingAddToCampaign,
+});
+
+step!(MarketingSetMemberStatusStep {
+    #[serde(rename = "with")]
+    pub set: MarketingSetMemberStatus,
+});
+
 step!(ScopeContextStep {
     #[serde(rename = "with")]
     pub scope: ScopeContext,
@@ -1826,6 +1842,8 @@ impl Step {
             AdvisoryRecordCheck,
             AdvisoryReviewsDue,
             SalesLogEmail,
+            MarketingAddToCampaign,
+            MarketingSetMemberStatus,
             SignSend,
             SignVoid,
             SignGet,
@@ -1946,6 +1964,8 @@ impl Step {
             Self::AdvisoryRecordCheck(_) => "core.advisory.record_check",
             Self::AdvisoryReviewsDue(_) => "core.advisory.reviews_due",
             Self::SalesLogEmail(_) => "core.sales.log_email",
+            Self::MarketingAddToCampaign(_) => "core.marketing.add_to_campaign",
+            Self::MarketingSetMemberStatus(_) => "core.marketing.set_member_status",
             Self::SignSend(_) => "core.sign.send",
             Self::SignVoid(_) => "core.sign.void",
             Self::SignGet(_) => "core.sign.get",
@@ -3295,6 +3315,40 @@ pub struct GrcVendorReviews {
 #[serde(deny_unknown_fields)]
 pub struct SalesLogEmail {
     pub email_id: Value,
+}
+
+/// Contacts to add to a campaign (`core.marketing.add_to_campaign`):
+/// `campaign_id` (in the run's organization or below), and `contact_ids`
+/// (one id or a list) or a `list_id`, or both. With `status` (and `note`),
+/// it's set on them too, e.g. `registered` for a webinar sign-up. Contacts
+/// already in it stay. Output: `{ added, already, changed }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingAddToCampaign {
+    pub campaign_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Value>,
+}
+
+/// Campaign members' status (`core.marketing.set_member_status`):
+/// `campaign_id`, `contact_ids` (one id or a list), `status` (`targeted`,
+/// `sent`, `responded`, `registered`, `attended`, `no_show`, `converted`,
+/// `unsubscribed` or `bounced`) and an optional `note`. Contacts who aren't members are
+/// skipped. Output: `{ changed }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingSetMemberStatus {
+    pub campaign_id: Value,
+    pub contact_ids: Value,
+    pub status: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Value>,
 }
 
 /// A scope to draft (`core.scope.context`): `scope_id`. Output: `{ text,

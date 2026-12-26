@@ -3139,6 +3139,68 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.marketing.add_to_campaign';
+			with: MarketingAddToCampaign;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.marketing.set_member_status';
+			with: MarketingSetMemberStatus;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.sign.send';
 			with: SignSend;
 	  }
@@ -5530,6 +5592,39 @@ export interface AdvisoryReviewsDue {}
  */
 export interface SalesLogEmail {
 	email_id: unknown;
+}
+/**
+ * Contacts to add to a campaign (`core.marketing.add_to_campaign`):
+ * `campaign_id` (in the run's organization or below), and `contact_ids`
+ * (one id or a list) or a `list_id`, or both. With `status` (and `note`),
+ * it's set on them too, e.g. `registered` for a webinar sign-up. Contacts
+ * already in it stay. Output: `{ added, already, changed }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "MarketingAddToCampaign".
+ */
+export interface MarketingAddToCampaign {
+	campaign_id: unknown;
+	contact_ids?: unknown;
+	list_id?: unknown;
+	note?: unknown;
+	status?: unknown;
+}
+/**
+ * Campaign members' status (`core.marketing.set_member_status`):
+ * `campaign_id`, `contact_ids` (one id or a list), `status` (`targeted`,
+ * `sent`, `responded`, `registered`, `attended`, `no_show`, `converted`,
+ * `unsubscribed` or `bounced`) and an optional `note`. Contacts who aren't members are
+ * skipped. Output: `{ changed }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "MarketingSetMemberStatus".
+ */
+export interface MarketingSetMemberStatus {
+	campaign_id: unknown;
+	contact_ids: unknown;
+	note?: unknown;
+	status: unknown;
 }
 /**
  * Sends a document for signature (`core.sign.send`), from a template or

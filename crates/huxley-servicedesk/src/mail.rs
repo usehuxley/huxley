@@ -312,8 +312,11 @@ struct Checked {
 
 async fn check(conn: &mut PgConnection, input: &MailboxInput) -> DeskResult<Checked> {
     let purpose = input.purpose.as_deref().unwrap_or("tickets").to_owned();
-    if purpose != "tickets" && purpose != "sales_log" {
-        return Err(DeskError::invalid("purpose", "tickets or sales_log"));
+    if !["tickets", "sales_log", "marketing_bounces"].contains(&purpose.as_str()) {
+        return Err(DeskError::invalid(
+            "purpose",
+            "tickets, sales_log or marketing_bounces",
+        ));
     }
     let name = text("name", Some(&input.name), 100)?
         .ok_or_else(|| DeskError::invalid("name", "a mailbox needs a name"))?;
@@ -979,6 +982,12 @@ async fn screen(
         return Ok(Some(Outcome::ignored(
             "ignored_sales_log",
             "this mailbox logs sales email; it doesn't open tickets",
+        )));
+    }
+    if mailbox.purpose == "marketing_bounces" {
+        return Ok(Some(Outcome::ignored(
+            "ignored_bounce_report",
+            "this mailbox takes campaign email's bounce reports; it doesn't open tickets",
         )));
     }
     if let Some(why) = &email.automatic {
