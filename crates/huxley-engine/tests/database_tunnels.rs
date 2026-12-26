@@ -387,6 +387,11 @@ impl World {
         );
         let mut settings = serde_json::Map::new();
         settings.insert("via".into(), json!(via));
+        if !via.is_empty() {
+            // The test databases' TLS isn't verifiable: opted out, as a
+            // connection must be to route without `verify`.
+            settings.insert("allow_unverified_tls_over_tunnel".into(), json!(true));
+        }
         let mut input = ConnectionInput {
             name: connection.clone(),
             key: Some(connection.clone()),
@@ -416,7 +421,8 @@ impl World {
     /// (as if the device had moved since): run time checks again.
     async fn force_via(&self, org: Uuid, connection: &str, via: &str) {
         sqlx::query(
-            "UPDATE connections SET settings = settings || jsonb_build_object('via', $3::text) \
+            "UPDATE connections SET settings = settings || jsonb_build_object('via', $3::text, \
+                 'allow_unverified_tls_over_tunnel', true) \
               WHERE org_id = $1 AND key = $2",
         )
         .bind(org)
@@ -535,6 +541,14 @@ async fn database_steps_go_through_the_agent_and_only_as_allowed() {
         opened.iter().all(|d| d["outcome"] == "opened"),
         "{opened:?}"
     );
+    // Each records that it ran without verified TLS, by the connection's
+    // choice.
+    assert!(
+        opened
+            .iter()
+            .all(|d| d["unverifiedTlsOverTunnel"] == true && d["tls"] != "verify"),
+        "{opened:?}"
+    );
 
     // A step in a run: the run's ID travels with the tunnel.
     let ctx = RequestContext::system(Via::System);
@@ -595,6 +609,71 @@ async fn database_steps_go_through_the_agent_and_only_as_allowed() {
     let msp = w.add("pg-db", &pg_doc, &pg, w.provider, "").await;
     w.force_via(w.provider, &msp, &w.via()).await;
     assert_route(&w.test(w.provider, "pg-db", &msp).await, "forbidden");
+
+    // Without the opt-out, a routed connection's TLS must verify: refused
+    // when the step runs (and when it's saved: see the other test).
+    let pg_ours = format!("pg-db-{}", &w.client.simple().to_string()[24..]);
+    sqlx::query(
+        "UPDATE connections SET settings = settings - 'allow_unverified_tls_over_tunnel' \
+          WHERE org_id = $1 AND key = $2",
+    )
+    .bind(w.client)
+    .bind(&pg_ours)
+    .execute(&w.pools.owner)
+    .await
+    .unwrap();
+    let out = w.test(w.client, "pg-db", &pg_ours).await;
+    assert_route(&out, "bad_request");
+    assert!(
+        out.unwrap_err()["message"]
+            .as_str()
+            .unwrap()
+            .contains("verify")
+    );
+    sqlx::query(
+        "UPDATE connections SET settings = settings || '{\"allow_unverified_tls_over_tunnel\": true}' \
+          WHERE org_id = $1 AND key = $2",
+    )
+    .bind(w.client)
+    .bind(&pg_ours)
+    .execute(&w.pools.owner)
+    .await
+    .unwrap();
+
+    // An organization below the device's: refused until the device is
+    // shared with it, and then by the device itself until the root signs
+    // the share (the agent's own tests sign it).
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    let sub = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        w.client,
+        huxley_orgs::OrgKind::Client,
+        &unique("Sub"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let sub_direct = w.add("pg-db", &pg_doc, &pg, sub, "").await;
+    w.force_via(sub, &sub_direct, &w.via()).await;
+    assert_route(&w.test(sub, "pg-db", &sub_direct).await, "forbidden");
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    huxley_agent_gateway::tunnel_allowlists::set_shares(&mut tx, &ctx, w.device, vec![sub])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let shared = w.add("pg-db", &pg_doc, &pg, sub, &w.via()).await;
+    let out = w.test(sub, "pg-db", &shared).await;
+    assert_route(&out, "forbidden");
+    assert!(
+        out.unwrap_err()["message"]
+            .as_str()
+            .unwrap()
+            .contains("shared"),
+        "the device refuses it itself"
+    );
 
     // A target the agent's allowlist doesn't have.
     let elsewhere = Login {
@@ -657,6 +736,7 @@ async fn database_steps_go_through_the_agent_and_only_as_allowed() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // each organization, then the TLS rule
 async fn a_connection_can_only_name_its_own_organizations_agents() {
     let Some(db) = isolated("db_tunnel_via").await else {
         return;
@@ -725,6 +805,7 @@ async fn a_connection_can_only_name_its_own_organizations_agents() {
             let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
             let mut settings = serde_json::Map::new();
             settings.insert("via".into(), json!(via));
+            settings.insert("allow_unverified_tls_over_tunnel".into(), json!(true));
             let r = connections::create(
                 &mut tx,
                 &crypto,
@@ -748,13 +829,80 @@ async fn a_connection_can_only_name_its_own_organizations_agents() {
     // No such device or site.
     assert!(make(a, format!("agent:{}", Uuid::now_v7())).await.is_err());
     assert!(make(a, format!("site:{}", Uuid::now_v7())).await.is_err());
-    // Client A may; client B may not.
+    // Client A may; client B may not, nor the MSP above A (routing skips
+    // egress, so an ancestor isn't enough), nor an organization below A
+    // until the device is shared with it.
     assert_eq!(make(a, format!("agent:{device}")).await, Ok(()));
-    let theirs = make(b, format!("agent:{device}")).await;
+    for org in [b, msp] {
+        let theirs = make(org, format!("agent:{device}")).await;
+        assert!(
+            theirs
+                .as_ref()
+                .is_err_and(|e| e.contains("another organization")),
+            "{theirs:?}"
+        );
+    }
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let below = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        a,
+        huxley_orgs::OrgKind::Client,
+        &unique("A site"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    assert!(make(below, format!("agent:{device}")).await.is_err());
+    sqlx::query(
+        "INSERT INTO agent_tunnel_shares (device_id, device_org_id, org_id) VALUES ($1, $2, $3)",
+    )
+    .bind(device)
+    .bind(a)
+    .bind(below)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(make(below, format!("agent:{device}")).await, Ok(()));
+
+    // A routed connection's TLS must verify unless it opts out.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let mut settings = serde_json::Map::new();
+    settings.insert("via".into(), json!(format!("agent:{device}")));
+    let r = connections::create(
+        &mut tx,
+        &crypto,
+        &ctx,
+        a,
+        integration,
+        &ConnectionInput {
+            name: unique("c"),
+            settings: settings.clone(),
+            ..ConnectionInput::default()
+        },
+    )
+    .await;
     assert!(
-        theirs
-            .as_ref()
-            .is_err_and(|e| e.contains("another organization")),
-        "{theirs:?}"
+        r.as_ref().is_err_and(|e| e.to_string().contains("verify")),
+        "{r:?}"
     );
+    tx.rollback().await.unwrap();
+    settings.insert("tls_mode".into(), json!("verify"));
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let ok = connections::create(
+        &mut tx,
+        &crypto,
+        &ctx,
+        a,
+        integration,
+        &ConnectionInput {
+            name: unique("c"),
+            settings,
+            ..ConnectionInput::default()
+        },
+    )
+    .await;
+    assert!(ok.is_ok(), "{ok:?}");
+    tx.rollback().await.unwrap();
 }
