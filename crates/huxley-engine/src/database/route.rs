@@ -160,8 +160,9 @@ struct Candidate {
     /// Whether the device reported `[tunnels]`, and Huxley's switch.
     reported: bool,
     enabled: bool,
-    /// The device's organization is the step's or above it.
-    above: bool,
+    /// The device's organization is the step's, or the device is shared
+    /// with the step's organization (below its own).
+    allowed: bool,
 }
 
 /// The target's route, from its connection's `via`.
@@ -177,16 +178,29 @@ pub(crate) struct Route {
     pub(crate) for_org: Uuid,
     pub(crate) run_id: Option<Uuid>,
     pub(crate) connection_id: Uuid,
+    /// The connection's TLS, for the audit: `verify` unless it opted in
+    /// to less (`unverified_tls`).
+    pub(crate) tls: huxley_integrations::database::TlsMode,
+    pub(crate) unverified_tls: bool,
 }
 
 impl Route {
-    /// The target's route, if it has one.
+    /// The target's route, if it has one. A routed connection's TLS must
+    /// verify the server, unless the connection opted out (checked when it
+    /// was saved, and again here).
     pub(crate) fn of(target: &Target) -> Result<Option<Self>, Json> {
-        Ok(via(target)?.map(|via| Self {
+        let Some(via) = via(target)? else {
+            return Ok(None);
+        };
+        huxley_integrations::database::check_routed_tls(target.profile.tls, &target.settings)
+            .map_err(|m| route_error(Code::BadRequest, m))?;
+        Ok(Some(Self {
             via,
             for_org: target.for_org,
             run_id: target.run_id,
             connection_id: target.connection_id,
+            tls: target.profile.tls,
+            unverified_tls: target.profile.tls != huxley_integrations::database::TlsMode::Verify,
         }))
     }
 }
@@ -222,8 +236,9 @@ impl Engine {
         let select = "SELECT d.id, d.org_id, d.provider_org_id, d.status::text AS status, d.hostname, \
                     (t.device_id IS NOT NULL AND t.allows_any) AS reported, \
                     COALESCE(t.enabled, false) AS enabled, \
-                    EXISTS (SELECT 1 FROM organizations o, organizations s \
-                             WHERE o.id = d.org_id AND s.id = $2 AND o.path @> s.path) AS above \
+                    (d.org_id = $2 OR (EXISTS (SELECT 1 FROM agent_tunnel_shares sh \
+                                                WHERE sh.device_id = d.id AND sh.org_id = $2) \
+                                       AND huxley_org_within($2, d.org_id))) AS allowed \
                FROM agent_devices d LEFT JOIN agent_tunnels t ON t.device_id = d.id";
         let (sql, id) = match via {
             Via::Agent(id) => (format!("{select} WHERE d.id = $1"), id),
@@ -311,11 +326,11 @@ impl Engine {
         endpoint: &str,
     ) -> Result<Tunnel, Json> {
         let name = device.hostname.as_str();
-        if !device.above {
+        if !device.allowed {
             return Err(route_error(
                 Code::Forbidden,
                 format!(
-                    "agent {name} belongs to another organization: a step may only use its own organization's agents or those above it"
+                    "agent {name} belongs to another organization: a step may only use its own organization's agents, or one shared with it"
                 ),
             ));
         }
@@ -453,6 +468,8 @@ impl Engine {
                     "deviceName": device.hostname,
                     "run": target.run_id,
                     "target": request.target,
+                    "tls": format!("{:?}", target.tls).to_lowercase(),
+                    "unverifiedTlsOverTunnel": target.unverified_tls,
                     "outcome": refused.map_or("opened", |f| f.code.as_str()),
                     "message": refused.map(|f| f.message.clone()),
                 })),

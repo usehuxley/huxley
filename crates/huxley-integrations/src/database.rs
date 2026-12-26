@@ -64,8 +64,12 @@ pub const REGION_SETTING: &str = "region";
 /// How the engine reaches the database (ADR-151): absent for directly,
 /// `agent:<device id>` or `site:<site id>` through Huxley Agents.
 pub const VIA_SETTING: &str = "via";
+/// `true` lets a routed connection use TLS that doesn't verify the server
+/// (`require` or `disable`). Off by default: a device on the path could
+/// then read the login (ADR-151). Audited, and recorded with each tunnel.
+pub const UNVERIFIED_TLS_SETTING: &str = "allow_unverified_tls_over_tunnel";
 /// Every setting a database connection may have besides its login.
-pub const SETTINGS: [&str; 10] = [
+pub const SETTINGS: [&str; 11] = [
     TLS_MODE_SETTING,
     TLS_CA_SETTING,
     AUTH_SETTING,
@@ -76,7 +80,40 @@ pub const SETTINGS: [&str; 10] = [
     EXTERNAL_ID_SETTING,
     REGION_SETTING,
     VIA_SETTING,
+    UNVERIFIED_TLS_SETTING,
 ];
+
+/// Whether the connection's settings opt in to unverified TLS over a
+/// tunnel (`true`, or the text `true` from a form).
+pub fn unverified_tls_allowed(settings: &serde_json::Value) -> bool {
+    match settings.get(UNVERIFIED_TLS_SETTING) {
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::String(s)) => s.trim().eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// A routed connection's TLS must verify the server: a device always sits
+/// on the path (ADR-151). The only way round it is
+/// [`UNVERIFIED_TLS_SETTING`].
+///
+/// # Errors
+/// Why the TLS isn't enough.
+pub fn check_routed_tls(mode: TlsMode, settings: &serde_json::Value) -> Result<(), String> {
+    if mode == TlsMode::Verify || unverified_tls_allowed(settings) {
+        return Ok(());
+    }
+    let mode = match mode {
+        TlsMode::Disable => "disable",
+        TlsMode::Require => "require",
+        TlsMode::Verify => "verify",
+    };
+    Err(format!(
+        "a connection through a Huxley Agent needs TLS set to verify: with {mode} a \
+         compromised device on the path could read the database login (set \
+         {UNVERIFIED_TLS_SETTING} to true to accept that)"
+    ))
+}
 
 /// A connection's route to its database (ADR-151).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
