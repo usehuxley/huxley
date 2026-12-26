@@ -1642,6 +1642,73 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/storefront': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** What the company can ask to have quoted. */
+		get: operations['portal_storefront'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/storefront/items/{id}/image': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['portal_storefront_image'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/storefront/requests': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Your requests (the company's, for approvers and admins), newest first. */
+		get: operations['portal_storefront_requests'];
+		put?: never;
+		/** Asks for a quote: opens an opportunity for the company. */
+		post: operations['portal_storefront_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/storefront/requests/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['portal_storefront_request_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/surveys/{token}': {
 		parameters: {
 			query?: never;
@@ -16235,6 +16302,161 @@ export interface paths {
 		/** One version's content. */
 		get: operations['get_snippet_version'];
 		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/categories': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Categories and subcategories (build the tree from `parentId`). */
+		get: operations['list_storefront_categories'];
+		put?: never;
+		post: operations['create_storefront_category'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/categories/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put: operations['update_storefront_category'];
+		post?: never;
+		/** Deletes an empty category. */
+		delete: operations['delete_storefront_category'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/items': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Every item, in category order. */
+		get: operations['list_storefront_items'];
+		put?: never;
+		post: operations['create_storefront_item'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/items/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_storefront_item'];
+		put: operations['update_storefront_item'];
+		post?: never;
+		/** Deletes an item (requests keep their lines). */
+		delete: operations['delete_storefront_item'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/items/{id}/image': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_storefront_item_image'];
+		/** Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF, at most 5 MB). */
+		put: operations['put_storefront_item_image'];
+		post?: never;
+		delete: operations['delete_storefront_item_image'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/requests': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Requests you can see, newest first. */
+		get: operations['list_storefront_requests'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/requests/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_storefront_request'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/requests/{id}/quote': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Drafts a quote from the request: its lines, at catalog prices for
+		 *     products and the estimate for the rest.
+		 */
+		post: operations['quote_storefront_request'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/storefront/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The storefront's settings. */
+		get: operations['get_storefront_settings'];
+		put: operations['update_storefront_settings'];
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -30873,7 +31095,7 @@ export interface components {
 			/**
 			 * @description The portal's parts that are on for their company: `servicedesk`
 			 *     (tickets), `knowledge` (help articles), `cmdb` (devices), `projects`,
-			 *     `sales` (quotes).
+			 *     `sales` (quotes), `storefront`.
 			 */
 			modules: string[];
 			/** @description Portal permissions, e.g. `portal.ticket:read:company`. */
@@ -31299,6 +31521,41 @@ export interface components {
 			state: string;
 			/** @description Where to send the browser. */
 			url: string;
+		};
+		PortalStorefront: {
+			/** @description Whether they may describe something that isn't listed. */
+			allowCustom: boolean;
+			/** @description Whether they may send a request. */
+			canRequest: boolean;
+			/** @description Categories with something to show, top-level first. */
+			categories: components['schemas']['PortalStorefrontCategory'][];
+			intro: string;
+			items: components['schemas']['PortalStorefrontItem'][];
+		};
+		PortalStorefrontCategory: {
+			description: string;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: uuid */
+			parentId?: string | null;
+		};
+		PortalStorefrontItem: {
+			billing: components['schemas']['QuoteBilling'];
+			/** Format: uuid */
+			categoryId?: string | null;
+			currency: string;
+			description: string;
+			hasImage: boolean;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** @description The estimate, when shown. */
+			price?: string | null;
+			priceMax?: string | null;
+			/** @description The catalog SKU, for products. */
+			sku?: string | null;
+			unit: string;
 		};
 		/** @description A satisfaction survey as its contact sees it. */
 		PortalSurvey: {
@@ -36353,6 +36610,254 @@ export interface components {
 			/** @description Whether the organizations below may use it (default yes). */
 			shared?: boolean | null;
 		};
+		StorefrontCategory: {
+			description: string;
+			/** Format: uuid */
+			id: string;
+			/**
+			 * Format: int64
+			 * @description Items directly in it.
+			 */
+			items?: number;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The category it's a subcategory of.
+			 */
+			parentId?: string | null;
+			/** Format: int32 */
+			position: number;
+		};
+		StorefrontCategoryInput: {
+			description?: string;
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description Makes it a subcategory of a top-level category.
+			 */
+			parentId?: string | null;
+			/**
+			 * Format: int32
+			 * @description Where it goes among its siblings (default: last).
+			 */
+			position?: number | null;
+		};
+		StorefrontClient: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
+		/** @description What the client sees of an item: its own values, else its product's. */
+		StorefrontDisplay: {
+			billing: components['schemas']['QuoteBilling'];
+			currency: string;
+			description: string;
+			name: string;
+			/** @description The estimate (the low end of a range), when there is one. */
+			price?: string | null;
+			/** @description The high end of a range. */
+			priceMax?: string | null;
+			/** @description Whether the client sees the price. */
+			priceShown: boolean;
+			unit: string;
+		};
+		StorefrontItem: {
+			active: boolean;
+			billing?: components['schemas']['QuoteBilling'] | null;
+			/** Format: uuid */
+			categoryId?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			currency?: string | null;
+			description: string;
+			/** @description As the client sees it. */
+			display: components['schemas']['StorefrontDisplay'];
+			hasImage: boolean;
+			/** Format: uuid */
+			id: string;
+			/** @description The item's own values (none: the product's). */
+			name?: string | null;
+			/**
+			 * @description Shown only to these clients (and their sub-organizations); empty
+			 *     for everyone.
+			 */
+			orgIds: string[];
+			/** Format: int32 */
+			position: number;
+			price?: string | null;
+			priceMax?: string | null;
+			product?: components['schemas']['StorefrontProduct'] | null;
+			showPrice: components['schemas']['StorefrontShowPrice'];
+			unit?: string | null;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		StorefrontItemInput: {
+			active?: boolean;
+			billing?: components['schemas']['QuoteBilling'] | null;
+			/** Format: uuid */
+			categoryId?: string | null;
+			/** @description Defaults to the storefront's. */
+			currency?: string | null;
+			description?: string;
+			name?: string | null;
+			/** @description Only these clients see it (empty: everyone). */
+			orgIds?: string[];
+			/** Format: int32 */
+			position?: number | null;
+			/** @description The estimate, or the low end of a range. */
+			price?: string | null;
+			priceMax?: string | null;
+			/**
+			 * Format: uuid
+			 * @description A catalog product; leave out for a generic item (which needs a name).
+			 */
+			productId?: string | null;
+			showPrice?: components['schemas']['StorefrontShowPrice'];
+			unit?: string | null;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		/** @description The catalog product an item is. */
+		StorefrontProduct: {
+			active: boolean;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			sku: string;
+		};
+		StorefrontRequest: {
+			/** Format: uuid */
+			contactId?: string | null;
+			/** Format: date-time */
+			createdAt: string;
+			currency: string;
+			customRequest: string;
+			/** Format: uuid */
+			id: string;
+			lines: components['schemas']['StorefrontRequestLine'][];
+			note: string;
+			/** Format: int64 */
+			number: number;
+			/** Format: uuid */
+			opportunityId?: string | null;
+			/**
+			 * Format: int64
+			 * @description Staff only.
+			 */
+			opportunityNumber?: number | null;
+			/**
+			 * Format: uuid
+			 * @description The client.
+			 */
+			orgId: string;
+			orgName: string;
+			/** @description Quotes made for it (in the portal: those sent that the viewer may see). */
+			quotes: components['schemas']['StorefrontRequestQuote'][];
+			requesterName: string;
+			status: components['schemas']['StorefrontRequestStatus'];
+		};
+		StorefrontRequestInput: {
+			/** @description Something that isn't listed, in their words. */
+			customRequest?: string;
+			lines?: components['schemas']['StorefrontRequestLineInput'][];
+			note?: string;
+		};
+		StorefrontRequestLine: {
+			billing: components['schemas']['QuoteBilling'];
+			currency?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			itemId?: string | null;
+			name: string;
+			note: string;
+			/** @description The estimate per unit when asked (in the portal: only if it was shown). */
+			price?: string | null;
+			priceMax?: string | null;
+			/** @description Whether the client saw the estimate. */
+			priceShown: boolean;
+			/** Format: uuid */
+			productId?: string | null;
+			quantity: string;
+			unit: string;
+		};
+		StorefrontRequestLineInput: {
+			/** Format: uuid */
+			itemId: string;
+			note?: string;
+			quantity: string;
+		};
+		/** @description A quote made for a request. */
+		StorefrontRequestQuote: {
+			/** Format: uuid */
+			id: string;
+			/** Format: int64 */
+			number: number;
+			status: components['schemas']['QuoteStatus'];
+			title: string;
+		};
+		/** @enum {string} */
+		StorefrontRequestStatus: 'requested' | 'quoted' | 'accepted' | 'closed';
+		StorefrontSettings: {
+			/** @description Offered to every client; else only to `client_ids`. */
+			allClients: boolean;
+			/** @description Clients may describe something that isn't listed. */
+			allowCustom: boolean;
+			/** @description The clients it's offered to (and their sub-organizations) when not all are. */
+			clients: components['schemas']['StorefrontClient'][];
+			/** @description Generic items' prices and the opportunities' currency. */
+			currency: string;
+			/**
+			 * Format: uuid
+			 * @description Owns the opportunity when the client has no account manager.
+			 */
+			defaultOwnerId?: string | null;
+			defaultOwnerName?: string | null;
+			/** @description Client users may request too (approvers and admins always may). */
+			everyoneRequests: boolean;
+			/** @description Shown at the top of the portal's storefront. */
+			intro: string;
+			/**
+			 * Format: uuid
+			 * @description Told about every request.
+			 */
+			notifyTeamId?: string | null;
+			notifyTeamName?: string | null;
+			/** @description Estimated prices show unless an item says otherwise. */
+			showPrices: boolean;
+			/** Format: int32 */
+			version: number;
+		};
+		StorefrontSettingsInput: {
+			allClients?: boolean;
+			allowCustom: boolean;
+			/** @description Used when not offered to all clients. */
+			clientIds?: string[];
+			currency: string;
+			/** Format: uuid */
+			defaultOwnerId?: string | null;
+			everyoneRequests: boolean;
+			intro?: string;
+			/** Format: uuid */
+			notifyTeamId?: string | null;
+			showPrices: boolean;
+			/**
+			 * Format: int32
+			 * @description The version you read.
+			 */
+			version: number;
+		};
+		/**
+		 * @description Whether an item's estimated price shows.
+		 * @enum {string}
+		 */
+		StorefrontShowPrice: 'inherit' | 'show' | 'hide';
 		/** @enum {string} */
 		StoryType: 'feature' | 'bug' | 'chore';
 		/** @description A new stream, or changes to one. */
@@ -40936,6 +41441,124 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['PortalSites'];
+				};
+			};
+		};
+	};
+	portal_storefront: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalStorefront'];
+				};
+			};
+		};
+	};
+	portal_storefront_image: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The image */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	portal_storefront_requests: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontRequest'][];
+				};
+			};
+		};
+	};
+	portal_storefront_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorefrontRequestInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontRequest'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_storefront_request_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontRequest'];
 				};
 			};
 		};
@@ -69978,6 +70601,428 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['SnippetVersionContent'];
+				};
+			};
+		};
+	};
+	list_storefront_categories: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontCategory'][];
+				};
+			};
+		};
+	};
+	create_storefront_category: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorefrontCategoryInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontCategory'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_storefront_category: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorefrontCategoryInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontCategory'];
+				};
+			};
+		};
+	};
+	delete_storefront_category: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_storefront_items: {
+		parameters: {
+			query?: {
+				categoryId?: string;
+				/** @description In the item's or its product's name or SKU. */
+				q?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontItem'][];
+				};
+			};
+		};
+	};
+	create_storefront_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorefrontItemInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontItem'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_storefront_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontItem'];
+				};
+			};
+		};
+	};
+	update_storefront_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorefrontItemInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontItem'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_storefront_item: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	get_storefront_item_image: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The image */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	put_storefront_item_image: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		/** @description A `file` part */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontItem'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_storefront_item_image: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontItem'];
+				};
+			};
+		};
+	};
+	list_storefront_requests: {
+		parameters: {
+			query?: {
+				/** @description One client's. */
+				orgId?: string;
+				opportunityId?: string;
+				status?: components['schemas']['StorefrontRequestStatus'];
+				/** @description At most this many (default 200). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontRequest'][];
+				};
+			};
+		};
+	};
+	get_storefront_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontRequest'];
+				};
+			};
+		};
+	};
+	quote_storefront_request: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Quote'];
+				};
+			};
+		};
+	};
+	get_storefront_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontSettings'];
+				};
+			};
+		};
+	};
+	update_storefront_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorefrontSettingsInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontSettings'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

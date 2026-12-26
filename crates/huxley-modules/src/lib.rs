@@ -205,6 +205,14 @@ pub const REGISTRY: &[Module] = &[
         phase: 15,
         released: true,
     },
+    Module {
+        key: "storefront",
+        name: "Storefront",
+        description: "Products and services clients can ask to have quoted from the portal.",
+        requires: &["sales", "portal"],
+        phase: 15,
+        released: true,
+    },
 ];
 
 pub fn find(key: &str) -> Option<&'static Module> {

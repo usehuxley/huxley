@@ -71,6 +71,7 @@ pub mod kinds {
     pub const EXPENSE_MENTIONED: &str = "expense.mentioned";
     pub const EXPENSE_REVIEWED: &str = "expense.reviewed";
     pub const SALES_TASK: &str = "sales.task";
+    pub const STOREFRONT_REQUEST: &str = "sales.storefront_request";
     pub const DEV_MENTIONED: &str = "dev.mentioned";
     pub const UPDATE_AVAILABLE: &str = "system.update_available";
     pub const BACKUP_FAILED: &str = "system.backup_failed";
@@ -295,6 +296,14 @@ pub mod kinds {
             email: true,
             mandatory: false,
             module: Some("sales"),
+        },
+        Kind {
+            key: STOREFRONT_REQUEST,
+            description: "A client asked for a quote from the storefront",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: Some("storefront"),
         },
     ];
 

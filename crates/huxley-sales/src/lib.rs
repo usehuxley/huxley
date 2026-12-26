@@ -19,6 +19,7 @@ pub mod review;
 pub mod scoping;
 pub mod signing;
 pub mod stages;
+pub mod storefront;
 
 use std::str::FromStr;
 

@@ -49,6 +49,7 @@ fn upload_routes(state: &AppState) -> Router<AppState> {
 fn business_routes() -> Router<AppState> {
     crate::agreement_routes::routes()
         .merge(crate::sales_routes::routes())
+        .nest("/storefront", crate::storefront_routes::routes())
         .merge(crate::inventory_routes::routes())
         .merge(crate::purchasing_routes::routes())
         .merge(crate::vendor_routes::routes())
@@ -251,6 +252,7 @@ fn portal_api(state: &AppState) -> Router<AppState> {
         .merge(crate::placement_routes::portal_routes())
         .merge(crate::portal_project_routes::routes())
         .merge(crate::portal_quote_routes::routes())
+        .merge(crate::portal_storefront_routes::routes())
         .merge(crate::portal_invoice_routes::routes())
         .merge(crate::portal_compliance_routes::routes())
         .merge(crate::portal_advisory_routes::routes())
