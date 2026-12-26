@@ -2234,3 +2234,313 @@ async fn mongodb_hosts_are_checked_by_the_egress_policy() {
         .await;
     assert_eq!(failure["kind"], "egress", "{failure}");
 }
+
+/// A small HTTP server on loopback answering each request with `answer`
+/// (given the request's text), and the requests it got.
+async fn fake_http(
+    answer: fn(&str) -> (u16, String),
+) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let log = log.clone();
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                let text = loop {
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break text;
+                        }
+                    }
+                };
+                log.lock().unwrap().push(text.clone());
+                let (status, body) = answer(&text);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    (url, seen)
+}
+
+impl Harness {
+    /// Registers a cloud store `key` in the MSP with one shared connection
+    /// that holds no credentials, only `settings`.
+    async fn add_keyless_store(&self, key: &str, doc: &Json, settings: &Json) {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let integration = store::create(&mut tx, &ctx, self.msp, Some(key), &doc.to_string())
+            .await
+            .unwrap();
+        let input = ConnectionInput {
+            name: "main".into(),
+            key: Some(format!("{key}-main")),
+            settings: settings.as_object().cloned().unwrap_or_default(),
+            shared: true,
+            ..ConnectionInput::default()
+        };
+        connections::create(
+            &mut tx,
+            &self.crypto,
+            &ctx,
+            self.msp,
+            integration.summary.id,
+            &input,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// How many `database.server_identity_used` audit events there are.
+    async fn identity_audits(&self) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE action = 'database.server_identity_used'",
+        )
+        .fetch_one(&self.pools.owner)
+        .await
+        .unwrap()
+    }
+}
+
+/// The server's own AWS role and Azure managed identity (sc-340): off by
+/// default, on only for the organizations the operator lists, opted into
+/// per connection, audited. Fake metadata endpoints and stores stand in
+/// for AWS and Azure.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn connections_may_sign_in_as_the_server_only_where_the_operator_allows() {
+    // EC2's IMDSv2: a session token, the role's name, its credentials.
+    let (imds, imds_seen) = fake_http(|request| {
+        let path = request.split_whitespace().nth(1).unwrap_or_default();
+        if request.starts_with("PUT /latest/api/token") {
+            (200, "imds-session".into())
+        } else if path.ends_with("/security-credentials/") {
+            (200, "huxley-db-role".into())
+        } else if path.ends_with("/security-credentials/huxley-db-role") {
+            let expires = (time::OffsetDateTime::now_utc() + time::Duration::hours(1))
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap();
+            (
+                200,
+                json!({ "Code": "Success", "AccessKeyId": "ASIASERVERROLE", "SecretAccessKey": "s",
+                        "Token": "server-session", "Expiration": expires })
+                .to_string(),
+            )
+        } else if path.starts_with("/metadata/identity/oauth2/token") {
+            (
+                200,
+                json!({ "access_token": "managed-identity-token", "expires_in": "3599" })
+                    .to_string(),
+            )
+        } else {
+            (404, "{}".into())
+        }
+    })
+    .await;
+    let (dynamo, dynamo_seen) = fake_http(|_| (200, json!({ "TableNames": [] }).to_string())).await;
+    let (tables, tables_seen) = fake_http(|_| (200, json!({ "value": [] }).to_string())).await;
+    let config = |identity: huxley_engine::DatabaseIdentityConfig| EngineConfig {
+        egress: local(),
+        ai: huxley_ai::AiConfig {
+            aws: huxley_ai::AwsConfig {
+                imds_endpoint: Some(imds.clone()),
+                ..huxley_ai::AwsConfig::default()
+            },
+        },
+        database_identity: identity,
+        ..EngineConfig::default()
+    };
+    // Off by default.
+    let Some(h) = harness_config(
+        "db_identity_off",
+        config(huxley_engine::DatabaseIdentityConfig::default()),
+    )
+    .await
+    else {
+        return;
+    };
+    add_identity_stores(&h, &dynamo, &tables).await;
+    for key in ["ddb", "tbl"] {
+        let failure = h
+            .engine
+            .test_database(h.client, key, None)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(failure["kind"], "connection", "{failure}");
+        assert!(
+            failure["message"]
+                .as_str()
+                .unwrap()
+                .contains("doesn't let database connections"),
+            "{failure}"
+        );
+    }
+    // On, but for another organization only (the client doesn't own the
+    // connection, the MSP does).
+    let other = h.client;
+    drop(h);
+    let Some(h) = harness_config(
+        "db_identity_other",
+        config(huxley_engine::DatabaseIdentityConfig {
+            aws: true,
+            azure: true,
+            orgs: vec![other],
+            ..huxley_engine::DatabaseIdentityConfig::default()
+        }),
+    )
+    .await
+    else {
+        return;
+    };
+    add_identity_stores(&h, &dynamo, &tables).await;
+    let failure = h
+        .engine
+        .test_database(h.client, "ddb", None)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        failure["message"].as_str().unwrap().contains("may not use"),
+        "{failure}"
+    );
+    assert_eq!(h.identity_audits().await, 0);
+    assert!(imds_seen.lock().unwrap().is_empty());
+    drop(h);
+
+    // On for the MSP: its shared connections work for its clients too.
+    let mut identity = huxley_engine::DatabaseIdentityConfig {
+        aws: true,
+        azure: true,
+        azure_imds_endpoint: Some(imds.clone()),
+        ..Default::default()
+    };
+    let Some(h) = harness_config("db_identity_on", config(identity.clone())).await else {
+        return;
+    };
+    // The harness makes its organizations: list this one's MSP.
+    identity.orgs = vec![h.msp];
+    let engine = Engine::with_config(h.pools.app.clone(), h.crypto.clone(), &config(identity));
+    add_identity_stores(&h, &dynamo, &tables).await;
+    let tested = engine
+        .test_database(h.client, "ddb", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(tested["server"], "DynamoDB in us-east-1", "{tested}");
+    let signed = dynamo_seen.lock().unwrap().last().cloned().unwrap();
+    let lower = signed.to_ascii_lowercase();
+    assert!(lower.contains("credential=asiaserverrole/"), "{signed}");
+    assert!(
+        lower.contains("x-amz-security-token: server-session"),
+        "{signed}"
+    );
+    assert!(
+        imds_seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.starts_with("PUT /latest/api/token")),
+        "IMDSv2's token first"
+    );
+
+    let out = engine
+        .test_database(h.client, "tbl", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(out["server"].as_str().is_some(), "{out}");
+    let asked = imds_seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.contains("/metadata/identity/oauth2/token"))
+        .cloned()
+        .unwrap();
+    assert!(
+        asked.contains("resource=https%3A%2F%2Fstorage.azure.com"),
+        "{asked}"
+    );
+    assert!(
+        asked.to_ascii_lowercase().contains("metadata: true"),
+        "{asked}"
+    );
+    let sent = tables_seen.lock().unwrap().last().cloned().unwrap();
+    assert!(
+        sent.to_ascii_lowercase()
+            .contains("authorization: bearer managed-identity-token"),
+        "{sent}"
+    );
+
+    let failure = engine
+        .test_database(h.client, "tbl-key", None)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        failure["message"]
+            .as_str()
+            .unwrap()
+            .contains("identity server"),
+        "{failure}"
+    );
+    // Audited once per connection and organization (not on every use).
+    engine
+        .test_database(h.client, "ddb", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(h.identity_audits().await, 2);
+}
+
+async fn add_identity_stores(h: &Harness, dynamo: &str, tables: &str) {
+    let dynamo = format!("{dynamo}?region=us-east-1");
+    let tables = format!("{tables}/devstoreaccount1");
+    h.add_keyless_store(
+        "ddb",
+        &store_doc("dynamodb", &dynamo, &json!({})),
+        &json!({ "identity": "server" }),
+    )
+    .await;
+    h.add_keyless_store(
+        "tbl",
+        &store_doc("azure_tables", &tables, &json!({})),
+        &json!({ "identity": "server", "auth": "entra" }),
+    )
+    .await;
+    // Keys with no auth entra: nothing the server's identity fits.
+    h.add_keyless_store(
+        "tbl-key",
+        &store_doc("azure_tables", &tables, &json!({})),
+        &json!({ "identity": "server" }),
+    )
+    .await;
+}

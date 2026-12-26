@@ -37,6 +37,9 @@ pub struct EngineConfig {
     pub ai: huxley_ai::AiConfig,
     /// What poll triggers remember of the items they've seen.
     pub polls: PollConfig,
+    /// The server's own cloud identity for database connections
+    /// (`[engine.database_identity]`): off unless the operator turns it on.
+    pub database_identity: crate::DatabaseIdentityConfig,
 }
 
 /// Poll trigger settings (`[engine.polls]`, `HUXLEY_ENGINE__POLLS__*`):
@@ -83,6 +86,7 @@ impl Default for EngineConfig {
             kinds: Vec::new(),
             ai: huxley_ai::AiConfig::default(),
             polls: PollConfig::default(),
+            database_identity: crate::DatabaseIdentityConfig::default(),
         }
     }
 }

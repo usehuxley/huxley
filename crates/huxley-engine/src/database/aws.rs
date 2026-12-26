@@ -8,6 +8,9 @@
 //!   policy asks), the role is assumed with those keys through STS
 //!   (`huxley_ai::aws::assume`, shared with Amazon Bedrock and cached the
 //!   same way), through the engine's egress-checked client.
+//! - **The server's own role** (`identity: server`, when the operator
+//!   allows it: see [`super::identity`]) instead of keys, also to assume a
+//!   `role_arn` with.
 //! - **RDS IAM tokens** are `SigV4` presigned `connect` URLs for the
 //!   `rds-db` service, good for 15 minutes, made fresh for every new
 //!   connection and sent as the password (TLS required).
@@ -69,7 +72,21 @@ pub(crate) async fn keys(
     target: &Target,
     region: &str,
 ) -> Result<Credentials, Json> {
-    let base = login_keys(target)?;
+    let base = if target.server_identity {
+        // The operator allowed it for this connection's owner (checked
+        // when the target was made).
+        huxley_ai::aws::server_role(&engine.egress.client, &engine.ai_aws, region)
+            .await
+            .map_err(|e| {
+                let text = super::scrub(&e.to_string(), target);
+                match &e {
+                    huxley_ai::provider::AiError::Network(_) => error("connection", text),
+                    _ => error("auth", text),
+                }
+            })?
+    } else {
+        login_keys(target)?
+    };
     let Some(role) = setting(target, db::ROLE_ARN_SETTING) else {
         return Ok(base);
     };

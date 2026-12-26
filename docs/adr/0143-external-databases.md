@@ -216,7 +216,7 @@ This is not built here.
 - `Definition` gains one optional field; database integrations have no actions, so code that walks actions sees none.
 - The engine holds long-lived TCP connections (pooled, bounded) for the first time; the pool's caps bound the file descriptors and memory they use.
 - Read only is enforced by the server where it can be (PostgreSQL, MySQL), by refusal for writes everywhere, and is best effort for SQL Server queries: a read-only login remains the real guarantee.
-- Follow-ups: agent tunnels (above, and ADR-151); the Huxley server's own AWS role or Azure managed identity for database connections; client certificates; Redis Sentinel; schema browsing (tables and columns) for the editor's autocomplete; a database Poll trigger (new rows since the last run).
+- Follow-ups: agent tunnels (above, and ADR-151); client certificates; Redis Sentinel; schema browsing (tables and columns) for the editor's autocomplete; a database Poll trigger (new rows since the last run).
 
 ## Implementation
 

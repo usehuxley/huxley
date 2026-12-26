@@ -78,6 +78,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 pub use callback::CallbackRequest;
+pub use database::identity::DatabaseIdentityConfig;
 pub use egress::{Blocked, EgressConfig, allowed_addrs};
 pub use journal::{StepStatus, step_key};
 pub use mcp::{McpTools, ToolsFetch};
@@ -147,6 +148,8 @@ pub struct Engine {
     ai_aws: Arc<huxley_ai::AwsConfig>,
     /// What poll triggers keep of the items they've seen (`engine.polls`).
     polls: PollConfig,
+    /// The server's own cloud identity for database connections.
+    database_identity: Arc<DatabaseIdentityConfig>,
 }
 
 impl Engine {
@@ -173,6 +176,7 @@ impl Engine {
             databases: database::Pools::default(),
             ai_aws: Arc::new(config.ai.aws.clone()),
             polls: config.polls.clamped(),
+            database_identity: Arc::new(config.database_identity.clone()),
         }
     }
 

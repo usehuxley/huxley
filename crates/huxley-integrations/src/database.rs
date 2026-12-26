@@ -61,8 +61,13 @@ pub const EXTERNAL_ID_SETTING: &str = "external_id";
 /// The AWS region RDS IAM tokens are signed for, when the host doesn't
 /// name it (`<name>.<id>.<region>.rds.amazonaws.com`).
 pub const REGION_SETTING: &str = "region";
+/// `server`: sign in as the Huxley server's own AWS role or Azure managed
+/// identity instead of the connection's credentials, where the operator
+/// allows it (`engine.database_identity`).
+pub const IDENTITY_SETTING: &str = "identity";
+pub const IDENTITY_SERVER: &str = "server";
 /// Every setting a database connection may have besides its login.
-pub const SETTINGS: [&str; 9] = [
+pub const SETTINGS: [&str; 10] = [
     TLS_MODE_SETTING,
     TLS_CA_SETTING,
     AUTH_SETTING,
@@ -72,6 +77,7 @@ pub const SETTINGS: [&str; 9] = [
     ROLE_ARN_SETTING,
     EXTERNAL_ID_SETTING,
     REGION_SETTING,
+    IDENTITY_SETTING,
 ];
 
 /// Default and largest row limits.
