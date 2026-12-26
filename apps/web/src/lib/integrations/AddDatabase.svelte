@@ -197,6 +197,37 @@
 			organizations below; add one per client on the database's page.
 		</p>
 		{#if redis}
+			<div class="grid gap-3 sm:grid-cols-2">
+				<Field
+					label="Sentinel Master"
+					for="db-sentinel-master"
+					hint="Optional: for Redis Sentinel, the master's name; the host is then a Sentinel"
+				>
+					<Input
+						id="db-sentinel-master"
+						name="sentinelMaster"
+						autocomplete="off"
+						placeholder="mymaster"
+					/>
+				</Field>
+				<Field
+					label="Other Sentinels"
+					for="db-sentinels"
+					hint="Optional: host:port, separated by commas"
+				>
+					<Input id="db-sentinels" name="sentinels" autocomplete="off" />
+				</Field>
+			</div>
+			<label class="flex items-start gap-2 text-sm">
+				<input type="checkbox" name="readFromReplicas" class="mt-1" />
+				<span>
+					<b>Read From Replicas</b>
+					<span class="block text-xs text-fg-muted">
+						Commands that only read go to a replica (a cluster's, or one Sentinel reports healthy).
+						Replicas can be a little behind the primary.
+					</span>
+				</span>
+			</label>
 			<label class="flex items-start gap-2 text-sm">
 				<input type="checkbox" name="noPassword" class="mt-1" />
 				<span>
