@@ -10,16 +10,19 @@ export const load: PageServerLoad = async (event) => {
 		error(403, 'Setting up development needs dev:configure.');
 	}
 	const client = api(event);
+	// Git sources carry webhook tokens: closed while impersonating (ADR-144).
+	const sourcesBlocked = Boolean(user.impersonation);
 	const [states, labels, sources] = await Promise.all([
 		client.GET('/api/v1/dev/states'),
 		client.GET('/api/v1/dev/labels'),
-		client.GET('/api/v1/dev/git-sources')
+		sourcesBlocked ? null : client.GET('/api/v1/dev/git-sources')
 	]);
 	if (!states.data || !labels.data) error(503, 'Could not load the setup.');
 	return {
 		states: states.data,
 		labels: labels.data,
-		sources: sources.data ?? [],
+		sources: sources?.data ?? [],
+		sourcesBlocked,
 		origin: event.url.origin
 	};
 };

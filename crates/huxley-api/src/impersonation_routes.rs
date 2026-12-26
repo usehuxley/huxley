@@ -13,10 +13,10 @@
 //! naming the administrator as the actor ([`huxley_core::Impersonation`]),
 //! and what's in [`blocked`] is refused.
 
-use axum::extract::State;
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use huxley_auth::impersonation::{self, Target};
 use huxley_auth::{AuthError, PublicKeyCredential, User, UserKind, UserStatus};
@@ -27,7 +27,7 @@ use huxley_db::{OrgScope, begin_scoped};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::auth_routes::map_auth_error;
@@ -45,6 +45,9 @@ pub fn routes() -> Router<AppState> {
         .route("/impersonation/options", post(options))
         .route("/impersonation", post(start))
         .route("/impersonation/end", post(end))
+        .route("/impersonation/candidates", get(candidates))
+        .route("/impersonation/active", get(active))
+        .route("/impersonation/{id}/end", post(force_end))
 }
 
 /// Whom to impersonate: exactly one.
@@ -605,6 +608,222 @@ pub(crate) async fn end_for(
     tx.commit().await.map_err(db_err)
 }
 
+/// How many people the picker shows.
+const CANDIDATES_SHOWN: usize = 25;
+/// How many people it looks through to find them.
+const CANDIDATES_SCANNED: u32 = 200;
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateParams {
+    /// A name or email containing this.
+    pub q: Option<String>,
+}
+
+/// A staff member you may impersonate.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImpersonationCandidate {
+    pub id: Uuid,
+    pub display_name: String,
+    pub email: String,
+}
+
+/// Staff members you may impersonate (sc-329): the picker for
+/// administrators who hold `user:impersonate` without `user:read`. Only
+/// people the rules allow (ADR-144) are listed, so it shows no one you
+/// couldn't already see as. Up to 25, by name; search to narrow.
+#[utoipa::path(get, path = "/api/v1/impersonation/candidates", tag = "auth",
+    operation_id = "impersonation_candidates",
+    params(CandidateParams),
+    responses(
+        (status = 200, body = [ImpersonationCandidate]),
+        (status = 403, description = "You don't hold `user:impersonate` anywhere", body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn candidates(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(params): Query<CandidateParams>,
+) -> ApiResult<Json<Vec<ImpersonationCandidate>>> {
+    if !authed
+        .principal
+        .granted_anywhere()
+        .contains(&permissions::USER_IMPERSONATE)
+    {
+        return Err(ApiError::forbidden());
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let mut users = huxley_auth::list_users(
+        &mut tx,
+        None,
+        CANDIDATES_SCANNED,
+        Some(UserKind::Human),
+        params.q.as_deref(),
+    )
+    .await
+    .map_err(map_auth_error)?;
+    users.retain(|u| u.status == UserStatus::Active && u.id != authed.principal.user_id);
+    users.sort_by_cached_key(|u| u.display_name.to_lowercase());
+    let mut found = Vec::new();
+    for user in users {
+        let theirs = huxley_authz::load_principal(&mut tx, user.id)
+            .await
+            .map_err(crate::authz::map_authz)?;
+        if user_refusal(&authed.principal, &user, &theirs).is_none() {
+            found.push(ImpersonationCandidate {
+                id: user.id,
+                display_name: user.display_name,
+                email: user.email,
+            });
+            if found.len() == CANDIDATES_SHOWN {
+                break;
+            }
+        }
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(found))
+}
+
+/// An impersonation that's going on.
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveImpersonation {
+    pub id: Uuid,
+    /// Who started it.
+    pub admin_id: Uuid,
+    pub admin_name: String,
+    /// `user` (a staff member) or `portal_account` (a client's contact).
+    pub target_type: String,
+    pub target_id: Uuid,
+    pub target_name: Option<String>,
+    /// The contact's company (portal).
+    pub org_id: Option<Uuid>,
+    pub org_name: Option<String>,
+    pub reason: String,
+    /// Portal: whether its one-time link has been opened.
+    pub portal_opened: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+}
+
+/// The impersonations going on now.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveImpersonations {
+    pub items: Vec<ActiveImpersonation>,
+    /// Everyone's (you hold `impersonation:manage`), or only yours.
+    pub everyone: bool,
+}
+
+const ACTIVE_SELECT: &str = "SELECT i.id, i.admin_user_id AS admin_id, a.display_name AS admin_name, \
+        CASE WHEN i.target_user_id IS NULL THEN 'portal_account' ELSE 'user' END AS target_type, \
+        coalesce(i.target_user_id, i.target_portal_account_id) AS target_id, \
+        coalesce(t.display_name, NULLIF(btrim(c.first_name || ' ' || c.last_name), '')) AS target_name, \
+        i.org_id, o.name AS org_name, i.reason, i.link_used_at IS NOT NULL AS portal_opened, \
+        i.started_at, i.expires_at \
+   FROM impersonations i JOIN users a ON a.id = i.admin_user_id \
+   LEFT JOIN users t ON t.id = i.target_user_id \
+   LEFT JOIN portal_accounts pa ON pa.id = i.target_portal_account_id \
+   LEFT JOIN crm_contacts c ON c.id = pa.contact_id \
+   LEFT JOIN organizations o ON o.id = i.org_id \
+  WHERE i.ended_at IS NULL AND i.expires_at > now() \
+    AND NOT (i.target_portal_account_id IS NOT NULL AND i.link_used_at IS NULL \
+             AND i.link_expires_at <= now())";
+
+/// Whether `authed` may see and end everyone's impersonations, or only
+/// their own (they may impersonate someone). Neither: 403.
+fn active_scope(authed: &Authed) -> ApiResult<bool> {
+    if authed
+        .principal
+        .can_instance(permissions::IMPERSONATION_MANAGE)
+    {
+        return Ok(true);
+    }
+    let granted = authed.principal.granted_anywhere();
+    if granted.contains(&permissions::USER_IMPERSONATE)
+        || granted.contains(&permissions::PORTAL_IMPERSONATE)
+    {
+        Ok(false)
+    } else {
+        Err(ApiError::forbidden())
+    }
+}
+
+/// The impersonations going on now (sc-329): everyone's with
+/// `impersonation:manage`, else your own (with `user:impersonate` or
+/// `portal:impersonate`). Newest first.
+#[utoipa::path(get, path = "/api/v1/impersonation/active", tag = "auth",
+    operation_id = "list_active_impersonations",
+    responses(
+        (status = 200, body = ActiveImpersonations),
+        (status = 403, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn active(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<ActiveImpersonations>> {
+    let everyone = active_scope(&authed)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let items: Vec<ActiveImpersonation> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{ACTIVE_SELECT} AND ($1::uuid IS NULL OR i.admin_user_id = $1) \
+          ORDER BY i.started_at DESC LIMIT 200"
+    )))
+    .bind((!everyone).then_some(authed.principal.user_id))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(ActiveImpersonations { items, everyone }))
+}
+
+/// Ends an impersonation now, from outside it (sc-329): anyone's with
+/// `impersonation:manage` (recorded as forced, by you), or one of your own
+/// from another session or tab. The administrator's next request finds it
+/// over, and a portal session it opened stops working. Ending one that's
+/// already over does nothing.
+#[utoipa::path(post, path = "/api/v1/impersonation/{id}/end", tag = "auth",
+    operation_id = "force_end_impersonation",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Ended (or it was over)"),
+        (status = 403, body = ApiError, content_type = "application/problem+json"),
+        (status = 404, body = ApiError, content_type = "application/problem+json"),
+    ))]
+pub async fn force_end(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let everyone = active_scope(&authed)?;
+    let me = authed.principal.user_id;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let admin: Option<Uuid> =
+        sqlx::query_scalar("SELECT admin_user_id FROM impersonations WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    let admin = admin
+        .filter(|a| everyone || *a == me)
+        .ok_or_else(ApiError::not_found)?;
+    if admin == me {
+        impersonation::end_in(&mut tx, &authed.user.ctx, id, "ended", None).await
+    } else {
+        impersonation::force_end_in(&mut tx, &authed.user.ctx, id, me).await
+    }
+    .map_err(map_auth_error)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Turns the administrator's request into the impersonated person's, when
 /// it carries the impersonation cookie: re-checks the administrator may
 /// still impersonate them, refuses what's [`blocked`], and records each
@@ -708,6 +927,10 @@ mod tests {
         }
         assert!(blocked(&Method::DELETE, "/api/v1/auth/passkeys/abc").is_some());
         assert!(blocked(&Method::GET, "/api/v1/impersonation/options").is_some());
+        // Nor the picker, the active list or ending someone else's.
+        assert!(blocked(&Method::GET, "/api/v1/impersonation/candidates").is_some());
+        assert!(blocked(&Method::GET, "/api/v1/impersonation/active").is_some());
+        assert!(blocked(&post, "/api/v1/impersonation/abc/end").is_some());
         assert!(blocked(&post, "/api/v1/impersonation").is_some());
     }
 

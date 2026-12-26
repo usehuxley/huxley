@@ -9386,6 +9386,49 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/impersonation/active': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The impersonations going on now (sc-329): everyone's with
+		 *     `impersonation:manage`, else your own (with `user:impersonate` or
+		 *     `portal:impersonate`). Newest first.
+		 */
+		get: operations['list_active_impersonations'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/impersonation/candidates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Staff members you may impersonate (sc-329): the picker for
+		 *     administrators who hold `user:impersonate` without `user:read`. Only
+		 *     people the rules allow (ADR-144) are listed, so it shows no one you
+		 *     couldn't already see as. Up to 25, by name; search to narrow.
+		 */
+		get: operations['impersonation_candidates'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/impersonation/end': {
 		parameters: {
 			query?: never;
@@ -9420,6 +9463,29 @@ export interface paths {
 		 *     may. Answer it with `POST /api/v1/impersonation`.
 		 */
 		post: operations['impersonation_options'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/impersonation/{id}/end': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Ends an impersonation now, from outside it (sc-329): anyone's with
+		 *     `impersonation:manage` (recorded as forced, by you), or one of your own
+		 *     from another session or tab. The administrator's next request finds it
+		 *     over, and a portal session it opened stops working. Ending one that's
+		 *     already over does nothing.
+		 */
+		post: operations['force_end_impersonation'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -19553,6 +19619,41 @@ export interface components {
 		ActionStatusInput: {
 			status: components['schemas']['ActionStatus'];
 		};
+		/** @description An impersonation that's going on. */
+		ActiveImpersonation: {
+			/**
+			 * Format: uuid
+			 * @description Who started it.
+			 */
+			adminId: string;
+			adminName: string;
+			/** Format: date-time */
+			expiresAt: string;
+			/** Format: uuid */
+			id: string;
+			/**
+			 * Format: uuid
+			 * @description The contact's company (portal).
+			 */
+			orgId?: string | null;
+			orgName?: string | null;
+			/** @description Portal: whether its one-time link has been opened. */
+			portalOpened: boolean;
+			reason: string;
+			/** Format: date-time */
+			startedAt: string;
+			/** Format: uuid */
+			targetId: string;
+			targetName?: string | null;
+			/** @description `user` (a staff member) or `portal_account` (a client's contact). */
+			targetType: string;
+		};
+		/** @description The impersonations going on now. */
+		ActiveImpersonations: {
+			/** @description Everyone's (you hold `impersonation:manage`), or only yours. */
+			everyone: boolean;
+			items: components['schemas']['ActiveImpersonation'][];
+		};
 		/** @description A run that hasn't finished. */
 		ActiveRun: {
 			/** Format: date-time */
@@ -21633,6 +21734,12 @@ export interface components {
 			ip?: string | null;
 			/** Format: date-time */
 			occurredAt: string;
+			/**
+			 * @description Done while impersonating (ADR-144): the name of whom the actor acted
+			 *     for, from `details.impersonation.onBehalfOf` (a staff member or a
+			 *     portal contact).
+			 */
+			onBehalfOfName?: string | null;
 			/** Format: uuid */
 			orgId?: string | null;
 			orgName?: string | null;
@@ -27281,6 +27388,13 @@ export interface components {
 			viaId: string;
 			viaKind: string;
 			viaName: string;
+		};
+		/** @description A staff member you may impersonate. */
+		ImpersonationCandidate: {
+			displayName: string;
+			email: string;
+			/** Format: uuid */
+			id: string;
 		};
 		/** @description Whom to impersonate: exactly one. */
 		ImpersonationTarget: {
@@ -47397,6 +47511,22 @@ export interface operations {
 				action?: string | null;
 				/** @description Only events about this entity. */
 				targetId?: string | null;
+				/**
+				 * @description Only what was done while impersonating someone (ADR-144): events
+				 *     whose details name an impersonation.
+				 */
+				impersonated?: boolean | null;
+				/**
+				 * @description Only one impersonation's events: what was done under it, and its
+				 *     start and end.
+				 */
+				impersonationId?: string | null;
+				/**
+				 * @description Only what was done on behalf of this person (a staff member's user
+				 *     id, or a portal account's id) while impersonating them, and the
+				 *     starts and ends of their impersonations.
+				 */
+				onBehalfOf?: string | null;
 			};
 			header?: never;
 			path?: never;
@@ -57201,6 +57331,64 @@ export interface operations {
 			};
 		};
 	};
+	list_active_impersonations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ActiveImpersonations'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	impersonation_candidates: {
+		parameters: {
+			query?: {
+				/** @description A name or email containing this. */
+				q?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ImpersonationCandidate'][];
+				};
+			};
+			/** @description You don't hold `user:impersonate` anywhere */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	end_impersonation: {
 		parameters: {
 			query?: never;
@@ -57251,6 +57439,42 @@ export interface operations {
 			};
 			/** @description You have no passkey */
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	force_end_impersonation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Ended (or it was over) */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

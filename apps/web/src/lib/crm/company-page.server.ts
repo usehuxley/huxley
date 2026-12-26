@@ -141,7 +141,7 @@ export async function loadCompany(
 		slaPolicies,
 		programs
 	] = await Promise.all([
-		has('vault', 'vault:read')
+		has('vault', 'vault:read') && !user.impersonation
 			? client.GET('/api/v1/vault/items', { params: { query: { orgId: id } } })
 			: Promise.resolve({ data: undefined }),
 		has('knowledge', 'kb:read')
@@ -238,6 +238,8 @@ export async function loadCompany(
 		contacts: contacts.data,
 		actions,
 		vault: vault.data ?? null,
+		// The vault is closed while impersonating (ADR-144): the tab says so.
+		vaultBlocked: has('vault', 'vault:read') && Boolean(user.impersonation),
 		programs: programs.data ?? null,
 		documents: documents.data?.items ?? null,
 		assets: assets.data?.items ?? null,
