@@ -840,45 +840,38 @@ pub(crate) async fn step_decision(
     })
 }
 
-/// The open approval of the workflow run started for a record (the run's
-/// inputs name it: `key` is the payload field holding its id), and whether
-/// `user` is one of its approvers: `(approval id, user may decide)`. For
-/// in-app buttons, which decide through the approval when there is one.
+/// The latest approval of a workflow run still going for a record (the
+/// run's inputs name it: `key` is the payload field holding its id). For
+/// in-app buttons, which decide through it while the workflow manages the
+/// record.
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub struct OpenApproval {
+    pub id: Uuid,
+    /// It waits for a decision. When not, the run is applying one (or
+    /// going on to its next step): the buttons wait for it too.
+    pub pending: bool,
+    /// The caller is one of its approvers.
+    pub mine: bool,
+}
+
+/// The [`OpenApproval`] for a record, with whether staff user `user` is
+/// one of its approvers.
 pub async fn open_for(
     conn: &mut sqlx::PgConnection,
     key: &str,
     id: Uuid,
     user: Uuid,
-) -> sqlx::Result<Option<(Uuid, bool)>> {
+) -> sqlx::Result<Option<OpenApproval>> {
     sqlx::query_as(
-        "SELECT a.id, $3 = ANY(a.approvers) FROM approvals a JOIN runs r ON r.id = a.run_id \
-          WHERE a.status = 'pending' AND a.expires_at > now() AND r.status IN ('queued', 'running') \
-            AND r.inputs->>$1 = $2::text \
+        "SELECT a.id, a.status = 'pending' AND a.expires_at > now() AS pending, \
+                $3 = ANY(a.approvers) AS mine \
+           FROM approvals a JOIN runs r ON r.id = a.run_id \
+          WHERE r.status IN ('queued', 'running') AND r.inputs->>$1 = $2::text \
           ORDER BY a.created_at DESC LIMIT 1",
     )
     .bind(key)
     .bind(id)
     .bind(user)
-    .fetch_optional(conn)
-    .await
-}
-
-/// As [`open_for`], for a client contact's portal account.
-pub async fn open_for_portal(
-    conn: &mut sqlx::PgConnection,
-    key: &str,
-    id: Uuid,
-    account: Uuid,
-) -> sqlx::Result<Option<(Uuid, bool)>> {
-    sqlx::query_as(
-        "SELECT a.id, $3 = ANY(a.portal_approvers) FROM approvals a JOIN runs r ON r.id = a.run_id \
-          WHERE a.status = 'pending' AND a.expires_at > now() AND r.status IN ('queued', 'running') \
-            AND r.inputs->>$1 = $2::text \
-          ORDER BY a.created_at DESC LIMIT 1",
-    )
-    .bind(key)
-    .bind(id)
-    .bind(account)
     .fetch_optional(conn)
     .await
 }

@@ -21,16 +21,25 @@ pub async fn on_latest_event(
     yaml: &str,
     subject: Uuid,
 ) -> bool {
-    Box::pin(run_on_latest_event(engine, owner, org, yaml, subject)).await
+    match Box::pin(start_on_latest_event(engine, org, yaml, subject, owner)).await {
+        Some(run) => {
+            finish(engine, owner, run).await;
+            true
+        }
+        None => false,
+    }
 }
 
-async fn run_on_latest_event(
+/// As [`on_latest_event`], but only starts the run (for one that waits,
+/// on an approval say): its id, or `None` when nothing triggers it. Run
+/// it on with [`waiting`] and [`finish`].
+pub async fn start_on_latest_event(
     engine: &Engine,
-    owner: &PgPool,
     org: Uuid,
     yaml: &str,
     subject: Uuid,
-) -> bool {
+    owner: &PgPool,
+) -> Option<Uuid> {
     let workflow = huxley_hwf::parse_yaml(yaml).unwrap();
     let triggers: Vec<(String, Option<String>)> = workflow
         .spec
@@ -52,9 +61,7 @@ async fn run_on_latest_event(
     .fetch_optional(owner)
     .await
     .unwrap();
-    let Some((id, event_type, subject_type, payload)) = row else {
-        return false;
-    };
+    let (id, event_type, subject_type, payload) = row?;
     let event = json!({
         "id": id, "type": event_type, "org_id": org, "subject_type": subject_type,
         "subject_id": subject, "payload": payload,
@@ -65,7 +72,7 @@ async fn run_on_latest_event(
             .with("event", &event)
             .with("org", &json!({ "id": org }));
         if !engine.expr().eval_condition(filter, &scope).unwrap() {
-            return false;
+            return None;
         }
     }
     let document = serde_json::to_value(workflow).unwrap();
@@ -86,6 +93,39 @@ async fn run_on_latest_event(
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    Some(run)
+}
+
+/// Works the queue until run `run` waits (on an approval, say) or ends.
+pub async fn waiting(engine: &Engine, owner: &PgPool, run: Uuid) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        engine.drain("notices", 20).await.unwrap();
+        let (finished, waits): (bool, bool) = sqlx::query_as(
+            "SELECT status IN ('succeeded', 'failed', 'cancelled'), \
+                    EXISTS (SELECT 1 FROM step_runs WHERE run_id = $1 AND status = 'waiting') \
+               FROM runs WHERE id = $1",
+        )
+        .bind(run)
+        .fetch_one(owner)
+        .await
+        .unwrap();
+        if finished || waits {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the run didn't get to wait");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Works the queue until run `run` finishes; it must succeed.
+pub async fn finish(engine: &Engine, owner: &PgPool, run: Uuid) {
+    let (status, error) = settle(engine, owner, run).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+}
+
+/// Works the queue until run `run` finishes: how it ended, and its error.
+pub async fn settle(engine: &Engine, owner: &PgPool, run: Uuid) -> (RunStatus, Option<Json>) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         engine.drain("notices", 20).await.unwrap();
@@ -96,10 +136,9 @@ async fn run_on_latest_event(
                 .await
                 .unwrap();
         if status.is_finished() {
-            assert_eq!(status, RunStatus::Succeeded, "{error:?}");
-            return true;
+            return (status, error);
         }
-        assert!(Instant::now() < deadline, "the notice run didn't finish");
+        assert!(Instant::now() < deadline, "the run didn't finish");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

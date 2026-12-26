@@ -7,13 +7,18 @@ use huxley_api::{ApiConfig, AppState, router};
 use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
-use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::testing::{TestPools, ensure_root, isolated, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+mod support;
+
 const PASSWORD: &str = "purchasing api passphrase";
+const APPROVE: &str = include_str!(
+    "../../huxley-packs/builtin/purchase-approvals/workflows/approve-purchase-order.yaml"
+);
 
 struct Setup {
     pools: TestPools,
@@ -35,7 +40,10 @@ async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: 
 }
 
 async fn setup() -> Option<Setup> {
-    let pools = pools().await?;
+    Some(setup_on(pools().await?).await)
+}
+
+async fn setup_on(pools: TestPools) -> Setup {
     let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
     let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
     let config = ApiConfig {
@@ -55,13 +63,13 @@ async fn setup() -> Option<Setup> {
     let provider = org(&pools, root, huxley_orgs::OrgKind::Provider, "Stock MSP").await;
     let acme = org(&pools, provider, huxley_orgs::OrgKind::Client, "Acme").await;
     let owner = login(&app, &user(&pools, None).await.1).await;
-    Some(Setup {
+    Setup {
         pools,
         app,
         provider,
         acme,
         owner,
-    })
+    }
 }
 
 /// A user, optionally with a built-in role at an organization.
@@ -350,6 +358,67 @@ async fn submitters_approve_their_own_orders_only_if_allowed() {
         )
         .await;
     assert_eq!(kept["submitterMayApprove"], false);
+}
+
+/// While the Purchase approvals workflow waits on an order (sc-333), the
+/// Approve and Send Back buttons decide its approval, and only its
+/// approvers may; the workflow applies the decision.
+#[tokio::test]
+async fn approving_goes_through_the_approval_workflow_while_it_waits() {
+    // Its own database: everyone who may approve is asked.
+    let Some(db) = isolated("purchase_approvals").await else {
+        return;
+    };
+    let s = setup_on(db.pools.clone()).await;
+    let vendor = s.vendor(&unique("Pax")).await;
+    let main = s.location("Main", "warehouse", json!({})).await;
+    s.ok(
+        &s.owner,
+        "PUT",
+        "/api/v1/purchase-orders/settings",
+        json!({ "orgId": s.provider, "approvalAbove": "10", "submitterMayApprove": false }),
+        StatusCode::OK,
+    )
+    .await;
+    let o = s
+        .order(json!({ "vendorId": vendor, "shipTo": main, "lines": [
+            { "name": "Switch", "quantity": 1, "unitCost": "500" }
+        ] }))
+        .await;
+    let (_, other) = user(&s.pools, None).await;
+    let other = login(&s.app, &other).await;
+    let (_, sub) = s.step(&s.owner, &o, "submit", None).await;
+    assert_eq!(sub["status"], "submitted");
+    let id: Uuid = o["id"].as_str().unwrap().parse().unwrap();
+    let (engine, _) = support::engine(&s.pools);
+    let run = support::start_on_latest_event(&engine, s.provider, APPROVE, id, &s.pools.owner)
+        .await
+        .unwrap();
+    support::waiting(&engine, &s.pools.owner, run).await;
+    // Neither the submitter nor someone who could approve orders only
+    // since it was asked for is one of its approvers.
+    let (status, problem) = s.step(&s.owner, &o, "approve", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+    let (_, late) = user(&s.pools, None).await;
+    let late = login(&s.app, &late).await;
+    let (status, problem) = s.step(&late, &o, "approve", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+    let (status, recorded) = s.step(&other, &o, "approve", None).await;
+    assert_eq!(status, StatusCode::OK, "{recorded}");
+    assert_eq!(recorded["status"], "submitted");
+    // Until the workflow applies it, nobody decides around it.
+    let (status, problem) = s.step(&other, &o, "reject", Some("No")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    support::finish(&engine, &s.pools.owner, run).await;
+    let (_, now) = s
+        .call(
+            &other,
+            "GET",
+            &format!("/api/v1/purchase-orders/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(now["status"], "approved", "{now}");
 }
 
 #[tokio::test]

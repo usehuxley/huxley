@@ -143,8 +143,10 @@ pub async fn decide(
 /// inputs' `key` holds the record's id) has an open approval, the button
 /// decides that approval as the caller, who must be one of its approvers,
 /// and the workflow applies the decision. `Ok(true)`: it did. `Ok(false)`:
-/// there's no open approval, so the button decides directly, as it does
-/// without the workflow.
+/// no workflow run for it is going, so the button decides directly, as it
+/// does without the workflow. While the run is applying a decision (or
+/// between approvals), it's a conflict: deciding directly then would skip
+/// the workflow's steps.
 pub(crate) async fn through_open_approval(
     state: &AppState,
     authed: &Authed,
@@ -161,10 +163,14 @@ pub(crate) async fn through_open_approval(
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    let Some((approval, mine)) = open else {
+    let Some(open) = open else {
         return Ok(false);
     };
-    if !mine {
+    let approval = open.id;
+    if !open.pending {
+        return Err(applying());
+    }
+    if !open.mine {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "not-an-approver",
@@ -198,4 +204,9 @@ pub(crate) async fn through_open_approval(
             DecisionError::Engine(e) => ApiError::internal(&e),
         })?;
     Ok(true)
+}
+
+/// The approval workflow has a decision and is applying it.
+pub(crate) fn applying() -> ApiError {
+    ApiError::conflict("Its approval workflow is applying a decision. Reload in a moment.")
 }
