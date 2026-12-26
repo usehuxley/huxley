@@ -1953,18 +1953,41 @@ async fn cosmos_steps_send_parameterized_queries() {
         )
         .await;
     assert_eq!(out["count"], 0, "{out}");
-    let failure = h
-        .failure(
+    // Sorted across partitions: run in each partition key range and
+    // merged, with the sort field taken off again after merging.
+    let out = h
+        .output(
             h.client,
             &nosql(
                 "nosql.find",
                 "docs",
                 &container,
-                &json!({ "sort": { "n": 1 } }),
+                &json!({ "sort": { "n": -1 }, "projection": { "name": 1 }, "limit": 2 }),
             ),
         )
         .await;
-    assert_eq!(failure["kind"], "definition", "{failure}");
+    assert_eq!(
+        (&out["documents"], &out["truncated"]),
+        (
+            &json!([{ "name": "delta" }, { "name": "gamma" }]),
+            &json!(true)
+        ),
+        "{out}"
+    );
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "docs",
+                &container,
+                &json!({ "filter": { "n": { "$lte": 2 } }, "sort": { "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["documents"][0]["name"], "beta", "{out}");
+    assert_eq!(out["documents"][1]["n"], 2, "{out}");
+    assert_eq!(out["truncated"], false, "{out}");
 
     let out = h
         .output(
