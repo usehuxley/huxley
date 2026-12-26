@@ -268,6 +268,8 @@ web:
 
 portal:
   replicas: 2
+  # Files sent with secret requests pass through the portal.
+  bodySizeLimit: 30M
   resources:
     requests: { cpu: 50m, memory: 96Mi }
     limits: { memory: 256Mi }

@@ -73,5 +73,30 @@ Settings → Secret Links: views by default (1) and at most (10, up to 100), hou
 
 ## Follow-ups
 
-- **Request a secret**: the reverse flow, where a client is sent a link to a form that encrypts what they type for a technician. Left out of this first version.
-- Files from a run's storage for the workflow step (it takes text only).
+- ~~**Request a secret**~~: done, see the amendment below.
+- ~~Files from a run's storage for the workflow step~~: done (sc-325). `file` takes a `storage.get` output or `{name?, content_type?, base64}`.
+
+## Amendment: request a secret (sc-325)
+
+Staff can send a client a link to a portal page (`/r/{token}`) where the client sends a password or a file, encrypted in their browser.
+
+### Key scheme
+
+A link's key can travel in its `#fragment` because the person who encrypts it is the one who makes the link. For a request it's the other way round: the client encrypts, and staff, perhaps on another device days later, decrypt. So each request gets an **ECIES** key pair:
+
+1. Making a request creates a P-256 key pair (aws-lc-rs). The 65-byte public key is stored as it is; the private key is sealed with the organization's data key (purpose `secret_request_key`, bound to the request's id). The token is `hxr_` and 256 random bits, stored only as its SHA-256.
+2. The page gets the public key. The browser (Web Crypto) makes a one-time P-256 key pair, does ECDH with the request's key, and derives an AES-256-GCM key with HKDF-SHA256 (salt: the one-time public key followed by the request's, info `huxley secret request v1`). It encrypts the same JSON as a link (`{v: 1, text?, file?}`) and sends the one-time public key and `base64(nonce ‖ ciphertext ‖ tag)`.
+3. The server doesn't decrypt the answer when it arrives. It seals the ciphertext and the one-time key again with the organization's key (purpose `secret_request_payload`) and stores them. It decrypts only when staff with access **Reveal** or **Save to Vault**, both audited.
+4. A request takes one answer. Closing it (by hand, by saving, at expiry when unanswered, or 30 days after an answer no one dealt with) deletes the private key and the answer in the same transaction, so nothing sent to it can be read after.
+
+The format is the same in Rust (`huxley_secret_links::requests::seal_for_request`, used by tests) and the browser (`encryptForRequest` in `@usehuxley/ui/secret-links`). A test checks a vector made with Web Crypto.
+
+### Options considered
+
+- **The private key only in the requesting technician's browser** (in IndexedDB, say). Truly end-to-end, but the answer would be lost if they changed browsers or devices, and no one else on the team could read it. Rejected as unusable for a team.
+- **No browser encryption: the server seals what arrives.** Simplest, but the plain secret would pass through the portal's server and the API in the clear (in request bodies, possibly in logs). Rejected: it's weaker than links for no gain.
+- **ECIES to a server-held key** (chosen). The secret is encrypted before it leaves the client's browser, the server holds the key only as long as the request lives, and decrypting is an audited act by someone allowed to. Like the vault, it trusts the server with the organization's keys; it doesn't claim to be end-to-end.
+
+### Who may do what
+
+The same as links: `secret_link:create` to make requests and see, reveal, close and delete your own; `secret_link:manage` for everyone's. Naming a vault item needs `vault:read`; saving an answer to the vault needs `vault:manage` (and the `vault` module). While impersonating, requests can be listed and viewed but not made, revealed, saved, closed or deleted, and a portal session viewing as a contact can't answer one. The asker is notified (`secret_request.answered`).

@@ -38,7 +38,7 @@ Click **Send** on a password in a client's **Passwords** tab. It's revealed to y
 
 ### From a workflow
 
-The **Make a secret link** step (`core.secret_link.create`) makes one for a password a workflow has, such as a new user's first password, and returns its `url` to send in an email or ticket step. The URL and the password are kept encrypted with the run and shown as `«redacted»`. See [Workflows](workflows.md).
+The **Make a secret link** step (`core.secret_link.create`) makes one for a password a workflow has, such as a new user's first password, or for a file, and returns its `url` to send in an email or ticket step. The URL and the secret are kept encrypted with the run and shown as `«redacted»`. See [Workflows](workflows.md).
 
 ```yaml
 - id: link
@@ -55,6 +55,33 @@ The **Make a secret link** step (`core.secret_link.create`) makes one for a pass
     subject: Your new user's password
     text: "Open this link to see it (once): {{ steps.link.output.url }}"
 ```
+
+To send a file, give `file`: the output of a **Get Object** step (`storage.get`) as it is, or an object with the content as `base64` and an optional `name` and `content_type`. The file's name defaults to the last part of its `key`. Files must be allowed in Settings → Secret Links and fit the size limit there.
+
+```yaml
+- id: export
+  type: storage.get
+  storage: client-backups
+  with: { key: "exports/{{ inputs.client }}/recovery-keys.csv", as: base64 }
+- id: link
+  type: core.secret_link.create
+  with:
+    file: "{{ steps.export.output }}"
+    label: BitLocker recovery keys
+```
+
+## Request a secret
+
+To ask a client for a password or a file, click **Request a Secret**: on **Desk → Secret Links**, in a ticket's reply box, or **Request** on a vault item. Say what you need in the **Message** (they see it), choose how long the request waits, and whether they may send a file. From a ticket you can let only the requester answer, signed in to the portal. The link opens a page on the client portal; send it to them (from a ticket, **Insert Link** puts it in your reply).
+
+When they answer, you're told (a **Secret request answered** notification), and the request shows as **Answered** under **Requests** on the Secret Links page. Open it to:
+
+- **Reveal** what they sent (logged), then **Copy** it or download the file.
+- **Save to Vault**: the text they sent becomes the new secret of the vault item the request was made for, or a new item (type its name; it defaults to the label). It's then deleted from the request. Needs `vault:manage` there.
+- **Close Now**: the link stops working and anything they sent is deleted.
+- **Delete** the request.
+
+A request takes one answer. One no one answers ends when its time is up. An answer is deleted after 30 days if no one saves it or closes the request. You need `secret_link:create` to make requests and see your own, and `secret_link:manage` to see everyone's.
 
 ## Follow your links
 
@@ -95,21 +122,23 @@ The browser encrypts the secret with a new random 256-bit AES-GCM key and sends 
 
 The link's token (`hxl_…`, 256 random bits) is stored only as a hash. A passphrase is stored as an Argon2id hash and checked by the server before it hands out the ciphertext.
 
+Requests work the other way round. Each one gets its own P-256 key pair: the public key is on the request's page, and the private key is kept encrypted with the organization's data key. The client's browser makes a one-time key pair of its own, agrees a shared secret with the request's key (ECDH), turns it into an AES-256-GCM key with HKDF-SHA256, and encrypts the answer with it, in the same format as a link. Huxley stores the result, encrypted again with the organization's key, and decrypts it only when someone with access reveals or saves it. Closing a request, saving its answer or its time running out deletes the private key, so nothing sent to it can be read after that. The request's token (`hxr_…`) is stored only as a hash.
+
 ### When a secret is deleted
 
 When a link is used up, expired or ten passphrases were wrong, its ciphertext is deleted in the same transaction. A sweeper deletes the ones whose time is up every minute. A deleted link takes its history with it.
 
 ### Protection on the page
 
-The portal page and its API answer with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and ask search engines not to index it. Each client address may load link pages 30 times a minute and open links 10 times a minute.
+The portal page and its API answer with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and ask search engines not to index it. Each client address may load link pages 30 times a minute and open links 10 times a minute. The same limits apply to request pages and answers.
 
 ### While impersonating
 
-Someone impersonating a staff member can see their links but not make, expire or delete them. Someone viewing the portal as a contact can't open a link either: that would use up a view on the contact's behalf. See [ADR-144](adr/0144-impersonation.md).
+Someone impersonating a staff member can see their links and requests but not make, expire or delete them, or reveal or save an answer. Someone viewing the portal as a contact can't open a link or answer a request either: that would act on the contact's behalf. See [ADR-144](adr/0144-impersonation.md).
 
 ### Audit
 
-`secret_link.created`, `secret_link.opened` (with the IP address and browser), `secret_link.expired` (with why: `views`, `time`, `manual` or `passphrase`), `secret_link.deleted` and `secret_link.settings_changed` are in the audit log. The secret is never in it.
+`secret_link.created`, `secret_link.opened` (with the IP address and browser), `secret_link.expired` (with why: `views`, `time`, `manual` or `passphrase`), `secret_link.deleted` and `secret_link.settings_changed` are in the audit log, and for requests `secret_request.created`, `secret_request.received` (with the IP address and browser), `secret_request.revealed`, `secret_request.closed` (with why: `time`, `manual`, `saved` or `purged`) and `secret_request.deleted`. The secret is never in it.
 
 ### API
 
@@ -123,5 +152,14 @@ Someone impersonating a staff member can see their links but not make, expire or
 | `GET`, `PUT /api/v1/secret-links/settings` | The defaults and limits. |
 | `GET /api/portal/v1/secret-links/{token}` | What the link's page shows (no view used). |
 | `POST /api/portal/v1/secret-links/{token}/open` | Uses a view and returns the ciphertext. |
+| `GET /api/v1/secret-requests` | Your requests (`?mine`, `?orgId`, `?ticketId`, `?vaultItemId`), and everyone's where you have `secret_link:manage`. |
+| `POST /api/v1/secret-requests` | Makes a request. Returns its URL, once. |
+| `GET /api/v1/secret-requests/{id}` | A request (never what was sent). |
+| `POST /api/v1/secret-requests/{id}/reveal` | What the client sent. |
+| `POST /api/v1/secret-requests/{id}/save` | Saves the text sent to the vault, and ends the request. |
+| `POST /api/v1/secret-requests/{id}/close` | Ends a request and deletes anything sent. |
+| `DELETE /api/v1/secret-requests/{id}` | Deletes a request. |
+| `GET /api/portal/v1/secret-requests/{token}` | What the request's page shows, with its public key. |
+| `POST /api/portal/v1/secret-requests/{token}` | Answers it, encrypted to its key (`{ephemeralKey, payload, hasFile}`). |
 
 The payload format is in [ADR-148](adr/0148-secret-links.md#encryption-the-key-lives-only-in-the-link).

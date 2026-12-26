@@ -153,6 +153,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/kb", kb_routes::routes())
         .nest("/vault", vault_routes::routes())
         .nest("/secret-links", crate::secret_link_routes::routes())
+        .nest("/secret-requests", crate::secret_request_routes::routes())
         .nest("/search", search_routes::routes())
         .nest("/audit", audit_routes::routes())
         .nest("/modules", module_routes::routes())
@@ -261,6 +262,7 @@ fn portal_api(state: &AppState) -> Router<AppState> {
         .merge(crate::portal_email_routes::portal_routes())
         .merge(crate::portal_sign_routes::routes())
         .merge(crate::secret_link_routes::portal_routes())
+        .merge(crate::secret_request_routes::portal_routes())
         .route_layer(middleware::from_fn(crate::metrics::track))
         .layer(middleware::from_fn(csrf::require_header))
 }

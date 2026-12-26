@@ -133,3 +133,91 @@ async fn a_run_makes_a_link_and_keeps_it_out_of_its_history() {
     assert!(!everything.contains("Tr0ub4dor"), "{everything}");
     assert!(!everything.contains("hxl_"), "{everything}");
 }
+
+const FILE_WORKFLOW: &str = r#"apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata: { key: f, name: F }
+spec:
+  steps:
+    - id: link
+      type: core.secret_link.create
+      with:
+        label: Recovery key
+        file:
+          key: exports/recovery/key.txt
+          content: "{{ inputs.password }}"
+          encoding: text
+          content_type: text/plain
+"#;
+
+const EMPTY_WORKFLOW: &str = r"apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata: { key: e, name: E }
+spec:
+  steps:
+    - id: link
+      type: core.secret_link.create
+      with:
+        label: Nothing
+";
+
+#[tokio::test]
+async fn a_run_makes_a_link_for_a_file_from_storage() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in ["crm", "secret_links"] {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, false)
+            .await
+            .unwrap();
+    }
+    let provider = huxley_orgs::create(&mut tx, &ctx, root, Provider, &unique("File MSP"))
+        .await
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let engine = Engine::with_config(pools.app.clone(), crypto, &EngineConfig::default())
+        .with_portal_url(Some("https://portal.example.test".into()));
+
+    // A storage.get output, as it is: the file's name comes from its key.
+    let (id, status) = run(&pools, &engine, provider, FILE_WORKFLOW).await;
+    let error: Option<Json> = sqlx::query_scalar("SELECT error FROM runs WHERE id = $1")
+        .bind(id)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let (label, has_file): (String, bool) =
+        sqlx::query_as("SELECT label, has_file FROM secret_links WHERE run_id = $1")
+            .bind(id)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap();
+    assert_eq!((label.as_str(), has_file), ("Recovery key", true));
+    let everything: String = sqlx::query_scalar(
+        "SELECT coalesce(string_agg(coalesce(input::text, '') || coalesce(output::text, ''), ''), '') \
+           FROM step_runs WHERE run_id = $1",
+    )
+    .bind(id)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert!(!everything.contains("Tr0ub4dor"), "{everything}");
+
+    // Neither text nor a file: nothing to send.
+    let (id, status) = run(&pools, &engine, provider, EMPTY_WORKFLOW).await;
+    assert_eq!(status, RunStatus::Failed);
+    let error: Option<Json> = sqlx::query_scalar("SELECT error FROM runs WHERE id = $1")
+        .bind(id)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+    assert!(
+        error
+            .as_ref()
+            .is_some_and(|e| e.to_string().contains("text or file")),
+        "{error:?}"
+    );
+}

@@ -1,13 +1,16 @@
 //! The `core.secret_link.create` step (ADR-148): a one-time link for a
-//! password, made on the server. The step does the browser's part itself:
+//! password or a file (sc-325: from a `storage.get` step, say), made on
+//! the server. The step does the browser's part itself:
 //! it encrypts the text with a new key and puts the key in the link's
 //! `#fragment`; Huxley keeps only the ciphertext (sealed again at rest)
 //! and never the key. The step's input and output are sealed in the run's
 //! history (see `walk::external` and `step::record`).
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use huxley_core::{RequestContext, Via};
 use huxley_db::{OrgScope, begin_scoped};
-use huxley_secret_links::{self as links, LinkError, NewLink, Plain};
+use huxley_secret_links::{self as links, LinkError, NewLink, Plain, PlainFile};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
@@ -56,9 +59,68 @@ fn text_field(input: &Json, field: &str) -> Option<String> {
     }
 }
 
+const FILE_SHAPE: &str = "file is an object with its content as base64 (or content and encoding, like a storage.get step's output), and an optional name and content_type";
+
+/// The `file` input: `{ base64 }` or `{ content, encoding }` (a
+/// `storage.get` output as it is), with an optional `name` (default: the
+/// last part of `key`) and `content_type`.
+fn file_field(input: &Json) -> Result<Option<PlainFile>, Json> {
+    let file = &input["file"];
+    if file.is_null() {
+        return Ok(None);
+    }
+    let Json::Object(fields) = file else {
+        return Err(error("input", FILE_SHAPE));
+    };
+    let base64 = |text: &str| {
+        let compact: String = text.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        STANDARD
+            .decode(compact)
+            .map_err(|_| error("input", "file's base64 isn't valid base64"))
+    };
+    let data = match (
+        fields.get("base64"),
+        fields.get("content"),
+        fields.get("encoding").and_then(Json::as_str),
+    ) {
+        (Some(Json::String(b)), _, _) => base64(b)?,
+        (None, Some(Json::String(c)), Some("base64")) => base64(c)?,
+        (None, Some(Json::String(c)), None | Some("text")) => c.as_bytes().to_vec(),
+        (None, Some(value), Some("json")) => serde_json::to_vec(value).map_err(internal)?,
+        _ => return Err(error("input", FILE_SHAPE)),
+    };
+    let text = |field: &str| fields.get(field).and_then(Json::as_str).map(str::trim);
+    let name = text("name")
+        .filter(|n| !n.is_empty())
+        .or_else(|| {
+            text("key")
+                .and_then(|k| k.rsplit('/').next())
+                .filter(|n| !n.is_empty())
+        })
+        .unwrap_or("file");
+    // Only a file's own name, never a path.
+    let name: String = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("file")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(255)
+        .collect();
+    let content_type = text("content_type")
+        .filter(|t| !t.is_empty() && t.len() <= 255)
+        .unwrap_or("application/octet-stream")
+        .to_owned();
+    Ok(Some(PlainFile {
+        name,
+        content_type,
+        data,
+    }))
+}
+
 impl Engine {
-    /// `core.secret_link.create`: makes a link for `text` at the run's
-    /// organization (or `org_id` below it). Output: `{id, url, expires_at,
+    /// `core.secret_link.create`: makes a link for `text` and/or `file` at
+    /// the run's organization (or `org_id` below it). Output: `{id, url, expires_at,
     /// views}`; the URL holds the key.
     pub(crate) async fn secret_link_create(
         &self,
@@ -66,10 +128,15 @@ impl Engine {
         org_id: Uuid,
         input: &Json,
     ) -> Result<Json, Json> {
-        let text = text_field(input, "text")
-            .filter(|t| !t.is_empty())
-            .ok_or_else(|| error("input", "text is required"))?;
-        if text.chars().count() > links::MAX_TEXT_CHARS {
+        let text = text_field(input, "text").filter(|t| !t.is_empty());
+        let file = file_field(input)?;
+        if text.is_none() && file.is_none() {
+            return Err(error("input", "text or file is required"));
+        }
+        if text
+            .as_ref()
+            .is_some_and(|t| t.chars().count() > links::MAX_TEXT_CHARS)
+        {
             return Err(error(
                 "input",
                 format!("text is at most {} characters", links::MAX_TEXT_CHARS),
@@ -120,15 +187,12 @@ impl Engine {
             Json::Bool(b) => Some(*b),
             _ => return Err(error("input", "retrieval_step is true or false")),
         };
-        let (payload, key) = links::seal_payload(&Plain {
-            text: Some(text),
-            file: None,
-        })
-        .map_err(internal)?;
+        let has_file = file.is_some();
+        let (payload, key) = links::seal_payload(&Plain { text, file }).map_err(internal)?;
         let new = NewLink {
             org_id: target,
             payload,
-            has_file: false,
+            has_file,
             label: text_field(input, "label"),
             views: int_field(input, "views")?,
             expires_in_hours: hours,

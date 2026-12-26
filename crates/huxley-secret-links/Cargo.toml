@@ -14,6 +14,7 @@ huxley-crypto.workspace = true
 huxley-db.workspace = true
 huxley-notify.workspace = true
 argon2.workspace = true
+aws-lc-rs.workspace = true
 base64.workspace = true
 getrandom.workspace = true
 ring.workspace = true

@@ -116,7 +116,7 @@ const SELECT: &str = "SELECT v.id, v.org_id, o.name AS org_name, v.name, v.kind,
     FROM vault_items v JOIN organizations o ON o.id = v.org_id LEFT JOIN users u ON u.id = v.updated_by";
 
 /// A new item.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schema(as = VaultItemInput)]
 pub struct ItemInput {

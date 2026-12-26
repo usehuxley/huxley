@@ -37,7 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/reveals", get(list_vault_reveals))
 }
 
-fn map(e: VaultError) -> ApiError {
+pub(crate) fn map(e: VaultError) -> ApiError {
     match e {
         VaultError::NotFound => ApiError::not_found(),
         VaultError::Invalid { field, message } => {

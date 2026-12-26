@@ -37,6 +37,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+pub mod requests;
 mod sweep;
 pub use sweep::{purge_expired, run_sweeper};
 
@@ -215,7 +216,7 @@ pub struct Plain {
 
 /// The JSON the browser (or [`seal_payload`]) encrypts.
 #[derive(Serialize, Deserialize)]
-struct PlainJson {
+pub(crate) struct PlainJson {
     v: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
@@ -232,6 +233,37 @@ struct FileJson {
     data: String,
 }
 
+impl From<&Plain> for PlainJson {
+    fn from(plain: &Plain) -> Self {
+        Self {
+            v: 1,
+            text: plain.text.clone(),
+            file: plain.file.as_ref().map(|f| FileJson {
+                name: f.name.clone(),
+                content_type: f.content_type.clone(),
+                data: STANDARD.encode(&f.data),
+            }),
+        }
+    }
+}
+
+impl PlainJson {
+    /// What it holds, or `Err` when its file isn't base64.
+    pub(crate) fn into_plain(self) -> Result<Plain, ()> {
+        Ok(Plain {
+            text: self.text,
+            file: match self.file {
+                Some(f) => Some(PlainFile {
+                    name: f.name,
+                    content_type: f.content_type,
+                    data: STANDARD.decode(f.data).map_err(|_| ())?,
+                }),
+                None => None,
+            },
+        })
+    }
+}
+
 /// A payload encrypted as the browser does it: `(payload, key)`, the
 /// payload base64 (nonce, then ciphertext and tag) for [`NewLink`] and the
 /// key base64url for the link's `#fragment`.
@@ -241,16 +273,8 @@ struct FileJson {
 pub fn seal_payload(plain: &Plain) -> LinkResult<(String, Zeroizing<String>)> {
     use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
     let json = Zeroizing::new(
-        serde_json::to_vec(&PlainJson {
-            v: 1,
-            text: plain.text.clone(),
-            file: plain.file.as_ref().map(|f| FileJson {
-                name: f.name.clone(),
-                content_type: f.content_type.clone(),
-                data: STANDARD.encode(&f.data),
-            }),
-        })
-        .map_err(|e| LinkError::Crypto(e.to_string()))?,
+        serde_json::to_vec(&PlainJson::from(plain))
+            .map_err(|e| LinkError::Crypto(e.to_string()))?,
     );
     let mut key = Zeroizing::new([0u8; 32]);
     let mut nonce = [0u8; NONCE_LEN];
@@ -298,17 +322,7 @@ pub fn open_payload(payload: &str, key: &str) -> LinkResult<Plain> {
         )
         .map_err(|_| bad())?;
     let json: PlainJson = serde_json::from_slice(plain).map_err(|_| bad())?;
-    Ok(Plain {
-        text: json.text,
-        file: match json.file {
-            Some(f) => Some(PlainFile {
-                name: f.name,
-                content_type: f.content_type,
-                data: STANDARD.decode(f.data).map_err(|_| bad())?,
-            }),
-            None => None,
-        },
-    })
+    json.into_plain().map_err(|()| bad())
 }
 
 fn binding(id: Uuid) -> Binding<'static> {
@@ -520,46 +534,14 @@ pub async fn create(
         Some(p) => Some(hash_passphrase(p)),
         None => None,
     };
-    if let Some(contact) = input.contact_id {
-        let found: Option<bool> = sqlx::query_scalar(
-            "SELECT true FROM crm_contacts c WHERE c.id = $1 AND c.archived_at IS NULL AND c.org_id IN \
-             (SELECT id FROM organizations WHERE path <@ (SELECT path FROM organizations WHERE id = $2))",
-        )
-        .bind(contact)
-        .bind(input.org_id)
-        .fetch_optional(&mut *conn)
-        .await?;
-        if found.is_none() {
-            return Err(LinkError::invalid(
-                "contactId",
-                "that contact isn't at this organization or one below it",
-            ));
-        }
-    }
-    if let Some(ticket) = input.ticket_id {
-        let org: Option<Uuid> = sqlx::query_scalar("SELECT org_id FROM sd_tickets WHERE id = $1")
-            .bind(ticket)
-            .fetch_optional(&mut *conn)
-            .await?;
-        if org != Some(input.org_id) {
-            return Err(LinkError::invalid(
-                "ticketId",
-                "that ticket isn't at this organization",
-            ));
-        }
-    }
-    if let Some(item) = input.vault_item_id {
-        let org: Option<Uuid> = sqlx::query_scalar("SELECT org_id FROM vault_items WHERE id = $1")
-            .bind(item)
-            .fetch_optional(&mut *conn)
-            .await?;
-        if org != Some(input.org_id) {
-            return Err(LinkError::invalid(
-                "vaultItemId",
-                "that vault item isn't at this organization",
-            ));
-        }
-    }
+    check_targets(
+        &mut *conn,
+        input.org_id,
+        input.contact_id,
+        input.ticket_id,
+        input.vault_item_id,
+    )
+    .await?;
     let id = huxley_core::new_id();
     let sealed = crypto
         .encrypt(input.org_id, binding(id), &payload)
@@ -614,6 +596,71 @@ pub async fn create(
         link: get(conn, id).await?,
         token,
     })
+}
+
+/// Checks that the contact, ticket and vault item a link or request names
+/// are at `org_id` (the contact may be below it).
+pub(crate) async fn check_targets(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    contact_id: Option<Uuid>,
+    ticket_id: Option<Uuid>,
+    vault_item_id: Option<Uuid>,
+) -> LinkResult<()> {
+    if let Some(contact) = contact_id {
+        let found: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM crm_contacts c WHERE c.id = $1 AND c.archived_at IS NULL AND c.org_id IN \
+             (SELECT id FROM organizations WHERE path <@ (SELECT path FROM organizations WHERE id = $2))",
+        )
+        .bind(contact)
+        .bind(org_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if found.is_none() {
+            return Err(LinkError::invalid(
+                "contactId",
+                "that contact isn't at this organization or one below it",
+            ));
+        }
+    }
+    if let Some(ticket) = ticket_id {
+        let org: Option<Uuid> = sqlx::query_scalar("SELECT org_id FROM sd_tickets WHERE id = $1")
+            .bind(ticket)
+            .fetch_optional(&mut *conn)
+            .await?;
+        if org != Some(org_id) {
+            return Err(LinkError::invalid(
+                "ticketId",
+                "that ticket isn't at this organization",
+            ));
+        }
+    }
+    if let Some(item) = vault_item_id {
+        let org: Option<Uuid> = sqlx::query_scalar("SELECT org_id FROM vault_items WHERE id = $1")
+            .bind(item)
+            .fetch_optional(&mut *conn)
+            .await?;
+        if org != Some(org_id) {
+            return Err(LinkError::invalid(
+                "vaultItemId",
+                "that vault item isn't at this organization",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The name of the provider the client knows for `org_id`: the
+/// organization itself when it's a provider, else the nearest above it.
+pub(crate) async fn provider_name(conn: &mut PgConnection, org_id: Uuid) -> LinkResult<String> {
+    let from: Option<String> = sqlx::query_scalar(
+        "SELECT p.name FROM organizations o JOIN organizations p ON o.path <@ p.path \
+          WHERE o.id = $1 AND p.kind = 'provider' ORDER BY nlevel(p.path) DESC LIMIT 1",
+    )
+    .bind(org_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(from.unwrap_or_default())
 }
 
 /// Which links to list.
@@ -834,17 +881,8 @@ pub async fn public_view(
     viewer: Option<Viewer>,
 ) -> LinkResult<PublicView> {
     let link = live(&mut *conn, found.id, false).await?;
-    // Named for the provider the client knows: the organization itself
-    // when it's a provider, else the nearest provider above it.
-    let from: Option<String> = sqlx::query_scalar(
-        "SELECT p.name FROM organizations o JOIN organizations p ON o.path <@ p.path \
-          WHERE o.id = $1 AND p.kind = 'provider' ORDER BY nlevel(p.path) DESC LIMIT 1",
-    )
-    .bind(link.org_id)
-    .fetch_optional(&mut *conn)
-    .await?;
     Ok(PublicView {
-        from: from.unwrap_or_default(),
+        from: provider_name(&mut *conn, link.org_id).await?,
         needs_passphrase: link.passphrase_hash.is_some(),
         contact_only: link.contact_id.is_some(),
         signed_in: viewer.is_some(),

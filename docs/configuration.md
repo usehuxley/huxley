@@ -263,6 +263,6 @@ The staff app and the client portal are Node servers with a few settings of thei
 |---|---|
 | `HUXLEY_API_URL` | Where they reach the API, for example `http://huxley:8080`. Only their servers call it; browsers never do. |
 | `ORIGIN` | Their public URL, for example `https://huxley.example.com` |
-| `BODY_SIZE_LIMIT` | The largest request they accept. Uploads pass through the staff app, so set it above `HUXLEY_STORAGE__MAX_UPLOAD_MB`, for example `30M`. |
+| `BODY_SIZE_LIMIT` | The largest request they accept. Uploads pass through the staff app (and files sent with secret requests through the portal), so set it above `HUXLEY_STORAGE__MAX_UPLOAD_MB`, for example `30M`. |
 | `ADDRESS_HEADER`, `XFF_DEPTH` | Behind a proxy, where to find the client's address, for example `X-Forwarded-For` and `1` |
 | `HOST`, `PORT` | Where they listen. The images use `0.0.0.0` and `3000`. |
