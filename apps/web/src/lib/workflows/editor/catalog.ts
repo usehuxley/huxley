@@ -1242,6 +1242,31 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.storefront.decide',
+		label: 'Decide a storefront request',
+		description:
+			'Approve or reject a storefront request waiting for a client approver, with an approval step’s decision or the workflow’s own. Whoever approved must be a client approver at the company.',
+		group: 'Actions',
+		module: 'storefront',
+		template: { with: { request_id: '{{ inputs.requestId }}', approval: 'review' } },
+		fields: [
+			{ path: 'with.request_id', label: 'Request', kind: 'expression' },
+			{
+				path: 'with.approval',
+				label: 'Approval step',
+				kind: 'text',
+				hint: 'The ID of an approval step before this one; its decision is used'
+			},
+			{
+				path: 'with.decision',
+				label: 'Decision',
+				kind: 'expression',
+				hint: 'Without an approval step: approved or rejected'
+			},
+			{ path: 'with.comment', label: 'Comment', kind: 'expression', hint: 'For the requester' }
+		]
+	},
+	{
 		type: 'core.grc.record_test',
 		label: 'Record a control test',
 		description:

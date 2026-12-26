@@ -132,6 +132,7 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.dashboard.decide': UserCheck,
 	'core.timesheet.decide': UserCheck,
 	'core.time_off.decide': UserCheck,
+	'core.storefront.decide': UserCheck,
 	'core.grc.record_test': ListChecks,
 	'core.grc.expiring_evidence': ListChecks,
 	'core.grc.risk_reviews': ListChecks,

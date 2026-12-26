@@ -3046,6 +3046,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.storefront.decide';
+			with: StorefrontDecide;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.grc.record_test';
 			with: GrcRecordTest;
 	  }
@@ -5881,6 +5912,28 @@ export interface TimeOffDecide {
 	comment?: unknown;
 	decision?: unknown;
 	time_off_id: unknown;
+}
+/**
+ * A storefront request's client approval (`core.storefront.decide`), in
+ * the run's organization or below: `request_id` (from
+ * `sales.storefront.approval_requested`), then either `approval` (an
+ * approval step's id, whose decision, approver and comment it takes) or
+ * `decision` (`approved` or `rejected`, or a boolean) made by the
+ * workflow, with an optional `comment` for the requester. Whoever decided
+ * an approval must be a client approver or client admin at the request's
+ * company, other than the person who asked; staff can't approve for the
+ * client. Approved, the request goes to sales (an opportunity opens);
+ * rejected, it never does. Raises `sales.storefront.approval_decided`.
+ * Output: the request.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StorefrontDecide".
+ */
+export interface StorefrontDecide {
+	approval?: unknown;
+	comment?: unknown;
+	decision?: unknown;
+	request_id: unknown;
 }
 /**
  * What a compliance control test found (`core.grc.record_test`):

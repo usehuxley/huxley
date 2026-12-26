@@ -3891,7 +3891,7 @@
 		"/api/portal/v1/storefront/requests/{id}/decision": {
 			"post": {
 				"tags": ["portal"],
-				"summary": "Approves or rejects a colleague's request waiting for approval\n(approvers and admins).",
+				"summary": "Approves or rejects a colleague's request waiting for approval\n(approvers and admins). When the Storefront pack's approval workflow is\nwaiting on it, this decides that approval (the caller must be one of\nits approvers) and the workflow applies it: the request comes back\nstill waiting, and changes moments later. Otherwise it's decided here.",
 				"operationId": "portal_storefront_request_decide",
 				"parameters": [
 					{
