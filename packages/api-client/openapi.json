@@ -39018,7 +39018,7 @@
 			},
 			"post": {
 				"tags": ["sales"],
-				"summary": "The sales order for an accepted quote (made if it hasn't one; accepting\na quote makes it anyway).",
+				"summary": "The sales order for an accepted quote (made if it hasn't one; the Sales\nfulfilment pack makes it when a quote is accepted).",
 				"operationId": "create_sales_order",
 				"requestBody": {
 					"content": {

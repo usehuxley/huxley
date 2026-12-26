@@ -15,7 +15,7 @@ use crate::Engine;
 use crate::triage::{id, internal};
 use crate::walk::error;
 
-fn marketing_error(e: MarketingError) -> Json {
+pub(crate) fn marketing_error(e: MarketingError) -> Json {
     match e {
         MarketingError::NotFound => error("not_found", "not found here"),
         MarketingError::Invalid(field, message) => error("input", format!("{field}: {message}")),

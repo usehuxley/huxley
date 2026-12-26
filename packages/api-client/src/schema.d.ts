@@ -14587,8 +14587,8 @@ export interface paths {
 		get: operations['list_sales_orders'];
 		put?: never;
 		/**
-		 * The sales order for an accepted quote (made if it hasn't one; accepting
-		 *     a quote makes it anyway).
+		 * The sales order for an accepted quote (made if it hasn't one; the Sales
+		 *     fulfilment pack makes it when a quote is accepted).
 		 */
 		post: operations['create_sales_order'];
 		delete?: never;

@@ -1115,6 +1115,17 @@
       ],
       "type": "object"
     },
+    "MarketingProcessBounce": {
+      "additionalProperties": false,
+      "description": "A message the marketing bounce mailbox received, read as a bounce\nreport (`core.marketing.process_bounce`; `email_id` from\n`email.received`, at the run's organization or below). A permanent\nfailure for an address a campaign email went to in the last 30 days\nsuppresses it and marks those members bounced (raising\n`marketing.email.bounced`); anything else changes nothing, so a forged\nreport can't suppress others. Each message is read once. Mail from\nanother mailbox fails with `input`. Output: `{ outcome: bounced |\ndelayed | unmatched | not_a_report, bounced: [addresses] }`.",
+      "properties": {
+        "email_id": true
+      },
+      "required": [
+        "email_id"
+      ],
+      "type": "object"
+    },
     "MarketingSetMemberStatus": {
       "additionalProperties": false,
       "description": "Campaign members' status (`core.marketing.set_member_status`):\n`campaign_id`, `contact_ids` (one id or a list), `status` (`targeted`,\n`sent`, `responded`, `registered`, `attended`, `no_show`, `converted`,\n`unsubscribed` or `bounced`) and an optional `note`. Contacts who aren't members are\nskipped. Output: `{ changed }`.",
@@ -1502,6 +1513,17 @@
       },
       "required": [
         "email_id"
+      ],
+      "type": "object"
+    },
+    "SalesOrderFromQuote": {
+      "additionalProperties": false,
+      "description": "The sales order of an accepted quote (`core.sales_order.from_quote`),\nat the run's organization or below: made with the lines agreed to (the\noptions taken), or the one it has already. A quote that isn't accepted\nfails with `conflict`. Raises `sales_order.created`. Output: the order.",
+      "properties": {
+        "quote_id": true
+      },
+      "required": [
+        "quote_id"
       ],
       "type": "object"
     },
@@ -9870,6 +9892,140 @@
             },
             "with": {
               "$ref": "#/$defs/StoryUpdate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Make the sales order of an accepted quote (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sales_order.from_quote",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SalesOrderFromQuote"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read a bounce report the marketing bounce mailbox received (the\n`marketing` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.marketing.process_bounce",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/MarketingProcessBounce"
             }
           },
           "required": [

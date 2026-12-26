@@ -1,0 +1,33 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: read-bounce-report
+  name: Read bounce reports
+  description: >-
+    When the bounce reports mailbox receives a message, reads it as a
+    delivery status report. A permanent failure for an address a campaign
+    email went to in the last 30 days suppresses the address and marks
+    those members Bounced (marketing.email.bounced); anything else changes
+    nothing, so a forged report can't suppress others.
+spec:
+  inputs:
+    type: object
+    required: [email_id]
+    properties:
+      email_id: { type: string }
+      mailbox_id: { type: string }
+      from: { type: [string, "null"] }
+      subject: { type: string }
+      purpose: { type: string }
+  triggers:
+    - type: event
+      event: email.received
+      filter: "{{ event.payload.purpose == 'marketing_bounces' }}"
+  steps:
+    - id: read
+      type: core.marketing.process_bounce
+      with:
+        email_id: "{{ inputs.email_id }}"
+  outputs:
+    outcome: "{{ steps.read.output.outcome }}"
+    bounced: "{{ steps.read.output.bounced }}"

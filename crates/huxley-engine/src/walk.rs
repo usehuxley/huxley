@@ -557,6 +557,8 @@ impl<'a> Walker<'a> {
             | Step::AgentSyncInventory(_)
             | Step::StoryMove(_)
             | Step::StoryUpdate(_)
+            | Step::SalesOrderFromQuote(_)
+            | Step::MarketingProcessBounce(_)
             | Step::AgentGetEvidence(_)
             | Step::TicketEmailReply(_)
             | Step::TicketCreate(_)
@@ -1205,6 +1207,8 @@ fn with_block(step: &Step) -> Json {
         Step::AgentSyncInventory(s) => serde_json::to_value(&s.sync),
         Step::StoryMove(s) => serde_json::to_value(&s.story),
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
+        Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),
+        Step::MarketingProcessBounce(s) => serde_json::to_value(&s.bounce),
         Step::AgentGetEvidence(s) => serde_json::to_value(&s.evidence),
         Step::TicketEmailReply(s) => serde_json::to_value(&s.reply),
         Step::TicketCreate(s) => serde_json::to_value(&s.ticket),
