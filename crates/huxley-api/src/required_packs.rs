@@ -30,6 +30,14 @@ pub const PACKS: &[(&str, &str)] = &[
     ("expenses", "huxley/expense-approval"),
     ("expenses", "huxley/receipt-reading"),
     ("sales", "huxley/quote-review"),
+    // Default reactions to events the modules' docs promise (sc-333).
+    ("workforce", "huxley/certification-reminders"),
+    ("contracts", "huxley/contract-renewals"),
+    ("cmdb", "huxley/asset-warranties"),
+    ("projects", "huxley/project-budget-alerts"),
+    ("billing", "huxley/billing-credit-hold"),
+    ("inventory", "huxley/inventory-stock-alerts"),
+    ("knowledge", "huxley/knowledge-reviews"),
 ];
 
 /// Whether `key` is one of them.

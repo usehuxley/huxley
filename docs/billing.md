@@ -140,7 +140,7 @@ To flag clients who fall behind, set either threshold in **Settings → Billing 
 - **Credit hold after (days overdue)**: a client with an invoice this late goes on credit hold.
 - **Or when overdue passes**: an overdue total.
 
-Leave both empty for no credit holds. When a client goes on hold, Huxley sends the `company.credit_hold` event, and `company.credit_hold_released` once they're back under (both with `orgId`, `name`, `balance`, `overdue`, `oldestDue` and `reason`). With the built-in **Credit hold notices** pack installed, the client's account managers and the people who run billing for it (`billing:write`) are told both times. Copy its workflow to do more: flag the client's tickets or hold new orders. See [Packs](packs.md#built-in-packs).
+Leave both empty for no credit holds. When a client goes on hold, Huxley sends the `company.credit_hold` event, and `company.credit_hold_released` once they're back under (both with `orgId`, `name`, `balance`, `overdue`, `oldestDue` and `reason`). With the built-in **Credit hold notices** pack (installed for you when the module is turned on), the client's account managers and the people who run billing for it (`billing:write`) are told both times. Copy its workflow to do more: flag the client's tickets or hold new orders. See [Packs](packs.md#built-in-packs).
 
 ## Payroll export
 
