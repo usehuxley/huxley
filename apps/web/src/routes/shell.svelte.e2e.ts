@@ -1,4 +1,4 @@
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { expect, test, type Page } from '@playwright/test';
 
 // Full-stack: needs the API with a bootstrapped owner (see page.svelte.e2e.ts).
@@ -32,13 +32,13 @@ test.describe('the shell', () => {
 		await expect(menu).toBeHidden();
 
 		// Remembered: still hidden after a reload.
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('button', { name: 'Show Home menu' })).toBeVisible();
 		await expect(menu).toBeHidden();
 
 		await page.getByRole('button', { name: 'Show Home menu' }).click();
 		await expect(menu).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(menu).toBeVisible();
 
 		// Narrower, the same button opens the menu as a sheet.
@@ -53,7 +53,7 @@ test.describe('the shell', () => {
 		page
 	}) => {
 		await signIn(page);
-		await page.goto('/notifications');
+		await gotoHydrated(page, '/notifications');
 		await expect(page.getByRole('heading', { name: 'Notifications', level: 1 })).toBeVisible();
 		await expect(page.getByText("How you're notified")).toHaveCount(0);
 		await page.getByRole('link', { name: 'Notification Settings' }).click();
@@ -73,7 +73,7 @@ test.describe('the shell', () => {
 		);
 		await teamEmail.click();
 		await saved;
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(teamEmail).toBeChecked({ checked: !was });
 
 		// Put it back.
@@ -82,7 +82,7 @@ test.describe('the shell', () => {
 		);
 		await teamEmail.click();
 		await restored;
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(teamEmail).toBeChecked({ checked: was });
 	});
 });

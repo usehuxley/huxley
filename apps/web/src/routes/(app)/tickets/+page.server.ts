@@ -3,6 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { VIEWS } from '#lib/tickets/labels.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import { assignees, fieldErrors } from '#lib/tickets/server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -23,7 +24,7 @@ export const load: PageServerLoad = async (event) => {
 	// Projects show (as a column and a filter) to those who read them.
 	const canProjects =
 		user.activeModules.includes('projects') && user.grantedPermissions.includes('project:read');
-	const [tickets, queues, views, people, types, project] = await Promise.all([
+	const [tickets, queues, views, people, types, project, setup] = await Promise.all([
 		client.GET('/api/v1/tickets', {
 			params: {
 				query: {
@@ -44,7 +45,9 @@ export const load: PageServerLoad = async (event) => {
 		canWrite ? client.GET('/api/v1/servicedesk/types') : null,
 		canProjects && projectId
 			? client.GET('/api/v1/projects/{id}', { params: { path: { id: projectId } } })
-			: null
+			: null,
+		// Escalation notices come from a required pack (sc-349).
+		modulePacks(event, 'servicedesk')
 	]);
 	// Statuses every type has, for changing many tickets at once.
 	const typeList = types?.data ?? [];
@@ -71,11 +74,13 @@ export const load: PageServerLoad = async (event) => {
 		priority: priority ?? '',
 		search,
 		page,
-		pages: Math.max(1, Math.ceil(tickets.data.total / PAGE))
+		pages: Math.max(1, Math.ceil(tickets.data.total / PAGE)),
+		setup
 	};
 };
 
 export const actions: Actions = {
+	installModulePack,
 	bulk: async (event) => {
 		const form = await event.request.formData();
 		const ids = form.getAll('ids').map(String);

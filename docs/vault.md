@@ -32,7 +32,11 @@ The secret shows for 30 seconds, with **Copy**, and then hides again. Your name 
 
 To give a client a password without putting it in an email or a ticket, click **Send** on the item. It's revealed (give a reason, as above) to your browser, which puts it, with the username, into a **New Secret Link**: a one-time link that opens in the client portal and is deleted once used. See [Secret links](secret-links.md). You need `secret_link:create` and the **Secret Links** module on, as well as `vault:reveal`.
 
-To get a new password from a client (a changed Wi-Fi password, say), click **Request** on the item. That makes a [secret request](secret-links.md#request-a-secret): a link where the client types it in the portal, encrypted in their browser. When they answer, open the request and click **Save to Vault** to make what they sent the item's new secret. You need `secret_link:create` and `vault:manage`.
+To get a new password from a client (a changed Wi-Fi password, say), click **Request** on the item. That makes a [secret request](secret-links.md#request-a-secret): a link where the client types it in the portal, encrypted in their browser. When they answer, open the request and click **Save to Vault** to make what they sent the item's new secret, or, for a file, the item's file. You need `secret_link:create` and `vault:manage`.
+
+## Files
+
+An item can hold one file, such as a certificate or a key file a client sent with a [secret request](secret-links.md#request-a-secret) (**Save to Vault** puts it there). The item shows the file's name and size. To download it, click **File** on the item, give a reason as for a reveal, and click **Download**: it's recorded like a reveal (as a file, in the item's reveal log). To remove it, click **Edit**, tick **Remove the file**, and click **Save**. Files are at most 10 MiB, and are encrypted like secrets.
 
 ## Add a password
 
@@ -49,7 +53,7 @@ To get a new password from a client (a changed Wi-Fi password, say), click **Req
 ## How secrets are kept safe
 
 - **Encrypted at rest** with the organization's own data key, like connection credentials and secret variables. Each secret is bound to its item, so it can't be moved to another.
-- **Never listed.** Lists, item reads, the audit log and events never include a secret. Only a reveal returns it, and that response is marked not to be cached.
+- **Never listed.** Lists, item reads, the audit log and events never include a secret or a file's contents (only the file's name and size). Only a reveal or a download returns them, and that response is marked not to be cached.
 - **Audited.** Adding, changing and deleting items, and every reveal, are recorded in the audit log. The record says whether a secret was set or cleared, never what it was.
 - **Per organization.** An item belongs to one organization and is seen only by people with access there.
 
@@ -66,12 +70,12 @@ Scripts run on Huxley Agent devices can use vault items too, without anyone seei
 | Permission | Allows |
 |---|---|
 | `vault:read` | Seeing items (never their secrets) and who revealed them |
-| `vault:reveal` | Revealing secrets, each one recorded |
+| `vault:reveal` | Revealing secrets and downloading files, each one recorded |
 | `vault:manage` | Adding, changing and deleting items and their secrets |
 
 ### Events
 
-Audit events: `vault.item_created`, `vault.item_updated`, `vault.item_deleted` and `vault.secret_revealed`. Each reveal also raises the `vault.secret_revealed` workflow event with the item's `name` and `kind`, the `reason` and the `actorId`, never the secret. Use it, for example, to notify the account manager whenever a break-glass login is revealed.
+Audit events: `vault.item_created`, `vault.item_updated`, `vault.item_deleted`, `vault.secret_revealed` and `vault.file_revealed`. Each reveal also raises the `vault.secret_revealed` workflow event with the item's `name` and `kind`, the `reason` and the `actorId`, never the secret. Each file download raises `vault.file_revealed`, with the same fields and the `fileName`, never the file. Use it, for example, to notify the account manager whenever a break-glass login is revealed.
 
 ### API
 
@@ -79,8 +83,9 @@ Audit events: `vault.item_created`, `vault.item_updated`, `vault.item_deleted` a
 |---|---|
 | `GET /api/v1/vault/items?orgId=…&q=…` | Items you can see (never secrets) |
 | `POST /api/v1/vault/items` | Add one (`orgId`, `name`, `kind`, `username`, `url`, `notes`, `tags`, `secret`) |
-| `GET`, `PATCH`, `DELETE /api/v1/vault/items/{id}` | Read, change (send the `version` you read; `secret` replaces it, `clearSecret` removes it), delete |
+| `GET`, `PATCH`, `DELETE /api/v1/vault/items/{id}` | Read (with `fileName`, `fileContentType` and `fileSize` when it holds a file), change (send the `version` you read; `secret` replaces it, `clearSecret` removes it, `clearFile` removes the file), delete |
 | `POST /api/v1/vault/items/{id}/reveal` | `{ secret }`, with an optional `reason`; recorded and audited |
+| `POST /api/v1/vault/items/{id}/file/reveal` | `{ name, contentType, data }` (base64), with an optional `reason`; recorded and audited |
 | `GET /api/v1/vault/items/{id}/reveals`, `GET /api/v1/vault/reveals` | Who revealed what, newest first (deleted items included) |
 
 See the [API reference](https://docs.usehuxley.io/api/reference/).

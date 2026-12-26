@@ -1,5 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
@@ -49,7 +49,7 @@ test.describe('datasets SQL console', () => {
 		const tableName = `ds_${id.replaceAll('-', '')}`;
 
 		const page = await signIn(browser);
-		await page.goto('/datasets');
+		await gotoHydrated(page, '/datasets');
 		await page.getByRole('main').getByRole('link', { name: 'SQL Console' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('SQL Console');
 		// Typing before the page hydrates is undone when it does.

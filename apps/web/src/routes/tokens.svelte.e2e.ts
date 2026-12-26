@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 const email = process.env.E2E_EMAIL;
@@ -26,7 +26,7 @@ test.describe('API Tokens', () => {
 
 	test('a personal token works from a script until revoked', async ({ page }) => {
 		await signIn(page);
-		await page.goto('/profile');
+		await gotoHydrated(page, '/profile');
 		const name = `script ${Date.now().toString(36)}`;
 		await page.getByLabel('Token name').fill(name);
 		await page.getByRole('button', { name: 'Create Token' }).click();
@@ -41,7 +41,7 @@ test.describe('API Tokens', () => {
 
 	test('an owner creates a service account with a non-expiring token', async ({ page }) => {
 		await signIn(page);
-		await page.goto('/settings/service-accounts');
+		await gotoHydrated(page, '/settings/service-accounts');
 		const name = `Sync ${Date.now().toString(36)}`;
 		await page.getByRole('button', { name: 'New Service Account' }).click();
 		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name);

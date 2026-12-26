@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const ownerEmail = process.env.E2E_EMAIL;
@@ -165,7 +165,7 @@ test.describe('packs', () => {
 	test('a pack is reviewed, its items read, then installed', async ({ browser }) => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
-		await page.goto('/settings/packs');
+		await gotoHydrated(page, '/settings/packs');
 		await page.getByLabel('Pack file').setInputFiles({
 			name: 'ping.hxpack',
 			mimeType: 'application/octet-stream',
@@ -240,7 +240,7 @@ test.describe('packs', () => {
 	test('a pack uses the connection chosen for it', async ({ browser }) => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
-		await page.goto('/settings/packs');
+		await gotoHydrated(page, '/settings/packs');
 		await page.getByLabel('Pack file').setInputFiles({
 			name: 'conn.hxpack',
 			mimeType: 'application/octet-stream',
@@ -273,7 +273,7 @@ test.describe('packs', () => {
 		}
 
 		// Two: choose one for the pack.
-		await page.goto('/settings/packs');
+		await gotoHydrated(page, '/settings/packs');
 		const choose = page.getByRole('form', { name: `Conn pack ${suffix} connection main` });
 		await expect(choose).toContainText('Choose one');
 		const second = await choose
@@ -286,7 +286,7 @@ test.describe('packs', () => {
 		await expect(choose.getByLabel('Connection for main')).toHaveValue(second ?? '');
 
 		// The connection's key is shown, read-only.
-		await page.goto(integrationPage);
+		await gotoHydrated(page, integrationPage);
 		await page.getByRole('link', { name: `Second ${suffix}`, exact: true }).click();
 		await expect(page.getByLabel('Connection key')).toContainText(`second-${suffix}`);
 	});
@@ -295,7 +295,7 @@ test.describe('packs', () => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		// Something to export: install a pack's workflow first.
-		await page.goto('/settings/packs');
+		await gotoHydrated(page, '/settings/packs');
 		await page.getByLabel('Pack file').setInputFiles({
 			name: 'ping.hxpack',
 			mimeType: 'application/octet-stream',
@@ -323,7 +323,7 @@ test.describe('packs', () => {
 
 	test('built-in packs are trusted by construction', async ({ browser }) => {
 		const page = await signIn(browser);
-		await page.goto('/settings/packs');
+		await gotoHydrated(page, '/settings/packs');
 		await page.getByRole('button', { name: 'Review Satisfaction surveys' }).click();
 		const review = page.getByTestId('pack-review');
 		await expect(review).toContainText('huxley/csat');
@@ -333,7 +333,7 @@ test.describe('packs', () => {
 
 	test('a damaged pack is refused', async ({ browser }) => {
 		const page = await signIn(browser);
-		await page.goto('/settings/packs');
+		await gotoHydrated(page, '/settings/packs');
 		const bytes = pack(Date.now().toString(36), true);
 		await page.getByLabel('Pack file').setInputFiles({
 			name: 'bad.hxpack',

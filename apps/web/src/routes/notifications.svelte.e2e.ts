@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { apiAs, signInApi, signInPage } from '@usehuxley/e2e';
+import { apiAs, signInApi, signInPage, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -30,7 +30,7 @@ test.describe('notifications', () => {
 		const mine = await apiAs(email, PASSWORD);
 		expect((await mine.post('/api/v1/notifications/read-all')).status()).toBe(204);
 		await mine.dispose();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);

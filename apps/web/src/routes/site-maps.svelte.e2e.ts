@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack (sc-259): site maps on a client's page, a site's map in a
 // dialog, picking a location by hand, and Settings → Maps. Tiles are
@@ -73,7 +73,7 @@ test.describe('site maps', () => {
 		const name = `Mapped ${Date.now().toString(36)}`;
 		const id = await clientWithSite(name, 'Leeds Office', 53.7997, -1.5492);
 		await signInPage(page, ownerEmail, ownerPassword);
-		const response = await page.goto(`/clients/${id}`);
+		const response = await gotoHydrated(page, `/clients/${id}`);
 		// The tile server is allowed in the page's Content Security Policy.
 		expect(response?.headers()['content-security-policy']).toContain(
 			'https://tile.openstreetmap.org'
@@ -127,7 +127,7 @@ test.describe('site maps', () => {
 		await signInPage(page, ownerEmail, ownerPassword);
 
 		// A site's Directions open the directions link (OpenStreetMap's by default).
-		await page.goto(`/clients/${id}`);
+		await gotoHydrated(page, `/clients/${id}`);
 		const directions = page.getByRole('link', { name: 'Directions' }).first();
 		await expect(directions).toHaveAttribute(
 			'href',
@@ -136,7 +136,7 @@ test.describe('site maps', () => {
 		await expect(directions).toHaveAttribute('target', '_blank');
 
 		// Clients → Map: one map of every client's sites.
-		await page.goto('/clients');
+		await gotoHydrated(page, '/clients');
 		await page.getByRole('link', { name: 'Map', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Client Map');
 		const map = page.getByRole('region', { name: 'Map of client sites' });
@@ -169,7 +169,7 @@ test.describe('site maps', () => {
 		await signInPage(page, ownerEmail, ownerPassword);
 
 		// The client's own directions link, on its Overview.
-		await page.goto(`/clients/${id}`);
+		await gotoHydrated(page, `/clients/${id}`);
 		await page.getByLabel('Directions Link').fill('https://maps.example.com/?q={lat}');
 		await page.getByRole('button', { name: 'Save Details' }).click();
 		await expect(page.getByText(/\{lat\} and \{lon\}/).first()).toBeVisible();
@@ -181,7 +181,7 @@ test.describe('site maps', () => {
 			/^https:\/\/maps\.apple\.com\/\?daddr=51\.50/
 		);
 
-		await page.goto('/clients/map');
+		await gotoHydrated(page, '/clients/map');
 		const map = page.getByRole('region', { name: 'Map of client sites' });
 		await page.getByLabel('Filter the map').fill(name);
 		await expect(map).toHaveAttribute('data-pins', '2');
@@ -201,7 +201,7 @@ test.describe('site maps', () => {
 
 	test('maps are set up in Settings', async ({ page }) => {
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/settings/maps');
+		await gotoHydrated(page, '/settings/maps');
 		await expect(page.getByLabel('Tile server URL')).toHaveValue(
 			'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 		);
@@ -213,7 +213,7 @@ test.describe('site maps', () => {
 		await page.getByLabel('Tile server URL').fill('https://tiles.example.com/tile.png');
 		await page.getByRole('button', { name: 'Save Map Settings' }).click();
 		await expect(page.getByText(/a tile URL with \{z\}, \{x\} and \{y\}/).first()).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await page.getByRole('button', { name: 'Save Map Settings' }).click();
 		await expect(page.getByText('Map settings saved.')).toBeVisible();
 	});

@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // Runs only where the crm module is on (the e2e job's service-desk preset);
@@ -134,7 +134,7 @@ test.describe('clients and contacts', () => {
 		await signIn(page);
 		const name = `Cardinal ${Date.now().toString(36)}`;
 		await newClient(name);
-		await page.goto(`/clients?q=${encodeURIComponent(name)}`);
+		await gotoHydrated(page, `/clients?q=${encodeURIComponent(name)}`);
 		const views = page.getByRole('group', { name: 'View' });
 		await expect(views.getByRole('button', { name: 'List' })).toHaveAttribute(
 			'aria-pressed',
@@ -157,7 +157,7 @@ test.describe('clients and contacts', () => {
 
 		// Kept on the server: the cards come back after a reload, and search
 		// still narrows them.
-		await page.goto('/clients');
+		await gotoHydrated(page, '/clients');
 		await expect(views.getByRole('button', { name: 'Cards' })).toHaveAttribute(
 			'aria-pressed',
 			'true'
@@ -169,7 +169,7 @@ test.describe('clients and contacts', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 
 		// Back to the list, as the other tests expect it.
-		await page.goto('/clients');
+		await gotoHydrated(page, '/clients');
 		const back = page.waitForResponse(
 			(r) => r.url().includes('/profile/ui-preferences/clients.view') && r.status() === 204
 		);

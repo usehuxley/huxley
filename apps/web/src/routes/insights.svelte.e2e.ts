@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type APIResponse } from '@playwright/test';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
@@ -110,11 +110,11 @@ test.describe('ticket insights', () => {
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 				/^Good (morning|afternoon|evening), /
 			);
-			await page.goto(`/tickets/${ticket.id}`);
+			await gotoHydrated(page, `/tickets/${ticket.id}`);
 			await page.getByRole('button', { name: 'Refresh', exact: true }).click();
 			await expect(page.getByText('Asked for a fresh summary', { exact: false })).toBeVisible();
 			await expect(async () => {
-				await page.reload();
+				await reloadHydrated(page);
 				await expect(page.getByLabel('Summary')).toHaveText(
 					'The second-floor printer shows offline for everyone.',
 					{ timeout: 1000 }

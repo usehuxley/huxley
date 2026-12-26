@@ -98,6 +98,11 @@
 			class="flex gap-2"
 		>
 			<input type="hidden" name="action" value={data.action} />
+			{#if data.impersonated}<input type="hidden" name="impersonated" value="true" />{/if}
+			{#if data.impersonationId}
+				<input type="hidden" name="impersonationId" value={data.impersonationId} />
+			{/if}
+			{#if data.onBehalfOf}<input type="hidden" name="onBehalfOf" value={data.onBehalfOf} />{/if}
 			<label for="audit-format" class="sr-only">Export format</label>
 			<Select
 				id="audit-format"

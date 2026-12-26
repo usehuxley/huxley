@@ -245,7 +245,7 @@ If you're an approver, your IT provider may ask you to approve things, such as a
 
 Until it's quoted, open a request to **Change Request** (how many, notes, what isn't listed; set a quantity to 0 to remove it) or **Cancel Request**.
 
-If your provider asks for approval, a client user's request waits for an approver at your company, who is emailed. Approvers open it and click **Approve** (it goes to your provider) or **Reject**, with an optional note; the requester is emailed the decision.
+If your provider asks for approval, a client user's request waits for an approver at your company, who is emailed. Approvers open it (or find it under **Approvals**) and click **Approve** (it goes to your provider) or **Reject**, with an optional note; the request updates a moment later, and the requester is emailed the decision. Your provider may approve some requests automatically.
 
 ### Accept or decline a quote
 

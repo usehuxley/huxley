@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API configured with a pack registry serving
 // e2e-fixtures/registry-pack (the CI e2e job builds, indexes and serves it,
@@ -22,7 +22,7 @@ test.describe('pack registries', () => {
 
 	test('a pack from a registry is reviewed and installed', async ({ page }) => {
 		await signIn(page);
-		await page.goto('/settings/packs');
+		await gotoHydrated(page, '/settings/packs');
 		const packs = page.getByRole('list', { name: 'E2E packs packs' });
 		const row = packs.getByRole('listitem').filter({ hasText: 'e2e/hello' });
 		await expect(row).toContainText('Hello pack');

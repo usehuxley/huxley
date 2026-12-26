@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/purchase-approvals
+name: Purchase approvals
+version: 1.0.0
+publisher: Huxley
+description: Asks the people who approve purchase orders to approve one submitted over the approval threshold, applies their decision, and tells whoever submitted it how it went.
+contents:
+  workflows: [approve-purchase-order, notify-purchase-order-decided]

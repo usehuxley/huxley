@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { apiAs, pageAs, signInApi } from '@usehuxley/e2e';
+import { apiAs, pageAs, signInApi, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -36,7 +36,7 @@ test.describe('sending notifications', () => {
 
 		// The owner writes it, checks who it reaches, and sends it.
 		const owner = await pageAs(browser);
-		await owner.goto('/notifications');
+		await gotoHydrated(owner, '/notifications');
 		await owner.getByRole('link', { name: 'Send Notification' }).click();
 		await expect(owner.getByRole('heading', { level: 1 })).toHaveText('Send Notification');
 		const title = `Printer swap ${stamp}`;
@@ -52,7 +52,7 @@ test.describe('sending notifications', () => {
 		await expect(owner.getByTestId('staff-reach')).toHaveText('1 sent · 0 read');
 
 		// Remy's bell picks it up; he opens it from his notifications.
-		await remy.goto('/');
+		await gotoHydrated(remy, '/');
 		await expect(remy.getByTestId('unread-count')).toHaveText('1', { timeout: 10000 });
 		await remy.getByRole('link', { name: 'Notifications, 1 unread' }).click();
 		await remy.getByRole('link', { name: title }).click();
@@ -62,7 +62,7 @@ test.describe('sending notifications', () => {
 		await expect(remy.getByTestId('unread-count')).toHaveCount(0, { timeout: 10000 });
 
 		// The owner's sent list counts the read. It's reached from Notifications, not the Home menu.
-		await owner.goto('/notifications');
+		await gotoHydrated(owner, '/notifications');
 		await owner.getByRole('link', { name: 'Sent Notifications' }).click();
 		await expect(owner).toHaveURL(/\/notifications\/sent$/);
 		const row = owner

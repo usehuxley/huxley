@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner. The API reaches the
 // tiny OpenAI-compatible model list below on 127.0.0.1 (allowed by the e2e
@@ -42,7 +42,7 @@ test.describe('AI providers', () => {
 			const suffix = randomBytes(3).toString('hex');
 			const name = `Local AI ${suffix}`;
 			const page = await signIn(browser);
-			await page.goto('/integrations');
+			await gotoHydrated(page, '/integrations');
 			await page.getByRole('button', { name: 'Add Integration' }).click();
 			await page.getByRole('button', { name: 'Add an AI Provider' }).click();
 			const adding = page.getByRole('dialog', { name: 'Add an AI Provider' });
@@ -66,7 +66,7 @@ test.describe('AI providers', () => {
 			expect(auth).toBe('Bearer sk-e2e-local');
 
 			// The list says what it is.
-			await page.goto('/integrations');
+			await gotoHydrated(page, '/integrations');
 			await expect(page.getByRole('row').filter({ hasText: name })).toContainText('AI provider');
 		} finally {
 			server.close();
@@ -115,7 +115,7 @@ test.describe('AI providers', () => {
 			const suffix = randomBytes(3).toString('hex');
 			const name = `Bedrock ${suffix}`;
 			const page = await signIn(browser);
-			await page.goto('/integrations');
+			await gotoHydrated(page, '/integrations');
 			await page.getByRole('button', { name: 'Add Integration' }).click();
 			await page.getByRole('button', { name: 'Add an AI Provider' }).click();
 			const adding = page.getByRole('dialog', { name: 'Add an AI Provider' });
@@ -168,7 +168,7 @@ test.describe('AI providers', () => {
 			const suffix = randomBytes(3).toString('hex');
 			const name = `Bedrock key ${suffix}`;
 			const page = await signIn(browser);
-			await page.goto('/integrations');
+			await gotoHydrated(page, '/integrations');
 			await page.getByRole('button', { name: 'Add Integration' }).click();
 			await page.getByRole('button', { name: 'Add an AI Provider' }).click();
 			const adding = page.getByRole('dialog', { name: 'Add an AI Provider' });

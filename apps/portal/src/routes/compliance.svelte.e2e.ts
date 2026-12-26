@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-098): staff ask a client to sign off a compliance
 // program's shared responsibility matrix; their approver reads it in the
@@ -246,7 +246,7 @@ test.describe('evidence requests in the portal', () => {
 		expect(kept[0].fileName).toBe('certificates.pdf');
 		expect(kept[0].source).toBe('portal');
 		expect(kept[0].body).toBe('All twelve of us.');
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('list', { name: 'Evidence requests' })).toHaveCount(0);
 		await owner.dispose();
 	});

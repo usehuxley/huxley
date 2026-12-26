@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the service-desk preset (the Client
 // overview's sources). An organization's own version of a built-in
@@ -39,7 +39,7 @@ test.describe('built-in dashboard overrides', () => {
 		const { id: clientId } = (await made.json()) as { id: string };
 
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto(`/dashboards/clients?org=${clientId}`);
+		await gotoHydrated(page, `/dashboards/clients?org=${clientId}`);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Client overview');
 		// The buttons below open dialogs and menus: they need the page hydrated.
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
@@ -72,18 +72,18 @@ test.describe('built-in dashboard overrides', () => {
 		await api.dispose();
 
 		// The client sees its version by key; everyone else sees the built-in.
-		await page.goto(`/dashboards/clients?org=${clientId}`);
+		await gotoHydrated(page, `/dashboards/clients?org=${clientId}`);
 		await expect(
 			page.getByText(`Own ${stamp}'s own version of a built-in dashboard`)
 		).toBeVisible();
 		await expect(page.getByRole('region', { name: 'Open tickets by client' })).toBeVisible();
 		await expect(page.getByRole('region', { name: 'Hours by client' })).toHaveCount(0);
-		await page.goto('/dashboards/clients');
+		await gotoHydrated(page, '/dashboards/clients');
 		await expect(page.getByRole('region', { name: 'Hours by client' })).toBeVisible();
 		await expect(page.getByRole('link', { name: `Own ${stamp}` })).toBeVisible();
 
 		// Reset to Built-In removes it: the client sees the built-in again.
-		await page.goto(`/dashboards/${id}/edit`);
+		await gotoHydrated(page, `/dashboards/${id}/edit`);
 		await expect(page.getByRole('region', { name: 'Dashboard designer' })).toBeVisible();
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByRole('button', { name: 'More', exact: true }).click();
@@ -101,7 +101,7 @@ test.describe('built-in dashboard overrides', () => {
 		await expect(page).not.toHaveURL(new RegExp(`/dashboards/${id}`));
 		await expect(page.getByRole('region', { name: 'Hours by client' })).toBeVisible();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Client overview');
-		await page.goto(`/dashboards/clients?org=${clientId}`);
+		await gotoHydrated(page, `/dashboards/clients?org=${clientId}`);
 		await expect(page.getByRole('region', { name: 'Hours by client' })).toBeVisible();
 		await expect(page.getByText('own version of a built-in dashboard')).toHaveCount(0);
 	});

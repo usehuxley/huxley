@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API (allowed to reach 127.0.0.1) and a
@@ -131,7 +131,7 @@ test.describe('integration pagination', () => {
 			await pagination.getByLabel('Headers').fill('pagination-type: forward-only');
 			await tickets.getByRole('button', { name: 'Save' }).click();
 			await expect(page.getByText('Saved your changes to listTickets.')).toBeVisible();
-			await page.reload();
+			await reloadHydrated(page);
 			await expect(tickets).toContainText('Pages: Link header');
 			await openEdit();
 			await expect(pagination.getByLabel('Style')).toHaveValue('link_header');

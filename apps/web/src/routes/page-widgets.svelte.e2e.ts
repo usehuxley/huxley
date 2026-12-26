@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-134): widgets placed on client pages (where the crm
 // module is on: the service-desk preset). Uses workflow runs. The home page
@@ -78,7 +78,7 @@ test.describe('page widgets', () => {
 		expect(set.status(), await set.text()).toBe(200);
 
 		await signIn(page);
-		await page.goto(`/clients/${clientId}`);
+		await gotoHydrated(page, `/clients/${clientId}`);
 		const shown = page.getByRole('list', { name: 'Client widgets' });
 		// No runs at a new client: its own numbers, not everyone's.
 		await expect(shown.getByRole('region', { name: `Runs ${stamp}` })).toContainText('0');

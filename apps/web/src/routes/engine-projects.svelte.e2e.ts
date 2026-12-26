@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -41,8 +41,7 @@ test.describe('engine projects', () => {
 
 		const page = await (await browser.newContext()).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/workflows');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/workflows');
 		const table = page.getByRole('table', { name: 'Workflows' });
 		const row = table.getByRole('row').filter({ hasText: name });
 		const menu = page.getByRole('menu', { name: `Actions for ${name}` });
@@ -73,7 +72,7 @@ test.describe('engine projects', () => {
 		).toBeVisible();
 
 		// Remove from Project takes it out, and it keeps its folder.
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await row.getByRole('button', { name: `Actions for ${name}` }).click();
 		await menu.getByRole('menuitem', { name: 'Remove from Project' }).click();
 		await expect(page.getByText('Removed from the project.')).toBeVisible();

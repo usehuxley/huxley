@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // The staff theme lives at the top organization, so it recolours every page
 // for everyone: it's set briefly and put back in `finally`. Other tests
@@ -16,7 +16,7 @@ async function token(page: Page, name: string): Promise<string> {
 }
 
 async function openSettings(page: Page) {
-	await page.goto('/settings/organizations');
+	await gotoHydrated(page, '/settings/organizations');
 	await page.getByRole('link', { name: 'E2E MSP', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Organization Settings' })).toBeVisible();
 	return page.url();
@@ -71,7 +71,7 @@ test.describe('themes', () => {
 			await expect(row).toContainText('Set here');
 
 			// Every page picks it up, from the app's own /theme.css.
-			await page.goto('/');
+			await gotoHydrated(page, '/');
 			await expect.poll(() => token(page, '--hx-accent')).toBe('#b02a37');
 			const link = page.locator('link[rel="stylesheet"][href^="/theme.css?v="]');
 			await expect(link).toHaveCount(1);
@@ -80,7 +80,7 @@ test.describe('themes', () => {
 			expect(served.headers()['cache-control']).toContain('immutable');
 			expect(await served.text()).toContain('--hx-accent:#b02a37');
 			// The policy is as strict as ever.
-			const response = await page.goto('/');
+			const response = await gotoHydrated(page, '/');
 			const policy = response!.headers()['content-security-policy'];
 			expect(policy).toContain("style-src 'self'");
 			expect(policy).not.toMatch(/style-src [^;]*unsafe-inline/);
@@ -88,21 +88,21 @@ test.describe('themes', () => {
 			// Dark mode has its own, and the sign-in page wears the theme too.
 			const context = await browser.newContext({ colorScheme: 'dark' });
 			const anon = await context.newPage();
-			await anon.goto('/login');
+			await gotoHydrated(anon, '/login');
 			await expect.poll(() => token(anon, '--hx-accent')).toBe('#ffc9c9');
 			// Text on the pale accent turned dark to stay readable.
 			expect(await token(anon, '--hx-accent-fg')).toBe('#111827');
 			await context.close();
 		} finally {
 			// Back to Huxley's own, for everyone else.
-			await page.goto(settingsUrl);
+			await gotoHydrated(page, settingsUrl);
 			const inherit = row.getByRole('button', { name: 'Inherit Staff theme' });
 			if (await inherit.count()) {
 				await inherit.click();
 				await expect(inherit).toHaveCount(0);
 			}
 		}
-		await page.goto('/');
+		await gotoHydrated(page, '/');
 		await expect(page.locator('link[href^="/theme.css"]')).toHaveCount(0);
 		expect(await token(page, '--hx-accent')).toBe(before);
 	});

@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import {
 	expect,
@@ -97,7 +97,7 @@ test.describe('AI settings and the assistant', () => {
 			uses: []
 		});
 		const page = await signIn(browser);
-		await page.goto('/settings/ai');
+		await gotoHydrated(page, '/settings/ai');
 		const chat = card(page, 'Chat');
 		await choose(chat, name);
 		await chat.getByLabel('Model', { exact: true }).fill('local-model');
@@ -110,17 +110,17 @@ test.describe('AI settings and the assistant', () => {
 
 		await card(page, 'Chat').getByRole('button', { name: 'Test' }).click();
 		await expect(page.getByTestId('chat-test')).toContainText("couldn't reach the provider");
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('list', { name: 'AI calls' })).toContainText('provider_test');
 		await expect(page.getByRole('list', { name: 'AI calls' })).toContainText('failed');
 
 		// The assistant reports a provider it can't reach, plainly.
-		await page.goto('/assistant');
+		await gotoHydrated(page, '/assistant');
 		await page.getByLabel('Message').fill('Hello there');
 		await page.getByRole('button', { name: 'Ask' }).click();
 		await expect(page.getByRole('alert')).toContainText("couldn't reach the provider");
 
-		await page.goto('/settings/ai');
+		await gotoHydrated(page, '/settings/ai');
 		await card(page, 'Chat').getByRole('button', { name: 'Remove' }).click();
 		await expect(page.getByText('Chat model removed')).toBeVisible();
 		await expect(page.getByTestId('chat-save-effective')).toHaveText('Nothing chosen yet.');
@@ -178,7 +178,7 @@ test.describe('AI settings and the assistant', () => {
 			});
 			const page = await signIn(browser);
 
-			await page.goto('/assistant');
+			await gotoHydrated(page, '/assistant');
 			await page.getByLabel('Message').fill('Show me streaming');
 			await page.getByRole('button', { name: 'Ask' }).click();
 			// The first words are on the page while the model is still writing.
@@ -247,7 +247,7 @@ test.describe('AI settings and the assistant', () => {
 				uses: []
 			});
 			const page = await signIn(browser);
-			await page.goto('/settings/ai');
+			await gotoHydrated(page, '/settings/ai');
 			const box = card(page, 'Embeddings');
 			await expect(page.getByTestId('embeddings-save-effective')).toHaveText('Nothing chosen yet.');
 			// Anthropic makes no embeddings, so it isn't offered for them; it is for chat.
@@ -293,7 +293,7 @@ test.describe('AI settings and the assistant', () => {
 				uses: []
 			});
 			const page = await signIn(browser);
-			await page.goto('/settings/ai');
+			await gotoHydrated(page, '/settings/ai');
 			const box = card(page, 'Workflow Default');
 			await choose(box, name);
 			// The provider's default model shows until another is typed.
@@ -312,10 +312,10 @@ test.describe('AI settings and the assistant', () => {
 				'from the workflow default'
 			);
 			// It's the ai_model variable.
-			await page.goto('/variables');
+			await gotoHydrated(page, '/variables');
 			await expect(page.getByRole('main')).toContainText('ai_model');
 
-			await page.goto('/settings/ai');
+			await gotoHydrated(page, '/settings/ai');
 			const budgets = page.getByRole('list', { name: 'AI budgets' });
 			const row = budgets.getByRole('listitem').filter({ hasText: name });
 			await row.getByLabel('Monthly Tokens').fill('250000');
@@ -355,7 +355,7 @@ test.describe('AI settings and the assistant', () => {
 				uses: []
 			});
 			const page = await signIn(browser);
-			await page.goto(`/settings/organizations/${orgId}`);
+			await gotoHydrated(page, `/settings/organizations/${orgId}`);
 			const box = page
 				.locator('section')
 				.filter({ has: page.getByRole('heading', { name: 'Workflow Variables' }) });

@@ -1,0 +1,27 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-time-off-decided
+  name: Tell people how their time off request went
+  description: >-
+    When time off someone asked for is approved or declined, tells them.
+spec:
+  triggers:
+    - id: approved
+      type: event
+      event: time_off.approved
+    - id: declined
+      type: event
+      event: time_off.declined
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.user_id }}"
+        title: >-
+          Your time off from {{ inputs.starts_on }} to {{ inputs.ends_on }} was
+          {{ 'approved' if trigger.type == 'time_off.approved' else 'declined' }}
+        message: "{{ 'By ' ~ inputs.decided_by ~ '.' if inputs.decided_by else 'No note.' }}"
+        url: "/people/{{ inputs.user_id }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"
