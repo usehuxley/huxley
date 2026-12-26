@@ -16,10 +16,11 @@ use uuid::Uuid;
 use crate::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
 use crate::proto::{
     EnrollRequest, EnrollResponse, EnrollmentStatusRequest, EnrollmentStatusResponse,
-    GetPolicyRequest, GetPolicyResponse, GetUpdateChunkRequest, GetUpdateChunkResponse,
-    GetUpdateRequest, GetUpdateResponse, HeartbeatRequest, HeartbeatResponse, InventoryRequest,
-    InventoryResponse, NextTaskRequest, NextTaskResponse, RenewRequest, RenewResponse,
-    ReportTaskRequest, ReportTaskResponse,
+    GetPolicyRequest, GetPolicyResponse, GetTunnelAllowlistRequest, GetTunnelAllowlistResponse,
+    GetUpdateChunkRequest, GetUpdateChunkResponse, GetUpdateRequest, GetUpdateResponse,
+    HeartbeatRequest, HeartbeatResponse, InventoryRequest, InventoryResponse, NextTaskRequest,
+    NextTaskResponse, RenewRequest, RenewResponse, ReportTaskRequest, ReportTaskResponse,
+    TunnelControlUp, TunnelDown, TunnelOpen, TunnelUp,
 };
 use crate::registry::{self, Cas, DeviceIdentity, RegistryError};
 
@@ -40,6 +41,8 @@ pub struct Gateway {
         Arc<std::sync::Mutex<(std::time::Instant, std::collections::HashMap<Uuid, u32>)>>,
     /// The release repository, when updates are served.
     updates: Option<crate::updates::Repository>,
+    /// Tunnels (ADR-151), when this replica runs a broker.
+    tunnels: Option<Arc<crate::tunnels::Hub>>,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -81,7 +84,15 @@ impl Gateway {
                 std::collections::HashMap::new(),
             ))),
             updates: None,
+            tunnels: None,
         }
+    }
+
+    /// Serves tunnels through `hub` (ADR-151).
+    #[must_use]
+    pub fn with_tunnels(mut self, hub: Arc<crate::tunnels::Hub>) -> Self {
+        self.tunnels = Some(hub);
+        self
     }
 
     /// Serves agent updates from a release repository directory.
@@ -142,6 +153,58 @@ impl Gateway {
 
 #[tonic::async_trait]
 impl AgentGateway for Gateway {
+    type TunnelControlStream = tokio_stream::wrappers::ReceiverStream<Result<TunnelOpen, Status>>;
+    type TunnelStream = tokio_stream::wrappers::ReceiverStream<Result<TunnelDown, Status>>;
+
+    async fn tunnel_control(
+        &self,
+        request: Request<tonic::Streaming<TunnelControlUp>>,
+    ) -> Result<Response<Self::TunnelControlStream>, Status> {
+        let device = self.device(&request).await?;
+        let hub = self
+            .tunnels
+            .as_ref()
+            .ok_or_else(|| Status::unavailable("tunnels aren't served here"))?;
+        Ok(Response::new(
+            hub.control(device, request.into_inner()).await?,
+        ))
+    }
+
+    async fn tunnel(
+        &self,
+        request: Request<tonic::Streaming<TunnelUp>>,
+    ) -> Result<Response<Self::TunnelStream>, Status> {
+        let device = self.device(&request).await?;
+        let hub = self
+            .tunnels
+            .as_ref()
+            .ok_or_else(|| Status::unavailable("tunnels aren't served here"))?;
+        Ok(Response::new(
+            hub.agent_tunnel(&device, request.into_inner()).await?,
+        ))
+    }
+
+    async fn get_tunnel_allowlist(
+        &self,
+        request: Request<GetTunnelAllowlistRequest>,
+    ) -> Result<Response<GetTunnelAllowlistResponse>, Status> {
+        let device = self.device(&request).await?;
+        let known = request.get_ref().known_version;
+        let mut tx = self.scoped(&device).await?;
+        let found = crate::tunnels::allowlist_for(&mut tx, device.org_id, known)
+            .await
+            .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(match found {
+            Some((version, signed)) => GetTunnelAllowlistResponse {
+                signed_json: serde_json::to_vec(&signed)
+                    .map_err(|e| Status::internal(e.to_string()))?,
+                version,
+            },
+            None => GetTunnelAllowlistResponse::default(),
+        }))
+    }
+
     async fn enroll(
         &self,
         request: Request<EnrollRequest>,
@@ -404,6 +467,16 @@ impl AgentGateway for Gateway {
                     listening: r.listening,
                 }),
                 via_relay: r.via_relay,
+                tunnels: r.tunnels.map(|t| registry::TunnelReport {
+                    allows_any: t.enabled,
+                    local_entries: t.local_entries,
+                    pushed_entries: t.pushed_entries,
+                    pushed_version: t.pushed_version,
+                    max_tunnels: t.max_tunnels,
+                    open: t.open,
+                    opened: t.opened,
+                    refused: t.refused,
+                }),
             },
             ip,
         )
@@ -418,6 +491,8 @@ impl AgentGateway for Gateway {
                 .map_or(0, time::OffsetDateTime::unix_timestamp),
             relay_enabled: outcome.relay_enabled,
             relays: outcome.relays,
+            tunnels_enabled: outcome.tunnels_enabled,
+            tunnel_allowlist_version: outcome.tunnel_allowlist_version,
         }))
     }
 }

@@ -1146,3 +1146,23 @@ fn secrets_json(
     }
     Ok(plain)
 }
+
+/// Signs a `tunnel v1` request (ADR-151) with the provider's newest live
+/// dispatch key the current policy lists. The caller has made every check
+/// about who may route through which device; the gateway and the device
+/// check again.
+///
+/// # Errors
+/// No signed policy, or no live dispatch key in it.
+pub async fn sign_tunnel(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    provider: Uuid,
+    request: &huxley_agent_proto::tunnels::TunnelRequest,
+) -> RegistryResult<huxley_agent_crypto::Signed> {
+    let policy = crate::approvals::current_policy(&mut *conn, provider)
+        .await?
+        .ok_or_else(|| invalid("the provider has no signed agent policy yet"))?;
+    let key = signing_key(&mut *conn, crypto, provider, &policy.dispatch_keys).await?;
+    request.sign(&key).map_err(|e| invalid(e.to_string()))
+}

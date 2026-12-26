@@ -558,8 +558,14 @@ async fn the_gateway_role_reaches_only_agent_tables() {
         assert!(denied.is_err(), "the gateway role can read {table}");
         sp.rollback().await.unwrap();
     }
-    // Of assets, only which site each is at (sc-288: site relay lists).
+    // Of assets, only which site each is at (sc-288: site relay lists);
+    // of organizations, only whether one is within another (ADR-151: a
+    // shared tunnel's step organization).
     for (query, allowed) in [
+        (
+            "SELECT huxley_org_within(gen_random_uuid(), gen_random_uuid())",
+            true,
+        ),
         ("SELECT id, org_id, site_id FROM assets LIMIT 1", true),
         ("SELECT name FROM assets LIMIT 1", false),
         ("SELECT notes FROM assets LIMIT 1", false),
@@ -606,6 +612,7 @@ async fn the_gateway_process_serves_and_events_reach_the_audit_log() {
         vec!["localhost".into()],
         None,
         listener,
+        None,
         stop.clone(),
     ));
     let mut tx = begin_scoped(&db, &OrgScope::System).await.unwrap();
@@ -743,6 +750,7 @@ async fn quiet_devices_are_announced_offline_once_and_online_again() {
             os_version: String::new(),
             relay: None,
             via_relay: String::new(),
+            tunnels: None,
         },
         None,
     )

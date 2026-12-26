@@ -336,6 +336,122 @@ pub fn sign(
     })
 }
 
+/// What Huxley holds for a client's tunnel allowlist (ADR-151): the JSON
+/// from `GET /api/v1/agents/tunnels/allowlists/{orgId}`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TunnelAllowlistState {
+    /// Shown, not signed: the signed list names the organization's ID.
+    #[serde(default)]
+    pub org_name: Option<String>,
+    pub current: Option<Signed>,
+    pub draft: Option<huxley_agent_proto::tunnels::PushedAllowlist>,
+}
+
+/// The upload body for `POST /api/v1/agents/tunnels/allowlists`.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TunnelAllowlistUpload {
+    pub signed: Signed,
+}
+
+/// What a tunnel allowlist draft changes, for the person holding the key
+/// to read before signing: every entry and share added or removed.
+pub fn tunnel_diff(
+    current: Option<&huxley_agent_proto::tunnels::PushedAllowlist>,
+    draft: &huxley_agent_proto::tunnels::PushedAllowlist,
+    org_name: Option<&str>,
+) -> Vec<String> {
+    let mut out = vec![format!(
+        "  tunnel allowlist for {} ({}), version {}",
+        org_name.map_or_else(|| "organization".to_owned(), |n| format!("{n:?}")),
+        draft.org_id,
+        draft.version
+    )];
+    let mut shares = Vec::new();
+    let none = std::collections::BTreeMap::new();
+    let before_shares = current.map_or(&none, |c| &c.shares);
+    for (device, orgs) in &draft.shares {
+        let had = before_shares.get(device);
+        for org in orgs.iter().filter(|o| !had.is_some_and(|h| h.contains(o))) {
+            shares.push(format!(
+                "    + device {device} shared with organization {org}"
+            ));
+        }
+    }
+    for (device, orgs) in before_shares {
+        let has = draft.shares.get(device);
+        for org in orgs.iter().filter(|o| !has.is_some_and(|h| h.contains(o))) {
+            shares.push(format!(
+                "    - device {device} no longer shared with organization {org}"
+            ));
+        }
+    }
+    let before = current.and_then(|c| c.allow.clone());
+    match (&before, &draft.allow) {
+        (_, None) => {
+            out.push(
+                "  ! LIFTS the pushed list: devices follow their local allowlist alone".into(),
+            );
+        }
+        (None, Some(after)) => {
+            out.push(
+                "  ! narrows every device's local allowlist to these; devices without one may reach exactly these:"
+                    .into(),
+            );
+            out.extend(after.iter().map(|e| format!("    + {e}")));
+        }
+        (Some(before), Some(after)) => {
+            for e in after.iter().filter(|e| !before.contains(e)) {
+                out.push(format!("    + {e}"));
+            }
+            for e in before.iter().filter(|e| !after.contains(e)) {
+                out.push(format!("    - {e}"));
+            }
+            if out.len() == 1 {
+                out.push("  (no entries change)".into());
+            }
+        }
+    }
+    if !shares.is_empty() {
+        out.push("  sharing: steps of these organizations may use these devices' tunnels:".into());
+        out.extend(shares);
+    }
+    out
+}
+
+/// Signs a tunnel allowlist draft with the root, after checking it's
+/// valid and for this root's provider, and newer than `current` (which
+/// must verify against this root).
+pub fn tunnel_sign(
+    root_file: &RootFile,
+    root: &SigningKey,
+    draft: &huxley_agent_proto::tunnels::PushedAllowlist,
+    current: Option<&Signed>,
+) -> anyhow::Result<TunnelAllowlistUpload> {
+    anyhow::ensure!(
+        draft.provider_org_id == root_file.org_id,
+        "the draft is for another provider"
+    );
+    draft.check().map_err(|e| anyhow::anyhow!(e))?;
+    if let Some(signed) = current {
+        let held = huxley_agent_proto::tunnels::PushedAllowlist::verify(
+            signed,
+            &root.public(),
+            draft.org_id,
+            None,
+        )
+        .map_err(|e| anyhow::anyhow!("the current allowlist doesn't verify: {e}"))?;
+        anyhow::ensure!(
+            draft.version > held.version,
+            "the draft isn't newer than the current allowlist"
+        );
+    }
+    Ok(TunnelAllowlistUpload {
+        signed: draft.sign(&[root]).map_err(|e| anyhow::anyhow!(e))?,
+    })
+}
+
 /// A software stand-in for a security key (tests only).
 #[doc(hidden)]
 pub mod testing {
@@ -506,6 +622,52 @@ mod tests {
             ceilings: huxley_agent_proto::policy::Ceilings::default(),
             adhoc: huxley_agent_proto::policy::AdHoc::default(),
         }
+    }
+
+    #[test]
+    fn a_tunnel_allowlist_is_signed_only_for_this_provider_and_only_newer() {
+        use huxley_agent_proto::tunnels::PushedAllowlist;
+        let provider = Uuid::now_v7();
+        let client = Uuid::now_v7();
+        let (mut a, mut b) = (SoftKey::default(), SoftKey::default());
+        let file = init(
+            provider,
+            [
+                ("a".to_owned(), &mut a as &mut dyn SecurityKey),
+                ("b".to_owned(), &mut b as &mut dyn SecurityKey),
+            ],
+        )
+        .unwrap();
+        let root = unlock(&file, &mut a).unwrap();
+        let draft = |version: u64, allow: Option<Vec<String>>| PushedAllowlist {
+            kind: huxley_agent_proto::tunnels::ALLOWLIST_KIND.into(),
+            v: 1,
+            provider_org_id: provider,
+            org_id: client,
+            version,
+            issued_at: 0,
+            allow,
+            shares: std::collections::BTreeMap::new(),
+        };
+        let first = draft(1, Some(vec!["10.1.2.0/24:5432".into()]));
+        let diff = tunnel_diff(None, &first, Some("Acme"));
+        assert!(
+            diff.iter().any(|l| l == "    + 10.1.2.0/24:5432"),
+            "{diff:?}"
+        );
+        let upload = tunnel_sign(&file, &root, &first, None).unwrap();
+        let held = PushedAllowlist::verify(&upload.signed, &root.public(), client, None).unwrap();
+        assert_eq!(held, first);
+        // Not newer than what Huxley holds.
+        assert!(tunnel_sign(&file, &root, &draft(1, None), Some(&upload.signed)).is_err());
+        let second = draft(2, None);
+        assert!(tunnel_diff(Some(&first), &second, None)[1].contains("LIFTS"));
+        tunnel_sign(&file, &root, &second, Some(&upload.signed)).unwrap();
+        // Another provider's draft, or an entry that doesn't parse.
+        let mut theirs = draft(2, None);
+        theirs.provider_org_id = Uuid::now_v7();
+        assert!(tunnel_sign(&file, &root, &theirs, None).is_err());
+        assert!(tunnel_sign(&file, &root, &draft(2, Some(vec!["*:5432".into()])), None).is_err());
     }
 
     #[test]

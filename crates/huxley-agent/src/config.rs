@@ -85,6 +85,89 @@ struct Raw {
     relay_socket: Option<PathBuf>,
     #[serde(default)]
     relay_user: Option<String>,
+    #[serde(default)]
+    tunnels: Option<TunnelSettings>,
+}
+
+/// `[tunnels]`: Huxley may open TCP tunnels through this device to targets
+/// on its network, for database steps (ADR-151). Only the local config can
+/// switch it on; Huxley can only switch it off, or narrow what's allowed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TunnelSettings {
+    /// Targets: `name:port`, `ip:port` or `cidr:port` (IPv6 in brackets).
+    #[serde(default)]
+    pub allow: Vec<String>,
+    /// Whether to take the allowlist Huxley pushes for this device's
+    /// client, signed by the org root (default on). With a local `allow`
+    /// too, a target must be in both; without one, the pushed list alone
+    /// decides.
+    #[serde(default = "TunnelSettings::default_accept_pushed")]
+    pub accept_pushed: bool,
+    /// Tunnels open at once.
+    #[serde(default = "TunnelSettings::default_max_tunnels")]
+    pub max_tunnels: u32,
+    /// A tunnel with no bytes either way for this long is closed. Longer
+    /// than the engine keeps an idle pooled connection (60 seconds).
+    #[serde(default = "TunnelSettings::default_idle_timeout")]
+    pub idle_timeout_secs: u32,
+    /// The longest a tunnel lives.
+    #[serde(default = "TunnelSettings::default_max_lifetime")]
+    pub max_lifetime_secs: u32,
+    /// Organizations below this device's whose steps may use its tunnels
+    /// too (by default only the device's own organization's may). Huxley's
+    /// signed allowlist can add more; Huxley checks its own sharing too.
+    #[serde(default)]
+    pub shared_with: Vec<uuid::Uuid>,
+}
+
+impl TunnelSettings {
+    const fn default_accept_pushed() -> bool {
+        true
+    }
+    const fn default_max_tunnels() -> u32 {
+        // A MongoDB replica set alone holds two monitoring connections per
+        // member besides its pool.
+        32
+    }
+    const fn default_idle_timeout() -> u32 {
+        120
+    }
+    const fn default_max_lifetime() -> u32 {
+        900
+    }
+
+    /// Whether the settings make sense.
+    pub fn check(&self) -> Result<(), ConfigError> {
+        let bad = |m: &str| Err(ConfigError::Invalid(format!("tunnels: {m}")));
+        if let Err(e) = huxley_agent_proto::tunnels::Allowlist::parse(&self.allow) {
+            return bad(&format!("allow: {e}"));
+        }
+        if self.shared_with.len() > huxley_agent_proto::tunnels::MAX_SHARES {
+            return bad("shared_with has too many organizations");
+        }
+        if !(1..=256).contains(&self.max_tunnels) {
+            return bad("max_tunnels must be between 1 and 256");
+        }
+        if !(70..=3600).contains(&self.idle_timeout_secs) {
+            return bad("idle_timeout_secs must be between 70 and 3600");
+        }
+        if !(60..=86_400).contains(&self.max_lifetime_secs) {
+            return bad("max_lifetime_secs must be between 60 and 86400");
+        }
+        Ok(())
+    }
+
+    /// The local allowlist (checked when the config was read).
+    pub fn local(&self) -> huxley_agent_proto::tunnels::Allowlist {
+        huxley_agent_proto::tunnels::Allowlist::parse(&self.allow).unwrap_or_default()
+    }
+
+    /// Whether any target could ever be allowed: a local list, or the
+    /// pushed one taken.
+    pub fn may_open(&self) -> bool {
+        !self.allow.is_empty() || self.accept_pushed
+    }
 }
 
 /// `[relay]`: this device also forwards other agents' connections to the
@@ -242,6 +325,8 @@ pub struct AgentConfig {
     /// The user the relay process runs as (default `huxley-agent-relay`):
     /// the only one, besides the network process's own, that may connect.
     pub relay_user: String,
+    /// Set when Huxley may open tunnels through this device (ADR-151).
+    pub tunnels: Option<TunnelSettings>,
 }
 
 /// A username and password for the configured proxy. Debug never shows
@@ -377,6 +462,9 @@ impl AgentConfig {
         if let Some(relay) = &raw.relay {
             relay.check()?;
         }
+        if let Some(tunnels) = &raw.tunnels {
+            tunnels.check()?;
+        }
         if huxley_agent_proto::tls::certs(&raw.ca_pem).map_or(true, |c| c.is_empty()) {
             return Err(ConfigError::Invalid(
                 "ca_pem must hold the agent CA certificate(s)".into(),
@@ -424,6 +512,7 @@ impl AgentConfig {
                 .relay_socket
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_RELAY_SOCKET)),
             relay_user: raw.relay_user.unwrap_or_else(|| DEFAULT_RELAY_USER.into()),
+            tunnels: raw.tunnels,
         })
     }
 }
@@ -569,6 +658,7 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // one line per bad config
     fn bad_configs_are_refused() {
         assert!(AgentConfig::parse("gateway = \"x\"").is_err());
         let good = config("");
@@ -618,6 +708,17 @@ pub(crate) mod tests {
                 false,
             ),
             ("[relay]\nlisten = \"0.0.0.0:8445\"\nsurprise = 1", false),
+            ("[tunnels]", true),
+            (
+                "[tunnels]\nallow = [\"sql.acme.local:1433\", \"10.1.2.0/24:6379\", \"[fd00::5]:5432\"]",
+                true,
+            ),
+            ("[tunnels]\nallow = [\"sql.acme.local\"]", false),
+            ("[tunnels]\nallow = [\"0.0.0.0:5432\"]", false),
+            ("[tunnels]\nmax_tunnels = 0", false),
+            ("[tunnels]\nidle_timeout_secs = 30", false),
+            ("[tunnels]\nmax_lifetime_secs = 10", false),
+            ("[tunnels]\nsurprise = 1", false),
         ] {
             assert_eq!(
                 AgentConfig::parse(&format!("{good}\n{extra}\n")).is_ok(),
@@ -665,6 +766,20 @@ pub(crate) mod tests {
             ),
             (512, 16, 300)
         );
+        let tunnels = AgentConfig::parse(&format!("{good}\n[tunnels]\nallow = [\"a.lan:1\"]\n"))
+            .unwrap()
+            .tunnels
+            .unwrap();
+        assert_eq!(
+            (
+                tunnels.max_tunnels,
+                tunnels.idle_timeout_secs,
+                tunnels.max_lifetime_secs,
+                tunnels.accept_pushed
+            ),
+            (32, 120, 900, true)
+        );
+        assert!(defaults.tunnels.is_none(), "no [tunnels]: no tunnels");
         let no_ca = "gateway = \"a:1\"\nserver_name = \"a\"\nca_pem = \"nope\"\n";
         assert!(AgentConfig::parse(no_ca).is_err());
     }

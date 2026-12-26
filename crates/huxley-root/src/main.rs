@@ -61,6 +61,17 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Review a client's tunnel allowlist draft (ADR-151) and sign it.
+    TunnelSign {
+        #[arg(long)]
+        root: PathBuf,
+        /// The JSON from GET /api/v1/agents/tunnels/allowlists/{orgId}.
+        #[arg(long)]
+        state: PathBuf,
+        /// Where to write the body for POST /api/v1/agents/tunnels/allowlists.
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Review the draft policy against the current one, and sign it.
     Sign {
         #[arg(long)]
@@ -105,6 +116,7 @@ fn grouped(fp: &str) -> String {
         .map_or_default(|f| f.grouped_hex())
 }
 
+#[allow(clippy::too_many_lines)] // one arm per command
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Init { org, keys, out } => {
@@ -197,6 +209,45 @@ fn main() -> anyhow::Result<()> {
             next_root,
             out,
         } => sign(&root, &state, next_root.as_ref(), &out)?,
+        Command::TunnelSign { root, state, out } => {
+            let root = load(&root)?;
+            let state: huxley_root::TunnelAllowlistState =
+                serde_json::from_slice(&std::fs::read(state)?)?;
+            let draft = state
+                .draft
+                .ok_or_else(|| anyhow::anyhow!("the state has no draft"))?;
+            let current = match &state.current {
+                Some(signed) => Some(
+                    huxley_agent_proto::tunnels::PushedAllowlist::verify(
+                        signed,
+                        &root.public()?,
+                        draft.org_id,
+                        None,
+                    )
+                    .map_err(|e| anyhow::anyhow!("the current allowlist doesn't verify: {e}"))?,
+                ),
+                None => None,
+            };
+            println!("Tunnel allowlist (root {}):\n", grouped(&root.fingerprint));
+            for line in
+                huxley_root::tunnel_diff(current.as_ref(), &draft, state.org_name.as_deref())
+            {
+                println!("{line}");
+            }
+            println!();
+            if read_line("Type \"sign\" to sign this allowlist: ")? != "sign" {
+                anyhow::bail!("not signed");
+            }
+            let mut key = security_key()?;
+            let signing = huxley_root::unlock(&root, key.as_mut())?;
+            eprintln!("Signing (SLH-DSA takes a few seconds)...");
+            let upload = huxley_root::tunnel_sign(&root, &signing, &draft, state.current.as_ref())?;
+            std::fs::write(&out, serde_json::to_vec_pretty(&upload)?)?;
+            println!(
+                "Wrote {}: POST it to /api/v1/agents/tunnels/allowlists.",
+                out.display()
+            );
+        }
     }
     Ok(())
 }

@@ -105,6 +105,7 @@ huxley-workflows = { path = "crates/huxley-workflows" }
 # Async / HTTP
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
 tokio-util = "0.7"
+socket2 = { version = "0.6", features = ["all"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "io"] }
 axum = { version = "0.8", features = ["macros", "multipart"] }
 tower = { version = "0.5", features = ["util"] }
