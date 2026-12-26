@@ -423,6 +423,76 @@ With *Create enrolment tokens, and approve and revoke Huxley Agent devices* (`ag
 
 The details are in the [threat model](agent-threat-model.md#agent-relay) and ADR-138.
 
+## Databases on a client's network: tunnels
+
+Database steps (`sql.query`, `sql.execute`, `redis.command`, `nosql.*`) normally connect from the Huxley server. A database on a client's network, which the server can't reach, can be reached **through a device with the agent** on that network: the device opens a TCP connection to the database for Huxley and copies bytes, nothing else. The Huxley server keeps the drivers and the database's login: the device never sees the credentials, and with the database's TLS on, it sees only ciphertext.
+
+### Turn tunnels on for a device
+
+Only the device's own config can turn tunnels on. Add a `[tunnels]` section with the databases the device may reach for Huxley (before any `[relay]` section):
+
+```toml
+[tunnels]
+allow = ["sql.acme.local:1433", "10.1.2.3:5432", "10.1.2.0/24:6379"]
+# max_tunnels = 32           # open at once
+# idle_timeout_secs = 120    # closes a tunnel with no bytes either way for this long
+# max_lifetime_secs = 900    # the longest a tunnel lives
+# accept_pushed = true       # take an allowlist pushed by Huxley (below)
+# shared_with = []           # organizations below this device's that may use it too (below)
+```
+
+Restart the agent. How entries match:
+
+- `name:port` matches only that name (and port), as the connection asks for it. The device looks the name up in its own DNS.
+- `ip:port` and `cidr:port` match an address, or a name whose addresses **all** fall inside.
+- Loopback, link-local, cloud metadata (such as `169.254.169.254`, `168.63.129.16` and `fd00:ec2::254`) and the device's own addresses open only with an entry in this config that names them as an address (`127.0.0.1:5432`), so a broad entry can't reach services on the device itself. A pushed list can never allow them. Broadcast, multicast and unspecified addresses never open.
+- An IPv6 address that embeds an IPv4 one (NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, IPv4-mapped) is checked as that IPv4 address.
+- A name is looked up once and only the addresses checked are dialled.
+
+Then route a database connection through the device: see [Reach a database through a Huxley Agent](integrations.md#reach-a-database-through-a-huxley-agent).
+
+### Push an allowlist from Huxley
+
+You can also manage a client's allowlist centrally. It's signed **offline by your signing root**, like the policy, so neither Huxley nor anyone who breaks into it can change what devices reach:
+
+1. Draft it: `PUT /api/v1/agents/tunnels/allowlists/{orgId}` with `{"allow": ["10.1.2.0/24:5432"]}` (or `null` to lift it), with `agent:manage`.
+2. Save `GET /api/v1/agents/tunnels/allowlists/{orgId}` to a file, and sign it where your root lives: `huxley-root tunnel-sign --root root.json --state allowlist.json --out signed.json`. It shows every entry added or removed and asks you to type `sign`.
+3. Upload it: `POST /api/v1/agents/tunnels/allowlists` with the file's contents. The client's devices fetch it within a minute and check the signature against the root they pinned at enrolment. Each new list must have a higher version, so an old one can't be replayed.
+
+How the two lists combine, on each device:
+
+| The device's `allow` | A pushed list | What opens |
+|---|---|---|
+| set | none | the device's list |
+| set | set | only targets in **both** lists |
+| empty (`allow` left out) | set | the pushed list |
+| empty | none | nothing |
+| no `[tunnels]` section | any | nothing: tunnels are off |
+
+So a pushed list can only narrow what the device's administrator allowed. It never adds to it. A device with `accept_pushed = false` ignores pushed lists.
+
+### Share a device with organizations below its own
+
+A device's tunnels serve **only its own organization's** database steps. Being above an organization isn't enough: a routed connection skips your server's outbound rules, so an MSP's device would otherwise let a client's workflow reach the MSP's own network. To let an organization below the device's use it, for example a client's sites set up as organizations of their own, share it explicitly:
+
+1. In Huxley, with `agent:manage` at the device's organization: `PUT /api/v1/agents/devices/{id}/tunnels/shares` with the organizations' IDs (or **Sharing** on the device under **Settings → Huxley Agent → Database Tunnels**). It's in the audit log (`agent.tunnel_shares_set`).
+2. The device checks it too, so a compromised server can't share a device by itself. Sharing drafts the device organization's next pushed allowlist with the shares in it. Sign and upload it as above, and `huxley-root tunnel-sign` shows every share added or removed. Until then the device refuses those organizations' steps. You can instead list them in the device's own config (`shared_with = ["…"]`).
+
+### See and switch off tunnels
+
+`GET /api/v1/agents/tunnels` lists the devices with `[tunnels]`. For each one it gives whether it's connected for tunnels, how many entries its allowlists have (never the entries: they're the client's network), the pushed list's version, and the tunnels open, opened and refused. With `agent:manage`, `POST /api/v1/agents/devices/{id}/tunnels/disable` switches a device's tunnels off at once: the gateway refuses new ones, and the device does too at its next check-in. `…/enable` switches them back on. Both are in the audit log (`agent.tunnels_disabled`, `agent.tunnels_enabled`). The trigger event `agent.tunnels_added` fires when a device first reports `[tunnels]`.
+
+### What a tunnel can and can't do
+
+- It opens only for a request signed by your dispatch key, for that device, valid for at most a minute and used once. The gateway can't open one by itself, and a recorded request can't be replayed.
+- It opens only for a step in the device's own organization, or in an organization below it that you've shared the device with. Huxley and the device both check this. Client A's workflows never use client B's devices.
+- It reaches only what the allowlists allow.
+- The device logs each request (allowed or refused), the target, the bytes each way and how long it lasted, never the bytes. Huxley audits each tunnel (`database.tunnel_opened`, `database.tunnel_closed`) with the run, connection, device and target.
+- There's no approval quorum for tunnels: the allowlist is the client's consent, and the database's own login still applies. A server holding your dispatch key could reach any allowlisted database, so keep the lists narrow. A routed connection needs the database's TLS set to **Verify**, so the device carries only traffic it can't read.
+- Switching tunnels off closes the device's open tunnels too, within seconds.
+
+The details are in the [threat model](agent-threat-model.md#tunnels-to-the-lan-adr-151) and ADR-151.
+
 ## What clients see and control
 
 In the client portal, under **Huxley Agent**, a client's administrators (`portal.agent:read`) see:

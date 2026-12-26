@@ -45,6 +45,10 @@ pub(crate) struct MongoConn {
     seen: Arc<Mutex<BTreeSet<(String, u16)>>>,
     /// Those already checked against the egress policy.
     checked: Arc<Mutex<BTreeSet<(String, u16)>>>,
+    /// Through an agent (ADR-151): the proxy every member's connection
+    /// goes through, kept while the client is. The agent's allowlist
+    /// checks each member then, not the egress policy.
+    socks: Option<Arc<super::seam::Socks>>,
 }
 
 /// Where a CA bundle is kept for the driver, which reads it from a file.
@@ -121,6 +125,17 @@ fn driver_error(e: &mongodb::error::Error, target: &Target) -> Json {
 /// Connects (lazily, like the driver): checks the seed hosts, then makes
 /// a client that records every server it opens.
 pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<MongoConn, Json> {
+    let route = super::route::Route::of(target)?;
+    if route.is_some() && target.url.starts_with("mongodb+srv:") {
+        return Err(error(
+            "definition",
+            "mongodb+srv:// looks the members up in the server's DNS: through an agent, list them in a mongodb:// URL",
+        ));
+    }
+    let socks = match route {
+        Some(route) => Some(Arc::new(engine.socks(route).await?)),
+        None => None,
+    };
     let (hosts, _) = db::mongodb_hosts(&target.url).map_err(|m| error("connection", m))?;
     let Some(database) = target.at.database.clone() else {
         return Err(error(
@@ -128,7 +143,7 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<MongoCon
             "the database's URL names no database, e.g. mongodb://host:27017/crm",
         ));
     };
-    if !target.url.starts_with("mongodb+srv:") {
+    if socks.is_none() && !target.url.starts_with("mongodb+srv:") {
         check_hosts(engine, &hosts).await?;
     }
     let mut options =
@@ -149,7 +164,17 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<MongoCon
             None => return Err(error("egress", "only TCP addresses can be used")),
         }
     }
-    check_hosts(engine, &seeds).await?;
+    if let Some(proxy) = &socks {
+        options.socks5_proxy = Some(
+            mongodb::options::Socks5Proxy::builder()
+                .host(proxy.addr.ip().to_string())
+                .port(proxy.addr.port())
+                .authentication((proxy.user.clone(), proxy.password.to_string()))
+                .build(),
+        );
+    } else {
+        check_hosts(engine, &seeds).await?;
+    }
     if !target.password.is_empty() || !target.username.is_empty() {
         let mut credential = options.credential.take().unwrap_or_default();
         credential.username = Some(target.username.clone());
@@ -191,12 +216,16 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<MongoCon
         database,
         seen,
         checked: Arc::new(Mutex::new(seeds.into_iter().collect())),
+        socks,
     })
 }
 
 impl MongoConn {
     /// Checks the servers the driver found since the last operation.
     async fn check_discovered(&self, engine: &Engine) -> Result<(), Json> {
+        if self.socks.is_some() {
+            return Ok(());
+        }
         let new: Vec<(String, u16)> = {
             let seen = self.seen.lock().map_or_default(|s| s.clone());
             let checked = self.checked.lock().map_or_default(|c| c.clone());
@@ -220,7 +249,7 @@ pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Jso
     )
     .await
     .map_err(|_| error("timeout", "MongoDB didn't answer in time"))?
-    .map_err(|e| driver_error(&e, target))?;
+    .map_err(|e| super::seam::or_route_failure(conn.socks.as_deref(), driver_error(&e, target)))?;
     conn.check_discovered(engine).await?;
     Ok(match info.get_str("version") {
         Ok(v) => format!("MongoDB {v}"),
@@ -458,6 +487,8 @@ impl Engine {
         conn.check_discovered(self).await?;
         match outcome {
             Ok(result) => {
+                let result =
+                    result.map_err(|f| super::seam::or_route_failure(conn.socks.as_deref(), f));
                 let reusable =
                     !matches!(&result, Err(f) if f["kind"] == "connection" || f["kind"] == "auth");
                 if reusable {

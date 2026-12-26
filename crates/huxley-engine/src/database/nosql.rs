@@ -460,11 +460,14 @@ impl Ctx<'_> {
     ) -> Result<(StatusCode, HeaderMap, Vec<u8>), Json> {
         let request = request.build().map_err(|e| self.http_error(&e))?;
         // The resolver checks names; addresses in URLs are checked here.
-        self.engine
-            .egress
-            .policy
-            .check_url(request.url())
-            .map_err(|blocked| error("egress", blocked.0))?;
+        // Through an agent (ADR-151), its allowlist checks them instead.
+        if super::route::via(self.target)?.is_none() {
+            self.engine
+                .egress
+                .policy
+                .check_url(request.url())
+                .map_err(|blocked| error("egress", blocked.0))?;
+        }
         let mut response = self
             .http
             .execute(request)
@@ -588,10 +591,20 @@ pub(crate) fn json_body(body: &[u8]) -> Result<Json, Json> {
 
 /// The HTTP client for a target: its own when the TLS settings differ
 /// from the public roots, else a fresh one under the same policy.
-fn client(engine: &Engine, target: &Target, timeout: Duration) -> Result<reqwest::Client, Json> {
+async fn client(
+    engine: &Engine,
+    target: &Target,
+    timeout: Duration,
+) -> Result<(reqwest::Client, Option<Arc<super::seam::Socks>>), Json> {
+    if let Some(route) = super::route::Route::of(target)? {
+        return engine
+            .routed_http(target, route, timeout)
+            .await
+            .map(|(c, s)| (c, Some(s)));
+    }
     let key = target.pool_key();
     if let Some(client) = engine.databases.http.take(&key) {
-        return Ok(client);
+        return Ok((client, None));
     }
     engine
         .egress
@@ -604,7 +617,9 @@ fn client(engine: &Engine, target: &Target, timeout: Duration) -> Result<reqwest
                 huxley_integrations::database::MAX_STATEMENT_TIMEOUT,
             ))
             .max(timeout),
+            None,
         )
+        .map(|c| (c, None))
         .map_err(|e| error("connection", e))
 }
 
@@ -614,7 +629,7 @@ pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Jso
         return Box::pin(super::mongodb::ping(engine, target)).await;
     }
     let timeout = Duration::from_secs(u64::from(target.profile.statement_timeout));
-    let http = client(engine, target, timeout)?;
+    let (http, socks) = client(engine, target, timeout).await?;
     let ctx = Ctx {
         engine,
         target,
@@ -636,8 +651,10 @@ pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Jso
     let result = tokio::time::timeout(timeout, run)
         .await
         .unwrap_or_else(|_| Err(error("timeout", "the database didn't answer in time")));
-    engine.databases.http.put(target.pool_key(), http);
-    result
+    if socks.is_none() {
+        engine.databases.http.put(target.pool_key(), http);
+    }
+    result.map_err(|f| super::seam::or_route_failure(socks.as_deref(), f))
 }
 
 impl Engine {
@@ -681,8 +698,8 @@ impl Engine {
         if target.profile.engine == DbEngine::Mongodb {
             return Ok(Box::pin(self.mongodb_step(&target, operation, input, with, timeout)).await);
         }
-        let http = match client(self, &target, timeout) {
-            Ok(http) => http,
+        let (http, socks) = match client(self, &target, timeout).await {
+            Ok(found) => found,
             Err(failure) => return Ok(Err(failure)),
         };
         let ctx = Ctx {
@@ -718,8 +735,10 @@ impl Engine {
                     ),
                 ))
             });
-        self.databases.http.put(target.pool_key(), http);
-        Ok(result)
+        if socks.is_none() {
+            self.databases.http.put(target.pool_key(), http);
+        }
+        Ok(result.map_err(|f| super::seam::or_route_failure(socks.as_deref(), f)))
     }
 }
 
@@ -871,6 +890,7 @@ mod tests {
         let target = Target {
             connection_id: Uuid::nil(),
             connection_key: "c".into(),
+            run_id: None,
             for_org: Uuid::nil(),
             profile: huxley_integrations::database::Profile {
                 engine: DbEngine::Dynamodb,

@@ -143,7 +143,23 @@ The login goes in a connection shared with the organizations below. To give a cl
 
 On the database's page, **Test Connection** signs in through a connection and shows the server's version, or why it failed.
 
-Huxley connects from its own server, under the same outbound rules as HTTP steps: a database on a private network needs your administrator to allow its address under `engine.egress.private_hosts`. Reaching databases through the Huxley Agent or a runner on the client's network isn't supported yet.
+Huxley connects from its own server, under the same outbound rules as HTTP steps: a database on a private network needs your administrator to allow its address under `engine.egress.private_hosts`. For a database on a client's network, which your server can't reach, route the connection through a Huxley Agent there instead (below).
+
+### Reach a database through a Huxley Agent
+
+A connection can reach its database **through a device with the Huxley Agent** on the client's network. The device opens the connection on its network and copies bytes. Huxley keeps the database's login, so the device never sees it. With TLS on, the device sees only ciphertext, because TLS runs from Huxley to the database. This works for every kind of database: SQL (including Azure SQL and Amazon RDS behind a private link), Redis, MongoDB replica sets, and cloud stores behind private endpoints (Cosmos DB, DynamoDB, Table Storage).
+
+1. On the device, turn tunnels on and list the databases it may reach for Huxley: see [Databases on a client's network: tunnels](agents.md#databases-on-a-clients-network-tunnels).
+2. On the database's page, add or edit the client's connection and set its URL to the database **as the device reaches it**: an internal name such as `postgres://sql.acme.local:5432/erp`, or a LAN address. For a MongoDB replica set, list the members in a `mongodb://` URL: `mongodb+srv://` looks them up in the Huxley server's DNS, which doesn't know the client's names.
+3. Set the connection's `via` setting:
+   - `agent:<device ID>`: through that device.
+   - `site:<site ID>`: through the devices at that CRM site that have tunnels, the most recently seen first. If one is offline, switched off or busy, or its allowlist refuses the database, the next one is tried. Use this for failover.
+   
+   The device must belong to the connection's organization, or be shared with it (see [Share a device](agents.md#share-a-device-with-organizations-below-its-own)). A site must be the connection's organization's or above it, and only its devices shared with the connection's organization are used. Changing `via` needs `connection:manage` at the connection's organization and `agent:read` at the device's or site's. It's in the audit log with the connection's other changes.
+4. Set **TLS** to **Verify** (on the database or the connection). A routed connection needs it: a device always sits on the path, and with **Require** Huxley would accept any certificate, so a compromised device could read the database login. If the database can't present a certificate Huxley can check, you can set the connection's `allow_unverified_tls_over_tunnel` to `true` to accept that. It's in the audit log, recorded with every tunnel, and the connection shows a warning.
+5. **Test Connection** goes through the device too.
+
+A routed connection isn't checked against `engine.egress`: the device's allowlist decides what it may reach. Each tunnel is in the audit log (`database.tunnel_opened`, `database.tunnel_closed`) with the run, connection, device, target, bytes and duration. Each pooled session holds a tunnel open, and a MongoDB client holds two monitoring connections per replica set member as well as its pool, so give the device a `max_tunnels` that covers them. Every statement pays a few more round trips, so steps that run many small statements are slower through a device than directly.
 
 ### Use a database in a workflow
 
@@ -522,6 +538,7 @@ A database's versions have the source format `database`, a `database` profile an
 - **Parameters:** PostgreSQL parameters are converted to the types the server expects (numbers, booleans, text, UUIDs, dates and times, JSON, arrays); MySQL and SQL Server get JSON numbers, booleans and text as they are, objects and lists as JSON text, and `null` as NULL.
 - **Results:** rows are objects by column name (a repeated name gets `_2`, `_3`); numbers, text, booleans and JSON as themselves, decimals as numbers when that's exact and as text otherwise (to keep their precision), dates and times as ISO 8601 text, binary data as base64. `columns` lists each column's `name` and `type`, and `unsupported` names columns of a type Huxley can't read yet (their values are `null`). Rows stop at the step's `max_rows`, the database's `maxRows`, or the instance's response size limit, whichever comes first; `truncated` says so.
 - **Failures:** a step fails with `kind: database` (and the server's `code`, such as PostgreSQL's SQLSTATE or the MySQL or SQL Server error number) for an error in the SQL or the data, `read_only` for a write against a read-only database, `auth` for a rejected login, `connection` when the server can't be reached or TLS fails, `egress` when the address isn't allowed, and `timeout` when the statement took too long. Messages never include the password, the parameters or the rows.
+- **Through an agent** (`via`, ADR-151), a tunnel that doesn't open fails with `kind: route` and a `code`: `offline` (the device isn't connected, or none of the site's are), `disabled` (tunnels switched off in Huxley or not in the device's config, or the device isn't active), `not_allowed` (the device's allowlist refused the target), `forbidden` (the device is another organization's and isn't shared with the step's), `bad_request` (the connection's TLS doesn't verify, or the request was malformed) or `busy` (too many tunnels open through the device). Retries skip `forbidden`, `not_allowed`, `disabled` and `bad_request`. What the device couldn't reach on its network is `connection` (`code: unreachable` or `dns`) or `timeout`, as for direct connections. Tunnel setup takes at most 15 seconds, and at most 16 tunnels are open through one device from the Huxley server at a time.
 - **TLS:** Huxley uses its own TLS (rustls) with the public web roots, plus the CA you give. MySQL 8 logins using `caching_sha2_password` need TLS. SQL Server signs in with SQL logins or a Microsoft Entra app (`auth: entra`); Windows authentication isn't supported.
 
 ### Running Redis commands

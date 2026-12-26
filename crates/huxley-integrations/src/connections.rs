@@ -227,6 +227,7 @@ pub fn scheme_fields(scheme: &AuthScheme) -> Fields {
 
 /// Checks the input against the scheme: settings and secrets it knows
 /// about, every secret present (counting ones already stored).
+#[allow(clippy::too_many_lines)] // each database setting, in turn
 fn check(
     definition: &Definition,
     input: &ConnectionInput,
@@ -320,6 +321,41 @@ fn check(
             return Err(invalid(
                 &format!("settings.{}", crate::database::AUTHORITY_SETTING),
                 "an https:// URL, e.g. https://login.microsoftonline.us",
+            ));
+        }
+        let via_field = format!("settings.{}", crate::database::VIA_SETTING);
+        let via = crate::database::Via::from_settings(&Json::Object(input.settings.clone()))
+            .map_err(|m| invalid(&via_field, m))?;
+        if let Some(value) = input.settings.get(crate::database::UNVERIFIED_TLS_SETTING)
+            && !matches!(value, Json::Bool(_) | Json::Null)
+            && !value
+                .as_str()
+                .is_some_and(|v| matches!(v.trim(), "" | "true" | "false"))
+        {
+            return Err(invalid(
+                &format!("settings.{}", crate::database::UNVERIFIED_TLS_SETTING),
+                "true or false",
+            ));
+        }
+        if via.is_some() {
+            let settings = Json::Object(input.settings.clone());
+            let mode = input
+                .settings
+                .get(crate::database::TLS_MODE_SETTING)
+                .and_then(Json::as_str)
+                .and_then(crate::database::TlsMode::parse)
+                .unwrap_or(profile.tls);
+            crate::database::check_routed_tls(mode, &settings)
+                .map_err(|m| invalid(&via_field, m))?;
+        }
+        if via.is_some()
+            && profile.engine.is_http()
+            && definition.servers.is_empty()
+            && input.base_url.is_none()
+        {
+            return Err(invalid(
+                &via_field,
+                "a routed connection names its endpoint: give the URL as the agent reaches it",
             ));
         }
         let mut rest = input.clone();
@@ -547,6 +583,7 @@ pub async fn create(
 ) -> ConnectionResult<ConnectionView> {
     let integration = store::get(&mut *conn, integration_id).await?;
     check(&integration.definition, input, &[])?;
+    check_via(&mut *conn, org_id, input).await?;
     let key = input
         .key
         .clone()
@@ -600,11 +637,113 @@ pub async fn create(
                 "key": key,
                 "authScheme": input.auth_scheme,
                 "shared": input.shared,
+                "via": via_of(input),
+                "unverifiedTlsOverTunnel":
+                    crate::database::unverified_tls_allowed(&Json::Object(input.settings.clone())),
             })),
     )
     .await
     .map_err(db)?;
     get(conn, id).await
+}
+
+/// The input's `via`, for the audit record.
+fn via_of(input: &ConnectionInput) -> Json {
+    input
+        .settings
+        .get(crate::database::VIA_SETTING)
+        .cloned()
+        .unwrap_or(Json::Null)
+}
+
+/// The organization a connection's `via` device or site belongs to, if
+/// it names one that exists (the API checks `agent:read` there).
+///
+/// # Errors
+/// A device or site that doesn't exist.
+pub async fn via_owner(
+    conn: &mut PgConnection,
+    input: &ConnectionInput,
+) -> ConnectionResult<Option<Uuid>> {
+    let field = format!("settings.{}", crate::database::VIA_SETTING);
+    let Ok(Some(via)) = crate::database::Via::from_settings(&Json::Object(input.settings.clone()))
+    else {
+        return Ok(None);
+    };
+    let (sql, what, id) = match via {
+        crate::database::Via::Agent(id) => (
+            "SELECT d.org_id FROM agent_devices d WHERE d.id = $1 AND d.status <> 'revoked'",
+            "agent device",
+            id,
+        ),
+        crate::database::Via::Site(id) => (
+            "SELECT s.org_id FROM crm_sites s WHERE s.id = $1",
+            "site",
+            id,
+        ),
+    };
+    let owner: Option<Uuid> = sqlx::query_scalar(sql)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    owner
+        .map(Some)
+        .ok_or_else(|| invalid(&field, format!("no {what} {id} here")))
+}
+
+/// A routed connection's device must be its organization's own, or shared
+/// with it (`agent_tunnel_shares`); a site must be its organization's or
+/// above it, and each of the site's devices is checked when the step runs
+/// (ADR-151). Being above the connection's organization isn't enough for a
+/// device: routing skips the egress policy.
+async fn check_via(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    input: &ConnectionInput,
+) -> ConnectionResult<()> {
+    let field = format!("settings.{}", crate::database::VIA_SETTING);
+    let Ok(Some(via)) = crate::database::Via::from_settings(&Json::Object(input.settings.clone()))
+    else {
+        return Ok(());
+    };
+    let Some(owner) = via_owner(&mut *conn, input).await? else {
+        return Ok(());
+    };
+    if owner == org_id {
+        return Ok(());
+    }
+    let ok: bool = match via {
+        crate::database::Via::Agent(device) => {
+            sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM agent_tunnel_shares WHERE device_id = $1 AND org_id = $2) \
+                        AND huxley_org_within($2, $3)",
+            )
+            .bind(device)
+            .bind(org_id)
+            .bind(owner)
+            .fetch_one(&mut *conn)
+            .await?
+        }
+        crate::database::Via::Site(_) => sqlx::query_scalar("SELECT huxley_org_within($1, $2)")
+            .bind(org_id)
+            .bind(owner)
+            .fetch_one(&mut *conn)
+            .await?,
+    };
+    if !ok {
+        return Err(invalid(
+            &field,
+            match via {
+                crate::database::Via::Agent(_) => {
+                    "the agent device belongs to another organization and isn't shared with this one"
+                }
+                crate::database::Via::Site(_) => {
+                    "the site belongs to another organization: use one of this organization's"
+                }
+            },
+        ));
+    }
+    Ok(())
 }
 
 /// Changes a connection. Secret fields left out of the input keep their
@@ -625,6 +764,7 @@ pub async fn update(
         Vec::new()
     };
     check(&integration.definition, input, &kept)?;
+    check_via(&mut *conn, current.org_id, input).await?;
     let mut secrets = BTreeMap::new();
     if same_scheme && !current.secret_fields.is_empty() {
         let (sealed,): (Option<Vec<u8>>,) =
@@ -684,6 +824,12 @@ pub async fn update(
                 "shared": input.shared,
                 // Which secrets were replaced, never their values.
                 "secretsChanged": changed,
+                "via": via_of(input),
+                "viaChanged": current.settings.get(crate::database::VIA_SETTING)
+                    .cloned()
+                    .unwrap_or(Json::Null) != via_of(input),
+                "unverifiedTlsOverTunnel":
+                    crate::database::unverified_tls_allowed(&Json::Object(input.settings.clone())),
             })),
     )
     .await
