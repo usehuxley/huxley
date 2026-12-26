@@ -7956,6 +7956,101 @@
 				}
 			}
 		},
+		"/api/v1/agents/devices/{id}/tunnels/shares": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Which organizations below the device's may use its tunnels (ADR-151:\nby default only the device's own organization's steps may).",
+				"operationId": "get_agent_tunnel_shares",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TunnelShares"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["agents"],
+				"summary": "Shares a device's tunnels with organizations below its own (replacing\nthe list), with `agent:manage` at the device's organization. Huxley\nchecks it at once; the device once the provider's root signs the\norganization's next allowlist, which this drafts. Audited as\n`agent.tunnel_shares_set`.",
+				"operationId": "set_agent_tunnel_shares",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/TunnelShares"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TunnelShares"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/evidence": {
 			"get": {
 				"tags": ["agents"],
@@ -56247,6 +56342,10 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"orgName": {
+						"type": ["string", "null"],
+						"description": "The organization's name, for the person signing to read (the ID is\nwhat's signed)."
+					},
 					"providerOrgId": {
 						"type": "string",
 						"format": "uuid"
@@ -98118,6 +98217,21 @@
 				],
 				"description": "Who vouches for a pack."
 			},
+			"TunnelShares": {
+				"type": "object",
+				"description": "The organizations below a device's that may use its tunnels.",
+				"required": ["orgIds"],
+				"properties": {
+					"orgIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
 			"TunnelsView": {
 				"type": "object",
 				"description": "A device's tunnels, as it last reported them.",
@@ -98135,6 +98249,7 @@
 					"opened",
 					"refused",
 					"connected",
+					"sharedWith",
 					"firstSeenAt",
 					"lastSeenAt"
 				],
@@ -98204,6 +98319,14 @@
 					"refused": {
 						"type": "integer",
 						"format": "int64"
+					},
+					"sharedWith": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Organizations below its own that may use it (`agent_tunnel_shares`)."
 					}
 				}
 			},

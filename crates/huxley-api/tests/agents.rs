@@ -4001,16 +4001,90 @@ async fn tunnels_are_listed_switched_off_and_allowlists_drafted_with_agent_manag
         );
     }
 
-    // A pushed allowlist: drafted with agent:manage, checked, never live
-    // until signed by the root.
+    // Sharing the device with an organization below its own, with
+    // agent:manage at the device's organization; never a sibling.
+    let shares = format!("/api/v1/agents/devices/{device}/tunnels/shares");
+    let site = org(&pools, acme, "Acme site").await;
+    let (status, _) = call(
+        &app,
+        "PUT",
+        &shares,
+        &tech_acme,
+        Some(json!({ "orgIds": [site] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        &app,
+        "PUT",
+        &shares,
+        &owner,
+        Some(json!({ "orgIds": [globex] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, set) = call(
+        &app,
+        "PUT",
+        &shares,
+        &owner,
+        Some(json!({ "orgIds": [site] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    let (status, got) = call(&app, "GET", &shares, &tech_acme, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(got["orgIds"], json!([site]));
+    let (_, listed) = call(&app, "GET", "/api/v1/agents/tunnels", &owner, None).await;
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["deviceId"] == device.to_string() && t["sharedWith"] == json!([site])),
+        "{listed}"
+    );
+    let (status, _) = call(&app, "GET", &shares, &tech_globex, None).await;
+    assert!(matches!(
+        status,
+        StatusCode::NOT_FOUND | StatusCode::FORBIDDEN
+    ));
+    // The share is drafted into Acme's next allowlist for the root to sign.
+    let (_, state) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/agents/tunnels/allowlists/{acme}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(state["draft"]["shares"][device.to_string()], json!([site]));
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'agent.tunnel_shares_set' AND target_id = $1",
+    )
+    .bind(device)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+
+    // A pushed allowlist: drafted with agent:manage at the provider (a
+    // client's technician can't), checked, never live until signed by the
+    // root.
     let uri = format!("/api/v1/agents/tunnels/allowlists/{acme}");
     let body = json!({ "allow": ["sql.acme.local:1433", "10.1.2.0/24:5432"] });
     let (status, _) = call(&app, "PUT", &uri, &tech_acme, Some(body.clone())).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status}"
+    );
     for bad in [
         json!(["sql.acme.local"]),
         json!(["10.0.0.0/33:1"]),
         json!(["a b:1"]),
+        // Only the device's own config may name loopback or metadata.
+        json!(["127.0.0.1:5432"]),
+        json!(["168.63.129.16:80"]),
     ] {
         let (status, _) = call(&app, "PUT", &uri, &owner, Some(json!({ "allow": bad }))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
@@ -4019,6 +4093,11 @@ async fn tunnels_are_listed_switched_off_and_allowlists_drafted_with_agent_manag
     assert_eq!(status, StatusCode::OK, "{state}");
     assert_eq!(state["signedPresent"], false);
     assert_eq!(state["providerOrgId"], msp.to_string());
+    assert!(
+        state["orgName"]
+            .as_str()
+            .is_some_and(|n| n.starts_with("Acme"))
+    );
     assert_eq!(state["draft"]["allow"][0], "sql.acme.local:1433");
     let (status, got) = call(&app, "GET", &uri, &tech_acme, None).await;
     assert_eq!(status, StatusCode::OK);

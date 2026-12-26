@@ -37,6 +37,8 @@ pub struct TunnelsView {
     pub refused: i64,
     /// Whether it holds a control stream on a gateway now.
     pub connected: bool,
+    /// Organizations below its own that may use it (`agent_tunnel_shares`).
+    pub shared_with: Vec<Uuid>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub changed_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
@@ -50,6 +52,8 @@ const SELECT: &str = "SELECT t.device_id, t.org_id, d.hostname, t.enabled, t.all
             t.opened, t.refused, \
             EXISTS (SELECT 1 FROM agent_tunnel_presence p WHERE p.device_id = t.device_id \
                      AND p.seen_at > now() - interval '90 seconds') AS connected, \
+            ARRAY(SELECT s.org_id FROM agent_tunnel_shares s WHERE s.device_id = t.device_id \
+                   ORDER BY s.org_id) AS shared_with, \
             t.changed_at, t.first_seen_at, t.last_seen_at \
        FROM agent_tunnels t JOIN agent_devices d ON d.id = t.device_id";
 

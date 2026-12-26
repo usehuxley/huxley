@@ -116,6 +116,19 @@
 		if (!t.allowsAny) return { label: 'Nothing Allowed', tone: 'warning' as const };
 		return { label: 'Ready', tone: 'success' as const };
 	};
+	// A device serves only its own organization's steps, unless shared with
+	// organizations below it.
+	const below = (orgId: string) => {
+		const found: { id: string; name: string }[] = [];
+		const walk = (parent: string) => {
+			for (const o of data.orgs.filter((x) => x.parentId === parent)) {
+				found.push(o);
+				walk(o.id);
+			}
+		};
+		walk(orgId);
+		return found;
+	};
 	// Pushed allowlists are signed offline by the provider's root.
 	let allowlistTarget = $state('');
 	const allowlistTargets = $derived(
@@ -333,6 +346,7 @@
 				<ul class="flex flex-col divide-y divide-border" aria-label="Database tunnels">
 					{#each data.tunnels as t (t.deviceId)}
 						{@const shown = tunnelState(t)}
+						{@const candidates = below(t.orgId)}
 						<li class="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
 							<div class="min-w-0">
 								<p class="font-medium text-fg">
@@ -356,6 +370,44 @@
 									{t.openTunnels} open of {t.maxTunnels} · {t.opened} opened, {t.refused} refused since
 									the agent started · last seen {when(t.lastSeenAt)}
 								</p>
+								<p class="text-xs text-fg-muted">
+									{#if t.sharedWith.length}
+										Also used by: {t.sharedWith.map(orgName).join(', ')}
+									{:else}
+										Used only by {orgName(t.orgId)}
+									{/if}
+								</p>
+								{#if canManage && candidates.length}
+									<details class="mt-1 text-xs">
+										<summary class="cursor-pointer text-fg-muted">Sharing</summary>
+										<form
+											method="POST"
+											action="?/setTunnelShares"
+											use:enhance
+											class="mt-2 flex flex-col gap-1.5"
+										>
+											<input type="hidden" name="id" value={t.deviceId} />
+											<p class="text-fg-muted">
+												Organizations below {orgName(t.orgId)} whose database steps may use this device.
+												The device checks it too, once your signing root signs the next allowlist.
+											</p>
+											{#each candidates as o (o.id)}
+												<label class="flex items-center gap-2">
+													<input
+														type="checkbox"
+														name="orgId"
+														value={o.id}
+														checked={t.sharedWith.includes(o.id)}
+													/>
+													{o.name}
+												</label>
+											{/each}
+											<div>
+												<Button type="submit" variant="secondary" size="sm">Save Sharing</Button>
+											</div>
+										</form>
+									</details>
+								{/if}
 							</div>
 							{#if canManage}
 								<form method="POST" action="?/setTunnels" use:enhance>

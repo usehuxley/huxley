@@ -53,6 +53,10 @@ pub fn routes() -> Router<AppState> {
         .route("/devices/{id}/tunnels/disable", post(disable_tunnels))
         .route("/devices/{id}/tunnels/enable", post(enable_tunnels))
         .route(
+            "/devices/{id}/tunnels/shares",
+            get(get_tunnel_shares).put(set_tunnel_shares),
+        )
+        .route(
             "/tunnels/allowlists",
             get(list_tunnel_allowlists).post(upload_tunnel_allowlist),
         )
@@ -1046,9 +1050,7 @@ pub async fn draft_tunnel_allowlist(
     Json(body): Json<DraftTunnelAllowlist>,
 ) -> ApiResult<Json<AllowlistState>> {
     enabled(&state)?;
-    authed
-        .require_at(&state, permissions::AGENT_MANAGE, org_id)
-        .await?;
+    require_provider_manage(&state, &authed, org_id).await?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
@@ -1089,9 +1091,7 @@ pub async fn upload_tunnel_allowlist(
         })
         .map(|l| l.org_id)
         .ok_or_else(|| ApiError::validation().with_detail("not a tunnel allowlist"))?;
-    authed
-        .require_at(&state, permissions::AGENT_MANAGE, org_id)
-        .await?;
+    require_provider_manage(&state, &authed, org_id).await?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
@@ -1100,4 +1100,90 @@ pub async fn upload_tunnel_allowlist(
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(list))
+}
+
+/// A pushed allowlist is the provider's to change: `agent:manage` at the
+/// organization's provider (whose root signs it), not only at the client.
+async fn require_provider_manage(state: &AppState, authed: &Authed, org_id: Uuid) -> ApiResult<()> {
+    // Not even its existence to someone who can't see the organization.
+    authed
+        .require_at(state, permissions::AGENT_READ, org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let provider = huxley_agent_gateway::policy::provider_of(&mut tx, org_id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    authed
+        .require_at(state, permissions::AGENT_MANAGE, provider)
+        .await
+}
+
+/// The organizations below a device's that may use its tunnels.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TunnelShares {
+    pub org_ids: Vec<Uuid>,
+}
+
+/// Which organizations below the device's may use its tunnels (ADR-151:
+/// by default only the device's own organization's steps may).
+#[utoipa::path(get, path = "/api/v1/agents/devices/{id}/tunnels/shares", operation_id = "get_agent_tunnel_shares", tag = "agents",
+    params(("id" = Uuid, Path, description = "The device ID")),
+    responses((status = 200, body = TunnelShares), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn get_tunnel_shares(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<TunnelShares>> {
+    enabled(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let device = registry::get_device(&mut tx, id).await.map_err(map_err)?;
+    let org_ids = tunnel_allowlists::shares_of(&mut tx, id)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    authed
+        .require_at(&state, permissions::AGENT_READ, device.org_id)
+        .await?;
+    Ok(Json(TunnelShares { org_ids }))
+}
+
+/// Shares a device's tunnels with organizations below its own (replacing
+/// the list), with `agent:manage` at the device's organization. Huxley
+/// checks it at once; the device once the provider's root signs the
+/// organization's next allowlist, which this drafts. Audited as
+/// `agent.tunnel_shares_set`.
+#[utoipa::path(put, path = "/api/v1/agents/devices/{id}/tunnels/shares", operation_id = "set_agent_tunnel_shares", tag = "agents",
+    params(("id" = Uuid, Path, description = "The device ID")),
+    request_body = TunnelShares,
+    responses((status = 200, body = TunnelShares), (status = 422, body = ApiError, content_type = "application/problem+json"),
+              (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn set_tunnel_shares(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TunnelShares>,
+) -> ApiResult<Json<TunnelShares>> {
+    enabled(&state)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let device = registry::get_device(&mut tx, id).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    authed
+        .require_at(&state, permissions::AGENT_MANAGE, device.org_id)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let org_ids = tunnel_allowlists::set_shares(&mut tx, &authed.user.ctx, id, body.org_ids)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(TunnelShares { org_ids }))
 }

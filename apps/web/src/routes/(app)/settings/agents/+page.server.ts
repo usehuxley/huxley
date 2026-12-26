@@ -84,7 +84,7 @@ export const load: PageServerLoad = async (event) => {
 		sites: sites.data ?? [],
 		tunnels: tunnels.data ?? [],
 		tunnelAllowlists: tunnelAllowlists.data ?? [],
-		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
+		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name, parentId: o.parentId ?? null })),
 		approvers,
 		// Published scripts, for which ones need approvals from the CLI.
 		scripts: (scripts.data ?? [])
@@ -363,6 +363,29 @@ export const actions: Actions = {
 			message: on
 				? `Switched tunnels on ${data.hostname} back on.`
 				: `Switched off tunnels on ${data.hostname}. Huxley opens no new ones through it.`
+		};
+	},
+	/** Which organizations below a device's may use its tunnels (ADR-151). */
+	setTunnelShares: async (event) => {
+		const form = await event.request.formData();
+		const id = formString(form, 'id');
+		const orgIds = form.getAll('orgId').filter((v): v is string => typeof v === 'string' && !!v);
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/agents/devices/{id}/tunnels/shares', {
+			params: { path: { id } },
+			body: { orgIds }
+		});
+		if (!data) {
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not change who may use the device.')
+			});
+		}
+		return {
+			message:
+				"Saved the sharing. Huxley uses it at once; the device does once your signing root signs its organization's next allowlist (drafted for you below)."
 		};
 	},
 	/** A new draft of an organization's pushed tunnel allowlist, for the
