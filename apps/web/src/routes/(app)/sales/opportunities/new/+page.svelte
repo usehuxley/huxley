@@ -37,6 +37,7 @@
 			<OpportunityFields
 				people={data.people}
 				sources={data.sources}
+				campaigns={data.campaigns}
 				{errors}
 				defaultCurrency={data.defaultCurrency}
 			/>

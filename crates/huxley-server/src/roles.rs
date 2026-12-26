@@ -441,6 +441,37 @@ fn require_public_url(config: &Config, roles: &BTreeSet<Role>) -> anyhow::Result
     Ok(())
 }
 
+/// The worker's mail jobs: document signing's sweeper and campaign email.
+fn spawn_mail_jobs(
+    tasks: &mut Tasks,
+    config: &Config,
+    db: &huxley_db::sqlx::PgPool,
+    crypto: &huxley_crypto::Crypto,
+    storage: &huxley_storage::Storage,
+    mailer: &huxley_email::Mailer,
+    shutdown: &CancellationToken,
+) {
+    spawn_sign_sweeper(tasks, config, db, crypto, storage, mailer, shutdown);
+    spawn_campaign_email(tasks, config, db, mailer, shutdown);
+}
+
+/// Campaign email (ADR-146), at the configured rate. Several workers may
+/// run: rows are claimed with SKIP LOCKED.
+fn spawn_campaign_email(
+    tasks: &mut Tasks,
+    config: &Config,
+    db: &huxley_db::sqlx::PgPool,
+    mailer: &huxley_email::Mailer,
+    shutdown: &CancellationToken,
+) {
+    let (db, mailer, stop) = (db.clone(), mailer.clone(), shutdown.clone());
+    let public_url = config.auth.public_url.clone();
+    tasks.spawn(async move {
+        huxley_marketing::email::run_dispatcher(db, mailer, public_url, stop).await;
+        Ok(())
+    });
+}
+
 /// The instance's email, as saved in Settings (ADR-121): loaded now, then
 /// kept up to date when it's changed in this or another process.
 /// Document signing: expiry, reminders and sealing retries. Safe with
@@ -557,7 +588,7 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
                     .await;
                     Ok(())
                 });
-                spawn_sign_sweeper(
+                spawn_mail_jobs(
                     &mut tasks, &config, &db, &crypto, &storage, &mailer, &shutdown,
                 );
                 // Workflow runs: any number of worker processes share the queue.

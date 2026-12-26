@@ -5,6 +5,7 @@ import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
 import { picklist } from '#lib/picklists/server.ts';
 import { assignees } from '#lib/tickets/server.ts';
+import { campaignOptions } from '#lib/marketing/server.ts';
 import {
 	addActivity,
 	completeActivity,
@@ -34,6 +35,7 @@ export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
 	return {
 		opportunity: found.data,
+		campaigns: await campaignOptions(event, user),
 		history: history.data ?? [],
 		activities: activities.data ?? [],
 		sources,

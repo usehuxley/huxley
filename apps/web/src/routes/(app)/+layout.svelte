@@ -168,7 +168,7 @@
 				label: 'Sales',
 				icon: TrendingUp,
 				href: '/sales',
-				paths: ['/sales', '/catalog'],
+				paths: ['/sales', '/catalog', '/marketing'],
 				menu: [
 					{
 						items: [
@@ -179,6 +179,17 @@
 							...item(on('sales') && can('sales:read'), '/sales/orders', 'Orders'),
 							...item(on('sales') && can('sales:read'), '/sales/activities', 'Activities'),
 							...item(on('contracts') && can('catalog:read'), '/catalog', 'Catalog')
+						]
+					},
+					{
+						label: 'Marketing',
+						items: [
+							...item(
+								on('marketing') && can('marketing:read'),
+								'/marketing/campaigns',
+								'Campaigns'
+							),
+							...item(on('marketing') && can('marketing:read'), '/marketing/lists', 'Lists')
 						]
 					}
 				]

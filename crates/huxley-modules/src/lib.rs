@@ -150,6 +150,14 @@ pub const REGISTRY: &[Module] = &[
         released: true,
     },
     Module {
+        key: "marketing",
+        name: "Marketing",
+        description: "Campaigns, lists, consent and campaign email, with the leads and deals they bring in.",
+        requires: &["crm"],
+        phase: 15,
+        released: true,
+    },
+    Module {
         key: "billing",
         name: "Invoicing",
         description: "Invoice generation and accounting sync.",

@@ -150,6 +150,7 @@
 							people={data.people}
 							sources={data.sources}
 							contacts={data.contacts}
+							campaigns={data.campaigns}
 							errors={saveErrors}
 							{stageProbability}
 						/>

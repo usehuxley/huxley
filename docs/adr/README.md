@@ -148,4 +148,5 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [143](0143-external-databases.md) | External databases (SQL, NoSQL, Redis) are integrations; steps bind values as parameters | Accepted |
 | [144](0144-impersonation.md) | Impersonating staff and client contacts | Accepted |
 | [145](0145-system-backups.md) | Built-in system backups: encrypted with age, uploaded to a storage integration | Accepted |
+| [146](0146-marketing-campaigns.md) | Marketing: campaigns, audiences, consent and campaign email | Accepted |
 | [148](0148-secret-links.md) | Secret links: one-time links for passwords, encrypted in the browser | Accepted |

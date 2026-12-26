@@ -12,6 +12,7 @@ import {
 	deleteActivity,
 	updateMeeting
 } from '#lib/sales/activities.ts';
+import { campaignOptions } from '#lib/marketing/server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -29,6 +30,7 @@ export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
 	return {
 		lead: found.data,
+		campaigns: await campaignOptions(event, user),
 		clients: (orgs.data ?? [])
 			.filter((o) => o.kind === 'client' && o.status === 'active')
 			.map((o) => ({ value: o.id, label: o.name })),
@@ -62,6 +64,7 @@ export const actions: Actions = {
 				source: formString(form, 'source') || null,
 				notes: formString(form, 'notes'),
 				ownerId: formString(form, 'ownerId') || null,
+				campaignId: formString(form, 'campaignId') || null,
 				status: (formString(form, 'status') || null) as 'new' | 'working' | null,
 				version: Number(formString(form, 'version'))
 			}

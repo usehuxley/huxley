@@ -16,7 +16,9 @@ export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
 	const portalOn =
 		user.activeModules.includes('portal') && user.grantedPermissions.includes('crm:read');
-	const [fields, sites, companies, actions, portalAccounts, nps] = await Promise.all([
+	const marketingOn =
+		user.activeModules.includes('marketing') && user.grantedPermissions.includes('marketing:read');
+	const [fields, sites, companies, actions, portalAccounts, nps, marketing] = await Promise.all([
 		client.GET('/api/v1/entities/{entity_type}/{id}/fields', {
 			params: { path: { entity_type: 'contact', id } }
 		}),
@@ -30,6 +32,9 @@ export const load: PageServerLoad = async (event) => {
 			: Promise.resolve({ data: undefined }),
 		user.activeModules.includes('cx')
 			? client.GET('/api/v1/contacts/{id}/nps', { params: { path: { id } } })
+			: Promise.resolve({ data: undefined }),
+		marketingOn
+			? client.GET('/api/v1/contacts/{id}/marketing', { params: { path: { id } } })
 			: Promise.resolve({ data: undefined })
 	]);
 	return {
@@ -39,6 +44,7 @@ export const load: PageServerLoad = async (event) => {
 		companies: companies.data ?? [],
 		actions,
 		nps: nps.data ?? null,
+		marketing: marketing.data ?? null,
 		portal: portalOn
 			? {
 					account: (portalAccounts.data ?? []).find((a) => a.contactId === id) ?? null,
@@ -61,7 +67,32 @@ type PortalStatus = 'invited' | 'active' | 'disabled';
 const ROLES: PortalRole[] = ['client_user', 'client_approver', 'client_admin'];
 const STATUSES: PortalStatus[] = ['invited', 'active', 'disabled'];
 
+type ConsentStatus = 'opted_in' | 'opted_out';
+type ConsentSource = 'manual' | 'import' | 'form';
+
 export const actions: Actions = {
+	consent: async (event) => {
+		const form = await event.request.formData();
+		const status = formString(form, 'status');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/contacts/{id}/marketing/consent', {
+			params: { path: { id: event.params.id } },
+			body: {
+				status: status ? (status as ConsentStatus) : null,
+				source: (formString(form, 'source') || 'manual') as ConsentSource,
+				note: formString(form, 'note').trim() || null
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				consent: { message: problemMessage(problem, 'Could not record it.') }
+			});
+		}
+		return { consentSaved: true };
+	},
 	portalInvite: async (event) => {
 		const form = await event.request.formData();
 		const role = formString(form, 'role') as PortalRole;

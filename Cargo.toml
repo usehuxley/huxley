@@ -68,6 +68,7 @@ huxley-pdf-fonts = { path = "crates/huxley-pdf-fonts" }
 huxley-reports = { path = "crates/huxley-reports" }
 huxley-contracts = { path = "crates/huxley-contracts" }
 huxley-sales = { path = "crates/huxley-sales" }
+huxley-marketing = { path = "crates/huxley-marketing" }
 huxley-inventory = { path = "crates/huxley-inventory" }
 huxley-billing = { path = "crates/huxley-billing" }
 huxley-expenses = { path = "crates/huxley-expenses" }

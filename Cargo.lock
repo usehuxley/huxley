@@ -3078,6 +3078,7 @@ dependencies = [
  "huxley-knowledge",
  "huxley-links",
  "huxley-mail",
+ "huxley-marketing",
  "huxley-modules",
  "huxley-notify",
  "huxley-orgs",
@@ -3711,6 +3712,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "huxley-marketing"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.4",
+ "huxley-core",
+ "huxley-db",
+ "huxley-email",
+ "huxley-knowledge",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "thiserror 2.0.24",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "huxley-modules"
 version = "0.1.0"
 dependencies = [
@@ -4035,6 +4060,7 @@ dependencies = [
  "huxley-engine",
  "huxley-expr",
  "huxley-hwf",
+ "huxley-marketing",
  "huxley-modules",
  "huxley-notify",
  "huxley-orgs",

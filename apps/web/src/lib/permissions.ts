@@ -162,6 +162,13 @@ export const SETTINGS_SECTIONS = [
 		group: 'Business'
 	},
 	{
+		key: 'marketing',
+		label: 'Marketing',
+		permission: 'marketing:configure',
+		module: 'marketing',
+		group: 'Business'
+	},
+	{
 		key: 'inventory',
 		label: 'Inventory',
 		permission: 'inventory:configure',
