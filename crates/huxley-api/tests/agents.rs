@@ -767,6 +767,15 @@ async fn approvers_enrol_and_approve_scripts_with_both_signatures() {
     tx.commit().await.unwrap();
     let client = org(&pools, msp, "Client").await;
     let owner_email = user(&pools, "owner", None).await;
+    // The owner's security key prefers P-384, as passkey-authenticator does
+    // when the server offers it (sc-321): agents verify ES384 too.
+    huxley_testkit::use_device(
+        &owner_email,
+        huxley_testkit::Device::with_algorithms(
+            huxley_testkit::ORIGIN,
+            &[huxley_testkit::Algorithm::ES384],
+        ),
+    );
     let owner = huxley_testkit::sign_in(&app, &owner_email, PASSWORD).await;
     let tech_email = user(&pools, "technician", Some(msp)).await;
     let tech = huxley_testkit::sign_in(&app, &tech_email, PASSWORD).await;
@@ -912,6 +921,10 @@ async fn approvers_enrol_and_approve_scripts_with_both_signatures() {
     assert_eq!(
         state["draft"]["approvers"][0]["key"]["mlDsa87"],
         pq.public()
+    );
+    assert_eq!(
+        state["draft"]["approvers"][0]["key"]["passkey"]["algorithm"],
+        "ES384"
     );
 
     // Approving version 1: the browser gets the statement and the wrapped

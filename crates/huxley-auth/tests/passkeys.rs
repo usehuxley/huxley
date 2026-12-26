@@ -134,9 +134,8 @@ impl Device {
             AlwaysVerify,
             AvailableBackend,
         );
-        // ES256 only, like platform authenticators: passkey-authenticator
-        // 0.6.1 otherwise prefers ES384 when offered, which agent
-        // approvals can't check.
+        // ES256 only, like most platform authenticators: passkey-authenticator
+        // 0.6.1 otherwise prefers ES384, the first one webauthn-rs offers.
         authenticator
             .set_algorithms(&[passkey::crypto::iana::Algorithm::ES256])
             .expect("ES256 is available");

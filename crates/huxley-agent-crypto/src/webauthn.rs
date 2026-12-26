@@ -10,13 +10,18 @@
 //! 2. `authenticatorData` names the expected RP ID and has user presence
 //!    (and user verification, when required);
 //! 3. the signature over `authenticatorData ‖ SHA-256(clientDataJSON)`
-//!    verifies with the credential's key (ES256 or `EdDSA`).
+//!    verifies with the credential's key (ES256, ES384, RS256 or `EdDSA`:
+//!    what authenticators register when the server offers webauthn-rs's
+//!    defaults, plus Ed25519).
 //!
 //! Signature counters aren't checked: the agent can't see every use of a
 //! credential, and many passkeys report zero.
 
 use aws_lc_rs::digest::{SHA256, digest};
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1, ED25519, UnparsedPublicKey};
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_ASN1, ECDSA_P384_SHA384_ASN1, ED25519, RSA_PKCS1_2048_8192_SHA256,
+    UnparsedPublicKey,
+};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -56,6 +61,10 @@ const FLAG_USER_PRESENT: u8 = 0x01;
 const FLAG_USER_VERIFIED: u8 = 0x04;
 const MAX_CLIENT_DATA: usize = 4096;
 const MAX_AUTH_DATA: usize = 4096;
+/// An RSA-8192 signature; ECDSA and Ed25519 ones are far shorter.
+const MAX_SIGNATURE: usize = 1024;
+/// A DER `RSAPublicKey` for an RSA-8192 modulus, with room to spare.
+const MAX_PUBLIC_KEY: usize = 1100;
 
 /// A passkey's COSE algorithm, as far as the agent supports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,9 +72,30 @@ pub enum CoseAlgorithm {
     /// -7: ECDSA P-256 with SHA-256. The key is an uncompressed SEC1 point.
     #[serde(rename = "ES256")]
     Es256,
+    /// -35: ECDSA P-384 with SHA-384. The key is an uncompressed SEC1 point.
+    #[serde(rename = "ES384")]
+    Es384,
+    /// -257: RSASSA-PKCS1-v1_5 with SHA-256, 2048 to 8192 bits (Windows
+    /// Hello registers these). The key is a DER `RSAPublicKey` (RFC 8017).
+    #[serde(rename = "RS256")]
+    Rs256,
     /// -8: Ed25519. The key is 32 bytes.
     #[serde(rename = "EdDSA")]
     EdDsa,
+}
+
+impl CoseAlgorithm {
+    /// The algorithm with this JOSE name (`ES256`, `ES384`, `RS256`,
+    /// `EdDSA`), as the server stores it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "ES256" => Some(Self::Es256),
+            "ES384" => Some(Self::Es384),
+            "RS256" => Some(Self::Rs256),
+            "EdDSA" => Some(Self::EdDsa),
+            _ => None,
+        }
+    }
 }
 
 /// An approver's passkey, as listed in the root-signed policy.
@@ -75,7 +105,8 @@ pub struct PasskeyCredential {
     /// base64url credential ID.
     pub credential_id: String,
     pub algorithm: CoseAlgorithm,
-    /// base64url public key: SEC1 uncompressed for ES256, raw for `EdDSA`.
+    /// base64url public key: SEC1 uncompressed for ES256 and ES384, a DER
+    /// `RSAPublicKey` for RS256, raw for `EdDSA`.
     pub public_key: String,
 }
 
@@ -131,7 +162,7 @@ pub fn verify_assertion(
         MAX_AUTH_DATA,
         "authenticatorData",
     )?;
-    let signature = b64(&assertion.signature, 512, "signature")?;
+    let signature = b64(&assertion.signature, MAX_SIGNATURE, "signature")?;
 
     let parsed: ClientData =
         serde_json::from_slice(&client_data).map_err(|_| bad("clientDataJSON isn't valid"))?;
@@ -167,6 +198,9 @@ pub fn verify_assertion(
 
     let mut signed = auth_data;
     signed.extend_from_slice(digest(&SHA256, &client_data).as_ref());
+    if credential.public_key.len() > MAX_PUBLIC_KEY / 3 * 4 + 4 {
+        return Err(bad("credential public key too long"));
+    }
     let public = URL_SAFE_NO_PAD
         .decode(&credential.public_key)
         .map_err(|_| bad("credential public key isn't base64url"))?;
@@ -176,6 +210,16 @@ pub fn verify_assertion(
                 return Err(bad("ES256 key must be an uncompressed P-256 point"));
             }
             UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, &public).verify(&signed, &signature)
+        }
+        CoseAlgorithm::Es384 => {
+            if public.len() != 97 || public[0] != 0x04 {
+                return Err(bad("ES384 key must be an uncompressed P-384 point"));
+            }
+            UnparsedPublicKey::new(&ECDSA_P384_SHA384_ASN1, &public).verify(&signed, &signature)
+        }
+        CoseAlgorithm::Rs256 => {
+            // aws-lc-rs parses the DER and enforces 2048 to 8192 bits.
+            UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, &public).verify(&signed, &signature)
         }
         CoseAlgorithm::EdDsa => {
             if public.len() != 32 {
@@ -203,14 +247,25 @@ fn b64(text: &str, max: usize, what: &'static str) -> CryptoResult<Vec<u8>> {
 #[doc(hidden)]
 pub mod testing {
     use aws_lc_rs::rand::SystemRandom;
-    use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _};
+    use aws_lc_rs::rsa::{KeyPair as RsaKeyPair, KeySize};
+    use aws_lc_rs::signature::{
+        ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair,
+        Ed25519KeyPair, KeyPair as _, RSA_PKCS1_SHA256,
+    };
 
     use super::*;
+
+    enum Key {
+        Ecdsa(EcdsaKeyPair),
+        Rsa(RsaKeyPair),
+        Ed25519(Ed25519KeyPair),
+    }
 
     #[allow(missing_debug_implementations)]
     pub struct SoftPasskey {
         pub id: Vec<u8>,
-        key: EcdsaKeyPair,
+        algorithm: CoseAlgorithm,
+        key: Key,
     }
 
     impl Default for SoftPasskey {
@@ -220,18 +275,53 @@ pub mod testing {
     }
 
     impl SoftPasskey {
+        /// An ES256 passkey, like most platform authenticators make.
         pub fn new() -> Self {
+            Self::with(CoseAlgorithm::Es256)
+        }
+
+        /// A passkey using `algorithm` (RS256 keys are 2048 bits).
+        pub fn with(algorithm: CoseAlgorithm) -> Self {
+            let key = match algorithm {
+                CoseAlgorithm::Es256 => {
+                    Key::Ecdsa(EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap())
+                }
+                CoseAlgorithm::Es384 => {
+                    Key::Ecdsa(EcdsaKeyPair::generate(&ECDSA_P384_SHA384_ASN1_SIGNING).unwrap())
+                }
+                CoseAlgorithm::Rs256 => Key::Rsa(RsaKeyPair::generate(KeySize::Rsa2048).unwrap()),
+                CoseAlgorithm::EdDsa => Key::Ed25519(Ed25519KeyPair::generate().unwrap()),
+            };
             Self {
                 id: crate::random::<16>().unwrap().to_vec(),
-                key: EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap(),
+                algorithm,
+                key,
             }
         }
 
         pub fn credential(&self) -> PasskeyCredential {
+            let public = match &self.key {
+                Key::Ecdsa(k) => k.public_key().as_ref().to_vec(),
+                Key::Rsa(k) => k.public_key().as_ref().to_vec(),
+                Key::Ed25519(k) => k.public_key().as_ref().to_vec(),
+            };
             PasskeyCredential {
                 credential_id: URL_SAFE_NO_PAD.encode(&self.id),
-                algorithm: CoseAlgorithm::Es256,
-                public_key: URL_SAFE_NO_PAD.encode(self.key.public_key().as_ref()),
+                algorithm: self.algorithm,
+                public_key: URL_SAFE_NO_PAD.encode(public),
+            }
+        }
+
+        fn sign(&self, message: &[u8]) -> Vec<u8> {
+            let rng = SystemRandom::new();
+            match &self.key {
+                Key::Ecdsa(k) => k.sign(&rng, message).unwrap().as_ref().to_vec(),
+                Key::Rsa(k) => {
+                    let mut sig = vec![0; k.public_modulus_len()];
+                    k.sign(&RSA_PKCS1_SHA256, &rng, message, &mut sig).unwrap();
+                    sig
+                }
+                Key::Ed25519(k) => k.sign(message).as_ref().to_vec(),
             }
         }
 
@@ -244,22 +334,15 @@ pub mod testing {
                 "crossOrigin": false,
             })
             .to_string();
-            let mut auth_data = digest(&SHA256, rp_id.as_bytes()).as_ref().to_vec();
-            auth_data.push(flags);
-            auth_data.extend_from_slice(&0u32.to_be_bytes());
-            let mut signed = auth_data.clone();
-            signed.extend_from_slice(digest(&SHA256, client_data.as_bytes()).as_ref());
-            let sig = self.key.sign(&SystemRandom::new(), &signed).unwrap();
+            let (auth_data, sig) = self.sign_client_data(rp_id, client_data.as_bytes(), flags);
             Assertion {
                 credential_id: URL_SAFE_NO_PAD.encode(&self.id),
                 authenticator_data: URL_SAFE_NO_PAD.encode(auth_data),
                 client_data_json: URL_SAFE_NO_PAD.encode(client_data),
-                signature: URL_SAFE_NO_PAD.encode(sig.as_ref()),
+                signature: URL_SAFE_NO_PAD.encode(sig),
             }
         }
-    }
 
-    impl SoftPasskey {
         /// What a security key returns over CTAP2 for `client_data` (it
         /// signs the authenticator data and the client data's hash):
         /// the authenticator data and the signature.
@@ -274,8 +357,8 @@ pub mod testing {
             auth_data.extend_from_slice(&0u32.to_be_bytes());
             let mut signed = auth_data.clone();
             signed.extend_from_slice(digest(&SHA256, client_data).as_ref());
-            let sig = self.key.sign(&SystemRandom::new(), &signed).unwrap();
-            (auth_data, sig.as_ref().to_vec())
+            let sig = self.sign(&signed);
+            (auth_data, sig)
         }
     }
 
@@ -352,6 +435,41 @@ mod tests {
             verify_assertion(&pk.credential(), &cli, &expected(b"digest", &[CLI_ORIGIN])).unwrap(),
             CLI_ORIGIN
         );
+    }
+
+    #[test]
+    fn every_supported_algorithm_verifies_and_keys_dont_mix() {
+        let all = [
+            CoseAlgorithm::Es256,
+            CoseAlgorithm::Es384,
+            CoseAlgorithm::Rs256,
+            CoseAlgorithm::EdDsa,
+        ];
+        for algorithm in all {
+            let pk = SoftPasskey::with(algorithm);
+            let a = pk.assert(RP, ORIGIN, b"digest", UP_UV);
+            assert_eq!(
+                verify_assertion(&pk.credential(), &a, &expected(b"digest", &[ORIGIN])),
+                Ok(ORIGIN.to_owned()),
+                "{algorithm:?}"
+            );
+            // The same key under another algorithm's name doesn't verify.
+            for other in all.into_iter().filter(|o| *o != algorithm) {
+                let mut cred = pk.credential();
+                cred.algorithm = other;
+                assert!(
+                    verify_assertion(&cred, &a, &expected(b"digest", &[ORIGIN])).is_err(),
+                    "{algorithm:?} as {other:?}"
+                );
+            }
+            // The policy names it as the server does.
+            let name = serde_json::to_value(algorithm).unwrap();
+            assert_eq!(
+                CoseAlgorithm::from_name(name.as_str().unwrap()),
+                Some(algorithm)
+            );
+        }
+        assert_eq!(CoseAlgorithm::from_name("PS256"), None);
     }
 
     #[test]

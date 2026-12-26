@@ -808,13 +808,11 @@ async fn portal_passkey(
             ApiError::validation()
                 .with_detail("That passkey isn't yours, or uses an algorithm agents can't check.")
         })?;
+    let algorithm = huxley_agent_crypto::webauthn::CoseAlgorithm::from_name(raw.algorithm)
+        .ok_or_else(|| ApiError::internal(&format!("unmapped algorithm {}", raw.algorithm)))?;
     Ok(huxley_agent_crypto::webauthn::PasskeyCredential {
         credential_id: credential_id.to_owned(),
-        algorithm: if raw.algorithm == "EdDSA" {
-            huxley_agent_crypto::webauthn::CoseAlgorithm::EdDsa
-        } else {
-            huxley_agent_crypto::webauthn::CoseAlgorithm::Es256
-        },
+        algorithm,
         public_key: b64(&raw.public_key),
     })
 }
