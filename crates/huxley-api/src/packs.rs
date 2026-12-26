@@ -652,6 +652,23 @@ pub async fn review(
     })
 }
 
+/// Whether installing what `review` describes would only replace what the
+/// pack itself installed: nothing in it was changed here (items, drafts,
+/// settings, overlays, knowledge pages) and nothing else has its keys.
+/// Huxley upgrades a required pack on its own only then
+/// ([`crate::required_packs::upgrade_in`]).
+pub fn untouched(review: &Review) -> bool {
+    review.items.iter().all(|i| {
+        i.action != "conflict"
+            && !i.changed_here
+            && !i.draft_choice
+            && i.settings_choice.is_none()
+            && i.overlay_choice.is_none()
+    }) && review.project.as_ref().is_none_or(|p| {
+        p.action != "archived" && p.pages.iter().all(|pg| pg.action != "kept_edited")
+    })
+}
+
 fn content_error(kind: &str, key: &str, e: impl std::fmt::Display) -> InstallError {
     InstallError::Content(format!("{kind}/{key}: {e}"))
 }
@@ -2024,7 +2041,7 @@ async fn overlay_choice(
 
 /// Orders two pack versions (`major.minor.patch`, then any `-pre` part,
 /// which comes before the release). What doesn't parse compares as text.
-fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+pub(crate) fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     fn parts(v: &str) -> Option<(Vec<u64>, Option<&str>)> {
         let (core, pre) = match v.split_once('-') {
             Some((core, pre)) => (core, Some(pre)),

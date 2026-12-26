@@ -8,14 +8,13 @@ Huxley gives each client company a health score from 0 to 100 every day, with th
 
 - The **Customer experience** module must be on (**Settings → Modules**). It needs the **Service desk**.
 - To see a client's health you need permission to view companies (`crm:read`). To change how the score is weighted you need permission to manage companies (`crm:manage`).
-- An administrator installs the built-in **Client health** pack (below).
+- The built-in **Client health** pack, which Huxley installs for you when the module is turned on (below).
 
 ## Turn on health scores
 
-1. Go to **Settings → Packs** and install the built-in **Client health** pack.
-2. Switch on the triggers of its two workflows:
-   - **Score client health** scores every client each morning at 06:00. You can also run it by hand.
-   - **Tell account managers about a declining client** notifies the client's account managers when its score drops 10 points or more in a week (once, when the decline starts, not each day it lasts): the people in the **Account Manager** role on its [account team](crm.md#account-teams). If the client has none, it notifies your administrators instead.
+Huxley installs the built-in **Client health** pack, with its triggers on, when the **Customer experience** module is turned on (see [Required packs](packs.md#built-in-packs)). If it was removed, install it again from **Settings → Packs** and switch on the triggers of its two workflows. They are:
+- **Score client health** scores every client each morning at 06:00. You can also run it by hand.
+- **Tell account managers about a declining client** notifies the client's account managers when its score drops 10 points or more in a week (once, when the decline starts, not each day it lasts): the people in the **Account Manager** role on its [account team](crm.md#account-teams). If the client has none, it notifies your administrators instead.
 
 Scores appear from the next run onward.
 

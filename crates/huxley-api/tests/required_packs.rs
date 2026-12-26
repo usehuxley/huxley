@@ -159,3 +159,140 @@ fn every_required_pack_is_built_in() {
     }
     assert!(!huxley_api::required_packs::is_required("huxley/csat"));
 }
+
+/// The version of `key` installed at the top organization, if any.
+async fn installed_version(conn: &mut sqlx::PgConnection, root: Uuid, key: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT version FROM pack_installs WHERE org_id = $1 AND pack_key = $2")
+        .bind(root)
+        .bind(key)
+        .fetch_optional(conn)
+        .await
+        .unwrap()
+}
+
+/// As if an older Huxley had installed `version` of `key`.
+async fn set_installed_version(
+    conn: &mut sqlx::PgConnection,
+    root: Uuid,
+    key: &str,
+    version: &str,
+) {
+    sqlx::query("UPDATE pack_installs SET version = $3 WHERE org_id = $1 AND pack_key = $2")
+        .bind(root)
+        .bind(key)
+        .bind(version)
+        .execute(conn)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn untouched_required_packs_upgrade_and_edited_ones_wait_for_review() {
+    let Some(db) = isolated("reqpacks_upgrade").await else {
+        return;
+    };
+    let pools = &db.pools;
+    let root = ensure_root(pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let expr = huxley_expr::Engine::new();
+    let key = "huxley/certification-reminders";
+    let shipped = huxley_packs::Pack::read(huxley_packs::builtin::bytes(key).unwrap())
+        .unwrap()
+        .manifest
+        .version;
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "workforce", true, true)
+        .await
+        .unwrap();
+    let installed = huxley_api::required_packs::ensure_in(&mut tx, &expr)
+        .await
+        .unwrap();
+    assert!(installed.contains(&key), "{installed:?}");
+    // Up to date: nothing to do.
+    let upgraded = huxley_api::required_packs::upgrade_in(&mut tx, &expr)
+        .await
+        .unwrap();
+    assert_eq!(upgraded, [] as [&str; 0]);
+
+    // As if an older Huxley had installed it: upgraded, untouched.
+    set_installed_version(&mut tx, root, key, "0.9.0").await;
+    let upgraded = huxley_api::required_packs::upgrade_in(&mut tx, &expr)
+        .await
+        .unwrap();
+    assert_eq!(upgraded, [key]);
+    assert_eq!(
+        installed_version(&mut tx, root, key).await,
+        Some(shipped.clone())
+    );
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'pack.auto_upgraded' \
+            AND details->>'pack' = $1 AND details->>'from' = '0.9.0'",
+    )
+    .bind(key)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+    let status = huxley_api::required_packs::status(&mut tx, "workforce")
+        .await
+        .unwrap();
+    assert!(status.iter().all(|p| p.active), "{status:?}");
+
+    // Edited here (a workflow's draft changed): left for someone to
+    // review, at the older version.
+    set_installed_version(&mut tx, root, key, "0.9.0").await;
+    let workflow: Uuid = sqlx::query_scalar(
+        "SELECT (items->'workflows'->>'certification-expiring')::uuid FROM pack_installs \
+          WHERE org_id = $1 AND pack_key = $2",
+    )
+    .bind(root)
+    .bind(key)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let detail = huxley_workflows::get(&mut tx, &expr, workflow)
+        .await
+        .unwrap();
+    let mut document = detail.draft.clone();
+    document["spec"]["inputs"]["properties"]["days"]["default"] = serde_json::json!(45);
+    huxley_workflows::save_draft(
+        &mut tx,
+        &ctx,
+        &expr,
+        workflow,
+        detail.summary.revision,
+        document,
+    )
+    .await
+    .unwrap();
+    let upgraded = huxley_api::required_packs::upgrade_in(&mut tx, &expr)
+        .await
+        .unwrap();
+    assert_eq!(upgraded, [] as [&str; 0]);
+    assert_eq!(
+        installed_version(&mut tx, root, key).await.as_deref(),
+        Some("0.9.0")
+    );
+
+    // Removed: stays removed (neither upgraded nor installed again).
+    sqlx::query("DELETE FROM pack_installs WHERE org_id = $1 AND pack_key = $2")
+        .bind(root)
+        .bind(key)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        huxley_api::required_packs::upgrade_in(&mut tx, &expr)
+            .await
+            .unwrap(),
+        [] as [&str; 0]
+    );
+    assert!(
+        !huxley_api::required_packs::ensure_in(&mut tx, &expr)
+            .await
+            .unwrap()
+            .contains(&key)
+    );
+    assert_eq!(installed_version(&mut tx, root, key).await, None);
+    tx.commit().await.unwrap();
+}
