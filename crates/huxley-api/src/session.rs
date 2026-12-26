@@ -141,8 +141,28 @@ impl CurrentUser {
             .await
             .unwrap_or_else(|never| match never {});
         let ctx = ctx.with_actor(Actor::User(auth.user.id));
-        Ok(Some(Self { auth, ctx }))
+        let user = Self { auth, ctx };
+        // Impersonating someone (ADR-144): the request becomes theirs.
+        let path = full_path(parts);
+        match crate::impersonation_routes::token_from_headers(&parts.headers) {
+            Some(secret) if !crate::impersonation_routes::ends_impersonation(&path) => {
+                let secret = secret.to_owned();
+                crate::impersonation_routes::apply(state, user, &secret, &parts.method, &path)
+                    .await
+                    .map(Some)
+            }
+            _ => Ok(Some(user)),
+        }
     }
+}
+
+/// The request's path as the client sent it: inside a nested router,
+/// `parts.uri` lacks the prefix.
+pub(crate) fn full_path(parts: &Parts) -> String {
+    parts
+        .extensions
+        .get::<axum::extract::OriginalUri>()
+        .map_or_else(|| parts.uri.path().to_owned(), |u| u.0.path().to_owned())
 }
 
 impl FromRequestParts<AppState> for CurrentUser {

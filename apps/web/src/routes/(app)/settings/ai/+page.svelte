@@ -13,6 +13,9 @@
 	const when = (v: string) => new Date(v).toLocaleString();
 	const tone = (outcome: string) =>
 		outcome === 'ok' ? 'success' : outcome === 'refused' ? 'warning' : 'danger';
+	const percentUsed = (b: { usedThisMonth: number; monthlyTokenBudget?: number | null }) =>
+		b.monthlyTokenBudget ? Math.floor((b.usedThisMonth * 100) / b.monthlyTokenBudget) : 0;
+	const levelLabel = (level: string) => (level === 'exceeded' ? 'exceeded' : `${level}%`);
 	let defaultHere = $derived(data.settings.workflowDefault);
 	let noProviders = $derived(
 		data.providers.chat.length === 0 && data.providers.embeddings.length === 0
@@ -102,28 +105,40 @@
 
 	<Card title="Budgets">
 		<p class="mb-3 text-sm text-fg-muted">
-			Tokens a connection may use each calendar month, counting every organization that calls
-			through it.
+			Tokens a connection may use each calendar month (UTC), counting every organization that calls
+			through it. People who manage AI here are told when use reaches each alert level, and when it
+			goes over the budget. A budget only stops calls when Stop at Budget is on.
 		</p>
 		{#if data.budgets.length === 0}
 			<p class="text-sm text-fg-muted">No AI provider connections here.</p>
 		{:else}
 			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="AI budgets">
 				{#each data.budgets as b (b.connectionId)}
-					<li class="flex flex-wrap items-end justify-between gap-3 py-2">
+					<li class="flex flex-col gap-2 py-3">
 						<span>
 							<span class="font-medium">{b.integrationName}</span>
 							<span class="text-fg-muted">· {b.connectionName}</span>
 							{#if b.shared}<Badge tone="neutral">Shared</Badge>{/if}
+							{#if b.monthlyTokenBudget && b.usedThisMonth > b.monthlyTokenBudget}
+								<Badge tone="danger">Over Budget</Badge>
+							{/if}
 							<span class="block text-xs text-fg-muted">
 								{b.usedThisMonth.toLocaleString()} tokens this month{b.monthlyTokenBudget
-									? ` of ${b.monthlyTokenBudget.toLocaleString()}`
+									? ` of ${b.monthlyTokenBudget.toLocaleString()} (${percentUsed(b)}%)`
+									: ''}{b.alertedThisMonth.length
+									? ` · alerted: ${b.alertedThisMonth.map(levelLabel).join(', ')}`
 									: ''}
 							</span>
 						</span>
-						<form method="POST" action="?/budget" use:enhance class="flex items-end gap-2">
+						<form
+							method="POST"
+							action="?/budget"
+							use:enhance
+							class="flex flex-wrap items-end gap-3"
+							aria-label="Budget for {b.integrationName} · {b.connectionName}"
+						>
 							<input type="hidden" name="connectionId" value={b.connectionId} />
-							<Field label="Monthly Tokens" for="budget-{b.connectionId}" hint="Empty: no limit">
+							<Field label="Monthly Tokens" for="budget-{b.connectionId}" hint="Empty: no budget">
 								<Input
 									id="budget-{b.connectionId}"
 									name="budget"
@@ -132,6 +147,25 @@
 									value={b.monthlyTokenBudget ?? ''}
 								/>
 							</Field>
+							<Field
+								label="Alert At (%)"
+								for="alerts-{b.connectionId}"
+								hint="Comma-separated, 1 to 100"
+							>
+								<Input
+									id="alerts-{b.connectionId}"
+									name="alertPercents"
+									value={b.alertPercents.join(', ')}
+								/>
+							</Field>
+							<label class="flex items-center gap-2 pb-2">
+								<input type="checkbox" name="alertExceeded" checked={b.alertExceeded} />
+								Alert When Exceeded
+							</label>
+							<label class="flex items-center gap-2 pb-2">
+								<input type="checkbox" name="stopAtBudget" checked={b.stopAtBudget} />
+								Stop at Budget
+							</label>
 							<Button type="submit" variant="secondary">Save</Button>
 						</form>
 					</li>

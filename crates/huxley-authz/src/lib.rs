@@ -132,6 +132,40 @@ impl Principal {
             .collect()
     }
 
+    /// Whether any of the principal's grants is the Owner role.
+    pub fn has_owner_role(&self) -> bool {
+        self.grants.iter().any(|g| g.role_key == OWNER_ROLE)
+    }
+
+    /// What `other` may do that this principal may not: each of `other`'s
+    /// permissions, at each of their grants' organizations (and below,
+    /// when the grant is inherited), not covered by a grant of this
+    /// principal. Empty when this principal holds at least everything
+    /// `other` does: impersonating them gains nothing (ADR-144).
+    pub fn lacks_for(&self, other: &Self) -> Vec<String> {
+        let mut missing = Vec::new();
+        for grant in &other.grants {
+            let wanted: Vec<&str> = if grant.permissions.iter().any(|p| p == permissions::WILDCARD)
+            {
+                permissions::ALL.iter().map(|p| p.key).collect()
+            } else {
+                grant.permissions.iter().map(String::as_str).collect()
+            };
+            for permission in wanted {
+                let covered = self.grants.iter().any(|mine| {
+                    mine.has(permission)
+                        && mine.covers_path(&grant.org_path)
+                        && (!grant.inherit || mine.inherit)
+                });
+                if !covered && !missing.iter().any(|m: &String| m == permission) {
+                    missing.push(permission.to_owned());
+                }
+            }
+        }
+        missing.sort();
+        missing
+    }
+
     /// Every permission granted anywhere in the tree, with `*` expanded.
     /// For UI hints only (e.g. which navigation to show); never for enforcement.
     pub fn granted_anywhere(&self) -> Vec<&'static str> {
@@ -847,5 +881,51 @@ mod tests {
         let mut all = principal(vec![grant("tech", "root", true, &["org:read"])]);
         all.restrict_to(&["*".to_owned()]);
         assert!(all.can_instance("org:read"));
+    }
+
+    #[test]
+    fn lacks_for_compares_permissions_where_they_apply() {
+        let admin = principal(vec![grant(
+            "admin",
+            "root.msp",
+            true,
+            &["org:read", "ticket:write"],
+        )]);
+        let tech = principal(vec![grant(
+            "tech",
+            "root.msp.client",
+            false,
+            &["ticket:write"],
+        )]);
+        assert!(admin.lacks_for(&tech).is_empty(), "covered by inheritance");
+
+        let wider = principal(vec![grant("tech", "root", false, &["ticket:write"])]);
+        assert_eq!(
+            admin.lacks_for(&wider),
+            vec!["ticket:write"],
+            "not above the admin"
+        );
+
+        let narrow_admin = principal(vec![grant("admin", "root.msp", false, &["ticket:write"])]);
+        let inheriting = principal(vec![grant("tech", "root.msp", true, &["ticket:write"])]);
+        assert_eq!(
+            narrow_admin.lacks_for(&inheriting),
+            vec!["ticket:write"],
+            "an inherited grant reaches below where the admin's stops"
+        );
+
+        let extra = principal(vec![grant("tech", "root.msp", false, &["vault:reveal"])]);
+        assert_eq!(admin.lacks_for(&extra), vec!["vault:reveal"]);
+
+        let everything = principal(vec![grant("custom", "root.msp", false, &["*"])]);
+        assert!(
+            admin
+                .lacks_for(&everything)
+                .contains(&"user:create".to_owned())
+        );
+        let root = principal(vec![grant("admin", "root", true, &["*"])]);
+        assert_eq!(root.lacks_for(&everything), Vec::<String>::new());
+        assert_eq!(root.lacks_for(&principal(vec![])), Vec::<String>::new());
+        assert!(principal(vec![grant(OWNER_ROLE, "root", true, &["*"])]).has_owner_role());
     }
 }

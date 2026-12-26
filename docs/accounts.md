@@ -125,6 +125,23 @@ On the user's page:
 
 You can't do these to yourself: change your own details from your profile. Only an owner can do them to another owner.
 
+### Impersonate someone
+
+To see Huxley as a staff member sees it (to check why they can't see a queue, say), click **Impersonate** on their page. You need `user:impersonate` (owners have it; give it to others with a custom role). Enter a reason (it goes in the audit log), click **Continue With Passkey**, and confirm with your passkey: a password or code doesn't do. Huxley then works as them, with their access, until you click **End** on the banner at the bottom of the screen, sign out, or 30 minutes pass (by default). You're then back in your own session.
+
+You can only impersonate someone when:
+
+- all their roles are at organizations where you hold `user:impersonate`, and
+- they hold nothing you don't, wherever they hold it. So impersonating them never lets you do more than you already can.
+
+Owners, service accounts, disabled people and yourself can't be impersonated. If their roles change so that you no longer could, the impersonation ends.
+
+While impersonating, you can't change their password, passkeys, sessions, email or API tokens, manage people, roles or security settings, use the credential vault, see or change other secrets and tokens (such as webhook secrets and runner enrollment tokens), make approvals, decisions or signatures for them, use the Huxley Agent, or start another impersonation.
+
+Everything you do is in the audit log as **yours, on their behalf**: the start (with your reason), each change you make, and the end. They get a security notice (in Huxley and by email) that you signed in as them.
+
+To see the client portal as one of a client's contacts, use **Open Portal As Them** on the contact's page (see [the portal's docs](portal.md#see-the-portal-as-a-contact)).
+
 ## Teams
 
 **Settings → Teams** groups people (and service accounts). Members get the team's roles on top of their own, straight away, and lose them when they leave the team.
@@ -363,6 +380,8 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `user:read` | View users | Whole instance |
 | `user:create` | Create users | Whole instance |
 | `user:update` | Edit users and enable or disable them | Whole instance |
+| `user:impersonate` | Sign in as a staff member to see what they see, with your passkey and a reason (recorded in the audit log). Only people whose roles are all where you hold this, and who hold nothing you don't | Per organization |
+| `portal:impersonate` | Open the client portal as one of a client's contacts, read-only, with your passkey and a reason (recorded in the audit log) | Per organization |
 | `role:read` | View roles | Whole instance |
 | `role:manage` | Create, edit, and delete custom roles | Whole instance |
 | `role_assignment:manage` | Grant and remove roles at an organization | Per organization |
@@ -447,6 +466,9 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `kb:publish` | Approve, reject, publish and archive knowledge base articles, and keep their categories | Per organization |
 | `vault:read` | See credential vault items (never their secrets) and who revealed them | Per organization |
 | `vault:reveal` | Reveal credential vault secrets (each reveal is logged and audited) | Per organization |
+| `secret_link:create` | Make [secret links](secret-links.md) for an organization, and see and expire your own | Per organization |
+| `secret_link:manage` | See, expire and delete everyone's secret links at an organization | Per organization |
+| `secret_link:configure` | Set secret links' defaults and limits | Whole instance |
 | `asset:read` | View assets, their relationships and impact | Per organization |
 | `asset:write` | Add, change, relate and delete assets | Per organization |
 | `cmdb:configure` | Keep asset types and their fields | Whole instance |

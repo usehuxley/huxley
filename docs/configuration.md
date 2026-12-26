@@ -78,6 +78,8 @@ The tables below give the environment name. Lower-case it and turn `__` into dot
 | `HUXLEY_AUTH__LOCKOUT_THRESHOLD` | `5` | Failed sign-ins in a row before an account locks for a while |
 | `HUXLEY_AUTH__LOCKOUT_BASE_SECONDS` | `60` | The first lockout's length; it doubles with each further failure |
 | `HUXLEY_AUTH__LOCKOUT_MAX_SECONDS` | `3600` | The longest a single lockout lasts |
+| `HUXLEY_AUTH__IMPERSONATION_MINUTES` | `30` | How long impersonating someone lasts (5 to 240), however busy it is ([ADR-144](adr/0144-impersonation.md)) |
+| `HUXLEY_AUTH__IMPERSONATION_NOTIFY` | `true` | Send staff a security notice when someone impersonates them |
 
 ## Secrets at rest
 

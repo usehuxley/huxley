@@ -502,6 +502,21 @@ pub enum Step {
     /// integration of kind database) and get its reply (ADR-143).
     #[serde(rename = "redis.command")]
     RedisCommand(RedisCommandStep),
+    /// Find documents in a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.find")]
+    NosqlFind(NosqlStep),
+    /// Get one document from a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.get")]
+    NosqlGet(NosqlStep),
+    /// Insert documents into a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.insert")]
+    NosqlInsert(NosqlStep),
+    /// Update documents in a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.update")]
+    NosqlUpdate(NosqlStep),
+    /// Delete documents from a `NoSQL` database's collection (ADR-143).
+    #[serde(rename = "nosql.delete")]
+    NosqlDelete(NosqlStep),
     /// List objects in a bucket or container. (a storage integration: S3, S3-compatible or Azure Blob;
     /// ADR-142).
     #[serde(rename = "storage.list")]
@@ -739,6 +754,9 @@ pub enum Step {
     /// An envelope's status and recipients (the `signing` module).
     #[serde(rename = "core.sign.get")]
     SignGet(SignGetStep),
+    /// Make a one-time secret link for a password (the `secret_links` module).
+    #[serde(rename = "core.secret_link.create")]
+    SecretLinkCreate(SecretLinkCreateStep),
     /// Gather a scope's discovery for drafting (the `sales` module).
     #[serde(rename = "core.scope.context")]
     ScopeContext(ScopeContextStep),
@@ -1126,6 +1144,23 @@ step!(RedisCommandStep {
     pub args: Vec<Value>,
 });
 
+step!(NosqlStep {
+    /// The database's integration key, e.g. `crm-store`.
+    pub database: String,
+    /// A connection key. Default: the nearest connection to the database
+    /// that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// The collection (a Cosmos DB container, a `DynamoDB` table, an Azure
+    /// table), fixed (not an expression).
+    pub collection: String,
+    /// The operation's fields (`filter`, `key`, `document`, `update`,
+    /// `limit`, …), as an object; values may be expressions. Filters and
+    /// documents are data, never text.
+    #[serde(default, rename = "with", skip_serializing_if = "Option::is_none")]
+    pub operation: Option<Value>,
+});
+
 step!(WaitForCallbackStep {
     /// How long the URL works, e.g. `2h` (default `24h`). After that the
     /// step fails with `kind: timeout`.
@@ -1494,6 +1529,11 @@ step!(SignGetStep {
     pub get: SignGet,
 });
 
+step!(SecretLinkCreateStep {
+    #[serde(rename = "with")]
+    pub create: SecretLinkCreate,
+});
+
 step!(SalesLogEmailStep {
     #[serde(rename = "with")]
     pub log: SalesLogEmail,
@@ -1610,6 +1650,9 @@ pub enum DatabaseFamily {
     Sql,
     /// Redis and Valkey: `redis.command`.
     Redis,
+    /// Document and key-value stores (`MongoDB` and compatible, Cosmos DB,
+    /// `DynamoDB`, Azure Table Storage): `nosql.*` steps.
+    Nosql,
 }
 
 impl DatabaseFamily {
@@ -1618,6 +1661,7 @@ impl DatabaseFamily {
         match self {
             Self::Sql => "SQL database",
             Self::Redis => "Redis database",
+            Self::Nosql => "NoSQL database",
         }
     }
 }
@@ -1672,6 +1716,15 @@ impl Step {
                 s.database.as_str(),
                 s.connection.as_deref(),
             )),
+            Self::NosqlFind(s)
+            | Self::NosqlGet(s)
+            | Self::NosqlInsert(s)
+            | Self::NosqlUpdate(s)
+            | Self::NosqlDelete(s) => Some((
+                DatabaseFamily::Nosql,
+                s.database.as_str(),
+                s.connection.as_deref(),
+            )),
             _ => None,
         }
     }
@@ -1704,6 +1757,11 @@ impl Step {
             SqlQuery,
             SqlExecute,
             RedisCommand,
+            NosqlFind,
+            NosqlGet,
+            NosqlInsert,
+            NosqlUpdate,
+            NosqlDelete,
             StorageList,
             StorageGet,
             StoragePut,
@@ -1771,6 +1829,7 @@ impl Step {
             SignSend,
             SignVoid,
             SignGet,
+            SecretLinkCreate,
             ScopeContext,
             ScopeWrite,
             ScopeEstimateContext,
@@ -1825,6 +1884,11 @@ impl Step {
             Self::SqlQuery(_) => "sql.query",
             Self::SqlExecute(_) => "sql.execute",
             Self::RedisCommand(_) => "redis.command",
+            Self::NosqlFind(_) => "nosql.find",
+            Self::NosqlGet(_) => "nosql.get",
+            Self::NosqlInsert(_) => "nosql.insert",
+            Self::NosqlUpdate(_) => "nosql.update",
+            Self::NosqlDelete(_) => "nosql.delete",
             Self::If(_) => "if",
             Self::Switch(_) => "switch",
             Self::Foreach(_) => "foreach",
@@ -1885,6 +1949,7 @@ impl Step {
             Self::SignSend(_) => "core.sign.send",
             Self::SignVoid(_) => "core.sign.void",
             Self::SignGet(_) => "core.sign.get",
+            Self::SecretLinkCreate(_) => "core.secret_link.create",
             Self::ScopeContext(_) => "core.scope.context",
             Self::ScopeWrite(_) => "core.scope.write",
             Self::ScopeEstimateContext(_) => "core.scope.estimate_context",
@@ -3166,6 +3231,37 @@ pub struct SignSend {
 pub struct SignVoid {
     pub envelope_id: Value,
     pub reason: Value,
+}
+
+/// A one-time secret link (`core.secret_link.create`, ADR-148) for `text`
+/// (a password, say), at the run's organization or `org_id` below it.
+/// The text is encrypted with a new key that's only in the link; the step's
+/// input and output are sealed in the run's history, and steps that use the
+/// output (`url`) are too. Optional: `label` (for staff), `views` and
+/// `expires_in` (e.g. `24h`; defaults and limits from Settings → Secret
+/// Links), `passphrase`, `contact_id` (only that contact, signed in to the
+/// portal, may open it), `retrieval_step` (ask for a click first; default
+/// from the settings), `ticket_id`. Output: `{ id, url, expires_at, views }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretLinkCreate {
+    pub text: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub views: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passphrase: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retrieval_step: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_id: Option<Value>,
 }
 
 /// An envelope (`core.sign.get`) in the run's organization or below:

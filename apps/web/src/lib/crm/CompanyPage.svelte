@@ -681,7 +681,12 @@
 				</div>
 			{/if}
 			{#if value === 'vault' && data.vault}
-				<VaultPanel items={data.vault} canManage={data.canManageVault} />
+				<VaultPanel
+					items={data.vault}
+					canManage={data.canManageVault}
+					orgId={data.org.id}
+					secretLinks={data.vaultSecretLinks}
+				/>
 			{/if}
 		{/snippet}
 	</Tabs>

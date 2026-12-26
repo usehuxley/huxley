@@ -59,6 +59,11 @@ exceptions = [
   # MIT-0 is MIT without the attribution condition. Needed by fluent-uri,
   # which jsonschema (and boon, the alternative) use. Approved 2026-11-23.
   { crate = "borrow-or-share", allow = ["MIT-0"] },
+  # CC0-1.0 is a public-domain dedication (with a fallback licence that has
+  # no conditions). Needed by tiny-keccak, via const-random, which the
+  # mongodb driver's macros use (ADR-143). Approved by the user on sc-305,
+  # 2026-12-24.
+  { crate = "tiny-keccak", allow = ["CC0-1.0"] },
 ]
 
 [bans]

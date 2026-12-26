@@ -88,6 +88,9 @@ enum CeremonyKind {
     Registration,
     Mfa,
     Login,
+    /// A signed-in user proving it's them before something sensitive
+    /// (impersonating, ADR-144). Signs nobody in.
+    Verify,
 }
 
 fn normalize_name(name: &str) -> AuthResult<String> {
@@ -567,6 +570,67 @@ impl AuthService {
         };
         record_use(conn, *row_id, passkey, &result).await?;
         Ok(true)
+    }
+
+    /// Options for a signed-in user's passkey check (ADR-144): proof that
+    /// it's them, at the device now, with user verification (a PIN or
+    /// biometric). Signs nobody in. A password or code never stands in.
+    pub async fn begin_passkey_check(&self, user_id: Uuid) -> AuthResult<Ceremony> {
+        let webauthn = self.webauthn()?;
+        let mut tx = self.db.begin().await?;
+        let passkeys: Vec<Passkey> = load_passkeys(&mut tx, user_id)
+            .await?
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
+        if passkeys.is_empty() {
+            return Err(AuthError::MfaNotEnabled);
+        }
+        let (options, state): (_, PasskeyAuthentication) = webauthn
+            .start_passkey_authentication(&passkeys)
+            .map_err(|_| AuthError::InvalidPasskey)?;
+        let id = store_ceremony(
+            &mut tx,
+            CeremonyKind::Verify,
+            Some(user_id),
+            None,
+            to_json(&state)?,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(Ceremony {
+            id,
+            options: to_json(&options)?,
+        })
+    }
+
+    /// Checks the answer to [`Self::begin_passkey_check`], using the
+    /// ceremony up (once, within five minutes, for that user only).
+    /// `InvalidPasskey` when it doesn't verify.
+    pub(crate) async fn check_passkey(
+        &self,
+        conn: &mut PgConnection,
+        user_id: Uuid,
+        ceremony: Uuid,
+        credential: &PublicKeyCredential,
+    ) -> AuthResult<()> {
+        let webauthn = self.webauthn()?;
+        let state: PasskeyAuthentication =
+            take_ceremony(conn, ceremony, CeremonyKind::Verify, Some(user_id), None)
+                .await
+                .map_err(|_| AuthError::InvalidPasskey)?;
+        let result = webauthn
+            .finish_passkey_authentication(credential, &state)
+            .map_err(|_| AuthError::InvalidPasskey)?;
+        if !result.user_verified() {
+            return Err(AuthError::InvalidPasskey);
+        }
+        let mut passkeys = load_passkeys(conn, user_id).await?;
+        let (row_id, passkey) = passkeys
+            .iter_mut()
+            .find(|(_, p)| p.cred_id() == result.cred_id())
+            .ok_or(AuthError::InvalidPasskey)?;
+        record_use(conn, *row_id, passkey, &result).await
     }
 
     /// Options for passwordless sign-in. The browser lets the user pick any

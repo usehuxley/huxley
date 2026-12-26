@@ -226,6 +226,7 @@ pub struct Provision<'a> {
     pub api_key: Option<&'a str>,
     /// The model for the choices.
     pub model: Option<&'a str>,
+    /// A budget that stops calls once it's used up.
     pub monthly_token_budget: Option<i64>,
     /// Settings → AI's choice for this use (and, for chat, the `ai_model`
     /// variable when the organization has none of its own).
@@ -360,8 +361,8 @@ pub async fn provision(
     };
     if let Some(budget) = p.monthly_token_budget {
         sqlx::query(
-            "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget, updated_by) \
-             VALUES ($1, $2, $3, $4)",
+            "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget, stop_at_budget, updated_by) \
+             VALUES ($1, $2, $3, true, $4)",
         )
         .bind(connection.id)
         .bind(org_id)

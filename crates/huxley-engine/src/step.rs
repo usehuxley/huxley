@@ -259,6 +259,18 @@ impl Engine {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },
+            Step::NosqlFind(_)
+            | Step::NosqlGet(_)
+            | Step::NosqlInsert(_)
+            | Step::NosqlUpdate(_)
+            | Step::NosqlDelete(_) => {
+                let operation = crate::database::nosql::Operation::of(step.type_name())
+                    .unwrap_or(crate::database::nosql::Operation::Find);
+                match Box::pin(self.nosql_step(run_id, org_id, operation, input)).await {
+                    Ok(result) => result.into(),
+                    Err(e) => Executed::Failed(error("internal", e.to_string())),
+                }
+            }
             Step::McpCall(_) => match self.call_mcp(run_id, org_id, input).await {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
@@ -344,6 +356,9 @@ impl Engine {
             Step::SignSend(_) => self.sign_send(org_id, run_id, input).await.into(),
             Step::SignVoid(_) => self.sign_void(org_id, input).await.into(),
             Step::SignGet(_) => self.sign_get(org_id, input).await.into(),
+            Step::SecretLinkCreate(_) => {
+                self.secret_link_create(run_id, org_id, input).await.into()
+            }
             Step::ScopeContext(_) => self.scope_context(org_id, input).await.into(),
             Step::ScopeWrite(_) => self.scope_write(org_id, input).await.into(),
             Step::ScopeEstimateContext(_) => {
@@ -458,6 +473,40 @@ impl Engine {
         Ok(())
     }
 
+    /// Records a step's output sealed, as `«redacted»` with the real value
+    /// encrypted: for steps whose output is itself a secret (a secret
+    /// link's URL holds its key, ADR-148). Steps using it are tainted.
+    async fn record_sealed(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        org_id: Uuid,
+        run_id: Uuid,
+        attempted: &Record,
+        output: &Json,
+    ) -> EngineResult<()> {
+        let sealed = crate::journal::seal(
+            &self.crypto,
+            org_id,
+            run_id,
+            &crate::journal::purpose("output", attempted),
+            output,
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE step_runs SET status = 'succeeded', output = $4, output_tainted = true, \
+                    output_sealed = $5, error = NULL, finished_at = now() \
+              WHERE run_id = $1 AND step_key = $2 AND attempt = $3",
+        )
+        .bind(run_id)
+        .bind(&attempted.step_key)
+        .bind(attempted.attempt)
+        .bind(Json::String(huxley_expr::REDACTED.into()))
+        .bind(sealed)
+        .execute(tx)
+        .await?;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn record(
         &self,
@@ -516,6 +565,12 @@ impl Engine {
                 queue::complete(&mut tx, job.id, worker).await?;
                 tx.commit().await?;
                 return Ok(());
+            }
+            // A secret link's URL holds its key: sealed in the history,
+            // like a secret's, for the steps that use it (ADR-148).
+            Executed::Done(output) if attempted.step_type == "core.secret_link.create" => {
+                self.record_sealed(&mut tx, org_id, run_id, attempted, &output)
+                    .await?;
             }
             Executed::Done(output) => {
                 let (output, output_ref) =

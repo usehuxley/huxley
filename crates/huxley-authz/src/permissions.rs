@@ -44,6 +44,8 @@ permissions! {
     USER_READ = "user:read", Instance, "View users";
     USER_CREATE = "user:create", Instance, "Create users";
     USER_UPDATE = "user:update", Instance, "Edit users and enable or disable them";
+    USER_IMPERSONATE = "user:impersonate", Org, "Sign in as a staff member to see what they see, with your passkey and a reason (recorded in the audit log). Only people whose roles are all where you hold this, and who hold nothing you don't";
+    PORTAL_IMPERSONATE = "portal:impersonate", Org, "Open the client portal as one of a client's contacts, read-only, with your passkey and a reason (recorded in the audit log)";
     ROLE_READ = "role:read", Instance, "View roles";
     ROLE_MANAGE = "role:manage", Instance, "Create, edit, and delete custom roles";
     ROLE_ASSIGN = "role_assignment:manage", Org, "Grant and remove roles at an organization";
@@ -115,6 +117,9 @@ permissions! {
     AGENT_APPROVE = "agent:approve", Org, "Approve script versions to run on Huxley Agent devices, signing each approval with your passkey";
     CMDB_CONFIGURE = "cmdb:configure", Instance, "Keep asset types and their fields";
     VAULT_MANAGE = "vault:manage", Org, "Add, change and delete credential vault items and their secrets";
+    SECRET_LINK_CREATE = "secret_link:create", Org, "Make secret links (one-time links for a password or file) for an organization, and see and expire your own";
+    SECRET_LINK_MANAGE = "secret_link:manage", Org, "See, expire and delete everyone's secret links at an organization";
+    SECRET_LINK_CONFIGURE = "secret_link:configure", Instance, "Set secret links' defaults and limits";
     CATALOG_READ = "catalog:read", Org, "View the product catalog: products, services and bundles";
     CATALOG_MANAGE = "catalog:manage", Org, "Add, change and retire products, services and bundles, with their costs and prices";
     COST_READ = "cost:read", Org, "See costs and margins: product costs, quote and order line costs, quote margins, estimate costs, purchase and stock costs";

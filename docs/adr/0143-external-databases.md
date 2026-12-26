@@ -102,17 +102,48 @@ connection: acme       # optional: a connection key (or a pack's alias); default
 
 #### NoSQL: `nosql.find`, `nosql.get`, `nosql.insert`, `nosql.update`, `nosql.delete`
 
-Each names the `collection` (a MongoDB collection, a Cosmos container, a DynamoDB table, an Azure table) and takes the operation's fields in `with` (values may be expressions). Filters are **data, not text**: a MongoDB filter document, DynamoDB key conditions with their values as expression attribute values, Cosmos SQL with `@name` parameters (sent as Cosmos parameters), Azure Tables OData filters with `@name` placeholders that Huxley fills with correctly quoted literals.
+```yaml
+- id: customer
+  type: nosql.find
+  database: crm-store
+  collection: customers          # a Cosmos container, a DynamoDB table, an Azure table
+  with:
+    filter: { tenant: acme, email: "{{ trigger.email }}", visits: { $gte: 2 } }
+    projection: { name: 1, plan: 1 }
+    limit: 10
+- id: touch
+  type: nosql.update
+  database: crm-store
+  collection: customers
+  with:
+    key: { id: "{{ steps.customer.output.documents[0].id }}", tenant: acme }
+    update: { $set: { last_ticket: "{{ trigger.ticket.id }}" }, $inc: { tickets: 1 } }
+```
 
-| Step | MongoDB | Cosmos DB | DynamoDB | Azure Tables |
-|---|---|---|---|---|
-| `nosql.find` | `filter`, `projection`, `sort`, `limit` | `query`, `params`, `partition_key` | `key_condition` + `values` (Query) or none (Scan), `filter`, `index`, `limit` | `filter` + `params`, `select`, `limit` |
-| `nosql.get` | `filter` (or `id`) → one document | `id`, `partition_key` | `key` | `partition_key`, `row_key` |
-| `nosql.insert` | `document` or `documents` | `document` (upsert with `upsert: true`) | `item` (PutItem) | `entity` (upsert with `upsert: true`) |
-| `nosql.update` | `filter`, `update` (operators), `many`, `upsert` | `id`, `partition_key`, `document` (replace) or `patch` | `key`, `update` + `values` | `partition_key`, `row_key`, `entity` (merge) |
-| `nosql.delete` | `filter`, `many` | `id`, `partition_key` | `key` | `partition_key`, `row_key` |
+Each names a fixed `collection` and takes the operation's fields in `with` (values may be expressions). One portable form covers the stores, and each engine translates it into its own **parameters or escaped literals, never by pasting text**:
 
-Outputs are JSON: `{ documents, count, truncated }` for `find`, `{ document }` (or `null`) for `get`, and counts or ids for writes. DynamoDB's typed attribute values (`{"S": …}`) are converted to and from plain JSON; MongoDB's BSON as relaxed Extended JSON (`ObjectId` as `{"$oid": …}`, dates as `{"$date": …}`), and the same is accepted in filters and documents.
+- **`filter`**: `{field: value}` (equal), or `{field: {$op: value}}` with `$eq $ne $gt $gte $lt $lte $in $exists`, all of which must hold; `a.b` is a nested field. Field names are checked (no quotes, backslashes or control characters) and values are always data: Cosmos DB SQL with `@p0` parameters and quoted property paths (`c["a"]["b"]`); DynamoDB expressions with `#n0` names and `:v0` attribute values (a `Query` when the filter fixes the partition key, with the sort key in the key condition, otherwise a `Scan`); Table Storage `$filter` with typed literals Huxley writes and escapes itself (`'O''Brien'`, `5000000000L`, `datetime'…'`).
+- **`key`**: the item's key fields: Cosmos DB's `id` and partition key field (read from the container), DynamoDB's key attributes (read with `DescribeTable`), Table Storage's `{PartitionKey, RowKey}`. `id` is a short form where one value is enough. `nosql.get`, `nosql.update` and `nosql.delete` take a key or a filter (not both); by filter, an update or delete works on the first match, or with `many: true` on up to the database's `maxRows`.
+- **`update`**: `$set`, `$unset` and `$inc` (a whole replacement isn't an update). Cosmos DB uses partial document updates (at most ten changes); DynamoDB `UpdateExpression`s; Table Storage merges `$set` properties (it has no remove or increment). `upsert: true` creates the item when a key names one that isn't there.
+- **`sort`** where the store can: Cosmos DB within one partition (the filter fixes the partition key), DynamoDB by the sort key of a `Query`; Table Storage returns key order. `projection` lists top-level fields to keep.
+- **Inserts** never overwrite: Cosmos DB's create (an `id` is generated when missing), DynamoDB `PutItem` with `attribute_not_exists`, Table Storage's insert.
+
+Outputs are JSON: `{ documents, count, truncated }` for `find` (stopping at the step's `limit`, the database's `maxRows` and the response size limit), `{ document }` (or `null`) for `get`, `{ inserted_id }` or `{ inserted_ids, count }` (the item's key) for `insert`, `{ matched, modified, upserted_id }` for `update` and `{ deleted }` for `delete`. Values are plain JSON both ways: DynamoDB's typed attribute values are converted (numbers as numbers when exact, text otherwise; binary as `{"base64": …}`); Table Storage's `Edm.Int64`, `Edm.DateTime` and `Edm.Binary` become numbers, `{"$date": …}` and `{"base64": …}`, and the same forms are written back with their types. Cosmos DB's `_rid`, `_self` and `_attachments` are left out.
+
+The stores are reached over HTTPS through a client whose resolver checks every address against the egress policy (and IP addresses in URLs are checked before sending); nothing follows redirects. Credentials, in the connection's `login` scheme with an `auth` setting:
+
+| Engine | URL | `auth` | User name / password |
+|---|---|---|---|
+| `cosmos` | `https://<account>.documents.azure.com/<database>` | `key` (default): `type=master` HMAC signature | anything / the account key |
+| | | `entra`: an app's token (`type=aad`) for `https://<host>/.default` | client ID / client secret, `tenant` setting |
+| `dynamodb` | `https://dynamodb.<region>.amazonaws.com`, or `?region=` for another endpoint | `key`: SigV4 (`aws-sigv4`) | access key ID / secret access key |
+| `azure_tables` | `https://<account>.table.core.windows.net` (or an emulator's `http://host:port/<account>`) | `key` (default): `SharedKeyLite` | account (optional) / the account key |
+| | | `sas`: appended to each request | anything / the SAS token |
+| | | `entra`: a token for `https://storage.azure.com/.default` | client ID / client secret, `tenant` setting |
+
+Entra tokens come from the client-credentials flow at `https://login.microsoftonline.com/<tenant>` (or the connection's `authority`, for national clouds) and are cached until five minutes before they expire, per connection and organization like pooled connections. `http://` URLs (emulators) need TLS set to disable, and `https://` ones TLS on. MongoDB (and DocumentDB, Cosmos DB for MongoDB) is a separate engine behind the same steps, through its driver (sc-305's MongoDB PR).
+
+For MongoDB, `nosql.get`, `nosql.update` and `nosql.delete` also take `id` (an `ObjectId` when it looks like one) instead of or with `filter`; `nosql.find` takes `skip`. An update must be update operators (no whole-document replacement), `many` deletes need a non-empty filter, and `$where`, `$function` and `$accumulator` are refused anywhere in a step, since they run JavaScript on the server. URL options are an allowlist (`replicaSet`, `authSource`, `authMechanism` limited to SCRAM, `readPreference`, `retryWrites`, `directConnection`, …): options naming files (`tlsCAFile`, `tlsCertificateKeyFile`) or other mechanisms are refused, and Unix-socket hosts too. The driver reads a custom CA from a file, so Huxley writes the database's PEM to a file named by its SHA-256 under the server's temporary directory.
 
 #### Redis and Valkey: `redis.command`
 
@@ -153,8 +184,8 @@ Each is an error `kind`, so `retry.on` and `try`/`catch` can match:
 ### 5. Code and size
 
 - `huxley-integrations::database`: the document, the importer, the connection fields, pickers and publish checks.
-- `huxley-engine::database`: resolution (the step's database and connection, pinned per run like actions), the egress-checked connect, the pool, and one module per family (`sql`, `nosql`, `redis`).
-- New dependencies: `tiberius` (SQL Server, rustls only, no native TLS or Windows auth), `mongodb` (rustls), and `sqlx`'s `mysql` feature. All permissively licensed (MIT, Apache-2.0) and within `deny.toml`. The REST engines and Redis add no dependencies. The MongoDB driver is the largest; if its build cost is a problem it can go behind a cargo feature that release builds turn on.
+- `huxley-engine::database`: resolution (the step's database and connection, pinned per run like actions), the egress-checked connect, the pool, and one module per family (`sql`, `redis`, `nosql`), with one per document store (`mongodb`, `cosmos`, `dynamodb`, `tables`, and `azure` for what Cosmos DB and Table Storage share).
+- New dependencies: `tiberius` (SQL Server, rustls only, no native TLS or Windows auth), `mongodb` (rustls), and `sqlx`'s `mysql` feature. All permissively licensed (MIT, Apache-2.0) and within `deny.toml`. The MongoDB driver's macros also bring in `tiny-keccak` (CC0-1.0), which has a crate-scoped exception the user approved. Redis is Huxley's own client; the cloud stores use `reqwest`, `aws-sigv4` (already used for Amazon Bedrock) and `hmac` (already in the tree), so they add no crates. The MongoDB driver is the largest; if its build cost is a problem it can go behind a cargo feature that release builds turn on.
 
 ### 6. Follow-up: databases on client networks, through an agent
 

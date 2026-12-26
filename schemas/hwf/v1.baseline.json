@@ -1452,6 +1452,25 @@
       ],
       "type": "object"
     },
+    "SecretLinkCreate": {
+      "additionalProperties": false,
+      "description": "A one-time secret link (`core.secret_link.create`, ADR-148) for `text`\n(a password, say), at the run's organization or `org_id` below it.\nThe text is encrypted with a new key that's only in the link; the step's\ninput and output are sealed in the run's history, and steps that use the\noutput (`url`) are too. Optional: `label` (for staff), `views` and\n`expires_in` (e.g. `24h`; defaults and limits from Settings → Secret\nLinks), `passphrase`, `contact_id` (only that contact, signed in to the\nportal, may open it), `retrieval_step` (ask for a click first; default\nfrom the settings), `ticket_id`. Output: `{ id, url, expires_at, views }`.",
+      "properties": {
+        "contact_id": true,
+        "expires_in": true,
+        "label": true,
+        "org_id": true,
+        "passphrase": true,
+        "retrieval_step": true,
+        "text": true,
+        "ticket_id": true,
+        "views": true
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
     "SentimentRecord": {
       "additionalProperties": false,
       "description": "A client message's sentiment to record (`core.sentiment.record`): the\nticket (in the run's organization or below), the note judged (none: the\nticket's description), `score` from -2 (very negative) to 2 (very\npositive), and a one-line `reason`. Again for the same message replaces\nit. Output: `{ id, org_id, ticket_id, score }`.",
@@ -2452,6 +2471,421 @@
             "id",
             "database",
             "command"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find documents in a `NoSQL` database's collection (ADR-143).",
+          "properties": {
+            "collection": {
+              "description": "The collection (a Cosmos DB container, a `DynamoDB` table, an Azure\ntable), fixed (not an expression).",
+              "type": "string"
+            },
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `crm-store`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "nosql.find",
+              "type": "string"
+            },
+            "with": {
+              "description": "The operation's fields (`filter`, `key`, `document`, `update`,\n`limit`, …), as an object; values may be expressions. Filters and\ndocuments are data, never text."
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "collection"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Get one document from a `NoSQL` database's collection (ADR-143).",
+          "properties": {
+            "collection": {
+              "description": "The collection (a Cosmos DB container, a `DynamoDB` table, an Azure\ntable), fixed (not an expression).",
+              "type": "string"
+            },
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `crm-store`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "nosql.get",
+              "type": "string"
+            },
+            "with": {
+              "description": "The operation's fields (`filter`, `key`, `document`, `update`,\n`limit`, …), as an object; values may be expressions. Filters and\ndocuments are data, never text."
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "collection"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Insert documents into a `NoSQL` database's collection (ADR-143).",
+          "properties": {
+            "collection": {
+              "description": "The collection (a Cosmos DB container, a `DynamoDB` table, an Azure\ntable), fixed (not an expression).",
+              "type": "string"
+            },
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `crm-store`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "nosql.insert",
+              "type": "string"
+            },
+            "with": {
+              "description": "The operation's fields (`filter`, `key`, `document`, `update`,\n`limit`, …), as an object; values may be expressions. Filters and\ndocuments are data, never text."
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "collection"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Update documents in a `NoSQL` database's collection (ADR-143).",
+          "properties": {
+            "collection": {
+              "description": "The collection (a Cosmos DB container, a `DynamoDB` table, an Azure\ntable), fixed (not an expression).",
+              "type": "string"
+            },
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `crm-store`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "nosql.update",
+              "type": "string"
+            },
+            "with": {
+              "description": "The operation's fields (`filter`, `key`, `document`, `update`,\n`limit`, …), as an object; values may be expressions. Filters and\ndocuments are data, never text."
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "collection"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Delete documents from a `NoSQL` database's collection (ADR-143).",
+          "properties": {
+            "collection": {
+              "description": "The collection (a Cosmos DB container, a `DynamoDB` table, an Azure\ntable), fixed (not an expression).",
+              "type": "string"
+            },
+            "connection": {
+              "description": "A connection key. Default: the nearest connection to the database\nthat the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "database": {
+              "description": "The database's integration key, e.g. `crm-store`.",
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "nosql.delete",
+              "type": "string"
+            },
+            "with": {
+              "description": "The operation's fields (`filter`, `key`, `document`, `update`,\n`limit`, …), as an object; values may be expressions. Filters and\ndocuments are data, never text."
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "database",
+            "collection"
           ],
           "type": "object"
         },
@@ -7643,6 +8077,73 @@
             },
             "with": {
               "$ref": "#/$defs/SignGet"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Make a one-time secret link for a password (the `secret_links` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.secret_link.create",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SecretLinkCreate"
             }
           },
           "required": [

@@ -84,6 +84,12 @@ The client's **Portal** tab lists everyone at the client who has portal access.
 
 Client admins can also give their own colleagues access from the portal's **People** page, without asking you.
 
+### See the portal as a contact
+
+To check what a contact sees, click **Open Portal As Them** in their **Portal Access** card. You need `portal:impersonate` at their company (owners have it), and their access must be **Active**. Enter a reason (it goes in the audit log), click **Continue With Passkey** and confirm with your passkey. The portal opens in a new tab (if your browser blocks it, use the link shown; it works once, for 2 minutes): press **Open the Portal**.
+
+You see the portal as they do, **read-only**: nothing can be raised, replied to, approved, accepted, paid or signed as them. A banner at the bottom says whom you're viewing as; **End** (or **Sign Out**) finishes. It also ends after 30 minutes (by default), when you sign out of Huxley, or when you lose `portal:impersonate` there. The start, the portal opening and the end are in the audit log as yours, on their behalf, at the client's organization. The contact isn't emailed.
+
 ### Let a client sign in with its own accounts
 
 Contacts can sign in with their company's own accounts, such as the client's Microsoft Entra ID (Azure AD) tenant, instead of emailed links.
@@ -251,6 +257,16 @@ When everyone has signed, you're emailed a link to **Download the Signed Copy**,
 
 To check that a signed copy hasn't changed, open `/verify` on the portal (**Verify a Signed Document**) and choose the PDF. The file stays on your computer: only its fingerprint is checked.
 
+### Open a secret link
+
+Your provider may send you a password as a link to a page on the portal (`/s/…`). It works a limited number of times (often once) and for a limited time, so save what it shows somewhere safe, like a password manager.
+
+1. Open the whole link, including the part after `#`: that's the key, and it never leaves your browser.
+2. If you're asked to, sign in to the portal, or type the passphrase the sender gave you another way.
+3. Click **Show the Secret**, then **Copy** (or download the file).
+
+When the link is used up or out of time, the page says so and the secret is gone: ask the sender for a new one. See [Secret links](secret-links.md).
+
 ### See invoices and projects
 
 - **Invoices** lists your company's invoices and what's left to pay. Download a **PDF** of any invoice, and click **Pay** where it's offered to pay online.
@@ -292,6 +308,7 @@ Click your name at the top of the portal to open **Your Profile**. There you can
 - Asking for a link answers the same whether or not the address has access, so nobody can find out who your clients are.
 - Five wrong passwords or codes in a row lock the account for a minute, doubling with each further miss up to about an hour. A sign-in allows five code tries within five minutes.
 - Sessions last up to 14 days, ending after a day unused.
+- Staff viewing the portal as a contact (ADR-144) get a session that lasts only as long as their impersonation, needs no second step of the contact's (their own passkey was checked), accepts only reads, and ends when they sign out of the staff app.
 - The portal has its own session cookie (`hx_portal_session`) and its own API (`/api/portal/v1`). A portal session can't reach the staff API, and a staff session can't reach the portal's.
 - Signing in with a link or password always needs a second step (passkey or authenticator app). Passkeys are bound to the portal's address, so `HUXLEY_HTTP__PORTAL_PUBLIC_URL` must be set. The last second step can't be removed, and removing the app needs a current code.
 - Sign-in through a client's provider is bound to the browser that started it (a cookie), works once within 10 minutes, and only returns to the portal's callback page. ID tokens are verified (signature, issuer, audience, expiry, nonce), with PKCE. The client secret is encrypted with the client's key and never shown again. After the first sign-in, the link to the contact is kept, so a later change of email address doesn't lock them out.
