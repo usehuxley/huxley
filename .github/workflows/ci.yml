@@ -202,11 +202,14 @@ jobs:
             helm lint deploy/helm/huxley -f "$values"
             helm template ci deploy/helm/huxley -f "$values" > "rendered/$(basename "$values" .yaml).yaml"
           done
-          # KEDA's CRDs come from the community schema catalogue.
-          docker run --rm -v "$PWD/rendered:/rendered:ro" ghcr.io/yannh/kubeconform:v0.8.0 \
+          # Schemas are vendored in deploy/helm/schemas (refresh.sh there);
+          # downloading them each run flaked. A kind with no schema there
+          # fails the job: add it to refresh.sh.
+          docker run --rm --network none -v "$PWD/rendered:/rendered:ro" -v "$PWD/deploy/helm/schemas:/schemas:ro" \
+            ghcr.io/yannh/kubeconform:v0.8.0 \
             -strict -summary -kubernetes-version 1.31.0 \
-            -schema-location default \
-            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            -schema-location '/schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json' \
+            -schema-location '/schemas/crds/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
             /rendered
           # Defaults alone must refuse to render (no database configured).
           if helm template ci deploy/helm/huxley > /dev/null 2>&1; then
