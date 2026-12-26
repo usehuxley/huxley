@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, signInPage } from '@usehuxley/e2e';
+import { apiAs, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -50,8 +50,7 @@ test.describe('dashboard tags', () => {
 
 		const page = await (await browser.newContext()).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/engine/dashboards');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/engine/dashboards');
 		const table = page.getByRole('table', { name: 'Dashboards' });
 		const row = table.getByRole('row').filter({ hasText: name });
 		const mineRow = table.getByRole('row').filter({ hasText: mine });
@@ -87,8 +86,7 @@ test.describe('dashboard tags', () => {
 		await page.getByRole('button', { name: 'Clear Filters' }).click();
 
 		// The project's page shows the tag, and filters by it.
-		await page.goto(`/engine/studio/${projectId}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/engine/studio/${projectId}`);
 		const group = page.getByRole('region', { name: 'Dashboards' });
 		await expect(group.getByRole('link', { name })).toBeVisible();
 		await expect(group.getByRole('button', { name: tagName })).toBeVisible();
@@ -99,8 +97,7 @@ test.describe('dashboard tags', () => {
 		await expect(group.getByRole('link', { name })).toBeVisible();
 
 		// In the designer: the Tags button counts it, and takes it off.
-		await page.goto(`/dashboards/${id}/edit`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/dashboards/${id}/edit`);
 		await page.getByRole('button', { name: 'Tags (1)' }).click();
 		await drawer.getByRole('checkbox', { name: tagName }).uncheck();
 		await expect(page.getByRole('button', { name: 'Tags', exact: true })).toBeAttached();

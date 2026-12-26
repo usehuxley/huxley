@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
@@ -78,7 +78,7 @@ test.describe('dispatch', () => {
 		await signIn(page);
 
 		// A queue that takes turns, with me in it.
-		await page.goto('/settings/queues');
+		await gotoHydrated(page, '/settings/queues');
 		await page.getByRole('button', { name: 'New Queue' }).click();
 		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(queue);
 		await page.getByLabel('Dispatch').selectOption('round_robin');
@@ -88,14 +88,14 @@ test.describe('dispatch', () => {
 		await expect(row.getByText('Round-robin')).toBeVisible();
 
 		// A ticket in it, unassigned: dispatch gives it to me.
-		await page.goto('/tickets/new');
+		await gotoHydrated(page, '/tickets/new');
 		await page.getByLabel('Client').selectOption({ label: client });
 		await page.getByLabel('Title').fill(title);
 		await page.getByLabel('Queue').selectOption({ label: queue });
 		await page.getByRole('button', { name: 'Create Ticket' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 		await expect(async () => {
-			await page.reload();
+			await reloadHydrated(page);
 			await expect(page.getByLabel('Assignee').locator('option:checked')).toHaveText('E2E User', {
 				timeout: 500
 			});
@@ -120,7 +120,7 @@ test.describe('dispatch', () => {
 			.innerText();
 		const number = reference.split(' · ')[0];
 		await expect(async () => {
-			await page.goto('/notifications');
+			await gotoHydrated(page, '/notifications');
 			await expect(page.getByText(`${number} assigned to you`)).toBeVisible({ timeout: 500 });
 		}).toPass({ timeout: 20_000 });
 	});

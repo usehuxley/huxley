@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi, gotoHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import {
 	expect,
@@ -159,7 +159,7 @@ test.describe('tickets by meaning', () => {
 
 			// Searching as the client (its embeddings provider reads the words).
 			await signIn(page);
-			await page.goto(`/tickets?view=open&org=${client.id}`);
+			await gotoHydrated(page, `/tickets?view=open&org=${client.id}`);
 			await page.getByRole('link', { name: 'By Meaning' }).click();
 			await page.getByLabel("Describe what you're looking for").fill('the printer is out of paper');
 			await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -173,7 +173,7 @@ test.describe('tickets by meaning', () => {
 			await expect(found.first()).toContainText(`Working from home ${stamp}`);
 
 			// Articles by meaning.
-			await page.goto(`/knowledge/meaning?org=${client.id}`);
+			await gotoHydrated(page, `/knowledge/meaning?org=${client.id}`);
 			await page.getByLabel("Describe what you're looking for").fill('my inbox is empty');
 			await page.getByRole('button', { name: 'Search', exact: true }).click();
 			const articles = page
@@ -182,7 +182,7 @@ test.describe('tickets by meaning', () => {
 			await expect(articles.first()).toContainText(`Mail ${stamp}`);
 
 			// The printer ticket suggests the toner article, by its own meaning.
-			await page.goto(`/tickets/${tickets[0]}`);
+			await gotoHydrated(page, `/tickets/${tickets[0]}`);
 			const suggested = page
 				.getByRole('list', { name: 'Suggested articles' })
 				.getByRole('listitem');

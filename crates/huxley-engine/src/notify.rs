@@ -73,7 +73,9 @@ pub(crate) fn targets(to: &Json) -> Result<Vec<Target>, Json> {
 /// The people `to` names (`user:<id>`, `team:<id>`, `role:<key>` at
 /// `org_id`, `account_team:<role name>` on the account team of `org_id` or
 /// the nearest organization above it that has one in that role,
-/// `permission:<key>` held at `org_id`). The outer
+/// `permission:<key>` held at `org_id`). Active people only: a disabled
+/// user named in any of these is left out, so a step's `fallback` is used
+/// when only disabled people were named (sc-348). The outer
 /// result is infrastructure; the inner one says what's wrong with `to`.
 pub(crate) async fn recipients(
     conn: &mut PgConnection,
@@ -116,7 +118,8 @@ pub(crate) async fn recipients(
             // The client's account team in that role (matched by name,
             // case-insensitively). A site or department below the client
             // uses the client's team: the nearest organization at or above
-            // the run's that has someone in the role.
+            // the run's that has someone active in the role (a disabled
+            // account manager doesn't count, sc-348).
             Target::AccountTeam(role) => {
                 sqlx::query_as(
                     "WITH held AS ( \
@@ -125,6 +128,7 @@ pub(crate) async fn recipients(
                           JOIN crm_team_roles r ON r.id = t.role_id \
                           JOIN organizations o ON o.id = t.org_id \
                           JOIN organizations here ON here.id = $2 \
+                          JOIN users u ON u.id = t.user_id AND u.status = 'active' \
                          WHERE lower(btrim(r.name)) = lower($1) AND r.archived_at IS NULL \
                            AND o.path @> here.path) \
                      SELECT DISTINCT user_id FROM held \
@@ -148,8 +152,14 @@ pub(crate) async fn recipients(
                 .map(|u| (u,))
                 .collect(),
         };
-        for (user,) in found {
-            if !users.contains(&user) {
+        let found: Vec<Uuid> = found.into_iter().map(|(u,)| u).collect();
+        let active: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM users WHERE id = ANY($1) AND status = 'active'")
+                .bind(&found)
+                .fetch_all(&mut *conn)
+                .await?;
+        for user in found {
+            if active.contains(&user) && !users.contains(&user) {
                 users.push(user);
             }
         }
@@ -218,8 +228,8 @@ pub(crate) async fn send(
         Ok(users) => users,
         Err(e) => return Ok(Err(e)),
     };
-    // `fallback`: who to tell instead when `to` names no one, e.g. a client
-    // without an account manager.
+    // `fallback`: who to tell instead when `to` names no one active, e.g. a
+    // client without an account manager, or whose only one is disabled.
     let fallback = &input["fallback"];
     let fell_back = found.is_empty()
         && !(fallback.is_null() || fallback.as_str().is_some_and(|s| s.trim().is_empty()));

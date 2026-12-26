@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi, gotoHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test } from '@playwright/test';
 
@@ -94,7 +94,7 @@ test.describe('assistant context', () => {
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 				/^Good (morning|afternoon|evening), /
 			);
-			await page.goto(`/tickets/${ticket.id}`);
+			await gotoHydrated(page, `/tickets/${ticket.id}`);
 			await page.getByRole('link', { name: 'Ask the Assistant' }).click();
 			await expect(page.getByRole('note')).toContainText(`Printer jams ${stamp}`);
 			await page.getByLabel('Message').fill('What is this about?');

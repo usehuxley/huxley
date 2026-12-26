@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API (with a worker, so the workflow runs) and the
 // servicedesk module on (the e2e job's service-desk preset).
@@ -94,7 +94,7 @@ test.describe('actions', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const [name, ticket, reference] = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/tickets/${ticket}`);
+		await gotoHydrated(page, `/tickets/${ticket}`);
 		await page.getByRole('list', { name: 'Actions' }).getByRole('button', { name }).click();
 
 		// It opens beside the ticket, on the ticket and its requester.
@@ -115,7 +115,7 @@ test.describe('actions', () => {
 		await expect(page.getByText(`ran ${name}`)).toBeVisible({ timeout: 20_000 });
 
 		// The run had the requester: its output is Ada's email.
-		await page.goto(run!);
+		await gotoHydrated(page, run!);
 		await expect(page.getByLabel('Run outputs')).toContainText(`ada-${stamp}@example.com`, {
 			timeout: 20_000
 		});

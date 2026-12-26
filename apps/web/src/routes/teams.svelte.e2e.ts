@@ -1,5 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -43,7 +43,7 @@ test.describe('teams', () => {
 		// The owner builds a team with the Technician role at the root. (Not
 		// Read-only: the MFA policy test changes that role's policy meanwhile.)
 		const owner = await signIn(browser, ownerEmail!, ownerPassword!);
-		await owner.goto('/settings/teams');
+		await gotoHydrated(owner, '/settings/teams');
 		const teamName = `Auditors ${suffix}`;
 		await owner.getByRole('button', { name: 'New Team' }).click();
 		await owner.getByRole('dialog').getByLabel('Name', { exact: true }).fill(teamName);
@@ -59,14 +59,14 @@ test.describe('teams', () => {
 
 		// Through the team, the member can see users.
 		const member = await signIn(browser, memberEmail, PASSWORD);
-		await member.goto('/settings/users');
+		await gotoHydrated(member, '/settings/users');
 		await expect(member).toHaveURL(/\/settings\/users$/);
 		await expect(member.getByText(memberEmail)).toBeVisible();
 
 		// Removed from the team: access goes at the next request.
 		await owner.getByRole('button', { name: `Remove ${memberName}` }).click();
 		await expect(owner.getByText('No members yet.')).toBeVisible();
-		await member.goto('/settings/users');
+		await gotoHydrated(member, '/settings/users');
 		await expect(member.getByText(/do not have access|403/i).first()).toBeVisible();
 	});
 });

@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the servicedesk module on (the e2e job's
 // service-desk preset).
@@ -62,7 +62,7 @@ test.describe('linked and merged tickets', () => {
 		await signIn(page);
 
 		// The symptom's parent is the outage.
-		await page.goto(`/tickets/${symptom.id}`);
+		await gotoHydrated(page, `/tickets/${symptom.id}`);
 		await page.getByLabel('Ticket to link').fill(outage.reference);
 		await page.getByLabel('Link as').selectOption('parent');
 		await page.getByRole('button', { name: 'Link', exact: true }).click();
@@ -75,14 +75,14 @@ test.describe('linked and merged tickets', () => {
 		await expect(page.getByRole('list', { name: 'Linked Tickets' })).toContainText('Child');
 
 		// The duplicate is merged into the symptom: we land there.
-		await page.goto(`/tickets/${dup.id}`);
+		await gotoHydrated(page, `/tickets/${dup.id}`);
 		await page.getByRole('button', { name: 'Actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Merge' }).click();
 		await page.getByRole('dialog').getByLabel('Merge into').fill(symptom.reference);
 		await page.getByRole('dialog').getByRole('button', { name: 'Merge' }).click();
 		await expect(page).toHaveURL(new RegExp(`/tickets/${symptom.id}$`));
 		await expect(page.getByText(`merged ${dup.reference} into this ticket`)).toBeVisible();
-		await page.goto(`/tickets/${dup.id}`);
+		await gotoHydrated(page, `/tickets/${dup.id}`);
 		await expect(page.getByText(`Merged into ${symptom.reference}.`)).toBeVisible();
 		await page.getByRole('button', { name: 'Actions', exact: true }).click();
 		await expect(page.getByRole('menuitem', { name: 'Download PDF' })).toBeVisible();
@@ -93,7 +93,7 @@ test.describe('linked and merged tickets', () => {
 		const stamp = Date.now().toString(36);
 		const [ticket] = await tickets(['Slow laptop'], stamp);
 		await signIn(page);
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		await page.getByLabel('Time spent').fill('1h 15m');
 		await page.getByLabel('Work type').selectOption({ label: 'Onsite' });
 		await page.getByLabel('Time notes').fill('Replaced the SSD.');
@@ -115,7 +115,7 @@ test.describe('linked and merged tickets', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const [ticket] = await tickets(['Onsite visit'], stamp);
 		await signIn(page);
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		await page.getByLabel('Day').fill('2099-03-04');
 		await page.getByLabel('Starts').fill('10:00');
 		await page.getByLabel('How long').fill('1h 30m');
@@ -125,12 +125,12 @@ test.describe('linked and merged tickets', () => {
 		const booked = page.getByRole('list', { name: 'Appointments' });
 		await expect(booked).toContainText(`Bring a ladder ${stamp}`);
 
-		await page.goto('/dispatch?week=2099-03-02');
+		await gotoHydrated(page, '/dispatch?week=2099-03-02');
 		const board = page.getByRole('table', { name: 'Dispatch board' });
 		const me = board.getByRole('row').filter({ hasText: 'E2E User' });
 		await expect(me.getByRole('link', { name: new RegExp(ticket.reference) })).toBeVisible();
 
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		await booked.getByRole('button', { name: /^Cancel E2E User/ }).click();
 		await expect(page.getByText('None booked.')).toBeVisible();
 	});

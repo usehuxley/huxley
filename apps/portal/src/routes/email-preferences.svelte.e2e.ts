@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack with real email: a contact unsubscribes from announcement
 // emails with the link in one (without signing in), then turns them back on
@@ -92,7 +92,7 @@ test.describe('portal email preferences', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How can we help, Oona?');
 
 		// Announcement emails are on in their settings.
-		await page.goto(`${origin}/profile`);
+		await gotoHydrated(page, `${origin}/profile`);
 		await page.getByRole('link', { name: 'Manage Notification Settings' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Notification Settings');
 		const announcements = page.getByRole('checkbox', { name: /^Announcements/ });
@@ -123,7 +123,7 @@ test.describe('portal email preferences', () => {
 		const stranger = await browser.newContext();
 		try {
 			const visitor = await stranger.newPage();
-			await visitor.goto(mail.match);
+			await gotoHydrated(visitor, mail.match);
 			await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Email Settings');
 			await expect(visitor.getByText(/to o•••@example\.com/)).toBeVisible();
 			await expect(visitor.getByText('We email you announcements.')).toBeVisible();
@@ -133,20 +133,20 @@ test.describe('portal email preferences', () => {
 
 			// A tampered link isn't.
 			const tampered = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
-			const res = await visitor.goto(`${origin}/email-preferences/${tampered}`);
+			const res = await gotoHydrated(visitor, `${origin}/email-preferences/${tampered}`);
 			expect(res?.status()).toBe(404);
 		} finally {
 			await stranger.close();
 		}
 
 		// Their settings show it off; they turn it back on.
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(announcements).not.toBeChecked();
 		await announcements.check();
 		await page.getByRole('button', { name: 'Save' }).click();
 		// (The announcement's banner is a status too.)
 		await expect(page.getByText('Your choices are saved.')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(announcements).toBeChecked();
 	});
 });

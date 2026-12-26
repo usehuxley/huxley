@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner (see page.svelte.e2e.ts).
 const email = process.env.E2E_EMAIL;
@@ -16,7 +16,7 @@ test.describe('custom roles', () => {
 			/^Good (morning|afternoon|evening), /
 		);
 
-		await page.goto('/settings/roles');
+		await gotoHydrated(page, '/settings/roles');
 		await page.getByRole('button', { name: 'New Role' }).click();
 		await page.locator('#roleName').fill(name);
 		await page.getByLabel('View organizations').check();
@@ -35,7 +35,7 @@ test.describe('custom roles', () => {
 		await expect(page.getByRole('link', { name })).toHaveCount(0);
 
 		// The explainer on the owner's own user page.
-		await page.goto('/settings/users');
+		await gotoHydrated(page, '/settings/users');
 		await page.getByRole('table').getByRole('link', { name: 'E2E User' }).click();
 		const audit = page.getByTestId('perm-audit:read');
 		await expect(audit).toContainText('Allowed');

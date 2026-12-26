@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, ownerEmail, ownerPassword, signInPage } from '@usehuxley/e2e';
+import { apiAs, ownerEmail, ownerPassword, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // Password sign-ins always need a passkey (ADR-124); the policy covers single
@@ -17,7 +17,7 @@ test.describe('MFA policy', () => {
 		const readOnly = roles.find((r) => r.key === 'read_only')!;
 		try {
 			await signInPage(page);
-			await page.goto('/settings/sso');
+			await gotoHydrated(page, '/settings/sso');
 			await expect(
 				page.getByText('Signing in with a password always needs a passkey.')
 			).toBeVisible();

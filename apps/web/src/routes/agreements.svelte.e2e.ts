@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the service-desk preset (crm, tickets). The
 // contracts module is optional: the test turns it on.
@@ -75,7 +75,7 @@ test.describe('agreements', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const { clientId, ticketId } = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/clients/${clientId}?tab=agreements`);
+		await gotoHydrated(page, `/clients/${clientId}?tab=agreements`);
 		await expect(async () => {
 			await page.getByRole('button', { name: 'New Agreement' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
@@ -102,7 +102,7 @@ test.describe('agreements', () => {
 		await expect(usage).toContainText('1 h covered, 0.58 h billable (58.33 USD)');
 
 		// The ticket shows each entry's outcome.
-		await page.goto(`/tickets/${ticketId}`);
+		await gotoHydrated(page, `/tickets/${ticketId}`);
 		const entries = page.getByRole('list', { name: 'Time entries' });
 		await expect(entries).toContainText('Covered');
 		await expect(entries).toContainText('Partly covered');
@@ -135,7 +135,7 @@ test.describe('agreements', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/providers/${id}`);
+		await gotoHydrated(page, `/providers/${id}`);
 		const tabs = page.getByRole('tablist', { name: 'Provider sections' });
 		await tabs.getByRole('tab', { name: /^Agreements/ }).click();
 		await expect(page.getByText('None at this provider.', { exact: false })).toBeVisible();
@@ -161,7 +161,7 @@ test.describe('agreements', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await setUp(stamp);
 		await signIn(page);
-		await page.goto('/agreements');
+		await gotoHydrated(page, '/agreements');
 		await expect(async () => {
 			await page.getByRole('button', { name: 'New Agreement' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
@@ -211,7 +211,7 @@ test.describe('agreements', () => {
 		const { id: productId } = (await product.json()) as { id: string };
 
 		await signIn(page);
-		await page.goto('/agreements');
+		await gotoHydrated(page, '/agreements');
 		await expect(async () => {
 			await page.getByRole('button', { name: 'New Agreement' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
@@ -270,7 +270,7 @@ test.describe('agreements', () => {
 			}
 		});
 		expect(raised.status(), await raised.text()).toBe(200);
-		await page.goto(`/clients/${clientId}?tab=agreements`);
+		await gotoHydrated(page, `/clients/${clientId}?tab=agreements`);
 		await page
 			.getByRole('list', { name: 'Agreements' })
 			.getByRole('button', { name: `Backups ${stamp}` })

@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
-import { apiAs, pageAs } from '@usehuxley/e2e';
+import { apiAs, pageAs, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // Runs only where the crm module is on (the e2e job's service-desk preset).
@@ -37,7 +37,7 @@ async function technician(stamp: string) {
 async function addFromList(browser: Browser, kind: 'client' | 'provider', name: string) {
 	const one = kind === 'client' ? 'Client' : 'Provider';
 	const page = await pageAs(browser);
-	await page.goto(`/${kind}s`);
+	await gotoHydrated(page, `/${kind}s`);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${one}s`);
 	await page.getByRole('button', { name: `Add ${one}` }).click();
 	const dialog = page.getByRole('dialog', { name: `New ${one}` });
@@ -47,7 +47,7 @@ async function addFromList(browser: Browser, kind: 'client' | 'provider', name: 
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 
 	// It's listed.
-	await page.goto(`/${kind}s?q=${encodeURIComponent(name)}`);
+	await gotoHydrated(page, `/${kind}s?q=${encodeURIComponent(name)}`);
 	await expect(
 		page.getByRole('table', { name: `${one}s` }).getByRole('link', { name })
 	).toBeVisible();
@@ -81,7 +81,7 @@ test.describe('adding clients and providers', () => {
 			['/clients', 'Client'],
 			['/providers', 'Provider']
 		] as const) {
-			await page.goto(path);
+			await gotoHydrated(page, path);
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${one}s`);
 			await expect(page.getByRole('button', { name: `Add ${one}` })).toHaveCount(0);
 		}

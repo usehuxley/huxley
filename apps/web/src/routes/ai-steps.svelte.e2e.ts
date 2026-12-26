@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage, useAi } from '@usehuxley/e2e';
+import { signInApi, signInPage, useAi, gotoHydrated } from '@usehuxley/e2e';
 import { openNewWorkflow } from '#lib/testing/lists.ts';
 
 // Full-stack: needs the API and a bootstrapped owner. The API reaches the
@@ -65,7 +65,7 @@ test.describe('AI steps', () => {
 			});
 
 			const page = await signIn(browser);
-			await page.goto('/workflows');
+			await gotoHydrated(page, '/workflows');
 			await openNewWorkflow(page);
 			await page.getByLabel('Name').fill(`AI ${suffix}`);
 			await page.getByLabel('Key', { exact: true }).fill(`ai-${suffix}`);

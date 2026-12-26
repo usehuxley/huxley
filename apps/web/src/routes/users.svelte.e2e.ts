@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, signInPage } from '@usehuxley/e2e';
+import { apiAs, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 test.describe('users', () => {
 	test.skip(
@@ -18,7 +18,7 @@ test.describe('users', () => {
 		await api.dispose();
 
 		await signInPage(page);
-		await page.goto(`/settings/users/${user.id}`);
+		await gotoHydrated(page, `/settings/users/${user.id}`);
 		await page.getByRole('button', { name: 'Edit Name' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Edit Name' });
 		await expect(dialog.getByLabel('Name')).toHaveValue('Robin Wrongname');
@@ -28,7 +28,7 @@ test.describe('users', () => {
 		await expect(dialog).toBeHidden();
 		await expect(page.getByText('Robin Rightname').first()).toBeVisible();
 
-		await page.goto('/settings/users');
+		await gotoHydrated(page, '/settings/users');
 		await expect(
 			page.getByRole('table').getByRole('link', { name: 'Robin Rightname' })
 		).toBeVisible();
