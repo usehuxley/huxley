@@ -353,9 +353,14 @@ async fn certification_reminders_reach_the_person_and_their_leads() {
     // Too far ahead for 10 days; within the default 30, once.
     let expiring = shipped("certification-reminders", "certification-expiring");
     let out = h
-        .ok(h.root, expiring.clone(), Json::Null, json!({ "days": 10 }))
+        .ok(
+            h.root,
+            inline("    - { id: find, type: core.workforce.expiring_certifications, with: { days: 10 } }\n  outputs:\n    n: \"{{ steps.find.output.certifications | length }}\"\n"),
+            Json::Null,
+            json!({}),
+        )
         .await;
-    assert_eq!(out["reminded"], 0, "{out}");
+    assert_eq!(out["n"], 0, "{out}");
     let out = h.ok(h.root, expiring.clone(), Json::Null, json!({})).await;
     assert_eq!(out["reminded"], 1, "{out}");
     let mine = h.told(tech).await;
@@ -421,9 +426,14 @@ async fn warranty_reminders_reach_the_account_manager() {
 
     let find = shipped("asset-warranties", "find-expiring-warranties");
     let out = h
-        .ok(provider, find.clone(), Json::Null, json!({ "days": 30 }))
+        .ok(
+            provider,
+            inline("    - { id: find, type: core.asset.expiring_warranties, with: { days: 30 } }\n  outputs:\n    n: \"{{ steps.find.output.warranties | length }}\"\n"),
+            Json::Null,
+            json!({}),
+        )
         .await;
-    assert_eq!(out["announced"], 0, "{out}");
+    assert_eq!(out["n"], 0, "{out}");
     let out = h.ok(provider, find.clone(), Json::Null, json!({})).await;
     assert_eq!(out["announced"], 1, "{out}");
     let out = h.ok(provider, find, Json::Null, json!({})).await;

@@ -65,7 +65,7 @@ An asset's **Warranties** card keeps its warranties: the manufacturer's, an exte
 2. Choose the **Kind** (**Manufacturer**, **Extended**, **Support contract** or **Other**), and fill in the **Provider**, **Reference** (contract number or service tag), **Starts** and **Ends**.
 3. Click **Add Warranty**.
 
-The asset's **Warranty ends on** follows its latest warranty. With the built-in **Warranty reminders** pack (installed for you when the module is turned on), Huxley finds warranties ending within 60 days every morning and tells the client's account managers (or, without one, its administrators), and tells them again when a warranty has ended, so they can offer a renewal. Change **Days ahead** on its **Find warranties about to end** workflow to warn earlier or later, or copy a workflow to open a renewal ticket instead. See [Packs](packs.md#built-in-packs).
+The asset's **Warranty ends on** follows its latest warranty. With the built-in **Warranty reminders** pack (installed for you when the module is turned on), Huxley finds warranties ending within 60 days every morning and tells the client's account managers (or, without one, its administrators), and tells them again when a warranty has ended, so they can offer a renewal. To warn earlier or later, change **Days ahead** on the step of its **Find warranties about to end** workflow; copy a workflow to open a renewal ticket instead. See [Packs](packs.md#built-in-packs).
 
 ## Relate assets and see the impact
 

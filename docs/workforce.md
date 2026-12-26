@@ -44,7 +44,7 @@ Levels you set yourself are *self-assessed*. A manager can verify them (see belo
 
 If you leave **Expires** empty, Huxley works it out from the certification's validity period. Each certification shows as **Valid**, **Expiring soon** (within 30 days) or **Expired**. When you renew one, click **Edit** next to it and change the dates; it becomes valid again. **Remove** deletes it.
 
-With the built-in **Certification reminders** pack (installed for you when the module is turned on), you and your team leads are told 30 days before a certification expires, and again when it has. To warn earlier or later, change **Days ahead** on its **Remind people about expiring certifications** workflow (or copy the workflow and change it). See [Packs](packs.md#built-in-packs).
+With the built-in **Certification reminders** pack (installed for you when the module is turned on), you and your team leads are told 30 days before a certification expires, and again when it has. To warn earlier or later, change **Days ahead** on the first step of its **Remind people about expiring certifications** workflow. See [Packs](packs.md#built-in-packs).
 
 ### Set your working hours
 

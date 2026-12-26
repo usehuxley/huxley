@@ -11,15 +11,11 @@ spec:
   triggers:
     - type: schedule
       cron: "0 8 * * *"
-  inputs:
-    type: object
-    properties:
-      days: { type: integer, title: Days ahead, default: 30, minimum: 0, maximum: 365 }
   steps:
     - id: find
       type: core.workforce.expiring_certifications
       with:
-        days: "{{ inputs.days | default(30) }}"
+        days: 30
     - id: remind
       type: foreach
       items: "{{ steps.find.output.certifications }}"
