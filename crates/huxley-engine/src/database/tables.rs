@@ -12,7 +12,10 @@
 //! - **Finds** are `$filter` expressions whose values are typed literals
 //!   Huxley writes and escapes itself (never text from the step), on
 //!   top-level properties only; results come in key order (no sorting).
-//! - **Updates** merge `$set` properties into the entity.
+//! - **Updates** merge `$set` properties into the entity. With `$unset`
+//!   or `$inc`, the entity is read, changed in Huxley and written back
+//!   with `If-Match` on the `ETag` read, again from the read if another
+//!   writer got there first (up to [`ATTEMPTS`] times).
 
 use huxley_integrations::database::Credential;
 use reqwest::StatusCode;
@@ -27,6 +30,10 @@ use crate::walk::error;
 /// The REST API version used.
 const VERSION: &str = "2019-02-02";
 const KEYS: [&str; 2] = ["PartitionKey", "RowKey"];
+/// How many times a read-modify-write is tried, when other writers keep
+/// changing the entity in between (with a short random wait before each
+/// try again).
+const ATTEMPTS: u32 = 10;
 
 /// Where the table service is.
 struct Service {
@@ -472,6 +479,213 @@ async fn merge(
     ctx.send(req).await
 }
 
+/// What a read-modify-write did to one entity.
+enum Written {
+    Changed,
+    Inserted,
+    Missing,
+}
+
+/// A number in an entity, as its type says.
+enum Num {
+    Int32(i64),
+    Int64(i64),
+    Double(f64),
+}
+
+/// The number property `name` holds (0 if it holds nothing).
+fn number_in(raw: &Map<String, Json>, name: &str, at: &str) -> Result<Num, Json> {
+    let kind = raw
+        .get(&format!("{name}@odata.type"))
+        .and_then(Json::as_str);
+    let not_a_number = || {
+        error(
+            "definition",
+            format!("{at}.{name}: $inc adds to a number, and the entity's {name} isn't one"),
+        )
+    };
+    Ok(match (kind, raw.get(name)) {
+        (_, None | Some(Json::Null)) => Num::Int32(0),
+        (Some("Edm.Int64"), Some(Json::String(t))) => {
+            Num::Int64(t.parse().map_err(|_| not_a_number())?)
+        }
+        (Some("Edm.Int64"), Some(Json::Number(n))) => {
+            Num::Int64(n.as_i64().ok_or_else(not_a_number)?)
+        }
+        (Some("Edm.Int32"), Some(Json::Number(n))) => {
+            Num::Int32(n.as_i64().ok_or_else(not_a_number)?)
+        }
+        (Some("Edm.Double"), Some(Json::Number(n))) => {
+            Num::Double(n.as_f64().ok_or_else(not_a_number)?)
+        }
+        (None, Some(Json::Number(n))) => match n.as_i64() {
+            Some(i) => Num::Int32(i),
+            None => Num::Double(n.as_f64().ok_or_else(not_a_number)?),
+        },
+        _ => return Err(not_a_number()),
+    })
+}
+
+/// Applies `$set` (already as entity properties), `$unset` and `$inc` to
+/// an entity as Table Storage gave it, keeping each property's type.
+fn changed(
+    raw: &Map<String, Json>,
+    set: &Map<String, Json>,
+    changes: &nosql::Changes,
+) -> Result<Map<String, Json>, Json> {
+    let mut out: Map<String, Json> = raw
+        .iter()
+        .filter(|(name, _)| {
+            !name.starts_with("odata.")
+                && name.as_str() != "Timestamp"
+                && name.as_str() != "Timestamp@odata.type"
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let forget = |out: &mut Map<String, Json>, name: &str| {
+        out.remove(name);
+        out.remove(&format!("{name}@odata.type"));
+    };
+    for (name, _) in set.iter().filter(|(n, _)| !n.contains('@')) {
+        forget(&mut out, name);
+    }
+    for (name, value) in set {
+        out.insert(name.clone(), value.clone());
+    }
+    for path in &changes.unset {
+        forget(&mut out, &path[0]);
+    }
+    for (path, by) in &changes.inc {
+        let name = &path[0];
+        let now = number_in(&out, name, "with.update.$inc")?;
+        let overflow = || {
+            error(
+                "definition",
+                format!("with.update.$inc.{name}: the sum is too large"),
+            )
+        };
+        #[allow(clippy::cast_precision_loss)] // as Table Storage would add them
+        let (value, kind) = match (now, by.as_i64()) {
+            (Num::Int32(a), Some(b)) => {
+                let sum = a.checked_add(b).ok_or_else(overflow)?;
+                if i32::try_from(sum).is_ok() {
+                    (json!(sum), None)
+                } else {
+                    (json!(sum.to_string()), Some("Edm.Int64"))
+                }
+            }
+            (Num::Int64(a), Some(b)) => (
+                json!(a.checked_add(b).ok_or_else(overflow)?.to_string()),
+                Some("Edm.Int64"),
+            ),
+            (now, _) => {
+                let a = match now {
+                    Num::Int32(a) | Num::Int64(a) => a as f64,
+                    Num::Double(a) => a,
+                };
+                let sum = a + by.as_f64().unwrap_or_default();
+                if !sum.is_finite() {
+                    return Err(overflow());
+                }
+                (json!(sum), Some("Edm.Double"))
+            }
+        };
+        forget(&mut out, name);
+        out.insert(name.clone(), value);
+        if let Some(kind) = kind {
+            out.insert(format!("{name}@odata.type"), json!(kind));
+        }
+    }
+    Ok(out)
+}
+
+/// Changes one entity by reading it, changing it in Huxley and writing it
+/// back only if nobody changed it since (`If-Match` on its `ETag`), trying
+/// again from a fresh read if somebody did. Inserts it if it isn't there
+/// and the step upserts by key.
+#[allow(clippy::too_many_arguments)]
+async fn read_modify_write(
+    ctx: &Ctx<'_>,
+    s: &Service,
+    table: &str,
+    pk: &str,
+    rk: &str,
+    set: &Map<String, Json>,
+    changes: &nosql::Changes,
+    keyed: bool,
+) -> Result<Written, Json> {
+    let path = entity_path(table, pk, rk);
+    for attempt in 0..ATTEMPTS {
+        if attempt > 0 {
+            let mut jitter = [0u8; 1];
+            getrandom::fill(&mut jitter).expect("the OS random source works");
+            let wait = 10 * u64::from(attempt) + u64::from(jitter[0]) % 40;
+            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+        }
+        let req = request(ctx, s, reqwest::Method::GET, &path, "").await?;
+        let (status, headers, body) = ctx.send(req).await?;
+        let (raw, etag) = match status {
+            StatusCode::NOT_FOUND if keyed && ctx.upsert() => {
+                let mut raw = Map::new();
+                raw.insert("PartitionKey".into(), json!(pk));
+                raw.insert("RowKey".into(), json!(rk));
+                (raw, None)
+            }
+            StatusCode::NOT_FOUND => return Ok(Written::Missing),
+            st if st.is_success() => {
+                let Json::Object(raw) = nosql::json_body(&body)? else {
+                    return Err(error("database", "Table Storage's entity isn't an object"));
+                };
+                let etag = headers
+                    .get("etag")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        raw.get("odata.etag")
+                            .and_then(Json::as_str)
+                            .map(str::to_owned)
+                    })
+                    .ok_or_else(|| error("database", "Table Storage gave the entity no ETag"))?;
+                (raw, Some(etag))
+            }
+            st => return Err(ctx.failure(st, &body)),
+        };
+        let entity = Json::Object(changed(&raw, set, changes)?).to_string();
+        let req = match &etag {
+            // Update Entity: replaces it, if it's still the one read.
+            Some(etag) => request(ctx, s, reqwest::Method::PUT, &path, "")
+                .await?
+                .header("if-match", etag),
+            // Insert Entity: fails if somebody inserted it meanwhile.
+            None => request(ctx, s, reqwest::Method::POST, &nosql::segment(table), "")
+                .await?
+                .header("prefer", "return-no-content"),
+        };
+        let req = req.header("content-type", "application/json").body(entity);
+        let (status, _, answer) = ctx.send(req).await?;
+        match status {
+            // Changed or inserted by another writer since the read.
+            StatusCode::PRECONDITION_FAILED | StatusCode::CONFLICT => {}
+            // Deleted since the read: read again (it's missing, or upserted).
+            StatusCode::NOT_FOUND if etag.is_some() => {}
+            st if st.is_success() => {
+                return Ok(if etag.is_some() {
+                    Written::Changed
+                } else {
+                    Written::Inserted
+                });
+            }
+            st => return Err(ctx.failure(st, &answer)),
+        }
+    }
+    Err(error(
+        "conflict",
+        format!(
+            "the entity ({pk}, {rk}) kept changing while the update ran; tried {ATTEMPTS} times"
+        ),
+    ))
+}
+
 /// Checks the service answers and the credentials work (Test Connection).
 pub(crate) async fn ping(ctx: &Ctx<'_>) -> Result<String, Json> {
     let s = service(ctx)?;
@@ -577,31 +791,49 @@ pub(crate) async fn run(ctx: &Ctx<'_>) -> Result<Json, Json> {
         }
         Operation::Update => {
             let changes = changes(ctx.with.get("update"))?;
-            if !changes.unset.is_empty() || !changes.inc.is_empty() {
-                return Err(error(
-                    "definition",
-                    "Table Storage updates with $set only (it merges properties into the entity)",
-                ));
-            }
-            let mut set = Map::new();
-            for (path, value) in &changes.set {
+            for path in changes
+                .set
+                .iter()
+                .map(|(p, _)| ("$set", p))
+                .chain(changes.unset.iter().map(|p| ("$unset", p)))
+                .chain(changes.inc.iter().map(|(p, _)| ("$inc", p)))
+            {
+                let (op, path) = path;
                 if path.len() != 1 || KEYS.contains(&path[0].as_str()) {
                     return Err(error(
                         "definition",
                         format!(
-                            "with.update.$set.{}: a top-level property other than the keys",
+                            "with.update.{op}.{}: a top-level property other than the keys",
                             path.join(".")
                         ),
                     ));
                 }
+                property(&path[0], &format!("with.update.{op}"))?;
+            }
+            let mut set = Map::new();
+            for (path, value) in &changes.set {
                 set.insert(path[0].clone(), value.clone());
             }
-            let body = Json::Object(entity(&Json::Object(set), "with.update.$set")?).to_string();
+            let set = entity(&Json::Object(set), "with.update.$set")?;
             let (keys, keyed) = targets(ctx, &s, &table).await?;
             let mut matched = 0u64;
             let mut upserted = Json::Null;
+            let merge_only = changes.unset.is_empty() && changes.inc.is_empty();
+            let body = Json::Object(set.clone()).to_string();
             for (pk, rk) in keys {
                 let path = entity_path(&table, &pk, &rk);
+                if !merge_only {
+                    match read_modify_write(ctx, &s, &table, &pk, &rk, &set, &changes, keyed)
+                        .await?
+                    {
+                        Written::Changed => matched += 1,
+                        Written::Inserted => {
+                            upserted = json!({ "PartitionKey": pk, "RowKey": rk });
+                        }
+                        Written::Missing => {}
+                    }
+                    continue;
+                }
                 let (status, _, answer) = merge(ctx, &s, &path, &body, true).await?;
                 match status {
                     StatusCode::NOT_FOUND if keyed && ctx.upsert() => {
@@ -696,5 +928,51 @@ mod tests {
             entity_path("t1", "a'b", "c/d"),
             "t1(PartitionKey='a%27%27b',RowKey='c%2Fd')"
         );
+    }
+
+    #[test]
+    fn read_modify_write_keeps_types() {
+        let raw = json!({
+            "odata.metadata": "x", "odata.etag": "W/\"1\"", "PartitionKey": "p", "RowKey": "r",
+            "Timestamp": "2026-01-01T00:00:00Z", "Seats": 3, "Big": "5000000000", "Big@odata.type": "Edm.Int64",
+            "Score": 2.0, "Score@odata.type": "Edm.Double", "Old": "x", "When": "2026-01-02T03:04:05Z",
+            "When@odata.type": "Edm.DateTime", "Name": "a",
+        });
+        let raw = raw.as_object().unwrap();
+        let ch = changes(Some(&json!({
+            "$inc": { "Seats": 2, "Big": 1, "Score": 1, "Fresh": 4, "Max": 1 },
+            "$unset": { "Old": "", "When": "" },
+            "$set": { "Name": "b" },
+        })))
+        .unwrap();
+        let mut with_max = raw.clone();
+        with_max.insert("Max".into(), json!(i32::MAX));
+        let set = entity(&json!({ "Name": "b" }), "s").unwrap();
+        let out = changed(&with_max, &set, &ch).unwrap();
+        assert_eq!(out["Seats"], 5);
+        assert_eq!(out["Big"], "5000000001");
+        assert_eq!(out["Big@odata.type"], "Edm.Int64");
+        assert_eq!(out["Score"], 3.0);
+        assert_eq!(out["Score@odata.type"], "Edm.Double");
+        assert_eq!(out["Fresh"], 4);
+        assert_eq!(out["Max"], "2147483648");
+        assert_eq!(out["Max@odata.type"], "Edm.Int64");
+        assert_eq!(out["Name"], "b");
+        for gone in [
+            "Old",
+            "When",
+            "When@odata.type",
+            "Timestamp",
+            "odata.etag",
+            "odata.metadata",
+        ] {
+            assert!(!out.contains_key(gone), "{gone}");
+        }
+        let ch = changes(Some(&json!({ "$inc": { "Name": 1 } }))).unwrap();
+        assert!(changed(raw, &Map::new(), &ch).is_err());
+        let ch = changes(Some(&json!({ "$inc": { "Seats": 0.5 } }))).unwrap();
+        let out = changed(raw, &Map::new(), &ch).unwrap();
+        assert_eq!(out["Seats"], 3.5);
+        assert_eq!(out["Seats@odata.type"], "Edm.Double");
     }
 }

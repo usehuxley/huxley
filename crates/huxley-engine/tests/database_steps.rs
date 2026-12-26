@@ -2018,8 +2018,68 @@ async fn table_storage_steps_write_typed_literals() {
         json!({ "PartitionKey": "new", "RowKey": "1" }),
         "{out}"
     );
+    // $inc and $unset read the entity and write it back on its ETag.
+    let out = h
+        .output(h.client, &nosql("nosql.update", "crm", &table, &json!({
+            "key": { "PartitionKey": "acme", "RowKey": "1" },
+            "update": { "$inc": { "Seats": 2, "Big": 1, "Visits": 1 }, "$unset": { "Active": "" } } })))
+        .await;
+    assert_eq!(out["matched"], 1, "{out}");
+    // Five at once: each write that loses the race reads again.
+    let inc = nosql(
+        "nosql.update",
+        "crm",
+        &table,
+        &json!({
+        "key": { "PartitionKey": "acme", "RowKey": "1" }, "update": { "$inc": { "Visits": 1 } } }),
+    );
+    let incs = (0..5).map(|_| h.output(h.client, &inc));
+    futures_util::future::join_all(incs).await;
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.get",
+                "crm",
+                &table,
+                &json!({ "key": { "PartitionKey": "acme", "RowKey": "1" } }),
+            ),
+        )
+        .await;
+    let doc = &out["document"];
+    assert_eq!(
+        (
+            &doc["Seats"],
+            &doc["Big"],
+            &doc["Visits"],
+            doc.get("Active"),
+            &doc["Since"]
+        ),
+        (
+            &json!(5),
+            &json!(5_000_000_001_i64),
+            &json!(6),
+            None,
+            &json!({ "$date": "2025-01-02T03:04:05Z" })
+        ),
+        "{out}"
+    );
+    let out = h
+        .output(h.client, &nosql("nosql.update", "crm", &table, &json!({
+            "key": { "PartitionKey": "acme", "RowKey": "7" }, "upsert": true, "update": { "$inc": { "Seats": 1 } } })))
+        .await;
+    assert_eq!(
+        out["upserted_id"],
+        json!({ "PartitionKey": "acme", "RowKey": "7" }),
+        "{out}"
+    );
+    let out = h
+        .output(h.client, &nosql("nosql.update", "crm", &table, &json!({
+            "key": { "PartitionKey": "acme", "RowKey": "8" }, "update": { "$unset": { "Seats": "" } } })))
+        .await;
+    assert_eq!(out["matched"], 0, "{out}");
     let failure = h
-        .failure(h.client, &nosql("nosql.update", "crm", &table, &json!({ "key": { "PartitionKey": "acme", "RowKey": "1" }, "update": { "$inc": { "Seats": 1 } } })))
+        .failure(h.client, &nosql("nosql.update", "crm", &table, &json!({ "key": { "PartitionKey": "acme", "RowKey": "1" }, "update": { "$inc": { "Name": 1 } } })))
         .await;
     assert_eq!(failure["kind"], "definition", "{failure}");
 
@@ -2180,18 +2240,41 @@ async fn cosmos_steps_send_parameterized_queries() {
         )
         .await;
     assert_eq!(out["count"], 0, "{out}");
-    let failure = h
-        .failure(
+    // Sorted across partitions: run in each partition key range and
+    // merged, with the sort field taken off again after merging.
+    let out = h
+        .output(
             h.client,
             &nosql(
                 "nosql.find",
                 "docs",
                 &container,
-                &json!({ "sort": { "n": 1 } }),
+                &json!({ "sort": { "n": -1 }, "projection": { "name": 1 }, "limit": 2 }),
             ),
         )
         .await;
-    assert_eq!(failure["kind"], "definition", "{failure}");
+    assert_eq!(
+        (&out["documents"], &out["truncated"]),
+        (
+            &json!([{ "name": "delta" }, { "name": "gamma" }]),
+            &json!(true)
+        ),
+        "{out}"
+    );
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.find",
+                "docs",
+                &container,
+                &json!({ "filter": { "n": { "$lte": 2 } }, "sort": { "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["documents"][0]["name"], "beta", "{out}");
+    assert_eq!(out["documents"][1]["n"], 2, "{out}");
+    assert_eq!(out["truncated"], false, "{out}");
 
     let out = h
         .output(
