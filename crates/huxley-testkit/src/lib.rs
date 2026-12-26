@@ -20,6 +20,8 @@ use passkey::authenticator::{
 };
 use passkey::client::{Client, DefaultClientData};
 use passkey::crypto::AvailableBackend;
+/// COSE algorithms a test [`Device`] can make passkeys with.
+pub use passkey::crypto::iana::Algorithm;
 use passkey::types::Passkey as SoftPasskey;
 use passkey::types::ctap2::make_credential::{
     Options, PublicKeyCredentialRpEntity, PublicKeyCredentialUserEntity,
@@ -155,18 +157,28 @@ impl Device {
     /// # Panics
     /// If `origin` isn't a URL.
     pub fn at(origin: &str) -> Self {
+        // ES256, like most platform authenticators: passkey-authenticator
+        // 0.6.1 otherwise prefers ES384, the first one webauthn-rs offers.
+        Self::with_algorithms(origin, &[Algorithm::ES256])
+    }
+
+    /// A device on `origin` that makes passkeys with the first of
+    /// `algorithms` the server offers (ES256, ES384 and `EdDSA` are
+    /// available), e.g. `&[Algorithm::ES384]` for a security key that
+    /// prefers P-384.
+    ///
+    /// # Panics
+    /// If `origin` isn't a URL or none of `algorithms` is available.
+    pub fn with_algorithms(origin: &str, algorithms: &[Algorithm]) -> Self {
         let mut authenticator = Authenticator::new(
             Aaguid([7; 16]),
             Keychain::default(),
             AlwaysVerify,
             AvailableBackend,
         );
-        // ES256 only, like platform authenticators: passkey-authenticator
-        // 0.6.1 otherwise prefers ES384 when offered, which agent
-        // approvals can't check.
         authenticator
-            .set_algorithms(&[passkey::crypto::iana::Algorithm::ES256])
-            .expect("ES256 is available");
+            .set_algorithms(algorithms)
+            .expect("an available algorithm");
         Self {
             client: Client::new(authenticator),
             origin: Url::parse(origin).expect("a valid origin"),
@@ -228,6 +240,18 @@ fn browser_json(value: Value) -> Value {
 
 type Shared = Arc<tokio::sync::Mutex<Device>>;
 static DEVICES: LazyLock<Mutex<HashMap<String, Shared>>> = LazyLock::new(Mutex::default);
+
+/// Gives `email` `device` (e.g. [`Device::with_algorithms`]) instead of the
+/// default one. Call it before the user signs in for the first time.
+///
+/// # Panics
+/// If the registry's lock is poisoned.
+pub fn use_device(email: &str, device: Device) {
+    DEVICES.lock().expect("device registry").insert(
+        email.to_lowercase(),
+        Arc::new(tokio::sync::Mutex::new(device)),
+    );
+}
 
 /// The device holding `email`'s passkeys in this test process.
 ///

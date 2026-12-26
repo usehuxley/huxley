@@ -178,7 +178,7 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 | `ed25519+slh-dsa-sha2-256s` | Ed25519 | SLH-DSA-SHA2-256s | Org root (offline), TUF root |
 | `p384+slh-dsa-sha2-256s` | ECDSA P-384/SHA-384, DER | SLH-DSA-SHA2-256s | Org root in a KMS without Ed25519 |
 | `ed25519+ml-dsa-87` | Ed25519 | ML-DSA-87 | Dispatch key, TUF online roles, releases |
-| `webauthn+ml-dsa-87` | WebAuthn assertion (ES256 or EdDSA) | ML-DSA-87 | Approvals |
+| `webauthn+ml-dsa-87` | WebAuthn assertion (ES256, ES384, RS256 or EdDSA) | ML-DSA-87 | Approvals |
 | `x25519+ml-kem-1024` | X25519 | ML-KEM-1024 | Secrets sealed to a device |
 
 **Hybrid signatures.** Both halves sign `huxley-agent\n<label>\n<suite>\n<payload>`. The signature bytes are `u16 BE length of the classical half ‖ classical ‖ post-quantum`. A verifier computes both halves, then fails if either fails.
