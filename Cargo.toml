@@ -143,6 +143,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Built-in compliance frameworks are embedded gzipped (huxley-grc).
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+# System backups (ADR-145): age encryption (MIT/Apache-2.0) and tar archives.
+# `legacy`: classic X25519 keys (age1…) beside post-quantum ones.
+age = { version = "0.13", default-features = false, features = ["legacy"] }
+tar = { version = "0.4", default-features = false }
 uuid = { version = "1.29", features = ["v7", "serde"] }
 time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 base64 = "0.23"

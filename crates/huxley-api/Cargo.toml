@@ -108,6 +108,7 @@ huxley-db = { workspace = true, features = ["testing"] }
 huxley-pdf-fonts = { workspace = true, features = ["testing"] }
 huxley-auth.workspace = true
 huxley-testkit.workspace = true
+age.workspace = true
 http-body-util = "0.1"
 tokio-util.workspace = true
 secrecy.workspace = true

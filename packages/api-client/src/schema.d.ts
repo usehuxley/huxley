@@ -11978,6 +11978,55 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/platform/backup': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_backup'];
+		put: operations['put_backup'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/platform/backup/run': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Queues a backup now; a scheduler process starts it within seconds. */
+		post: operations['run_backup'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/platform/backup/runs': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_backup_runs'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/platform/email': {
 		parameters: {
 			query?: never;
@@ -21003,6 +21052,122 @@ export interface components {
 		};
 		BTreeMap: {
 			[key: string]: number;
+		};
+		/** @description A storage integration backups can go to. */
+		BackupDestination: {
+			connections: components['schemas']['BackupDestinationConnection'][];
+			defaultBucket?: string | null;
+			/** Format: uuid */
+			integrationId: string;
+			name: string;
+			/** @description `s3` or `azure_blob`. */
+			provider: string;
+		};
+		BackupDestinationConnection: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
+		/** @description A backup, queued, running or finished. */
+		BackupRun: {
+			bucket?: string | null;
+			error?: string | null;
+			/** Format: int64 */
+			fileBytes?: number | null;
+			/** Format: int32 */
+			files?: number | null;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			objectKey?: string | null;
+			/**
+			 * Format: int32
+			 * @description Old backups deleted after this one.
+			 */
+			pruned?: number | null;
+			/** Format: date-time */
+			queuedAt: string;
+			/** Format: uuid */
+			requestedBy?: string | null;
+			/** Format: int64 */
+			rows?: number | null;
+			/**
+			 * Format: int64
+			 * @description Bytes uploaded (compressed and encrypted).
+			 */
+			sizeBytes?: number | null;
+			/** Format: date-time */
+			startedAt?: string | null;
+			/** @description `queued`, `running`, `succeeded` or `failed`. */
+			status: string;
+			/** Format: int32 */
+			tables?: number | null;
+			/** @description `schedule` or `manual`. */
+			trigger: string;
+		};
+		/** @description Backup settings (Settings → Backups). */
+		BackupSettings: {
+			/** @description The bucket or container; none: the integration's default. */
+			bucket?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Its connection: the root organization's own.
+			 */
+			connectionId?: string | null;
+			/** @description Back up on the schedule. */
+			enabled: boolean;
+			/**
+			 * @description Back up stored files (attachments, receipts, inbound email, large
+			 *     workflow data) too.
+			 */
+			includeFiles: boolean;
+			/**
+			 * Format: uuid
+			 * @description The storage integration (ADR-142) backups go to, at the root
+			 *     organization.
+			 */
+			integrationId?: string | null;
+			/**
+			 * Format: int32
+			 * @description Keep this many backups.
+			 */
+			keepCount: number;
+			/**
+			 * Format: int32
+			 * @description And none older than this many days (none: no age limit).
+			 */
+			keepDays?: number | null;
+			/** @description Key prefix, such as `huxley-backups/`. */
+			prefix?: string;
+			/**
+			 * @description age public keys (`age1pq1…` post-quantum, or `age1…`): anyone with
+			 *     one of the matching private keys can restore. Huxley never has them.
+			 */
+			recipients?: string[];
+			/** @description Five-field cron, such as `0 2 * * *` (02:00 every day). */
+			schedule: string;
+			/** @description IANA time zone the schedule is in. */
+			timezone: string;
+		};
+		/** @description Settings and where backups stand. */
+		BackupState: {
+			active?: components['schemas']['BackupRun'] | null;
+			/**
+			 * @description Where backups can go: the root organization's storage integrations
+			 *     and their connections.
+			 */
+			destinations: components['schemas']['BackupDestination'][];
+			lastFailure?: components['schemas']['BackupRun'] | null;
+			lastSuccess?: components['schemas']['BackupRun'] | null;
+			/**
+			 * Format: date-time
+			 * @description When the schedule next backs up (none: off).
+			 */
+			nextRunAt?: string | null;
+			settings: components['schemas']['BackupSettings'];
+			/** Format: date-time */
+			updatedAt: string;
 		};
 		/**
 		 * @description How an Amazon Bedrock connection signs in (ADR-140).
@@ -60429,6 +60594,113 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['StreamTest'];
+				};
+			};
+		};
+	};
+	get_backup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupState'];
+				};
+			};
+		};
+	};
+	put_backup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BackupSettings'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupState'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	run_backup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			202: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupRun'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_backup_runs: {
+		parameters: {
+			query?: {
+				/** @description At most this many (default 50). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupRun'][];
 				};
 			};
 		};

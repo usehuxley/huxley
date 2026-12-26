@@ -89,6 +89,23 @@ groups:
           summary: "Audit stream {{ $labels.stream }} is far behind"
           description: "{{ $value | humanize }} records are waiting to be shipped."
 
+  - name: huxley-backups
+    rules:
+      - alert: HuxleyBackupFailing
+        expr: max(huxley_backup_failures) >= 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: System backups are failing
+          description: "Backups failed since the last one that worked: {{ $value | humanize }}. Settings → Backups shows the error."
+      - alert: HuxleyBackupStale
+        expr: time() - max(huxley_backup_last_success_seconds) > 2 * 86400
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: No system backup has succeeded for two days
+          description: "The last good backup is {{ $value | humanizeDuration }} old. Check Settings → Backups, and that a scheduler is running."
+
   - name: huxley-database
     rules:
       - alert: HuxleyDatabasePoolSaturated

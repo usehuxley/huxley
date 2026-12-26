@@ -18,6 +18,7 @@ pub use ai::{fence, with_note};
 pub mod approval;
 pub mod audit_stream;
 mod autodoc;
+pub mod backup;
 mod calendar;
 mod callback;
 mod cmdb;

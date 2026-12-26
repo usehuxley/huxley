@@ -281,6 +281,82 @@ impl Storage {
     pub fn describe(&self) -> &str {
         &self.description
     }
+
+    /// Every object's key (relative to the prefix) and size. For backups.
+    pub async fn list_files(&self) -> StorageResult<Vec<(String, u64)>> {
+        use futures_util::TryStreamExt as _;
+        let prefix = (!self.prefix.as_ref().is_empty()).then_some(&self.prefix);
+        let objects: Vec<object_store::ObjectMeta> = self.store.list(prefix).try_collect().await?;
+        let mut out: Vec<(String, u64)> = objects
+            .into_iter()
+            .filter_map(|o| {
+                let parts: Vec<String> = o
+                    .location
+                    .prefix_match(&self.prefix)?
+                    .map(|p| p.as_ref().to_owned())
+                    .collect();
+                Some((parts.join("/"), o.size))
+            })
+            .collect();
+        out.sort();
+        Ok(out)
+    }
+
+    /// An object's size and its bytes as a stream, without reading it all
+    /// into memory.
+    pub async fn get_stream(
+        &self,
+        key: &str,
+    ) -> StorageResult<(
+        u64,
+        futures_util::stream::BoxStream<'static, StorageResult<Bytes>>,
+    )> {
+        use futures_util::StreamExt as _;
+        let got = self.store.get(&self.path(key)).await?;
+        let size = got.meta.size;
+        Ok((
+            size,
+            got.into_stream()
+                .map(|r| r.map_err(StorageError::from))
+                .boxed(),
+        ))
+    }
+
+    /// Starts writing an object in parts: for large ones.
+    pub async fn upload(&self, key: &str) -> StorageResult<Upload> {
+        let upload = self.store.put_multipart(&self.path(key)).await?;
+        Ok(Upload {
+            inner: object_store::WriteMultipart::new(upload),
+        })
+    }
+}
+
+/// An object being written in parts ([`Storage::upload`]).
+pub struct Upload {
+    inner: object_store::WriteMultipart,
+}
+
+impl std::fmt::Debug for Upload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Upload")
+    }
+}
+
+impl Upload {
+    pub async fn write(&mut self, data: &[u8]) -> StorageResult<()> {
+        self.inner.wait_for_capacity(4).await?;
+        self.inner.write(data);
+        Ok(())
+    }
+
+    pub async fn finish(self) -> StorageResult<()> {
+        self.inner.finish().await?;
+        Ok(())
+    }
+
+    pub async fn abort(self) {
+        let _ = self.inner.abort().await;
+    }
 }
 
 #[cfg(test)]
