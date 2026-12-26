@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { pageAs, signInApi, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
+import { pageAs, signInApi, gotoHydrated, hydrated, reloadHydrated } from '@usehuxley/e2e';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, request, test } from '@playwright/test';
@@ -279,6 +279,8 @@ test.describe('single sign-on', () => {
 					await gotoHydrated(page, '/login');
 					await page.getByRole('link', { name: `Sign in with Mfa ${suffix}` }).click();
 					await expect(page).toHaveURL(/\/passkey-setup$/);
+					// Back from the provider: a full page load.
+					await hydrated(page);
 					await expect(page.getByText('your single sign-on didn’t provide one')).toBeVisible();
 					await page.getByRole('button', { name: 'Get Started' }).click();
 					// The sign-in a moment ago stands in for a password.
@@ -297,6 +299,8 @@ test.describe('single sign-on', () => {
 						const before = idp.requests.length;
 						await page.getByRole('link', { name: 'Sign In Again' }).click();
 						await expect(page).toHaveURL(/\/passkey-setup\?next=%2F&sign_in_again=1$/);
+						// Back from the provider: a full page load.
+						await hydrated(page);
 						expect(idp.requests.length).toBe(before + 1);
 						expect(idp.requests.at(-1)!.get('prompt')).toBe('login');
 						expect(idp.requests.at(-1)!.get('max_age')).toBe('0');

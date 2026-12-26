@@ -1,5 +1,5 @@
 import { expect, request, test, type CDPSession, type Page } from '@playwright/test';
-import { signInApi, gotoHydrated } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated, hydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner, HUXLEY_API_URL, and
 // HUXLEY_AUTH__PUBLIC_URL=http://localhost:4173 on the API (see the CI job).
@@ -175,6 +175,7 @@ test.describe('passkeys', () => {
 		await page.getByLabel('Password').fill(PASSWORD);
 		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 		await expect(page).toHaveURL(/\/passkey-setup$/);
+		await hydrated(page);
 		await page.getByRole('button', { name: 'Sign Out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await gotoHydrated(page, '/passkey-setup');
