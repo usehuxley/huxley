@@ -448,6 +448,9 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **List devices** | `core.agent.list_devices` | Huxley Agent devices in this organization and below. |  |
 | **Get a device’s inventory** | `core.agent.get_inventory` | Hardware, OS, disks, network and software a Huxley Agent device last reported. |  |
 | **Get agent evidence** | `core.agent.get_evidence` | For GRC control tests and audits: the Huxley Agent signing root, signed policy rules, the organization’s controls, approvers, devices, and what ran with who approved it. |  |
+| **Sync a device to its asset** | `core.agent.sync_inventory` | Match a Huxley Agent device’s latest inventory to an asset (its id, serial number, then hostname) and update it, or make one. | Assets |
+| **Move a story** | `core.story.move` | Move a Development story to a state, or to the first state of a category. | Development |
+| **Update a story** | `core.story.update` | Change a Development story’s title, description, type, owners, labels, estimate or deadline. | Development |
 | **Record a warranty** | `core.asset.set_warranty` | Record a warranty a vendor lookup found for an asset; the same reference is updated, not repeated. | Assets |
 | **Find expiring warranties** | `core.asset.expiring_warranties` | Warranties of assets in use ending within some days, once each; each raises asset.warranty_expiring. | Assets |
 | **Find expiring certifications** | `core.workforce.expiring_certifications` | Certifications people hold that expire within some days, once each, with the person and their leads to tell. | Workforce |
@@ -622,6 +625,9 @@ These need the [Service desk](servicedesk.md) module.
 | `core.agent.get_task` | An agent task (`task_id`): its status, exit code and output. |
 | `core.agent.get_inventory` | The hardware, OS, disks, network and software a device (`device_id`) last reported. |
 | `core.agent.get_evidence` | For compliance control tests and audits: the agent signing root, signed policy rules, the organization's (`org_id`) controls, approvers and devices, and what ran with who approved it over `days` (1 to 366, default 30). |
+| `core.agent.sync_inventory` | Merges a device's (`device_id`, at the run's organization or below) latest inventory into the CMDB, as asset sync does: matched to an asset of the device's organization by the device's id, then serial number, then hostname. `create_missing` (default `true`) makes a Server or Workstation asset for a device that matches none; `conflict` is `manual_wins` (default: values someone set by hand are kept) or `source_wins`. Output: `{ deviceId, assetId, outcome, problem, synced }`, `outcome` being `created`, `updated`, `unchanged`, `not_found`, `skipped` or `no_inventory`. The built-in **Agent inventory** pack runs it on `agent.inventory_changed`. Needs [Assets](assets.md). |
+| `core.story.move` | Moves a [Development](development.md) story (`story_id`, at the run's organization or below) to `state_id`, or to the first state of `category` (`unstarted`, `started` or `done`), at the bottom of its column. Raises `story.state_changed` when it moves. Output: the story. The built-in **Development Git** pack uses it to finish a story when its pull request merges. |
+| `core.story.update` | Changes a Development story (`story_id`); what's left out stays: `title`, `description`, `story_type` (`feature`, `bug`, `chore`), `owner_ids` and `label_ids` (lists, replacing them), `estimate`, `deadline` (`YYYY-MM-DD`), `epic_id`, `iteration_id`, `billable`, `archived`. An empty string clears `estimate`, `deadline`, `epic_id` or `iteration_id`. Output: the story. |
 
 #### Workforce and knowledge
 

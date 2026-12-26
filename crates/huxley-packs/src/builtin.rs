@@ -520,6 +520,27 @@ const SOURCES: &[Source] = &[
             include_str!("../builtin/signing/workflows/notify-envelope-finished.yaml"),
         )],
     },
+    // sc-333 slice 5: automations that were hidden in code.
+    Source {
+        manifest: include_str!("../builtin/dev-git/pack.yaml"),
+        files: &[
+            (
+                "workflows/move-on-merge.yaml",
+                include_str!("../builtin/dev-git/workflows/move-on-merge.yaml"),
+            ),
+            (
+                "workflows/start-on-pull-request.yaml",
+                include_str!("../builtin/dev-git/workflows/start-on-pull-request.yaml"),
+            ),
+        ],
+    },
+    Source {
+        manifest: include_str!("../builtin/agent-inventory/pack.yaml"),
+        files: &[(
+            "workflows/sync-device-inventory.yaml",
+            include_str!("../builtin/agent-inventory/workflows/sync-device-inventory.yaml"),
+        )],
+    },
 ];
 
 /// Each built-in pack, and its bytes.

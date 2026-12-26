@@ -171,16 +171,6 @@ pub async fn run_upkeep(db: PgPool, crypto: Crypto, shutdown: CancellationToken)
             }
             last_ca = Some(std::time::Instant::now());
         }
-        loop {
-            match crate::cmdb_sync::sync_inventory(&db).await {
-                Ok(n) if i64::try_from(n).is_ok_and(|n| n == 50) => {}
-                Ok(_) => break,
-                Err(e) => {
-                    tracing::warn!(error = %e, "couldn't sync agent inventory to the CMDB");
-                    break;
-                }
-            }
-        }
         let offline = async {
             let mut tx = begin_scoped(&db, &OrgScope::System)
                 .await

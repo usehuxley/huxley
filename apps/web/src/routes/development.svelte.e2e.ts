@@ -329,11 +329,17 @@ test.describe('git linking', () => {
 		const git = page.getByRole('region', { name: 'Git' });
 		await expect(git.getByRole('link', { name: /#12 Single sign-on/ })).toBeVisible();
 		await expect(git.getByText('Merged')).toBeVisible();
-		await expect(page.getByLabel('State')).toHaveValue(
-			(await page
-				.getByLabel('State')
-				.locator('option', { hasText: 'Done' })
-				.getAttribute('value')) ?? ''
-		);
+		// The Development Git pack's workflow (installed with the module)
+		// moves it to done, a moment later.
+		await expect(async () => {
+			await page.reload();
+			await expect(page.getByLabel('State')).toHaveValue(
+				(await page
+					.getByLabel('State')
+					.locator('option', { hasText: 'Done' })
+					.getAttribute('value')) ?? '',
+				{ timeout: 2000 }
+			);
+		}).toPass({ timeout: 30_000 });
 	});
 });

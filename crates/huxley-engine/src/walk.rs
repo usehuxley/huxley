@@ -554,6 +554,9 @@ impl<'a> Walker<'a> {
             | Step::AgentGetTask(_)
             | Step::AgentListDevices(_)
             | Step::AgentGetInventory(_)
+            | Step::AgentSyncInventory(_)
+            | Step::StoryMove(_)
+            | Step::StoryUpdate(_)
             | Step::AgentGetEvidence(_)
             | Step::TicketEmailReply(_)
             | Step::TicketCreate(_)
@@ -1199,6 +1202,9 @@ fn with_block(step: &Step) -> Json {
         Step::AgentGetTask(s) => serde_json::to_value(&s.task),
         Step::AgentListDevices(s) => serde_json::to_value(&s.devices),
         Step::AgentGetInventory(s) => serde_json::to_value(&s.inventory),
+        Step::AgentSyncInventory(s) => serde_json::to_value(&s.sync),
+        Step::StoryMove(s) => serde_json::to_value(&s.story),
+        Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::AgentGetEvidence(s) => serde_json::to_value(&s.evidence),
         Step::TicketEmailReply(s) => serde_json::to_value(&s.reply),
         Step::TicketCreate(s) => serde_json::to_value(&s.ticket),

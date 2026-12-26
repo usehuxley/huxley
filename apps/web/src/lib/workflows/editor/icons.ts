@@ -159,6 +159,10 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.agent.list_devices': MonitorSmartphone,
 	'core.agent.get_inventory': ListTree,
 	'core.agent.get_evidence': ShieldCheck,
+	// sc-333 slice 5.
+	'core.agent.sync_inventory': DatabaseZap,
+	'core.story.move': GitBranch,
+	'core.story.update': FilePenLine,
 	'core.ticket.create': TicketPlus,
 	'core.ticket.get': Ticket,
 	'core.ticket.find': TicketCheck,

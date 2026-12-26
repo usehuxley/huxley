@@ -28,6 +28,7 @@ mod csat;
 mod database;
 mod dataset;
 mod desk;
+mod dev;
 mod dispatch;
 mod egress;
 mod email;

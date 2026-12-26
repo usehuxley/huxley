@@ -33,6 +33,7 @@ huxley-crm.workspace = true
 huxley-crypto.workspace = true
 huxley-cx.workspace = true
 huxley-datasets.workspace = true
+huxley-dev.workspace = true
 huxley-db.workspace = true
 huxley-email.workspace = true
 huxley-entity.workspace = true
