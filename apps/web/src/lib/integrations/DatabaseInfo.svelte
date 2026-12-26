@@ -6,7 +6,7 @@
 	import { enhance } from '$app/forms';
 	import type { components } from '@usehuxley/api-client';
 	import { Badge, Button, Card, Field, Select } from '@usehuxley/ui';
-	import { engineLabel, placeholders } from './databases.ts';
+	import { engineLabel, placeholders, CLOUD_STORES } from './databases.ts';
 
 	type Profile = components['schemas']['DatabaseProfile'];
 	type TestResult = components['schemas']['DatabaseTestResult'];
@@ -37,9 +37,11 @@
 	title="Database"
 	description={profile.engine === 'redis'
 		? 'Workflows use it with Redis Command steps; values go in the arguments.'
-		: `Workflows query it with SQL Query and SQL Execute steps; values go in params, with ${placeholders(
-				profile.engine
-			)} in the SQL.`}
+		: profile.engine === 'mongodb' || CLOUD_STORES.includes(profile.engine)
+			? 'Workflows use it with Find, Get, Insert, Update and Delete Documents steps; filters and documents are data, never text.'
+			: `Workflows query it with SQL Query and SQL Execute steps; values go in params, with ${placeholders(
+					profile.engine
+				)} in the SQL.`}
 >
 	<dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-sm">
 		<dt class="text-fg-muted">Engine</dt>
@@ -60,7 +62,9 @@
 		<dd class="text-fg">
 			{profile.engine === 'redis'
 				? `${profile.statementTimeout}s per command`
-				: `${profile.maxRows} rows per query, ${profile.statementTimeout}s per statement`}
+				: profile.engine === 'mongodb' || CLOUD_STORES.includes(profile.engine)
+					? `${profile.maxRows} documents per find, ${profile.statementTimeout}s per step`
+					: `${profile.maxRows} rows per query, ${profile.statementTimeout}s per statement`}
 		</dd>
 	</dl>
 	<form

@@ -23185,6 +23185,11 @@ export interface components {
 			connection?: components['schemas']['ConnectionView'] | null;
 			integration: components['schemas']['IntegrationDetail'];
 		};
+		/**
+		 * @description How a connection to a cloud store signs in (its `auth` setting).
+		 * @enum {string}
+		 */
+		DatabaseCredential: 'key' | 'sas' | 'entra';
 		/** @description What Add Database asks for. */
 		DatabaseDocument: {
 			database?: string | null;
@@ -23196,6 +23201,11 @@ export interface components {
 			/** Format: int32 */
 			port?: number | null;
 			readOnly?: boolean;
+			/**
+			 * @description `DynamoDB`'s region, when the host doesn't name it (`DynamoDB`
+			 *     Local, a VPC endpoint).
+			 */
+			region?: string | null;
 			/**
 			 * Format: int32
 			 * @description Seconds.
@@ -23215,12 +23225,13 @@ export interface components {
 		 * @description Which database server it is.
 		 * @enum {string}
 		 */
-		DatabaseEngine: 'postgres' | 'mysql' | 'mssql' | 'redis';
+		DatabaseEngine:
+			'postgres' | 'mysql' | 'mssql' | 'redis' | 'mongodb' | 'cosmos' | 'dynamodb' | 'azure_tables';
 		/**
 		 * @description Which kind of database steps use.
 		 * @enum {string}
 		 */
-		DatabaseFamilyName: 'sql' | 'redis';
+		DatabaseFamilyName: 'sql' | 'redis' | 'nosql';
 		DatabaseFirstConnection: {
 			key?: string | null;
 			name?: string | null;
@@ -23267,6 +23278,7 @@ export interface components {
 		};
 		/** @description A new database: its document and, optionally, its first connection. */
 		DatabaseRequest: components['schemas']['DatabaseDocument'] & {
+			auth?: components['schemas']['DatabaseCredential'] | null;
 			connection?: components['schemas']['DatabaseFirstConnection'] | null;
 			/**
 			 * @description The integration's key. Default: one made from the title (or the
@@ -23276,6 +23288,8 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			password?: string | null;
+			/** @description The Entra tenant (directory) ID, for `auth: entra`. */
+			tenant?: string | null;
 			/**
 			 * @description The first connection's user name (with `password`). Leave both out
 			 *     to add connections later.
