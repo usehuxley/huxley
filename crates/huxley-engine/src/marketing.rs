@@ -73,10 +73,8 @@ impl Engine {
         org_id: Uuid,
         input: &Json,
     ) -> Result<Uuid, Json> {
-        let on = huxley_modules::is_active_at(&mut *tx, huxley_marketing::MODULE, org_id)
-            .await
-            .map_err(internal)?;
-        if !on {
+        // In system scope, whatever the caller's transaction is (sc-362).
+        if !self.module_on(huxley_marketing::MODULE, org_id).await? {
             return Err(error("module_disabled", "Marketing is turned off"));
         }
         let campaign =
