@@ -3635,6 +3635,130 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.asset.expiring_warranties';
+			with?: AssetExpiringWarranties;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.workforce.expiring_certifications';
+			with?: WorkforceExpiringCertifications;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.contract.renew';
+			with: ContractRenew;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.contract.update';
+			with: ContractUpdate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.agent.run_script';
 			with: AgentRunScript;
 	  }
@@ -4628,7 +4752,9 @@ export interface Notification {
 	title: string;
 	/**
 	 * Who: `user:<id>`, `team:<id>`, `role:<key>`, `account_team:<role
-	 * name>` (the client's account team in that role), or a list of those.
+	 * name>` (the client's account team in that role), `permission:<key>`
+	 * (the active people who hold that permission at the run's
+	 * organization), or a list of those.
 	 */
 	to: unknown;
 	/**
@@ -5863,6 +5989,65 @@ export interface AssetWarranty {
 	starts_on?: unknown;
 }
 /**
+ * Asset warranties about to end (`core.asset.expiring_warranties`), in
+ * the run's organization and below: warranties of assets in use (not
+ * retired or disposed) ending within `days` (default 60, at most 365).
+ * Each is announced once (`asset.warranty_expiring`, at the asset's
+ * organization); a new end date re-arms it. Output: `{ warranties:
+ * [{ warrantyId, assetId, orgId, orgName, name, kind, provider,
+ * reference, endsOn, daysLeft, link }] }`.
+ */
+export interface AssetExpiringWarranties {
+	days?: unknown;
+}
+/**
+ * Certifications about to expire (`core.workforce.expiring_certifications`):
+ * certifications people hold that expire within `days` (default 30, at
+ * most 365). Each is announced once (`certification.expiring`); renewing
+ * it re-arms it. Output: `{ certifications: [{ held_id, user_id, person,
+ * vendor, certification, expires_on, days_left, leads: [user ids],
+ * recipient, lead_recipients }] }`, where `recipient` (the person) and
+ * `lead_recipients` (their team leads) are ready for `core.notify`'s `to`.
+ */
+export interface WorkforceExpiringCertifications {
+	days?: unknown;
+}
+/**
+ * An agreement to renew (`core.contract.renew`), at the run's
+ * organization or below: an active one whose term has ended rolls on to
+ * a new term, as an automatic renewal does. The new term starts the day
+ * after the last one ended and is as long, or ends on `ends_on`
+ * (`YYYY-MM-DD`). A term still running can't be renewed early (change
+ * its end date with `core.contract.update`). Raises `contract.renewed`.
+ * Output: the agreement.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "ContractRenew".
+ */
+export interface ContractRenew {
+	agreement_id: unknown;
+	ends_on?: unknown;
+}
+/**
+ * Changes to an agreement (`core.contract.update`), at the run's
+ * organization or below; what's left out stays as it is. `status` is
+ * `draft`, `active` or `cancelled` (e.g. active once it's signed);
+ * `ends_on` (`YYYY-MM-DD`) moves the end of its term and re-arms the
+ * renewal notice; `auto_renew` (true or false); `renewal_notice_days`
+ * (0 to 365); `notes`. Output: the agreement.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "ContractUpdate".
+ */
+export interface ContractUpdate {
+	agreement_id: unknown;
+	auto_renew?: unknown;
+	ends_on?: unknown;
+	notes?: unknown;
+	renewal_notice_days?: unknown;
+	status?: unknown;
+}
+/**
  * Runs an approved library script on Huxley Agent devices
  * (`core.agent.run_script`, design §6.10.5.5): the script's published
  * version (or `version`), which needs enough approvals in the org root's
@@ -6128,6 +6313,21 @@ export interface AgentListDevices1 {
 	status?: unknown;
 }
 /**
+ * Asset warranties about to end (`core.asset.expiring_warranties`), in
+ * the run's organization and below: warranties of assets in use (not
+ * retired or disposed) ending within `days` (default 60, at most 365).
+ * Each is announced once (`asset.warranty_expiring`, at the asset's
+ * organization); a new end date re-arms it. Output: `{ warranties:
+ * [{ warrantyId, assetId, orgId, orgName, name, kind, provider,
+ * reference, endsOn, daysLeft, link }] }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AssetExpiringWarranties".
+ */
+export interface AssetExpiringWarranties1 {
+	days?: unknown;
+}
+/**
  * Which organization (`core.company.get`): `org_id`, default the run's.
  * Output: `{ company, sites }`.
  *
@@ -6298,6 +6498,21 @@ export interface TicketEmbed1 {
  */
 export interface TriageOptions1 {
 	ticket_id?: unknown;
+}
+/**
+ * Certifications about to expire (`core.workforce.expiring_certifications`):
+ * certifications people hold that expire within `days` (default 30, at
+ * most 365). Each is announced once (`certification.expiring`); renewing
+ * it re-arms it. Output: `{ certifications: [{ held_id, user_id, person,
+ * vendor, certification, expires_on, days_left, leads: [user ids],
+ * recipient, lead_recipients }] }`, where `recipient` (the person) and
+ * `lead_recipients` (their team leads) are ready for `core.notify`'s `to`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "WorkforceExpiringCertifications".
+ */
+export interface WorkforceExpiringCertifications1 {
+	days?: unknown;
 }
 /**
  * Skill gaps now (`core.workforce.insights`): who meets each queue's and

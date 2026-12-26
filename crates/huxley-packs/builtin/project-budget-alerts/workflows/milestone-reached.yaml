@@ -1,0 +1,25 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: milestone-reached
+  name: Tell the project manager a milestone was reached
+  description: >-
+    When a project's milestone is marked reached, tells the project's
+    manager (unless they marked it). A project without a manager tells the
+    people who manage projects there.
+spec:
+  triggers:
+    - type: event
+      event: project.milestone_reached
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "{{ ('user:' ~ inputs.managerUserId) if inputs.managerUserId else [] }}"
+        fallback: permission:project:manage
+        exclude: "{{ inputs.actorId }}"
+        title: "{{ inputs.name }}: {{ inputs.milestone }} reached"
+        message: "The milestone was marked reached."
+        url: "/projects/{{ trigger.subject_id }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

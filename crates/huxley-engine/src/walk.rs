@@ -546,6 +546,10 @@ impl<'a> Walker<'a> {
             | Step::ProjectReport(_)
             | Step::AssetSync(_)
             | Step::AssetWarranty(_)
+            | Step::AssetExpiringWarranties(_)
+            | Step::WorkforceExpiringCertifications(_)
+            | Step::ContractRenew(_)
+            | Step::ContractUpdate(_)
             | Step::AgentRunScript(_)
             | Step::AgentGetTask(_)
             | Step::AgentListDevices(_)
@@ -1187,6 +1191,10 @@ fn with_block(step: &Step) -> Json {
         Step::ProjectReport(s) => serde_json::to_value(&s.report),
         Step::AssetSync(s) => serde_json::to_value(&s.sync),
         Step::AssetWarranty(s) => serde_json::to_value(&s.warranty),
+        Step::AssetExpiringWarranties(s) => serde_json::to_value(&s.expiring),
+        Step::WorkforceExpiringCertifications(s) => serde_json::to_value(&s.expiring),
+        Step::ContractRenew(s) => serde_json::to_value(&s.renew),
+        Step::ContractUpdate(s) => serde_json::to_value(&s.update),
         Step::AgentRunScript(s) => serde_json::to_value(&s.run),
         Step::AgentGetTask(s) => serde_json::to_value(&s.task),
         Step::AgentListDevices(s) => serde_json::to_value(&s.devices),

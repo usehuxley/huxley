@@ -22,6 +22,7 @@ pub mod backup;
 mod calendar;
 mod callback;
 mod cmdb;
+mod contracts;
 mod crm;
 mod csat;
 mod database;

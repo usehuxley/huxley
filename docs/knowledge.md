@@ -196,7 +196,9 @@ Installing adds them at the organization. An upgrade updates the pack's own, kee
 | `kb.article_archived` | It's archived |
 | `kb.article_linked`, `kb.article_unlinked` | It's linked to or unlinked from a ticket (`ticketId`, `reference`) |
 
-Each carries the article's `title`, `status`, `visibility`, `revision` and the `actorId`.
+Each carries the article's `title`, `status`, `visibility`, `revision`, `link`, the `actorId`, and `requestedById` (who submitted it for review, while it's in review or was just sent back).
+
+With the built-in **Knowledge base reviews** pack installed, everyone who can publish articles there (`kb:publish`) is told when one is submitted for review (not its author), and whoever submitted it is told when it's sent back, with the comment. See [Packs](packs.md#built-in-packs).
 
 ### API
 

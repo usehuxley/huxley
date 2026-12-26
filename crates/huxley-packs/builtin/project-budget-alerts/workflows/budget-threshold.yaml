@@ -1,0 +1,25 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: budget-threshold
+  name: Tell the project manager about budget burn
+  description: >-
+    When time logged on a project reaches one of its budget thresholds,
+    tells the project's manager. A project without a manager tells the
+    people who manage projects there.
+spec:
+  triggers:
+    - type: event
+      event: project.budget_threshold
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "{{ ('user:' ~ inputs.managerUserId) if inputs.managerUserId else [] }}"
+        fallback: permission:project:manage
+        title: "{{ inputs.name }} has used {{ inputs.threshold }}% of its budget"
+        message: >-
+          {{ inputs.usedHours }} of {{ inputs.budgetHours }} hours logged ({{ inputs.percent | round | int }}%).
+        url: "/projects/{{ trigger.subject_id }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

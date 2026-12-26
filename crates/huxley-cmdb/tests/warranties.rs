@@ -131,15 +131,24 @@ async fn asset(tx: &mut sqlx::PgConnection, org: Uuid, ws: Uuid, name: &str, sta
     assets::create(tx, &ctx, &input).await.unwrap().id
 }
 
-/// Ending within 60 days: announced once; retired assets never. Ended:
+/// Ending within the days asked: announced once; retired assets never. Ended:
 /// announced as expired, once. A new end date re-arms it.
 async fn announcements(tx: &mut sqlx::PgConnection, laptop: Uuid, retired: Uuid, first: Uuid) {
     let ctx = RequestContext::system(Via::System);
     let tx = &mut *tx;
     // Ending within 60 days: announced once; retired assets never.
     warranties::add(tx, &ctx, retired, &ends(10)).await.unwrap();
-    assert_eq!(warranties::sweep(tx).await.unwrap(), 1);
+    // The sweep alone announces only ended ones; how far ahead is the
+    // workflow's.
     assert_eq!(warranties::sweep(tx).await.unwrap(), 0);
+    assert_eq!(warranties::announce_expiring(tx, 5).await.unwrap().len(), 0);
+    let found = warranties::announce_expiring(tx, 60).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].asset_id, found[0].days_left), (laptop, 30));
+    assert_eq!(
+        warranties::announce_expiring(tx, 60).await.unwrap().len(),
+        0
+    );
     assert_eq!(events(tx, laptop, "asset.warranty_expiring").await, 1);
     assert_eq!(events(tx, retired, "asset.warranty_expiring").await, 0);
     // Ended: announced as expired, once. A new end date re-arms it.
@@ -151,7 +160,10 @@ async fn announcements(tx: &mut sqlx::PgConnection, laptop: Uuid, retired: Uuid,
     warranties::update(tx, &ctx, expired.id, &ends(20))
         .await
         .unwrap();
-    assert_eq!(warranties::sweep(tx).await.unwrap(), 1);
+    assert_eq!(
+        warranties::announce_expiring(tx, 60).await.unwrap().len(),
+        1
+    );
     assert_eq!(events(tx, laptop, "asset.warranty_expiring").await, 2);
     let payload: serde_json::Value = sqlx::query_scalar(
         "SELECT payload FROM events_outbox WHERE subject_id = $1 AND event_type = 'asset.warranty_expiring' ORDER BY occurred_at DESC, id DESC LIMIT 1",

@@ -124,7 +124,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | AI sentiment (`huxley/ai-sentiment`) | Judges the tone of client messages for client health |
 | Satisfaction surveys (`huxley/csat`) | Asks requesters how it went when their ticket is resolved |
 | Net promoter surveys (`huxley/nps`) | Asks contacts the net promoter question every quarter |
-| Client health (`huxley/client-health`) | Scores each client's health every morning |
+| Client health (`huxley/client-health`) | Scores each client's health every morning, and tells account managers when a client starts declining |
 | Change approvals (`huxley/change-approvals`) | Routes submitted changes to the change advisory board and client approvers |
 | Project scope approvals (`huxley/project-scope-approvals`) | Sends project scope changes to the client's approvers |
 | AI project status reports (`huxley/project-status-reports`) | Drafts a weekly status report for each active project |
@@ -140,7 +140,14 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Dashboard publishing (`huxley/dashboard-publishing`) | Tells people when a dashboard is submitted, approved or sent back |
 | Business review cadence (`huxley/advisory-reviews`) | Prepares the next QBR, EBR or security review when one is due |
 | MSP standards library (`huxley/advisory-standards`) | A starting library of standards to review clients against |
-| Compliance reminders (`huxley/compliance-evidence`) | Reminds owners about expiring evidence and reviews that are due |
+| Compliance reminders (`huxley/compliance-evidence`) | Reminds owners about expiring evidence and reviews that are due; optionally opens a ticket when a control test fails |
+| Certification reminders (`huxley/certification-reminders`) | Tells people and their team leads when a certification is about to expire (30 days ahead) and when it has |
+| Agreement renewals (`huxley/contract-renewals`) | Tells account managers when an agreement's renewal is due and when it renews |
+| Warranty reminders (`huxley/asset-warranties`) | Finds warranties ending within 60 days and tells account managers, and again when they've ended |
+| Project budget alerts (`huxley/project-budget-alerts`) | Tells a project's manager when its burn reaches a budget threshold or a milestone is reached |
+| Credit hold notices (`huxley/billing-credit-hold`) | Tells account managers and billing when a client goes on, or comes off, credit hold |
+| Low stock alerts (`huxley/inventory-stock-alerts`) | Tells the people who buy stock when an item falls to its reorder point |
+| Knowledge base reviews (`huxley/knowledge-reviews`) | Tells publishers when an article is submitted for review, and its author when it's sent back |
 
 ## Integration packs
 

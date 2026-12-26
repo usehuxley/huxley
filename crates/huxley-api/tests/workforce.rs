@@ -573,6 +573,9 @@ async fn expiring_and_expired_certifications_are_announced_once() {
 
     let events = async |pools: &TestPools| -> Vec<String> {
         let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+        huxley_workforce::requirements::announce_expiring(&mut tx, 30)
+            .await
+            .unwrap();
         huxley_workforce::requirements::sweep(&mut tx)
             .await
             .unwrap();
@@ -586,6 +589,20 @@ async fn expiring_and_expired_certifications_are_announced_once() {
         tx.commit().await.unwrap();
         found
     };
+    // The sweep alone announces only expired ones: how far ahead to warn is
+    // the reminder workflow's (`core.workforce.expiring_certifications`).
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_workforce::requirements::sweep(&mut tx)
+        .await
+        .unwrap();
+    let none: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM events_outbox WHERE payload->>'held_id' = $1")
+            .bind(held.to_string())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(none, 0);
+    tx.commit().await.unwrap();
     assert_eq!(events(&s.pools).await, ["certification.expiring"]);
     assert_eq!(events(&s.pools).await, ["certification.expiring"]);
     // Past its expiry: announced as expired, once.

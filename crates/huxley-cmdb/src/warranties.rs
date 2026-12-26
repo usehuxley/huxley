@@ -1,10 +1,11 @@
 //! Warranties per asset: from the manufacturer, an extension or a support
 //! contract, entered by hand or recorded by a vendor lookup (a workflow's
 //! `core.asset.set_warranty`). An asset's `warranty_ends_on` follows its
-//! latest warranty. A sweeper announces each warranty once when it's about
-//! to end (`asset.warranty_expiring`, within [`EXPIRING_DAYS`]) and once
-//! when it has (`asset.warranty_expired`); changing the end date re-arms
-//! both. Retired and disposed assets aren't announced.
+//! latest warranty. Each warranty is announced once when it's about to
+//! end (`asset.warranty_expiring`, found by a workflow's
+//! `core.asset.expiring_warranties`, which says how far ahead) and once
+//! when it has (`asset.warranty_expired`, by a sweeper); changing the end
+//! date re-arms both. Retired and disposed assets aren't announced.
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
@@ -20,8 +21,6 @@ use crate::{CmdbError, CmdbResult, assets, text};
 
 /// Kinds of warranty.
 pub const KINDS: &[&str] = &["manufacturer", "extended", "support", "other"];
-/// How far ahead an ending warranty is announced.
-pub const EXPIRING_DAYS: i32 = 60;
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -263,85 +262,105 @@ pub async fn record(
     Ok(w)
 }
 
-/// A warranty the sweep claimed.
-#[derive(sqlx::FromRow)]
-struct Ending {
-    id: Uuid,
-    asset: Uuid,
-    org: Uuid,
-    name: String,
-    kind: String,
-    provider: String,
-    reference: String,
-    ends_on: String,
+/// A warranty that's about to end, or has, announced once.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Ending {
+    pub warranty_id: Uuid,
+    pub asset_id: Uuid,
+    pub org_id: Uuid,
+    pub org_name: String,
+    /// The asset's name.
+    pub name: String,
+    pub kind: String,
+    pub provider: String,
+    pub reference: String,
+    pub ends_on: String,
+    pub days_left: i32,
+    #[sqlx(skip)]
+    pub link: String,
 }
 
-/// Announces warranties of assets in use that are about to end, or have,
-/// each once. Returns how many were announced. System scope.
-pub async fn sweep(conn: &mut PgConnection) -> CmdbResult<usize> {
-    let mut announced = 0;
-    for (event, column, condition) in [
-        (
-            "asset.warranty_expiring",
-            "warned_at",
-            "w.ends_on >= current_date AND w.ends_on <= current_date + $1",
-        ),
-        (
-            "asset.warranty_expired",
-            "expired_at",
-            "w.ends_on < current_date AND $1 IS NOT NULL",
-        ),
-    ] {
-        let hits: Vec<Ending> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "UPDATE cmdb_warranties w SET {column} = now() FROM assets a \
-                  WHERE a.id = w.asset_id AND w.{column} IS NULL AND {condition} \
-                    AND a.status NOT IN ('retired', 'disposed') \
-                  RETURNING w.id, a.id AS asset, a.org_id AS org, a.name, w.kind, w.provider, w.reference, \
-                         to_char(w.ends_on, 'YYYY-MM-DD') AS ends_on"
-            )))
-            .bind(EXPIRING_DAYS)
-            .fetch_all(&mut *conn)
-            .await?;
-        for Ending {
-            id,
-            asset,
-            org,
-            name,
-            kind,
-            provider,
-            reference,
-            ends_on,
-        } in hits
-        {
-            outbox::emit(
-                conn,
-                DomainEvent {
-                    event_type: event,
-                    org_id: Some(org),
-                    subject_type: "asset",
-                    subject_id: asset,
-                    payload: json!({
-                        "name": name,
-                        "warrantyId": id,
-                        "kind": kind,
-                        "provider": provider,
-                        "reference": reference,
-                        "endsOn": ends_on,
-                    }),
-                },
-            )
-            .await?;
-            announced += 1;
-        }
+/// Claims warranties of assets in use in `column`'s state, each once, and
+/// raises `event` for each. Runs in the caller's scope.
+async fn announce(
+    conn: &mut PgConnection,
+    event: &'static str,
+    column: &str,
+    condition: &str,
+    days: i32,
+) -> CmdbResult<Vec<Ending>> {
+    let mut hits: Vec<Ending> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE cmdb_warranties w SET {column} = now() FROM assets a, organizations o \
+          WHERE a.id = w.asset_id AND o.id = a.org_id AND w.{column} IS NULL AND {condition} \
+            AND a.status NOT IN ('retired', 'disposed') \
+          RETURNING w.id AS warranty_id, a.id AS asset_id, a.org_id, o.name AS org_name, a.name, w.kind, \
+                    w.provider, w.reference, to_char(w.ends_on, 'YYYY-MM-DD') AS ends_on, \
+                    (w.ends_on - current_date)::int AS days_left"
+    )))
+    .bind(days)
+    .fetch_all(&mut *conn)
+    .await?;
+    hits.sort_by(|a, b| a.ends_on.cmp(&b.ends_on));
+    for h in &mut hits {
+        h.link = format!("/assets/{}", h.asset_id);
+        outbox::emit(
+            &mut *conn,
+            DomainEvent {
+                event_type: event,
+                org_id: Some(h.org_id),
+                subject_type: "asset",
+                subject_id: h.asset_id,
+                payload: json!({
+                    "name": h.name,
+                    "warrantyId": h.warranty_id,
+                    "kind": h.kind,
+                    "provider": h.provider,
+                    "reference": h.reference,
+                    "endsOn": h.ends_on,
+                    "daysLeft": h.days_left,
+                    "link": h.link,
+                }),
+            },
+        )
+        .await?;
     }
-    Ok(announced)
+    Ok(hits)
+}
+
+/// Warranties of assets in use ending within `days` that weren't
+/// announced yet, each once (`asset.warranty_expiring`). How far ahead
+/// lives in the workflow that asks (`core.asset.expiring_warranties`).
+/// Runs in the caller's scope: the assets it can see.
+pub async fn announce_expiring(conn: &mut PgConnection, days: i32) -> CmdbResult<Vec<Ending>> {
+    announce(
+        conn,
+        "asset.warranty_expiring",
+        "warned_at",
+        "w.ends_on >= current_date AND w.ends_on <= current_date + $1",
+        days,
+    )
+    .await
+}
+
+/// Announces warranties of assets in use that have ended, each once
+/// (`asset.warranty_expired`). Returns how many. System scope.
+pub async fn sweep(conn: &mut PgConnection) -> CmdbResult<usize> {
+    Ok(announce(
+        conn,
+        "asset.warranty_expired",
+        "expired_at",
+        "w.ends_on < current_date AND $1 IS NOT NULL",
+        0,
+    )
+    .await?
+    .len())
 }
 
 /// How often warranties are looked at.
 const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
 
-/// Announces expiring and expired warranties until shutdown, while the
-/// module is on. Safe in several processes: each is claimed once.
+/// Announces expired warranties until shutdown, while the module is on. Safe in several processes: each is claimed once.
 pub async fn run_sweeper(db: sqlx::PgPool, shutdown: tokio_util::sync::CancellationToken) {
     loop {
         if let Err(e) = sweep_once(&db).await {
@@ -362,7 +381,7 @@ async fn sweep_once(db: &sqlx::PgPool) -> CmdbResult<()> {
     {
         let announced = sweep(&mut tx).await?;
         if announced > 0 {
-            tracing::info!(announced, "announced expiring and expired warranties");
+            tracing::info!(announced, "announced expired warranties");
         }
     }
     tx.commit().await?;

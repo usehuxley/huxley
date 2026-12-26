@@ -1,0 +1,26 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: agreement-renewed
+  name: Tell account managers an agreement renewed
+  description: >-
+    When an agreement rolls on to a new term (automatically, or from a
+    workflow), tells the client's account managers. Without an account
+    manager, tells the people who manage agreements there.
+spec:
+  triggers:
+    - type: event
+      event: contract.renewed
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: account_team:Account Manager
+        fallback: permission:agreement:manage
+        title: "{{ inputs.name }} renewed: {{ inputs.starts_on }} to {{ inputs.ends_on }}"
+        message: >-
+          {{ 'It renewed automatically, on the same terms.' if inputs.automatic else 'A workflow renewed it.' }}
+          Check its rates and lines are still right.
+        url: /agreements
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

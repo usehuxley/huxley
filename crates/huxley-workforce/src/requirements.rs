@@ -1,6 +1,6 @@
 //! What work requires (skills at a level, certifications) on queues and
-//! ticket types, who is qualified for it, and the certification expiry
-//! sweep.
+//! ticket types, who is qualified for it, and certification expiry: the
+//! sweep announces expired ones; expiring ones are found by a workflow.
 
 use std::collections::BTreeMap;
 
@@ -13,7 +13,6 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::people::EXPIRING_DAYS;
 use crate::{WorkforceError, WorkforceResult};
 
 pub const TARGETS: &[&str] = &["queue", "ticket_type", "ticket"];
@@ -277,53 +276,109 @@ pub async fn needs(conn: &mut PgConnection, work: Work) -> WorkforceResult<Vec<R
     Ok(all)
 }
 
-/// Announces certifications expiring within 30 days and those expired,
-/// once each: `certification.expiring` and `certification.expired`.
-/// System scope; returns how many it announced.
-pub async fn sweep(conn: &mut PgConnection) -> WorkforceResult<usize> {
-    let mut announced = 0;
-    for (event, column, condition) in [
-        (
-            "certification.expiring",
-            "warned_at",
-            "u.expires_on >= current_date AND u.expires_on <= current_date + $1",
-        ),
-        (
-            "certification.expired",
-            "expired_at",
-            "u.expires_on < current_date AND $1 IS NOT NULL",
-        ),
-    ] {
-        let hits: Vec<(Uuid, Uuid, String, String, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "UPDATE wf_user_certifications u SET {column} = now() \
-               FROM wf_certifications c, users p \
-              WHERE c.id = u.certification_id AND p.id = u.user_id AND u.{column} IS NULL AND {condition} \
-              RETURNING u.id, u.user_id, p.display_name, c.vendor, c.name, to_char(u.expires_on, 'YYYY-MM-DD')"
-        )))
-        .bind(EXPIRING_DAYS)
+/// A held certification that's about to expire or has, with who to tell.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Expiring {
+    pub held_id: Uuid,
+    pub user_id: Uuid,
+    pub person: String,
+    pub vendor: String,
+    pub certification: String,
+    pub expires_on: String,
+    pub days_left: i32,
+    /// The leads of the person's teams.
+    #[sqlx(skip)]
+    pub leads: Vec<Uuid>,
+    /// The person, as a notification recipient (`user:<id>`).
+    #[sqlx(skip)]
+    pub recipient: String,
+    /// Their leads, as notification recipients.
+    #[sqlx(skip)]
+    pub lead_recipients: Vec<String>,
+}
+
+/// Claims certifications in `column`'s state (`warned_at`: expiring within
+/// `days`; `expired_at`: expired), each once, and raises `event` for each,
+/// with the person's team leads.
+async fn announce(
+    conn: &mut PgConnection,
+    event: &'static str,
+    column: &str,
+    condition: &str,
+    days: i32,
+) -> WorkforceResult<Vec<Expiring>> {
+    let mut hits: Vec<Expiring> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE wf_user_certifications u SET {column} = now() \
+           FROM wf_certifications c, users p \
+          WHERE c.id = u.certification_id AND p.id = u.user_id AND u.{column} IS NULL AND {condition} \
+          RETURNING u.id AS held_id, u.user_id, p.display_name AS person, c.vendor, c.name AS certification, \
+                    to_char(u.expires_on, 'YYYY-MM-DD') AS expires_on, (u.expires_on - current_date)::int AS days_left"
+    )))
+    .bind(days)
+    .fetch_all(&mut *conn)
+    .await?;
+    hits.sort_by(|a, b| a.expires_on.cmp(&b.expires_on));
+    for h in &mut hits {
+        h.leads = sqlx::query_scalar(
+            "SELECT DISTINCT l.user_id FROM team_members l JOIN team_members m ON m.team_id = l.team_id \
+              WHERE m.user_id = $1 AND l.lead AND l.user_id <> $1",
+        )
+        .bind(h.user_id)
         .fetch_all(&mut *conn)
         .await?;
-        for (id, user_id, person, vendor, name, expires_on) in hits {
-            outbox::emit(
-                conn,
-                DomainEvent {
-                    event_type: event,
-                    org_id: None,
-                    subject_type: "user",
-                    subject_id: user_id,
-                    payload: json!({
-                        "user_id": user_id,
-                        "person": person,
-                        "held_id": id,
-                        "vendor": vendor,
-                        "certification": name,
-                        "expires_on": expires_on,
-                    }),
-                },
-            )
-            .await?;
-            announced += 1;
-        }
+        h.recipient = format!("user:{}", h.user_id);
+        h.lead_recipients = h.leads.iter().map(|l| format!("user:{l}")).collect();
+        outbox::emit(
+            &mut *conn,
+            DomainEvent {
+                event_type: event,
+                org_id: None,
+                subject_type: "user",
+                subject_id: h.user_id,
+                payload: json!({
+                    "user_id": h.user_id,
+                    "person": h.person,
+                    "held_id": h.held_id,
+                    "vendor": h.vendor,
+                    "certification": h.certification,
+                    "expires_on": h.expires_on,
+                    "days_left": h.days_left,
+                    "lead_recipients": h.lead_recipients,
+                }),
+            },
+        )
+        .await?;
     }
-    Ok(announced)
+    Ok(hits)
+}
+
+/// Certifications expiring within `days` that weren't announced yet, each
+/// once (`certification.expiring`). How far ahead lives in the workflow
+/// that asks (`core.workforce.expiring_certifications`). System scope.
+pub async fn announce_expiring(
+    conn: &mut PgConnection,
+    days: i32,
+) -> WorkforceResult<Vec<Expiring>> {
+    announce(
+        conn,
+        "certification.expiring",
+        "warned_at",
+        "u.expires_on >= current_date AND u.expires_on <= current_date + $1",
+        days,
+    )
+    .await
+}
+
+/// Announces certifications that have expired, once each
+/// (`certification.expired`). System scope; returns how many.
+pub async fn sweep(conn: &mut PgConnection) -> WorkforceResult<usize> {
+    Ok(announce(
+        conn,
+        "certification.expired",
+        "expired_at",
+        "u.expires_on < current_date AND $1 IS NOT NULL",
+        0,
+    )
+    .await?
+    .len())
 }

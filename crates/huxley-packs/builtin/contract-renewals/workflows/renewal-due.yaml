@@ -1,0 +1,28 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: renewal-due
+  name: Remind account managers about a renewal
+  description: >-
+    When an agreement's renewal is due (its renewal notice days before its
+    term ends, once per term), tells the client's account managers (from
+    its account team). Without an account manager, tells the people who
+    manage agreements there.
+spec:
+  triggers:
+    - type: event
+      event: contract.renewal_due
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: account_team:Account Manager
+        fallback: permission:agreement:manage
+        title: >-
+          {{ inputs.name }} ends {{ inputs.ends_on }} ({{ inputs.days_left }}
+          day{{ '' if inputs.days_left == 1 else 's' }})
+        message: >-
+          {{ 'It renews automatically for another term.' if inputs.auto_renew else 'It won\'t renew by itself: agree a renewal with the client, or let it end.' }}
+        url: /agreements
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

@@ -162,15 +162,15 @@ Workflows can start on these events. The subject is the project, at the client c
 |---|---|---|
 | `project.created` | A project is created | `name`, `templateId` |
 | `project.status_changed` | Its status changes | `name`, `from`, `to` |
-| `project.milestone_reached` | A milestone is marked reached | `milestone`, `milestoneId` |
+| `project.milestone_reached` | A milestone is marked reached | `name`, `milestone`, `milestoneId`, `actorId` |
 | `project.task_completed` | A task is resolved | `taskId`, `title` |
 | `project.budget_threshold` | A budget threshold is reached | `name`, `threshold`, `percent`, `usedHours`, `budgetHours` |
 | `project.scope_change_submitted` | A scope change is submitted | `scopeChangeId`, `projectName`, `number`, `title`, `description`, `hours`, `amount`, `currency` |
 | `project.scope_change_approved`, `project.scope_change_rejected` | It's decided | `scopeChangeId`, `projectName`, `number`, `title`, `hours`, `amount`, `by`, `comment` |
 | `project.status_report` | A report is saved | `reportId`, `projectName`, `health`, `clientVisible`, `author` |
 
-Every project event also carries `projectId` and `templateId`. A template's workflows are those on a project event whose trigger filter names the template, for example `{{ event.payload.templateId == '<id>' }}`.
+Every project event also carries `projectId`, `templateId`, `managerUserId` (the project's manager, if it has one) and `link`. A template's workflows are those on a project event whose trigger filter names the template, for example `{{ event.payload.templateId == '<id>' }}`.
 
-**Budget thresholds** are 50, 75, 90 and 100% by default. Each fires once, when time logged on a task first reaches it. If the burn drops back under a threshold (time deleted, or a bigger budget), it can fire again.
+**Budget thresholds** are 50, 75, 90 and 100% by default. Each fires once, when time logged on a task first reaches it. If the burn drops back under a threshold (time deleted, or a bigger budget), it can fire again. With the built-in **Project budget alerts** pack installed, the project's manager is told each time (without a manager, the people who manage projects there), and when someone else marks a milestone reached. Copy its workflow and add a trigger filter (for example `{{ event.payload.threshold >= 75 }}`) to hear about fewer. See [Packs](packs.md#built-in-packs).
 
 **QC checks** are audited as `project.qc_checked` and `project.qc_unchecked`, and changes to the items are audited too.

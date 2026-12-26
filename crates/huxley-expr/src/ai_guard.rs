@@ -50,6 +50,8 @@ const SAFE: &[&str] = &[
     "core.kb.embed",
     "core.mail.fetch",
     "core.timesheet.check",
+    "core.workforce.expiring_certifications",
+    "core.asset.expiring_warranties",
     "core.health.compute",
     "core.sentiment.record",
     "core.triage.options",

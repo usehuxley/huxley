@@ -1,0 +1,33 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: certification-expired
+  name: Tell people a certification has expired
+  description: >-
+    When a certification someone holds expires, tells them and their team
+    leads: work that requires it no longer counts them as qualified.
+spec:
+  triggers:
+    - type: event
+      event: certification.expired
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.user_id }}"
+        title: "Your {{ inputs.vendor }} {{ inputs.certification }} certification expired on {{ inputs.expires_on }}"
+        message: Work that requires it won't count you as qualified until you renew it and update your profile.
+        url: "/people/{{ inputs.user_id }}"
+    - id: leads
+      type: if
+      condition: "{{ inputs.lead_recipients }}"
+      then:
+        - id: tell_leads
+          type: core.notify
+          with:
+            to: "{{ inputs.lead_recipients }}"
+            title: "{{ inputs.person }}'s {{ inputs.vendor }} {{ inputs.certification }} certification expired on {{ inputs.expires_on }}"
+            message: Work that requires it won't count them as qualified until it's renewed.
+            url: "/people/{{ inputs.user_id }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

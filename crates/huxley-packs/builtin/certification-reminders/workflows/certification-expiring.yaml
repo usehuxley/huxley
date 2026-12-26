@@ -1,0 +1,49 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: certification-expiring
+  name: Remind people about expiring certifications
+  description: >-
+    Every morning at 8:00, finds certifications that expire within the next
+    30 days (once each; renewing one re-arms it) and tells the person who
+    holds it and their team leads.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 8 * * *"
+  inputs:
+    type: object
+    properties:
+      days: { type: integer, title: Days ahead, default: 30, minimum: 0, maximum: 365 }
+  steps:
+    - id: find
+      type: core.workforce.expiring_certifications
+      with:
+        days: "{{ inputs.days | default(30) }}"
+    - id: remind
+      type: foreach
+      items: "{{ steps.find.output.certifications }}"
+      as: held
+      steps:
+        - id: tell
+          type: core.notify
+          with:
+            to: "{{ held.recipient }}"
+            title: "Your {{ held.vendor }} {{ held.certification }} certification expires {{ held.expires_on }}"
+            message: >-
+              {{ held.days_left }} day{{ '' if held.days_left == 1 else 's' }} left. Renew it, then update
+              it on your profile.
+            url: "/people/{{ held.user_id }}"
+        - id: leads
+          type: if
+          condition: "{{ held.lead_recipients }}"
+          then:
+            - id: tell_leads
+              type: core.notify
+              with:
+                to: "{{ held.lead_recipients }}"
+                title: "{{ held.person }}'s {{ held.vendor }} {{ held.certification }} certification expires {{ held.expires_on }}"
+                message: "{{ held.days_left }} day{{ '' if held.days_left == 1 else 's' }} left."
+                url: "/people/{{ held.user_id }}"
+  outputs:
+    reminded: "{{ steps.find.output.certifications | length }}"

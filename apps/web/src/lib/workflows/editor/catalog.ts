@@ -765,6 +765,90 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.asset.expiring_warranties',
+		label: 'Find expiring warranties',
+		description:
+			'Warranties of assets in use ending within some days, once each; each raises asset.warranty_expiring.',
+		group: 'Data',
+		module: 'cmdb',
+		template: { with: { days: 60 } },
+		fields: [
+			{ path: 'with.days', label: 'Days ahead', kind: 'expression', hint: '0 to 365 (default 60)' }
+		]
+	},
+	{
+		type: 'core.workforce.expiring_certifications',
+		label: 'Find expiring certifications',
+		description:
+			'Certifications people hold that expire within some days, once each, with the person and their leads to tell.',
+		group: 'Data',
+		module: 'workforce',
+		template: { with: { days: 30 } },
+		fields: [
+			{ path: 'with.days', label: 'Days ahead', kind: 'expression', hint: '0 to 365 (default 30)' }
+		]
+	},
+	{
+		type: 'core.contract.renew',
+		label: 'Renew an agreement',
+		description:
+			'Roll an agreement whose term has ended on to its next term, as an automatic renewal does.',
+		group: 'Actions',
+		module: 'contracts',
+		template: { with: { agreement_id: '' } },
+		fields: [
+			{
+				path: 'with.agreement_id',
+				label: 'Agreement',
+				kind: 'expression',
+				hint: 'The agreement’s ID'
+			},
+			{
+				path: 'with.ends_on',
+				label: 'New term ends',
+				kind: 'expression',
+				hint: 'YYYY-MM-DD (default: as long as the last term)'
+			}
+		]
+	},
+	{
+		type: 'core.contract.update',
+		label: 'Update an agreement',
+		description:
+			'Change an agreement’s status, end date, automatic renewal, renewal notice or notes.',
+		group: 'Actions',
+		module: 'contracts',
+		template: { with: { agreement_id: '', status: 'active' } },
+		fields: [
+			{
+				path: 'with.agreement_id',
+				label: 'Agreement',
+				kind: 'expression',
+				hint: 'The agreement’s ID'
+			},
+			{
+				path: 'with.status',
+				label: 'Status',
+				kind: 'expression',
+				hint: 'draft, active or cancelled (empty: unchanged)'
+			},
+			{ path: 'with.ends_on', label: 'Ends on', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{
+				path: 'with.auto_renew',
+				label: 'Renews automatically',
+				kind: 'expression',
+				hint: 'true or false'
+			},
+			{
+				path: 'with.renewal_notice_days',
+				label: 'Renewal notice days',
+				kind: 'expression',
+				hint: '0 to 365'
+			},
+			{ path: 'with.notes', label: 'Notes', kind: 'expression' }
+		]
+	},
+	{
 		type: 'core.kb.embed',
 		label: 'Embed articles',
 		description:
@@ -1824,7 +1908,7 @@ export const STEPS: StepSpec[] = [
 				path: 'with.to',
 				label: 'To',
 				kind: 'json',
-				hint: "user:<id>, team:<id>, role:<key>, account_team:<role name> (the client's account team), or a list"
+				hint: "user:<id>, team:<id>, role:<key>, account_team:<role name> (the client's account team), permission:<key> (who holds it here), or a list"
 			},
 			{
 				path: 'with.fallback',

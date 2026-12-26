@@ -97,7 +97,7 @@ A reorder point tells Huxley when to buy more of an item at a location.
 2. Set **Reorder when available falls to** and **Order this many**.
 3. Click **Save**.
 
-When what's available at that location falls to the point, Huxley raises the `stock.low` event once, and the item shows **Low**. It resets when stock goes back above the point. **Reorder Low Stock** on [Purchasing](purchasing.md#reordering) uses the **Order this many** quantity when it drafts orders.
+When what's available at that location falls to the point, Huxley raises the `stock.low` event once, and the item shows **Low**. It resets when stock goes back above the point. **Reorder Low Stock** on [Purchasing](purchasing.md#reordering) uses the **Order this many** quantity when it drafts orders. With the built-in **Low stock alerts** pack installed, the people who draft purchase orders there (`procurement:write`) are told; without anyone who can, the people who keep reorder points (`inventory:configure`). See [Packs](packs.md#built-in-packs).
 
 <Video title="Receiving and using stock" summary="45–60s: stock a product by serial number, receive three units, set a reorder point, then add one unit to a ticket's Parts card and mark it Used" />
 
@@ -136,4 +136,4 @@ The **Purchase Order Approval** settings are on the same page; see [Purchasing](
 - `inventory.received`, `inventory.transferred`, `inventory.adjusted`
 - `inventory.allocated`, `inventory.released`, `inventory.consumed`
 - `inventory.returned`, `inventory.rma`
-- `stock.low`
+- `stock.low`, with `itemId`, `productId`, `sku`, `name`, `locationId`, `location`, `available`, `reorderPoint`, `reorderQty` and `link`

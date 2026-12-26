@@ -24,3 +24,9 @@ Built-in packs are opt-in: the setup wizard offers them. A module whose automati
 - **No hidden notices.** A module's code raises domain events with the fields a notice needs (who to tell, a reference, a link) and doesn't notify people about outcomes itself; the required pack's workflow does, with `core.notify`. Security and access notices (a password changed, a role granted, being impersonated), @mentions and the signing protocol's own messages stay in code: they aren't business automations.
 - **Upgrades** of a required pack aren't installed automatically: a newer version arrives as an upgrade to review, like any pack's. An instance that keeps an older version keeps its older behaviour.
 - **Exceptions** stay in code where the module's own state depends on them, for example a storefront request opening its opportunity, or a quote's acceptance winning its opportunity.
+
+## Amendment (2026-12-26): default reactions and lead times
+
+- An event a module's docs promise a default reaction to ships a built-in pack that reacts to it, and that pack is one of the module's required packs: certification reminders, agreement renewals, warranty reminders, project budget alerts, credit hold notices, low stock alerts and knowledge reviews (sc-333). Code raises the event; the pack tells people.
+- How far ahead to warn is the workflow's, not code's: a scheduled workflow calls a finder step with `days` (`core.workforce.expiring_certifications`, `core.asset.expiring_warranties`, like `core.grc.expiring_evidence`), which announces each item once. Sweepers keep only facts that don't depend on a lead time, such as "it has expired".
+- `core.notify` accepts `permission:<key>`, the active people holding a permission at the run's organization, so a pack can reach "whoever can act on this" without naming a role.
