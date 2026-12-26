@@ -9,6 +9,7 @@ const INTERNAL = new Set([
 	'DESIGN_DOCUMENT.md',
 	'IMPLEMENTATION_PLAN.md',
 	'PROJECT_OVERVIEW.md',
+	'agents-testing.md',
 	'api-conventions.md',
 	'dependency-review-2026-12.md',
 	'performance.md',
