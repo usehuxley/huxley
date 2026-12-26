@@ -114,6 +114,12 @@ impl<T: Clone> Cache<T> {
             .map(|(v, _)| v.clone())
     }
 
+    pub(crate) fn remove(&self, key: &PoolKey, name: &str) {
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.remove(&(key.clone(), name.to_owned()));
+        }
+    }
+
     pub(crate) fn put(&self, key: &PoolKey, name: &str, value: T, keep: Duration) {
         let Ok(mut entries) = self.entries.lock() else {
             return;

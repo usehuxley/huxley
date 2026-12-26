@@ -11,6 +11,14 @@
 //! - `HELLO 3` (RESP3, signing in at the same time), falling back to
 //!   `AUTH` and RESP2 on servers before Redis 6.
 //! - Replies are read within the instance's response size limit.
+//! - **Redis Cluster** (and cluster-mode `ElastiCache`, `MemoryDB`, Azure
+//!   Cache for Redis Enterprise/clustered): a server that says it's in
+//!   cluster mode (`HELLO`'s `mode`) has its slot map read with
+//!   `CLUSTER SLOTS` (kept a minute), and a command with a key goes to the
+//!   node owning the key's hash slot. `MOVED` and `ASK` redirects are
+//!   followed (a few at most); every node is connected to like the first,
+//!   its address checked against the egress policy and signed in the same
+//!   way, so a cluster can't send Huxley somewhere the policy refuses.
 
 use std::sync::Arc;
 
@@ -42,6 +50,155 @@ pub(crate) struct RedisConn {
     resp3: bool,
     /// What the server said it is, e.g. `Redis 7.4.1`.
     server: String,
+    /// Whether the server said it's a cluster node.
+    cluster: bool,
+}
+
+/// How many `MOVED` or `ASK` redirects a step follows.
+const MAX_REDIRECTS: usize = 5;
+/// How long a cluster's slot map is kept.
+const SLOTS_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+/// The number of hash slots in a cluster.
+const SLOTS: u16 = 16384;
+
+/// A cluster node's address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Node {
+    host: String,
+    port: u16,
+}
+
+impl Node {
+    /// The node the database's URL names.
+    fn seed(target: &Target) -> Self {
+        Self {
+            host: target.at.host.clone(),
+            port: target.at.port,
+        }
+    }
+}
+
+/// A key's hash slot: CRC16 (XMODEM) of the key, or of its `{hash tag}`
+/// when it has a non-empty one, modulo 16384.
+fn slot(key: &[u8]) -> u16 {
+    let tagged = key.iter().position(|&b| b == b'{').and_then(|open| {
+        let rest = &key[open + 1..];
+        rest.iter()
+            .position(|&b| b == b'}')
+            .filter(|&len| len > 0)
+            .map(|len| &rest[..len])
+    });
+    crc16(tagged.unwrap_or(key)) % SLOTS
+}
+
+fn crc16(data: &[u8]) -> u16 {
+    let mut crc: u16 = 0;
+    for &byte in data {
+        crc ^= u16::from(byte) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x1021
+            };
+        }
+    }
+    crc
+}
+
+/// The key a command is routed by in a cluster: its first argument,
+/// except for commands without one.
+fn routing_key(parts: &[Vec<u8>]) -> Option<&[u8]> {
+    let name = std::str::from_utf8(parts.first()?).ok()?;
+    if ["SCAN", "PING", "PUBLISH"]
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
+    {
+        return None;
+    }
+    parts.get(1).map(Vec::as_slice)
+}
+
+/// A cluster redirect in an error reply.
+#[derive(Debug, PartialEq, Eq)]
+enum Redirect {
+    /// The slot lives on another node now.
+    Moved(Node),
+    /// The slot is moving: ask that node, once (after `ASKING`).
+    Ask(Node),
+}
+
+/// Reads `MOVED <slot> <host>:<port>` or `ASK …`. An empty host (the
+/// server doesn't know its own name) means the host first connected to.
+fn redirect(message: &str, seed: &Node) -> Option<Redirect> {
+    let mut words = message.split_whitespace();
+    let kind = words.next()?;
+    words.next()?.parse::<u16>().ok()?;
+    let (host, port) = words.next()?.rsplit_once(':')?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let node = Node {
+        host: if host.is_empty() || host == "?" {
+            seed.host.clone()
+        } else {
+            host.to_owned()
+        },
+        port: port.parse().ok()?,
+    };
+    match kind {
+        "MOVED" => Some(Redirect::Moved(node)),
+        "ASK" => Some(Redirect::Ask(node)),
+        _ => None,
+    }
+}
+
+/// A `CLUSTER SLOTS` reply as `[[first, last, host, port], …]` (the
+/// masters'), for the cache.
+fn slot_map(reply: Reply, seed: &Node) -> Option<Json> {
+    let Reply::Array(ranges) = reply else {
+        return None;
+    };
+    let mut map = Vec::new();
+    for range in ranges {
+        let Reply::Array(items) = range else {
+            return None;
+        };
+        let mut items = items.into_iter();
+        let (Some(Reply::Int(first)), Some(Reply::Int(last)), Some(Reply::Array(master))) =
+            (items.next(), items.next(), items.next())
+        else {
+            return None;
+        };
+        let mut master = master.into_iter();
+        let host = match master.next()? {
+            Reply::Bytes(b) => String::from_utf8(b).ok()?,
+            Reply::Status(s) => s,
+            _ => return None,
+        };
+        let Some(Reply::Int(port)) = master.next() else {
+            return None;
+        };
+        let host = if host.is_empty() || host == "?" {
+            seed.host.clone()
+        } else {
+            host
+        };
+        map.push(json!([first, last, host, port]));
+    }
+    (!map.is_empty()).then_some(Json::Array(map))
+}
+
+/// The node owning `slot` in a cached map.
+fn owner(map: &Json, slot: u16) -> Option<Node> {
+    map.as_array()?.iter().find_map(|range| {
+        let first = range[0].as_u64()?;
+        let last = range[1].as_u64()?;
+        (first..=last).contains(&u64::from(slot)).then(|| {
+            Some(Node {
+                host: range[2].as_str()?.to_owned(),
+                port: u16::try_from(range[3].as_u64()?).ok()?,
+            })
+        })?
+    })
 }
 
 /// A reply, as read.
@@ -401,20 +558,32 @@ fn uses_tls(target: &Target) -> bool {
 
 /// Connects, signs in and selects the database.
 pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<RedisConn, Json> {
-    let addrs = checked_addrs(engine, &target.at).await?;
+    connect_at(engine, target, &Node::seed(target)).await
+}
+
+/// Connects to `node` of the target (a cluster node, or the URL's host)
+/// and signs in. A node given as an IP address has its certificate
+/// checked against the URL's host name, as managed clusters (Azure Cache
+/// for Redis) expect.
+async fn connect_at(engine: &Engine, target: &Target, node: &Node) -> Result<RedisConn, Json> {
+    let mut at = target.at.clone();
+    at.host.clone_from(&node.host);
+    at.port = node.port;
+    let addrs = checked_addrs(engine, &at).await?;
     let tcp = connect_tcp(&addrs).await?;
+    let tls_name = if node.host.parse::<std::net::IpAddr>().is_ok() {
+        target.at.host.clone()
+    } else {
+        node.host.clone()
+    };
     let io: Box<dyn Io> = if uses_tls(target) {
         let mut profile = target.profile.clone();
         if profile.tls == TlsMode::Disable {
             profile.tls = TlsMode::Verify;
         }
         let config = tls_config(&profile)?;
-        let name = ServerName::try_from(target.at.host.clone()).map_err(|_| {
-            error(
-                "connection",
-                format!("{:?} isn't a host name", target.at.host),
-            )
-        })?;
+        let name = ServerName::try_from(tls_name.clone())
+            .map_err(|_| error("connection", format!("{tls_name:?} isn't a host name")))?;
         let tls = tokio::time::timeout(
             super::CONNECT_TIMEOUT,
             tokio_rustls::TlsConnector::from(Arc::new(config)).connect(name, tcp),
@@ -435,6 +604,7 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<RedisCon
         io: BufStream::new(io),
         resp3: false,
         server: "Redis".into(),
+        cluster: false,
     };
     tokio::time::timeout(super::CONNECT_TIMEOUT, sign_in(&mut conn, target, engine))
         .await
@@ -479,6 +649,7 @@ async fn sign_in(conn: &mut RedisConn, target: &Target, engine: &Engine) -> Resu
                 Some(v) => format!("{product} {v}"),
                 None => product.to_owned(),
             };
+            conn.cluster = field("mode").as_deref() == Some("cluster");
         }
         // Before Redis 6: no HELLO. Sign in with AUTH, and speak RESP2.
         Reply::Error(e) if e.contains("unknown command") || e.contains("ERR unknown") => {
@@ -540,6 +711,7 @@ pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Jso
     }
     match conn.call(&[b"PING".to_vec()], max).await {
         Ok(Reply::Error(e)) => Err(reply_error(&e, target)),
+        Ok(_) if conn.cluster => Ok(format!("{} (cluster)", conn.server)),
         Ok(_) => Ok(conn.server),
         Err(e) => Err(read_error(e, max)),
     }
@@ -623,23 +795,34 @@ impl Engine {
             )));
         }
         let timeout = statement_timeout(&target.profile, input);
+        let deadline = tokio::time::Instant::now() + timeout;
         let max = self.egress.max_response_bytes();
-        let key = target.pool_key();
-        let mut conn = match self.databases.redis.take(&key) {
-            Some(conn) => conn,
-            None => match Box::pin(connect(self, &target)).await {
-                Ok(conn) => conn,
-                Err(failure) => return Ok(Err(failure)),
-            },
+        let seed = Node::seed(&target);
+        let conn = match self.redis_conn(&target, &seed).await {
+            Ok(conn) => conn,
+            Err(failure) => return Ok(Err(failure)),
         };
         let started = std::time::Instant::now();
-        let outcome = tokio::time::timeout(timeout, conn.call(&parts, max)).await;
+        // A cluster: the node owning the key's slot.
+        let (node, conn) = match self.slot_owner(&target, conn, &parts, deadline, max).await {
+            Ok(found) => found,
+            Err(failure) => return Ok(Err(failure)),
+        };
+        let (node, conn, hops, outcome) = match self
+            .follow(&target, node, conn, &parts, deadline, max)
+            .await
+        {
+            Ok(done) => done,
+            Err(failure) => return Ok(Err(failure)),
+        };
         tracing::debug!(
             connection = %target.connection_key,
             command = command.name,
+            redirects = hops,
             millis = %started.elapsed().as_millis(),
             "redis step ran"
         );
+        let key = node_key(&target, &node);
         Ok(match outcome {
             Ok(Ok(Reply::Error(e))) => {
                 // An error reply leaves the connection usable.
@@ -661,6 +844,121 @@ impl Engine {
                 format!("Redis didn't answer within {}s", timeout.as_secs()),
             )),
         })
+    }
+
+    /// Where a command goes in a cluster: the connection to the node owning
+    /// its key's slot, from the cached slot map (read with `CLUSTER SLOTS`
+    /// when the server is a cluster node). Otherwise `conn`, to the URL's
+    /// host.
+    async fn slot_owner(
+        &self,
+        target: &Target,
+        mut conn: RedisConn,
+        parts: &[Vec<u8>],
+        deadline: tokio::time::Instant,
+        max: usize,
+    ) -> Result<(Node, RedisConn), Json> {
+        let seed = Node::seed(target);
+        let Some(key) = routing_key(parts) else {
+            return Ok((seed, conn));
+        };
+        let cache_key = target.pool_key();
+        let mut map = self.databases.schemas.get(&cache_key, "redis:slots");
+        if map.is_none() && conn.cluster {
+            let read = [b"CLUSTER".to_vec(), b"SLOTS".to_vec()];
+            // Without the map (an ACL user who may not ask), redirects
+            // still get the command there.
+            if let Ok(Ok(reply)) = tokio::time::timeout_at(deadline, conn.call(&read, max)).await
+                && let Some(found) = slot_map(reply, &seed)
+            {
+                self.databases
+                    .schemas
+                    .put(&cache_key, "redis:slots", found.clone(), SLOTS_KEPT);
+                map = Some(found);
+            }
+        }
+        match map.as_ref().and_then(|m| owner(m, slot(key))) {
+            Some(owner) if owner != seed => {
+                self.databases.redis.put(cache_key, conn);
+                let conn = self.redis_conn(target, &owner).await?;
+                Ok((owner, conn))
+            }
+            _ => Ok((seed, conn)),
+        }
+    }
+
+    /// Sends the command to `node`, following `MOVED` and `ASK`
+    /// redirects (a few at most) to other nodes of a cluster. Gives the
+    /// node it ran on with its connection, the redirects followed, and
+    /// what came back.
+    #[allow(clippy::type_complexity)]
+    async fn follow(
+        &self,
+        target: &Target,
+        mut node: Node,
+        mut conn: RedisConn,
+        parts: &[Vec<u8>],
+        deadline: tokio::time::Instant,
+        max: usize,
+    ) -> Result<
+        (
+            Node,
+            RedisConn,
+            usize,
+            Result<Result<Reply, ReadError>, tokio::time::error::Elapsed>,
+        ),
+        Json,
+    > {
+        let mut asking = false;
+        let mut hops = 0;
+        loop {
+            let outcome = tokio::time::timeout_at(deadline, async {
+                if asking {
+                    conn.call(&[b"ASKING".to_vec()], max).await?;
+                }
+                conn.call(parts, max).await
+            })
+            .await;
+            if let Ok(Ok(Reply::Error(e))) = &outcome
+                && hops < MAX_REDIRECTS
+                && let Some(to) = redirect(e, &Node::seed(target))
+            {
+                hops += 1;
+                self.databases.redis.put(node_key(target, &node), conn);
+                (node, asking) = match to {
+                    Redirect::Moved(to) => {
+                        // The map is out of date: read it again next time.
+                        self.databases
+                            .schemas
+                            .remove(&target.pool_key(), "redis:slots");
+                        (to, false)
+                    }
+                    Redirect::Ask(to) => (to, true),
+                };
+                conn = self.redis_conn(target, &node).await?;
+                continue;
+            }
+            return Ok((node, conn, hops, outcome));
+        }
+    }
+
+    /// A pooled connection to `node` of the target, or a new one.
+    async fn redis_conn(&self, target: &Target, node: &Node) -> Result<RedisConn, Json> {
+        match self.databases.redis.take(&node_key(target, node)) {
+            Some(conn) => Ok(conn),
+            None => Box::pin(connect_at(self, target, node)).await,
+        }
+    }
+}
+
+/// What a connection to one node of the target is pooled under: the
+/// target's key for the URL's host, and one per other cluster node.
+fn node_key(target: &Target, node: &Node) -> super::PoolKey {
+    let key = target.pool_key();
+    if *node == Node::seed(target) {
+        key
+    } else {
+        key.with(&format!("{}:{}", node.host, node.port))
     }
 }
 
@@ -717,6 +1015,63 @@ mod tests {
             parse(deep.as_bytes(), 1000).await,
             Err(ReadError::Protocol(_))
         ));
+    }
+
+    #[test]
+    fn keys_hash_to_cluster_slots() {
+        assert_eq!(crc16(b"123456789"), 0x31C3);
+        assert_eq!(slot(b"foo"), 12182);
+        assert_eq!(slot(b"{user1000}.following"), slot(b"user1000"));
+        // An empty tag isn't a tag.
+        assert_eq!(slot(b"{}x"), crc16(b"{}x") % SLOTS);
+        assert_eq!(
+            routing_key(&[b"get".to_vec(), b"k".to_vec()]),
+            Some(&b"k"[..])
+        );
+        assert_eq!(routing_key(&[b"SCAN".to_vec(), b"0".to_vec()]), None);
+    }
+
+    #[test]
+    fn redirects_and_slot_maps_are_read() {
+        let seed = Node {
+            host: "cache.example.com".into(),
+            port: 6380,
+        };
+        let node = |h: &str, p| Node {
+            host: h.into(),
+            port: p,
+        };
+        assert_eq!(
+            redirect("MOVED 3999 10.0.0.2:6381", &seed),
+            Some(Redirect::Moved(node("10.0.0.2", 6381)))
+        );
+        assert_eq!(
+            redirect("ASK 3999 :6382", &seed),
+            Some(Redirect::Ask(node("cache.example.com", 6382)))
+        );
+        assert_eq!(
+            redirect("MOVED 1 [::1]:7000", &seed),
+            Some(Redirect::Moved(node("::1", 7000)))
+        );
+        assert_eq!(redirect("WRONGTYPE Operation", &seed), None);
+        assert_eq!(redirect("MOVED x 10.0.0.2:6381", &seed), None);
+        let reply = Reply::Array(vec![
+            Reply::Array(vec![
+                Reply::Int(0),
+                Reply::Int(8191),
+                Reply::Array(vec![Reply::Bytes(b"10.0.0.1".to_vec()), Reply::Int(6379)]),
+                Reply::Array(vec![Reply::Bytes(b"10.0.0.9".to_vec()), Reply::Int(6379)]),
+            ]),
+            Reply::Array(vec![
+                Reply::Int(8192),
+                Reply::Int(16383),
+                Reply::Array(vec![Reply::Bytes(Vec::new()), Reply::Int(6390)]),
+            ]),
+        ]);
+        let map = slot_map(reply, &seed).unwrap();
+        assert_eq!(owner(&map, 5), Some(node("10.0.0.1", 6379)));
+        assert_eq!(owner(&map, 9000), Some(node("cache.example.com", 6390)));
+        assert_eq!(slot_map(Reply::Int(1), &seed), None);
     }
 
     #[test]
