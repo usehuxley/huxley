@@ -26,7 +26,11 @@
 		'huxley/sales-notifications':
 			'Nobody is told about sales tasks they’re given, or when clients answer their quotes.',
 		'huxley/storefront':
-			'Nobody is told about storefront requests, and client approvers aren’t emailed.'
+			'Nobody is told about storefront requests, and client approvers aren’t emailed.',
+		'huxley/servicedesk-escalations':
+			'Nobody is told about escalation requests, or when they’re approved or declined.',
+		'huxley/secret-links': 'Nobody is told when a client sends a secret you asked for.',
+		'huxley/signing': 'Nobody is told when an envelope is signed, declined or expires.'
 	};
 	let missing = $derived(packs.filter((p) => !p.active));
 </script>

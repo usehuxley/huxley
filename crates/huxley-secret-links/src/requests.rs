@@ -20,7 +20,8 @@
 //! - **One answer.** A request takes one submission, then its link stops
 //!   working. Unanswered, it ends at `expires_at`; answered, the
 //!   submission is kept until it's saved to the vault, the request is
-//!   closed or deleted, or [`KEEP_RECEIVED_DAYS`] pass. Ending deletes the
+//!   closed or deleted, or the days the settings keep it for pass
+//!   (`keep_received_days`, 30 unless changed, sc-344). Ending deletes the
 //!   key and the submission (set to NULL), not just a flag.
 //! - Tokens are like links' (`hxr_` + 256 random bits, only the SHA-256
 //!   kept); a contact restriction works the same way.
@@ -58,9 +59,10 @@ const POINT_LEN: usize = 65;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 
-/// Days a received submission is kept before it's deleted, unless saved
-/// to the vault (or the request closed) first.
-pub const KEEP_RECEIVED_DAYS: i64 = 30;
+/// The most days the settings may keep a received submission for
+/// (`keep_received_days`) before it's deleted, unless saved to the vault
+/// (or the request closed) first.
+pub const MAX_KEEP_RECEIVED_DAYS: i32 = 90;
 
 /// The longest message to the client, in characters.
 pub const MAX_MESSAGE_CHARS: usize = 1000;
@@ -286,6 +288,11 @@ pub struct RequestView {
     pub closed_reason: Option<String>,
     /// The answer has a file.
     pub has_file: bool,
+    /// When an answer waiting here is deleted, unless it's saved to the
+    /// vault or the request is closed first (the settings'
+    /// `keepReceivedDays` after it came).
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub keep_until: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub expires_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -319,7 +326,11 @@ const VIEW_SELECT: &str = "SELECT r.id, r.org_id, o.name AS org_name, r.label, r
              WHEN r.expires_at <= now() THEN 'closed' ELSE 'open' END AS state, \
         CASE WHEN r.closed_at IS NULL AND r.received_at IS NULL AND r.expires_at <= now() \
              THEN 'time' ELSE r.closed_reason END AS closed_reason, \
-        r.has_file, r.expires_at, r.received_at, r.received_portal_account_id, \
+        r.has_file, \
+        CASE WHEN r.closed_at IS NULL AND r.received_at IS NOT NULL \
+             THEN r.received_at + make_interval(days => (SELECT keep_received_days FROM secret_link_settings)) \
+        END AS keep_until, \
+        r.expires_at, r.received_at, r.received_portal_account_id, \
         host(r.received_ip) AS received_ip, r.closed_at, r.saved_vault_item_id, \
         r.created_by, u.display_name AS created_by_name, r.created_at \
    FROM secret_requests r JOIN organizations o ON o.id = r.org_id \
@@ -875,7 +886,8 @@ async fn answered(
 }
 
 /// Ends requests nobody answered in time, and deletes answers kept longer
-/// than [`KEEP_RECEIVED_DAYS`], a batch at a time, auditing each.
+/// than the settings' `keep_received_days`, a batch at a time, auditing
+/// each.
 pub async fn sweep(conn: &mut PgConnection, batch: i64) -> LinkResult<usize> {
     let ended: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
         "UPDATE secret_requests r SET private_key_sealed = NULL, ephemeral_key = NULL, \
@@ -883,12 +895,12 @@ pub async fn sweep(conn: &mut PgConnection, batch: i64) -> LinkResult<usize> {
                 closed_reason = CASE WHEN r.received_at IS NULL THEN 'time' ELSE 'purged' END \
           WHERE r.id IN (SELECT id FROM secret_requests WHERE closed_at IS NULL \
                            AND ((received_at IS NULL AND expires_at <= now()) \
-                             OR received_at <= now() - make_interval(days => $2::int)) \
+                             OR received_at <= now() - make_interval(days => \
+                                  (SELECT keep_received_days FROM secret_link_settings))) \
                          LIMIT $1 FOR UPDATE SKIP LOCKED) \
           RETURNING r.id, r.org_id, r.closed_reason",
     )
     .bind(batch)
-    .bind(i32::try_from(KEEP_RECEIVED_DAYS).unwrap_or(30))
     .fetch_all(&mut *conn)
     .await?;
     let ctx = RequestContext::system(huxley_core::Via::System);

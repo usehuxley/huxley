@@ -123,6 +123,8 @@ async fn start_schedule(
     inputs: Json,
 ) -> TriggerResult<bool> {
     let version_doc = huxley_workflows::version(conn, trigger.workflow_id, version).await?;
+    // The schedule's own inputs, then the workflow's defaults for the rest.
+    let inputs = huxley_workflows::with_input_defaults(&version_doc.document, inputs);
     if let Err(e) = huxley_workflows::check_inputs(&version_doc.document, &inputs) {
         tracing::warn!(
             workflow = %trigger.workflow_id, trigger = %trigger.trigger_id, error = %e,

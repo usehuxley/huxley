@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // The pages here need the service-desk preset's modules (crm, workforce,
@@ -42,7 +42,7 @@ test.describe('settings and pages that were hard to find (sc-202)', () => {
 		}
 		await api.dispose();
 		await signIn(page);
-		await page.goto('/settings/timesheets');
+		await gotoHydrated(page, '/settings/timesheets');
 		await expect(page.getByLabel('Bill only approved time')).toHaveCount(0);
 		await page.getByRole('link', { name: 'Settings → Billing' }).click();
 		await expect(page).toHaveURL(/\/settings\/billing$/);
@@ -61,15 +61,15 @@ test.describe('settings and pages that were hard to find (sc-202)', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/settings/organizations/${root}`);
+		await gotoHydrated(page, `/settings/organizations/${root}`);
 		await page.getByRole('link', { name: 'Edit Portal Home Widgets' }).click();
 		await expect(page).toHaveURL(new RegExp(`/widget-layouts/portal\\?org=${root}$`));
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Portal Home Widgets');
 
-		await page.goto('/widgets');
+		await gotoHydrated(page, '/widgets');
 		await page.getByRole('link', { name: 'Portal Home Widgets' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Portal Home Widgets');
-		await page.goto('/widgets');
+		await gotoHydrated(page, '/widgets');
 		await page.getByRole('link', { name: 'Home Dashboards' }).click();
 		await expect(page).toHaveURL(/\/settings\/home$/);
 	});

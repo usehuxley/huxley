@@ -1,6 +1,16 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { Copy, Eye, EyeOff, KeyRound, LockKeyhole, Plus, Send } from '@lucide/svelte';
+	import {
+		Copy,
+		Download,
+		Eye,
+		EyeOff,
+		KeyRound,
+		LockKeyhole,
+		Paperclip,
+		Plus,
+		Send
+	} from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -34,6 +44,8 @@
 	// Sending an item as a secret link: revealed (with a reason, audited), then
 	// encrypted in the browser for the link.
 	let sendAfterReveal = $state(false);
+	// Downloading an item's file (sc-344): revealed with a reason, like a secret.
+	let fileReveal = $state(false);
 	let sending: { item: Item; text: string } | null = $state(null);
 	let sendOpen = $state(false);
 	// Asking the client for an item's new secret (sc-325): saving the answer
@@ -66,9 +78,45 @@
 		shown = null;
 	}
 
+	/** Downloads an item's file: revealed (audited), then saved by the browser. */
+	async function download(item: Item) {
+		const res = await fetch(`/vault/${item.id}/file`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ reason })
+		});
+		const body = (await res.json()) as {
+			name?: string;
+			contentType?: string;
+			data?: string;
+			message?: string;
+		};
+		if (!res.ok || body.data === undefined) {
+			toast.push({ title: body.message ?? 'Could not download it.', tone: 'danger' });
+			return;
+		}
+		const bytes = Uint8Array.from(atob(body.data), (c) => c.charCodeAt(0));
+		const url = URL.createObjectURL(
+			new Blob([bytes], { type: body.contentType || 'application/octet-stream' })
+		);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = body.name ?? 'file';
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}
+
 	async function reveal() {
 		const item = revealing;
 		if (!item) return;
+		if (fileReveal) {
+			fileReveal = false;
+			revealOpen = false;
+			revealing = null;
+			await download(item);
+			reason = '';
+			return;
+		}
 		const res = await fetch(`/vault/${item.id}/reveal`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
@@ -117,6 +165,12 @@
 			}
 		};
 	const isLink = (url: string) => /^https?:\/\//i.test(url);
+	const size = (bytes: number) =>
+		bytes < 1024
+			? `${bytes} B`
+			: bytes < 1024 * 1024
+				? `${Math.round(bytes / 1024)} KB`
+				: `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 	const when = (v: string) => new Date(v).toLocaleString();
 </script>
 
@@ -167,6 +221,7 @@
 										size="sm"
 										onclick={() => {
 											sendAfterReveal = false;
+											fileReveal = false;
 											revealing = item;
 											revealOpen = true;
 										}}
@@ -180,6 +235,7 @@
 										size="sm"
 										onclick={() => {
 											sendAfterReveal = true;
+											fileReveal = false;
 											revealing = item;
 											revealOpen = true;
 										}}
@@ -188,6 +244,20 @@
 										<Send size={14} /> Send
 									</Button>
 								{/if}
+							{/if}
+							{#if item.fileName}
+								<Button
+									size="sm"
+									onclick={() => {
+										sendAfterReveal = false;
+										fileReveal = true;
+										revealing = item;
+										revealOpen = true;
+									}}
+									aria-label="Download the file of {item.name}"
+								>
+									<Download size={14} /> File
+								</Button>
 							{/if}
 							{#if canManage && secretLinks}
 								<Button
@@ -261,6 +331,13 @@
 							</Button>
 						</div>
 					{/if}
+					{#if item.fileName}
+						<p class="flex items-center gap-1.5 text-sm text-fg-muted">
+							<Paperclip size={14} />
+							<span class="font-medium text-fg">{item.fileName}</span>
+							{#if item.fileSize != null}<span>({size(item.fileSize)})</span>{/if}
+						</p>
+					{/if}
 					{#if item.notes}<p class="text-sm whitespace-pre-wrap text-fg">{item.notes}</p>{/if}
 					<p class="text-xs text-fg-subtle">
 						{item.lastRevealedAt ? `Last revealed ${when(item.lastRevealedAt)}` : 'Never revealed'}
@@ -275,7 +352,9 @@
 
 <Dialog
 	bind:open={revealOpen}
-	title="{sendAfterReveal ? 'Send' : 'Reveal'} {revealing?.name ?? ''}"
+	title={fileReveal
+		? `Download File: ${revealing?.name ?? ''}`
+		: `${sendAfterReveal ? 'Send' : 'Reveal'} ${revealing?.name ?? ''}`}
 >
 	<form
 		class="flex flex-col gap-4"
@@ -294,7 +373,9 @@
 		</Field>
 		<div class="flex justify-end gap-2">
 			<Button variant="ghost" onclick={() => (revealOpen = false)}>Cancel</Button>
-			<Button type="submit" variant="primary">{sendAfterReveal ? 'Next' : 'Reveal'}</Button>
+			<Button type="submit" variant="primary">
+				{sendAfterReveal ? 'Next' : fileReveal ? 'Download' : 'Reveal'}
+			</Button>
 		</div>
 	</form>
 </Dialog>
@@ -345,6 +426,11 @@
 			{#if editing?.hasSecret}
 				<label class="flex items-center gap-2 text-sm text-fg sm:col-span-2">
 					<input type="checkbox" name="clearSecret" /> Remove the secret
+				</label>
+			{/if}
+			{#if editing?.fileName}
+				<label class="flex items-center gap-2 text-sm text-fg sm:col-span-2">
+					<input type="checkbox" name="clearFile" /> Remove the file ({editing.fileName})
 				</label>
 			{/if}
 			<Field

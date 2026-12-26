@@ -5,16 +5,26 @@ metadata:
   name: Find warranties about to end
   description: >-
     Every morning at 7:00, finds warranties of assets in use that end within
-    the next 60 days, and announces each once (asset.warranty_expiring). A
+    the next 60 days (the Days ahead input), and announces each once (asset.warranty_expiring). A
     new end date re-arms it.
 spec:
   triggers:
     - type: schedule
       cron: "0 7 * * *"
+  inputs:
+    type: object
+    properties:
+      days:
+        type: integer
+        title: Days ahead
+        description: How many days before a warranty ends to announce it.
+        minimum: 0
+        maximum: 365
+        default: 60
   steps:
     - id: find
       type: core.asset.expiring_warranties
       with:
-        days: 60
+        days: "{{ inputs.days }}"
   outputs:
     announced: "{{ steps.find.output.warranties | length }}"

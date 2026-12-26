@@ -1,5 +1,5 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-079): mileage and a parts receipt on a ticket, an
@@ -50,7 +50,7 @@ test.describe('expenses', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto(`/tickets/${ticket.id}`);
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		const card = page
 			.getByRole('region', { name: 'Expenses' })
 			.or(page.locator('section', { has: page.getByRole('heading', { name: 'Expenses' }) }));
@@ -132,7 +132,7 @@ test.describe('expenses', () => {
 		await expect(list).toContainText(`Training ${stamp}`);
 
 		// Mileage rates stay in Settings.
-		await page.goto('/settings/expenses');
+		await gotoHydrated(page, '/settings/expenses');
 		await expect(page.getByRole('heading', { name: 'Mileage Rates' })).toBeVisible();
 		await expect(page.getByRole('list', { name: 'Expense categories' })).toHaveCount(0);
 	});
@@ -165,7 +165,7 @@ test.describe('expenses', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/expenses');
+		await gotoHydrated(page, '/expenses');
 		// The list's search and filters, kept in the address.
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		const list = page.getByRole('list', { name: 'Expenses' });
@@ -177,7 +177,7 @@ test.describe('expenses', () => {
 		await page.getByLabel('Filter by status').getByRole('checkbox', { name: 'Approved' }).click();
 		await expect(page).toHaveURL(/[?&]status=approved/);
 		await expect(list).toContainText('No expenses match.');
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search expenses')).toHaveValue(`lunch ${stamp}`);
 		await expect(page.getByRole('button', { name: 'Status: Approved' })).toBeVisible();
 		await page.getByRole('button', { name: 'Clear Filters' }).click();
@@ -224,7 +224,7 @@ test.describe('expenses', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/expenses');
+		await gotoHydrated(page, '/expenses');
 		const banner = page.getByRole('alert', { name: "Expense approval isn't set up" });
 		await expect(banner).toContainText('Submitted expense reports wait');
 		await expect(page.getByRole('alert', { name: "Receipt reading isn't set up" })).toBeHidden();
@@ -261,7 +261,7 @@ test.describe('expenses', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/expenses/cards');
+		await gotoHydrated(page, '/expenses/cards');
 		const csv = [
 			'Date,Description,Amount,Transaction ID,Cardholder Email',
 			`${today},"BISTRO ${stamp}",37.25,${stamp}-1,${ownerEmail}`,

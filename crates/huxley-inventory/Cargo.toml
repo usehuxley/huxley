@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+huxley-authz.workspace = true
 huxley-core.workspace = true
 huxley-db.workspace = true
 rust_decimal.workspace = true

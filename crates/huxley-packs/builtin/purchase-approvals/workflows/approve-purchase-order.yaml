@@ -1,0 +1,31 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: approve-purchase-order
+  name: Approve purchase orders
+  description: >-
+    When a purchase order over the approval threshold is submitted, asks
+    the people who may approve it (procurement:approve at its
+    organization; not whoever submitted it, where submitters may not
+    approve their own) to approve it or send it back, and applies the
+    decision. Add a step for a second approval above an amount, or an
+    automatic approval for a trusted vendor. Whoever decides must still be
+    allowed to approve purchase orders there.
+spec:
+  triggers:
+    - type: event
+      event: purchase_order.submitted
+  steps:
+    - id: review
+      type: approval
+      title: "Approve {{ inputs.reference }} to {{ inputs.vendor }}: {{ inputs.total }} {{ inputs.currency }}"
+      message: "{{ inputs.comment if inputs.comment else 'Approve it to send it to the vendor, or send it back saying why.' }}"
+      approvers: "{{ inputs.approvers }}"
+      expires: 7d
+    - id: decide
+      type: core.purchase_order.decide
+      with:
+        purchase_order_id: "{{ inputs.purchaseOrderId }}"
+        approval: review
+  outputs:
+    decision: "{{ steps.review.output.decision }}"

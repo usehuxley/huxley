@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: the e2e job runs the API with updates.check = false, so
 // nothing calls out; the page shows the running version and says checks are
@@ -15,7 +15,7 @@ test.describe('updates', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
-		await page.goto('/settings/updates');
+		await gotoHydrated(page, '/settings/updates');
 		await expect(page.getByRole('heading', { name: 'Updates', level: 2 })).toBeVisible();
 		await expect(page.getByTestId('current-version')).toHaveText(/^\d+\.\d+\.\d+/);
 		await expect(page.getByText('Update checks are off')).toBeVisible();

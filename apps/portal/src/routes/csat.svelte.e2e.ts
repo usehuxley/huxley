@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated } from '@usehuxley/e2e';
 import { switchOnTriggers } from '../lib/testing/workflows.ts';
 
 // Full-stack with real email: with the customer experience module and the
@@ -113,7 +113,7 @@ test.describe('satisfaction surveys', () => {
 
 		// The email's "4 · Good" link opens the page with 4 chosen; Send records it.
 		const link = await ratingLink(email, 4);
-		await page.goto(link.pathname + link.search);
+		await gotoHydrated(page, link.pathname + link.search);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Monitor flickers ${stamp}`);
 		await expect(page.getByRole('radio', { name: '4 · Good' })).toBeChecked();
 		await page.getByLabel('Anything to add? (optional)').fill('Sorted in a day');

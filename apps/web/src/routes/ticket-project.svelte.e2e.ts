@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (sc-245): a support ticket is related to the client's project
 // from the ticket's Project section, shows under the project's Related
@@ -53,8 +53,7 @@ test.describe('tickets and projects', () => {
 		await api.dispose();
 
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto(`/tickets/${ticket.id}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/tickets/${ticket.id}`);
 		const section = page.locator('[data-section="project"]');
 		await expect(section).toContainText('None.');
 
@@ -127,8 +126,7 @@ test.describe('tickets and projects', () => {
 		await api.dispose();
 
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto(`/tickets?view=open&q=${stamp}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/tickets?view=open&q=${stamp}`);
 		const table = page.getByRole('table', { name: 'Tickets' });
 		await expect(table.getByRole('row')).toHaveCount(3);
 		await expect(table.getByRole('columnheader', { name: 'Project' })).toBeVisible();
@@ -162,7 +160,7 @@ test.describe('tickets and projects', () => {
 		await expect(tab).toHaveCount(0);
 
 		// The project's Related Tickets opens the same list.
-		await page.goto(`/projects/${project.id}`);
+		await gotoHydrated(page, `/projects/${project.id}`);
 		await page.getByRole('link', { name: 'Open in Tickets' }).click();
 		await expect(page).toHaveURL(new RegExp(`project=${project.id}`));
 		await expect(page.getByText(`Showing project Rollout ${stamp} · show all`)).toBeVisible();

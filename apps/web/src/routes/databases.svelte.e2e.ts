@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner. The database added is
 // the suite's own PostgreSQL (on 127.0.0.1, allowed by the e2e egress
@@ -24,7 +24,7 @@ test.describe('Databases', () => {
 		const password = decodeURIComponent(url.password);
 		const page = await (await browser.newContext()).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/integrations');
+		await gotoHydrated(page, '/integrations');
 		await page.getByRole('button', { name: 'Add Integration' }).click();
 		await page.getByRole('button', { name: 'Add a Database' }).click();
 		const adding = page.getByRole('dialog', { name: 'Add a Database' });
@@ -52,7 +52,7 @@ test.describe('Databases', () => {
 		);
 
 		// The list says what it is.
-		await page.goto('/integrations');
+		await gotoHydrated(page, '/integrations');
 		await expect(page.getByRole('row').filter({ hasText: name })).toContainText('Database');
 	});
 
@@ -63,7 +63,7 @@ test.describe('Databases', () => {
 		const name = `Orders ${suffix}`;
 		const page = await (await browser.newContext()).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/integrations');
+		await gotoHydrated(page, '/integrations');
 		await page.getByRole('button', { name: 'Add Integration' }).click();
 		await page.getByRole('button', { name: 'Add a Database' }).click();
 		const adding = page.getByRole('dialog', { name: 'Add a Database' });

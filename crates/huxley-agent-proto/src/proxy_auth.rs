@@ -7,7 +7,9 @@
 //!
 //! Basic still goes first when the config has a username and password,
 //! as before (sc-248); a proxy that refuses it and offers Negotiate or NTLM
-//! gets those instead.
+//! gets those instead. Of the schemes both sides can do, the platform's
+//! best goes first; if its first token can't be made (no Kerberos ticket),
+//! the next one is tried (sc-335).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -252,6 +254,38 @@ async fn step(
     Ok((exchange, token))
 }
 
+/// Starts the first of `schemes` whose first token can be made: one that
+/// can't (no Kerberos ticket: no realm, no KDC, a wrong password) gives way
+/// to the next (sc-335). Nothing has been sent for it yet, so the proxy
+/// never sees the failed attempt.
+async fn first_leg(
+    auth: &dyn ProxyAuth,
+    schemes: &[Scheme],
+    proxy_host: &str,
+) -> Result<(Scheme, Box<dyn AuthExchange>, Vec<u8>), TunnelError> {
+    let mut failures = Vec::new();
+    for &scheme in schemes {
+        let started = match auth.start(scheme, proxy_host) {
+            Ok(exchange) => step(exchange, None).await,
+            Err(e) => Err(TunnelError::Refused(format!("proxy authentication: {e}"))),
+        };
+        match started {
+            Ok((exchange, token)) => return Ok((scheme, exchange, token)),
+            Err(TunnelError::Refused(why)) => failures.push((scheme, why)),
+            Err(e) => return Err(e),
+        }
+    }
+    let why = match failures.as_slice() {
+        [(_, why)] => why.clone(),
+        all => all
+            .iter()
+            .map(|(scheme, why)| format!("{}: {why}", scheme.name()))
+            .collect::<Vec<_>>()
+            .join("; "),
+    };
+    Err(TunnelError::Refused(why))
+}
+
 /// Asks a proxy for a tunnel to `target`, connecting with `connect` (again
 /// if the proxy closes the connection after its first `407`). `basic` is
 /// a `Proxy-Authorization` value to send first; `auth` answers Negotiate
@@ -287,14 +321,17 @@ where
         return Err(TunnelError::Refused(head.status));
     }
     let offered = head.offered();
-    let scheme = auth.and_then(|a| {
-        a.schemes().into_iter().find(|s| {
-            offered
-                .iter()
-                .any(|o| Scheme::parse(o).is_some_and(|o| o == *s))
-        })
+    let schemes: Vec<Scheme> = auth.map_or_default(|a| {
+        a.schemes()
+            .into_iter()
+            .filter(|s| {
+                offered
+                    .iter()
+                    .any(|o| Scheme::parse(o).is_some_and(|o| o == *s))
+            })
+            .collect()
     });
-    let (Some(auth), Some(scheme)) = (auth, scheme) else {
+    let (Some(auth), false) = (auth, schemes.is_empty()) else {
         let wants = if offered.is_empty() {
             String::new()
         } else {
@@ -313,10 +350,7 @@ where
     if !skip_body(&mut stream, &head).await {
         stream = connect().await?;
     }
-    let exchange = auth
-        .start(scheme, proxy_host)
-        .map_err(|e| TunnelError::Refused(format!("proxy authentication: {e}")))?;
-    let (mut exchange, mut token) = step(exchange, None).await?;
+    let (scheme, mut exchange, mut token) = first_leg(auth.as_ref(), &schemes, proxy_host).await?;
     for _ in 0..MAX_LEGS {
         let value = format!("{} {}", scheme.name(), STANDARD.encode(&token));
         let head = ask(&mut stream, target, Some(&value)).await?;
@@ -486,6 +520,74 @@ mod tests {
         assert!(
             second_proxy.await.unwrap()[0]
                 .contains(&format!("Proxy-Authorization: Negotiate {}", b64("one")))
+        );
+    }
+
+    /// Kerberos first, as an account whose ticket can't be got: its first
+    /// leg fails before anything is sent.
+    #[derive(Debug)]
+    struct NoTicket;
+
+    struct NoTicketExchange;
+
+    impl AuthExchange for NoTicketExchange {
+        fn step(&mut self, _: Option<&[u8]>) -> Result<Vec<u8>, String> {
+            Err("Kerberos as alice@CORP.TEST: cannot find KDC".into())
+        }
+    }
+
+    impl ProxyAuth for NoTicket {
+        fn schemes(&self) -> Vec<Scheme> {
+            vec![Scheme::Negotiate, Scheme::Ntlm]
+        }
+        fn start(&self, scheme: Scheme, _: &str) -> Result<Box<dyn AuthExchange>, String> {
+            Ok(match scheme {
+                Scheme::Negotiate => Box::new(NoTicketExchange),
+                Scheme::Ntlm => Box::new(FakeExchange),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn no_kerberos_ticket_falls_back_to_ntlm() {
+        let auth: Arc<dyn ProxyAuth> = Arc::new(NoTicket);
+        let (stream, proxy) = proxy(vec![
+            "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Negotiate\r\nProxy-Authenticate: NTLM\r\nContent-Length: 0\r\n\r\n".into(),
+            format!("HTTP/1.1 407 x\r\nProxy-Authenticate: NTLM {}\r\nContent-Length: 0\r\n\r\n", b64("two")),
+            "HTTP/1.1 200 Connection established\r\n\r\n".into(),
+        ]);
+        let once = std::sync::Mutex::new(Some(stream));
+        let connect = || {
+            let s = once.lock().unwrap().take();
+            async move { s.ok_or_else(|| std::io::Error::other("connected twice")) }
+        };
+        open(connect, "gw:8444", "proxy.corp", None, Some(&auth))
+            .await
+            .unwrap();
+        let seen = proxy.await.unwrap();
+        // The proxy never saw a Negotiate attempt.
+        assert!(seen.iter().all(|h| !h.contains("Negotiate")), "{seen:?}");
+        assert!(seen[1].contains(&format!("Proxy-Authorization: NTLM {}\r\n", b64("one"))));
+    }
+
+    #[tokio::test]
+    async fn a_proxy_that_offers_only_negotiate_gets_the_kerberos_error() {
+        let auth: Arc<dyn ProxyAuth> = Arc::new(NoTicket);
+        let (stream, _p) = proxy(vec![
+            "HTTP/1.1 407 x\r\nProxy-Authenticate: Negotiate\r\nContent-Length: 0\r\n\r\n".into(),
+        ]);
+        let once = std::sync::Mutex::new(Some(stream));
+        let connect = || {
+            let s = once.lock().unwrap().take();
+            async move { s.ok_or_else(|| std::io::Error::other("again")) }
+        };
+        let err = open(connect, "gw:8444", "proxy.corp", None, Some(&auth))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("proxy authentication: Kerberos as alice@CORP.TEST: cannot find KDC"),
+            "{err}"
         );
     }
 

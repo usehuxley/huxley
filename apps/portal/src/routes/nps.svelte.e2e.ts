@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi } from '@usehuxley/e2e';
+import { signInApi, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack with real email: a workflow at a client asks the net promoter
 // question; a contact who raised a ticket is emailed 0–10 links, and the
@@ -95,7 +95,7 @@ test.describe('net promoter surveys', () => {
 		expect(run.status(), await run.text()).toBe(201);
 
 		const link = await scoreLink(email, 9);
-		await page.goto(link.pathname + link.search);
+		await gotoHydrated(page, link.pathname + link.search);
 		await expect(page.getByRole('heading', { level: 1 })).toContainText('A quick question from');
 		await expect(page.getByRole('radio', { name: '9', exact: true })).toBeChecked();
 		await page

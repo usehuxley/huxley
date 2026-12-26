@@ -7,7 +7,7 @@ import {
 	type Locator,
 	type Page
 } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the service-desk preset (tickets and time).
@@ -121,7 +121,7 @@ test.describe('billing', () => {
 		await expect(page).toHaveURL(/[?&]q=Billed/);
 		const unbilled = page.getByRole('table', { name: 'Unbilled' });
 		await expect(unbilled.getByRole('row')).toHaveCount(3);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Search clients')).toHaveValue(`Billed ${stamp}`);
 		const row = unbilled.getByRole('row').filter({ hasText: `Billed ${stamp}` });
 		await expect(row).toContainText('$300.00');
@@ -208,7 +208,7 @@ test.describe('billing', () => {
 
 		try {
 			await signIn(page);
-			await page.goto(`/billing/invoices/${invoice.id}`);
+			await gotoHydrated(page, `/billing/invoices/${invoice.id}`);
 			await expect(page.getByRole('list', { name: 'Why it needs review' })).toContainText(
 				`Review ${stamp}`
 			);
@@ -233,12 +233,12 @@ test.describe('billing', () => {
 			await page.getByRole('button', { name: 'Submit for Review' }).click();
 			await expect(page.getByText('In review', { exact: true }).first()).toBeVisible();
 			await expect(async () => {
-				await page.reload();
+				await reloadHydrated(page);
 				await expect(page.getByText('Your review')).toBeVisible({ timeout: 1000 });
 			}).toPass({ timeout: 120_000 });
 			await page.getByRole('button', { name: 'Approve', exact: true }).click();
 			await expect(async () => {
-				await page.reload();
+				await reloadHydrated(page);
 				await expect(page.getByRole('button', { name: 'Mark Sent' })).toBeVisible({
 					timeout: 1000
 				});
@@ -297,12 +297,12 @@ test.describe('billing', () => {
 
 		try {
 			await signIn(page);
-			await page.goto(`/billing/invoices/${invoice.id}`);
+			await gotoHydrated(page, `/billing/invoices/${invoice.id}`);
 			await page.getByRole('button', { name: 'Approve', exact: true }).click();
 			await expect(page.getByText('Sync failed', { exact: true })).toBeVisible();
 			await expect(page.getByText(/isn't matched to a customer in quickbooks/)).toBeVisible();
 
-			await page.goto(`/billing/accounting?org=${root}`);
+			await gotoHydrated(page, `/billing/accounting?org=${root}`);
 			await expect(page.getByRole('list', { name: 'Sync Errors' })).toContainText(name);
 			const matches = page.getByRole('table', { name: 'Matches' });
 			await matches.getByLabel(`${name} in quickbooks`).fill('58');
@@ -328,7 +328,7 @@ test.describe('billing', () => {
 				.getByRole('button', { name: 'Retry' })
 				.click();
 			await expect(page.getByText('Sent to sync again.')).toBeVisible();
-			await page.goto(`/billing/invoices/${invoice.id}`);
+			await gotoHydrated(page, `/billing/invoices/${invoice.id}`);
 			await expect(page.getByText('Syncing', { exact: true })).toBeVisible();
 		} finally {
 			await api.put('/api/v1/billing/sync-settings', {

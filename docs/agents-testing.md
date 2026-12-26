@@ -115,7 +115,7 @@ Squid's user needs access to winbind's privileged pipe: add `proxy` to the `winb
 | 3f | Windows, joined | no username | Enrols as `CORP\DEVICE$`, using NTLM. |
 | 3g | Linux | as 3a, and the domain requires NTLMv2 only (Group Policy "LAN Manager authentication level" = "Send NTLMv2 response only. Refuse LM & NTLM") | Enrols. The agent sends NTLMv2 only. |
 
-Then offer both schemes: add `auth_param negotiate ...` from section 2, above the NTLM lines. Re-run 3a. **Expect:** with a username, the agent picks NTLM. Without one, it picks Negotiate, on a device that has a keytab.
+Then offer both schemes: add `auth_param negotiate ...` from section 2, above the NTLM lines. Re-run 3a. **Expect:** with a username, the agent picks Negotiate (Kerberos with the password, sc-335), and the proxy's log shows `proxyuser@CORP.EXAMPLE.COM` through `negotiate_kerberos_auth`. Move `krb5.conf` away (or point `KRB5_CONFIG` at an empty file) and re-run: the agent falls back to NTLM, and the agent's log names the Kerberos failure only if NTLM fails too. Without a username, it picks Negotiate, on a device that has a keytab.
 
 ## Reporting
 

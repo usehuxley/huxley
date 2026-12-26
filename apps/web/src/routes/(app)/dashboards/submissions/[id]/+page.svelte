@@ -76,6 +76,9 @@
 				{#if form && 'message' in form}<p class="text-sm text-danger" role="alert">
 						{form.message}
 					</p>{/if}
+				{#if form && 'viaWorkflow' in form}<p class="text-sm text-fg-muted" role="status">
+						Decision recorded. The approval workflow applies it.
+					</p>{/if}
 			</div>
 		{/if}
 	</Card>

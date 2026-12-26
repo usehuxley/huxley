@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack tests: they need the Huxley API running with a bootstrapped user.
 // CI provides one (see the e2e job). Locally: `just dev-up`, `just server`,
@@ -21,7 +21,7 @@ test('responses carry a content security policy', async ({ request }) => {
 });
 
 test('login page renders the sign-in form', async ({ page }) => {
-	await page.goto('/login');
+	await gotoHydrated(page, '/login');
 	// The heading is for screen readers only; nothing visible says "Sign In to Huxley".
 	// (Its name follows the platform branding: see branding.svelte.e2e.ts.)
 	await expect(page.getByRole('heading', { level: 1, name: /^Sign In to / })).toHaveClass(
@@ -37,7 +37,7 @@ test('sign-in pages sit on the grid backdrop, in both themes', async ({ page }) 
 	for (const scheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ colorScheme: scheme });
 		for (const path of ['/login', '/forgot-password']) {
-			await page.goto(path);
+			await gotoHydrated(page, path);
 			const grid = page.locator('main > .grid-backdrop');
 			await expect(grid).toHaveAttribute('aria-hidden', 'true');
 			await expect(grid).toHaveCSS('background-image', /linear-gradient/);
@@ -50,7 +50,7 @@ test.describe('with the API', () => {
 	test.skip(!fullStack, 'set E2E_EMAIL and E2E_PASSWORD with a running API');
 
 	test('unauthenticated visitors are sent to sign in, then back', async ({ page }) => {
-		await page.goto('/profile');
+		await gotoHydrated(page, '/profile');
 		await expect(page).toHaveURL(/\/login\?next=%2Fprofile$/);
 
 		await signInPage(page, email, password, '/login?next=%2Fprofile');
@@ -61,7 +61,7 @@ test.describe('with the API', () => {
 	});
 
 	test('a wrong password shows an error', async ({ page }) => {
-		await page.goto('/login');
+		await gotoHydrated(page, '/login');
 		await page.getByLabel('Email').fill(email!);
 		await page.getByLabel('Password').fill('definitely not the password');
 		await page.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -82,7 +82,7 @@ test.describe('with the API', () => {
 		await expect(page).toHaveURL(/\/login$/);
 
 		// The old session no longer grants access.
-		await page.goto('/');
+		await gotoHydrated(page, '/');
 		await expect(page).toHaveURL(/\/login/);
 	});
 

@@ -1,0 +1,26 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-timesheet-submitted
+  name: Tell leads about submitted timesheets
+  description: >-
+    When someone submits a timesheet, tells their team leads (or, if they
+    have none, the people who manage the workforce) that it's waiting for
+    review.
+spec:
+  triggers:
+    - type: event
+      event: timesheet.submitted
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "{{ inputs.lead_recipients }}"
+        fallback: permission:workforce:manage
+        exclude: "{{ inputs.user_id }}"
+        title: "{{ inputs.person }} submitted their timesheet for {{ inputs.period_start }} to {{ inputs.period_end }}"
+        message: >-
+          {{ inputs.total_minutes // 60 }}h {{ inputs.total_minutes % 60 }}m logged.{{ ' ' ~ inputs.note if inputs.note else '' }}
+        url: "/timesheets/{{ inputs.timesheet_id }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"
