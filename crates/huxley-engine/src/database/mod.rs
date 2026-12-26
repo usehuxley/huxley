@@ -115,6 +115,21 @@ pub(crate) struct PoolKey {
     fingerprint: [u8; 32],
 }
 
+impl PoolKey {
+    /// A key for something more specific under this one (a cluster
+    /// node).
+    pub(crate) fn with(&self, part: &str) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(self.fingerprint);
+        hash.update(part.as_bytes());
+        Self {
+            connection_id: self.connection_id,
+            for_org: self.for_org,
+            fingerprint: hash.finalize().into(),
+        }
+    }
+}
+
 /// Idle connections by key, with when each was put back.
 type Idle<T> = HashMap<PoolKey, Vec<(T, Instant)>>;
 

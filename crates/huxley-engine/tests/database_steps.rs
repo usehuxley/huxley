@@ -875,6 +875,101 @@ async fn wrong_password(h: &Harness, raw: &str, l: &Login) {
 }
 
 #[tokio::test]
+async fn redis_cluster_commands_go_to_the_slots_node() {
+    let Ok(raw) = std::env::var("HUXLEY_TEST_REDIS_CLUSTER_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_REDIS_CLUSTER_URL is not set");
+        return;
+    };
+    let Some(h) = harness_with("redis_cluster", local()).await else {
+        return;
+    };
+    let l = redis_login(&raw, "redis");
+    let prefix = unique("hx").replace(' ', "_");
+    h.add_database("cluster", &redis_doc(&l.url, &json!({})), &l)
+        .await;
+    // `hxmoved` may not run CLUSTER (see tests/redis-cluster.sh): its steps
+    // get no slot map and only find the node by following MOVED.
+    let moved = Login {
+        url: l.url.clone(),
+        username: "hxmoved".into(),
+        password: "hxmoved".into(),
+    };
+    h.add_database("cluster-moved", &redis_doc(&l.url, &json!({})), &moved)
+        .await;
+    for database in ["cluster", "cluster-moved"] {
+        // Keys all over the slots, so on every node.
+        for i in 0..24 {
+            let out = h
+                .output(
+                    h.client,
+                    &format!(
+                        "{{ id: s, type: redis.command, database: {database}, command: SET, \
+                         args: [\"{prefix}:{database}:{i}\", \"v{i}\", EX, 60] }}"
+                    ),
+                )
+                .await;
+            assert_eq!(out, json!({ "result": "OK" }), "{database} {i}");
+        }
+        for i in 0..24 {
+            let out = h
+                .output(
+                    h.client,
+                    &format!(
+                        "{{ id: s, type: redis.command, database: {database}, command: GET, \
+                         args: [\"{prefix}:{database}:{i}\"] }}"
+                    ),
+                )
+                .await;
+            assert_eq!(out["result"], json!(format!("v{i}")), "{database} {i}");
+        }
+        // Keys with one hash tag share a slot, so multi-key commands work.
+        let out = h
+            .output(
+                h.client,
+                &format!(
+                    "{{ id: s, type: redis.command, database: {database}, command: MSET, \
+                     args: [\"{{{prefix}}}:a\", \"1\", \"{{{prefix}}}:b\", \"2\"] }}"
+                ),
+            )
+            .await;
+        assert_eq!(out, json!({ "result": "OK" }));
+        let out = h
+            .output(
+                h.client,
+                &format!(
+                    "{{ id: s, type: redis.command, database: {database}, command: MGET, \
+                     args: [\"{{{prefix}}}:a\", \"{{{prefix}}}:b\"] }}"
+                ),
+            )
+            .await;
+        assert_eq!(out["result"], json!(["1", "2"]));
+        // Keys in different slots: the cluster's own error.
+        let failure = h
+            .failure(
+                h.client,
+                &format!(
+                    "{{ id: s, type: redis.command, database: {database}, command: MGET, \
+                     args: [\"{prefix}:{database}:1\", \"{prefix}:{database}:2\", \"{prefix}:{database}:3\"] }}"
+                ),
+            )
+            .await;
+        assert_eq!(failure["code"], "CROSSSLOT", "{failure}");
+    }
+    let tested = h
+        .engine
+        .test_database(h.client, "cluster", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        tested["server"]
+            .as_str()
+            .is_some_and(|s| s.ends_with("(cluster)")),
+        "{tested}"
+    );
+}
+
+#[tokio::test]
 async fn redis_over_tls_checks_the_certificate() {
     let (Ok(raw), Ok(ca_file)) = (
         std::env::var("HUXLEY_TEST_REDIS_TLS_URL"),
