@@ -22,3 +22,7 @@ Phase 9's project management covers projects with phases, tasks, milestones and 
 
 - No second task system: the ticket machinery covers projects unchanged.
 - Scope changes, capacity planning, timelines and AI status reports build on these tables in later work.
+
+## Amendment (2026-12-26): budget alerts pack
+
+Project events carry `managerUserId` and `link`, and `project.milestone_reached` the project's `name` and `actorId`. The built-in **Project budget alerts** pack tells the project's manager on `project.budget_threshold` and `project.milestone_reached` (without a manager, `permission:project:manage`).

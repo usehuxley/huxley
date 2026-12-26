@@ -270,6 +270,10 @@ pub async fn recompute(
         } else {
             "back under the credit hold limits".to_owned()
         };
+        let name: String = sqlx::query_scalar("SELECT name FROM organizations WHERE id = $1")
+            .bind(org)
+            .fetch_one(&mut *conn)
+            .await?;
         outbox::emit(
             &mut *conn,
             DomainEvent {
@@ -278,7 +282,7 @@ pub async fn recompute(
                 subject_type: "organization",
                 subject_id: org,
                 payload: json!({
-                    "orgId": org, "balance": balance.normalize().to_string(),
+                    "orgId": org, "name": name, "balance": balance.normalize().to_string(),
                     "overdue": overdue.normalize().to_string(),
                     "oldestDue": oldest.map(|d| d.to_string()), "reason": why,
                 }),

@@ -20,3 +20,7 @@ Compliance programs (ADR-097) need evidence that each control is in place: docum
 - Built-in checks for Microsoft 365, Entra ID and Intune can ship as workflow templates over the integrations, without module code.
 - The evidence history is complete: nothing collected is lost, only superseded.
 - Requirement status (ADR-097) stays based on implementation status. Failing tests and expired evidence are shown beside it, not folded into it.
+
+## Amendment (2026-12-26): failed control tests
+
+`control.failed` carries the program's name and owner and the control's reference. The **Compliance reminders** pack has a workflow, off until its trigger is turned on, that opens a ticket at the client and tells the program owner.

@@ -110,7 +110,7 @@ A control test is a workflow that checks a control on a schedule, for example ev
 2. Click **Add the Test**.
 3. If it has no workflow yet, **Start its workflow from a template:** with the test's ID filled in, or write your own ending in the **Record a control test** step.
 
-Each result becomes the control's evidence, replacing the test's last result. A pass is valid for the test's validity period; a failure shows **Test failing** on the matrix and raises an event a workflow can turn into a ticket. **Pause** stops recording results; **Resume** starts again.
+Each result becomes the control's evidence, replacing the test's last result. A pass is valid for the test's validity period; a failure shows **Test failing** on the matrix and raises an event a workflow can turn into a ticket (the [Compliance reminders](#reminders) pack has one, off until you turn it on). **Pause** stops recording results; **Resume** starts again.
 
 **Built-in test templates.** For Microsoft 365, through the Microsoft Graph integration (version 1.5 or later):
 
@@ -268,7 +268,8 @@ Install the built-in **Compliance reminders** pack (**Settings → Packs**). Its
 - every morning, tell each program's owner about evidence expiring within 14 days, once per piece;
 - tell each risk's owner when a review is due within a week, and when a client's acceptance is about to lapse or has;
 - tell each policy's owner when its review is due, with how many haven't read it;
-- weekly, tell each vendor's owner when a review is due or a document expires within 30 days.
+- weekly, tell each vendor's owner when a review is due or a document expires within 30 days;
+- optionally, open a ticket at the client when an automatic control test fails, and tell the program's owner. This one is off until you turn its trigger on: open **Open a ticket when a control test fails** under **Workflows** and switch its trigger on.
 
 ## Permissions
 
@@ -340,7 +341,7 @@ A version can have up to 5,000 requirements, nested up to 8 deep. Packs can carr
 
 - Frameworks and controls: `grc.framework_imported`, `grc.control_created`, `grc.control_updated`.
 - Programs: `grc.program_created`, `grc.applicability_changed`, `control.status_changed`, `grc.signoff_requested`, `grc.matrix_signed`.
-- Evidence: `evidence.added`, `evidence.expiring`, `evidence.requested`, `evidence.submitted`, `control.failed`.
+- Evidence: `evidence.added`, `evidence.expiring`, `evidence.requested`, `evidence.submitted`, `control.failed` (with `programId`, `programName`, `controlId`, `controlRef`, `ownerId`, `testId`, `test`, `summary`, `evidenceId` and `link`).
 - Assessments: `assessment.completed`, `finding.created`, `finding.resolved`.
 - Risks: `risk.created`, `risk.score_changed`, `risk.review_due`, `risk.accepted`, `risk_acceptance.requested`, `risk_acceptance.declined`, `risk_acceptance.expiring`, `risk_acceptance.expired`.
 - Policies: `policy.published`, `policy.attestation_requested` (with the contacts and staff asked), `policy.attested` (with `via: signature` and the `envelopeId` when it was signed as a document), `policy.review_due`.

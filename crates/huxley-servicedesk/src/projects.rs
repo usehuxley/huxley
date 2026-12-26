@@ -545,15 +545,20 @@ pub(crate) async fn emit(
     org: Uuid,
     mut payload: Json,
 ) -> DeskResult<()> {
-    // Workflows for one template's projects filter on it.
-    let template: Option<Option<Uuid>> =
-        sqlx::query_scalar("SELECT template_id FROM prj_projects WHERE id = $1")
+    // Workflows for one template's projects filter on it; notices go to
+    // its manager.
+    let found: Option<(Option<Uuid>, Option<Uuid>)> =
+        sqlx::query_as("SELECT template_id, manager_user_id FROM prj_projects WHERE id = $1")
             .bind(project)
             .fetch_optional(&mut *conn)
             .await?;
+    let (template, manager) = found.unwrap_or_default();
     if let Some(o) = payload.as_object_mut() {
         o.insert("projectId".into(), json!(project));
-        o.insert("templateId".into(), json!(template.flatten()));
+        o.insert("templateId".into(), json!(template));
+        o.insert("managerUserId".into(), json!(manager));
+        o.entry("link")
+            .or_insert_with(|| json!(format!("/projects/{project}")));
     }
     outbox::emit(
         conn,
@@ -1609,12 +1614,18 @@ pub async fn set_milestone(
         .execute(&mut *conn)
         .await?;
     if reached && was.is_none() {
+        let project: String = sqlx::query_scalar("SELECT name FROM prj_projects WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?;
         emit(
             &mut *conn,
             "project.milestone_reached",
             id,
             org,
-            json!({ "milestone": name, "milestoneId": milestone }),
+            json!({
+                "name": project, "milestone": name, "milestoneId": milestone, "actorId": ctx.actor.id(),
+            }),
         )
         .await?;
     }

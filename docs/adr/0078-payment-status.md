@@ -26,3 +26,7 @@ Phase 11 asks for paid, balance and overdue status to be pulled from the account
 
 - Client health can take the client's position as a factor. Finance dashboards (billed against unbilled, aging) can read `billing_client_status` and the syncs.
 - Overdue amounts move with the calendar, but they're only worked out again when a status is recorded. The hourly status workflow re-reads every unpaid invoice, so a client crosses a threshold within the hour of its due date passing.
+
+## Amendment (2026-12-26): credit hold notices pack
+
+`company.credit_hold` and `company.credit_hold_released` carry the client's `name`. The built-in **Credit hold notices** pack tells the client's account managers and `permission:billing:write` holders on both.

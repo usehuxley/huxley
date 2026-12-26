@@ -470,6 +470,13 @@ async fn record(
             .details(json!({ "title": a.summary.title, "change": details })),
     )
     .await?;
+    // Who asked for the review (kept when it's rejected), to tell them.
+    let requested_by: Option<Uuid> =
+        sqlx::query_scalar("SELECT review_requested_by FROM kb_articles WHERE id = $1")
+            .bind(a.summary.id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten();
     outbox::emit(
         conn,
         DomainEvent {
@@ -483,6 +490,8 @@ async fn record(
                 "visibility": a.summary.visibility,
                 "revision": a.summary.revision,
                 "actorId": ctx.actor.id(),
+                "requestedById": requested_by,
+                "link": format!("/knowledge/{}", a.summary.id),
                 "change": details,
             }),
         },

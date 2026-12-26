@@ -65,7 +65,7 @@ An asset's **Warranties** card keeps its warranties: the manufacturer's, an exte
 2. Choose the **Kind** (**Manufacturer**, **Extended**, **Support contract** or **Other**), and fill in the **Provider**, **Reference** (contract number or service tag), **Starts** and **Ends**.
 3. Click **Add Warranty**.
 
-The asset's **Warranty ends on** follows its latest warranty. Huxley announces each warranty 60 days before it ends and again when it has ended, so a workflow can open a renewal ticket or tell the account manager.
+The asset's **Warranty ends on** follows its latest warranty. With the built-in **Warranty reminders** pack (installed for you when the module is turned on), Huxley finds warranties ending within 60 days every morning and tells the client's account managers (or, without one, its administrators), and tells them again when a warranty has ended, so they can offer a renewal. To warn earlier or later, change **Days ahead** on the step of its **Find warranties about to end** workflow; copy a workflow to open a renewal ticket instead. See [Packs](packs.md#built-in-packs).
 
 ## Relate assets and see the impact
 
@@ -157,7 +157,7 @@ Each asset field remembers where its value came from: `manual`, or the source na
 
 ### Events
 
-- `asset.warranty_expiring` and `asset.warranty_expired` carry the asset's `name` and the warranty's `kind`, `provider`, `reference` and `endsOn`. Changing the end date re-arms both; retired and disposed assets aren't announced. A vendor lookup workflow records what it finds with `core.asset.set_warranty`.
+- `asset.warranty_expiring` and `asset.warranty_expired` carry the asset's `name` and the warranty's `warrantyId`, `kind`, `provider`, `reference`, `endsOn`, `daysLeft` and `link`. `asset.warranty_expiring` is raised by a workflow's `core.asset.expiring_warranties`, which says how many days ahead; `asset.warranty_expired` is checked hourly. Changing the end date re-arms both; retired and disposed assets aren't announced. A vendor lookup workflow records what it finds with `core.asset.set_warranty`.
 - `asset.sync_completed` follows each sync with its result.
 - `asset.created`, `asset.updated` (with `change.source` and `change.fields` when a sync changed it), `asset.status_changed` (with `change.from` and `change.to`) and `asset.deleted` carry the asset's `name`, `type`, `status`, `assetTag`, `serialNumber`, `hostname` and the `actorId`.
 

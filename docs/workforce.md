@@ -44,6 +44,8 @@ Levels you set yourself are *self-assessed*. A manager can verify them (see belo
 
 If you leave **Expires** empty, Huxley works it out from the certification's validity period. Each certification shows as **Valid**, **Expiring soon** (within 30 days) or **Expired**. When you renew one, click **Edit** next to it and change the dates; it becomes valid again. **Remove** deletes it.
 
+With the built-in **Certification reminders** pack (installed for you when the module is turned on), you and your team leads are told 30 days before a certification expires, and again when it has. To warn earlier or later, change **Days ahead** on the first step of its **Remind people about expiring certifications** workflow. See [Packs](packs.md#built-in-packs).
+
 ### Set your working hours
 
 1. On your record, under **Working Hours**, pick your **Time zone**.
@@ -215,7 +217,7 @@ Everyone can keep their own skills, certifications, hours and time off.
 
 Workflows can react to these events, for example to remind someone or update a calendar:
 
-- `certification.expiring` (once, 30 days before) and `certification.expired` (once, when it lapses), naming the person, the certification and its expiry date.
+- `certification.expiring` (once, as many days before as the workflow that looks asks: `core.workforce.expiring_certifications`, 30 in the Certification reminders pack) and `certification.expired` (once, when it lapses, checked hourly). Both carry `user_id`, `person`, `held_id`, `vendor`, `certification`, `expires_on`, `days_left` and `lead_recipients` (the person's team leads, for `core.notify`). Renewing a certification re-arms both.
 - `time_off.requested`, `time_off.approved`, `time_off.declined`, `time_off.cancelled`.
 - `timesheet.submitted`, `timesheet.approved`, `timesheet.rejected`, `timesheet.reopened`, `timesheet.withdrawn`.
 - `calendar.conflict`, with `ticketId`, `userId`, `appointmentStartsAt`, `appointmentEndsAt`, `busyStartsAt`, `busyEndsAt` and `busyStatus`.

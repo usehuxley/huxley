@@ -17,6 +17,8 @@ pub(crate) enum Target {
     Role(String),
     /// The run's client's account team members in a role (by name).
     AccountTeam(String),
+    /// The active people who hold a permission at the run's organization.
+    Permission(&'static str),
 }
 
 pub(crate) fn targets(to: &Json) -> Result<Vec<Target>, Json> {
@@ -47,10 +49,20 @@ pub(crate) fn targets(to: &Json) -> Result<Vec<Target>, Json> {
                 "account_team" if !value.trim().is_empty() => {
                     Ok(Target::AccountTeam(value.trim().to_owned()))
                 }
+                "permission" => huxley_authz::permissions::ALL
+                    .iter()
+                    .find(|p| p.key == value.trim())
+                    .map(|p| Target::Permission(p.key))
+                    .ok_or_else(|| {
+                        error(
+                            "definition",
+                            format!("{entry:?}: there's no permission {:?}", value.trim()),
+                        )
+                    }),
                 _ => Err(error(
                     "definition",
                     format!(
-                        "{entry:?}: use user:<id>, team:<id>, role:<key> or account_team:<role name>"
+                        "{entry:?}: use user:<id>, team:<id>, role:<key>, account_team:<role name> or permission:<key>"
                     ),
                 )),
             }
@@ -60,7 +72,8 @@ pub(crate) fn targets(to: &Json) -> Result<Vec<Target>, Json> {
 
 /// The people `to` names (`user:<id>`, `team:<id>`, `role:<key>` at
 /// `org_id`, `account_team:<role name>` on the account team of `org_id` or
-/// the nearest organization above it that has one in that role). The outer
+/// the nearest organization above it that has one in that role,
+/// `permission:<key>` held at `org_id`). The outer
 /// result is infrastructure; the inner one says what's wrong with `to`.
 pub(crate) async fn recipients(
     conn: &mut PgConnection,
@@ -122,6 +135,18 @@ pub(crate) async fn recipients(
                 .fetch_all(&mut *conn)
                 .await?
             }
+            // Everyone holding the permission at the run's org (granted
+            // there, or above it and inherited; directly or through a team;
+            // active people only), like `role:`.
+            Target::Permission(key) => huxley_authz::holders(&mut *conn, key, org_id)
+                .await
+                .map_err(|e| match e {
+                    huxley_authz::AuthzError::Db(db) => EngineError::Db(db),
+                    other => EngineError::Document(other.to_string()),
+                })?
+                .into_iter()
+                .map(|u| (u,))
+                .collect(),
         };
         for (user,) in found {
             if !users.contains(&user) {
