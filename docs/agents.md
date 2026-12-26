@@ -147,7 +147,7 @@ To bring a device back, enrol it again with a new token.
 
 An approved device sends its inventory: the agent checks every 15 minutes and sends it when something changed, and at least once a day. Collecting it only reads from the device; nothing runs on the server's behalf.
 
-Each inventory also updates the device's asset in [Assets](assets.md), as a source called `huxley_agent`. Huxley matches the device to an existing asset by its agent ID, then its serial number, then its hostname, within the device's organization. So a device already synced from your RMM is updated, not duplicated. Values someone changed by hand are kept. A device that matches nothing becomes a new **Server** or **Workstation** asset. The [asset sync rules](assets.md#syncing-from-datasets) explain the matching in full.
+Each changed inventory also updates the device's asset in [Assets](assets.md), as a source called `huxley_agent`. The built-in **Agent inventory** pack does this: its workflow, *Keep agent devices' assets up to date*, runs `core.agent.sync_inventory` on `agent.inventory_changed`. Huxley installs it when **Assets and CMDB** is turned on. Switch its trigger off to stop it, or change its step, for example to not make assets for new devices. Huxley matches the device to an existing asset by its agent ID, then its serial number, then its hostname, within the device's organization. So a device already synced from your RMM is updated, not duplicated. Values someone changed by hand are kept. A device that matches nothing becomes a new **Server** or **Workstation** asset. The [asset sync rules](assets.md#syncing-from-datasets) explain the matching in full.
 
 What each platform reports:
 
@@ -446,6 +446,7 @@ The workflow editor has these steps, under **Actions** and **Data**:
 | **Get a device task** (`core.agent.get_task`) | One task, by `task_id`. | The task |
 | **List devices** (`core.agent.list_devices`) | Devices in the run's organization and below, optionally by `status` and `os`. | `devices` |
 | **Get a device’s inventory** (`core.agent.get_inventory`) | A device's latest inventory, by `device_id`. | The inventory |
+| **Sync a device to its asset** (`core.agent.sync_inventory`) | Merges a device's latest inventory into its asset, by `device_id`; `create_missing` (default true) and `conflict` (`manual_wins`, the default, or `source_wins`). | `{ deviceId, assetId, outcome, problem, synced }` |
 | **Get agent evidence** (`core.agent.get_evidence`) | The agent evidence snapshot for an organization (`org_id`, `days` from 1 to 366, default 30). See below. | The evidence |
 
 - A workflow reaches only devices in its own organization and below.

@@ -65803,7 +65803,7 @@
 			"DevGitSource": {
 				"type": "object",
 				"description": "A GitHub or GitLab webhook that links work to stories.",
-				"required": ["id", "name", "provider", "token", "moveOnMerge", "version"],
+				"required": ["id", "name", "provider", "token", "version"],
 				"properties": {
 					"id": {
 						"type": "string",
@@ -65815,9 +65815,6 @@
 					},
 					"lastError": {
 						"type": ["string", "null"]
-					},
-					"moveOnMerge": {
-						"type": "boolean"
 					},
 					"name": {
 						"type": "string"
@@ -65839,9 +65836,6 @@
 				"type": "object",
 				"required": ["name", "provider"],
 				"properties": {
-					"moveOnMerge": {
-						"type": "boolean"
-					},
 					"name": {
 						"type": "string"
 					},

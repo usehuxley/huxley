@@ -90,6 +90,19 @@
       ],
       "type": "object"
     },
+    "AgentSyncInventory": {
+      "additionalProperties": false,
+      "description": "A Huxley Agent device's inventory into the CMDB\n(`core.agent.sync_inventory`): its latest inventory is matched to an\nasset of the device's organization (the device's id, then serial\nnumber, then hostname) and merged, as asset sync does. `create_missing`\n(default true) makes an asset (of the asset type named by the device's\nrole, Server or Workstation) for a device that matches none;\n`conflict` is `manual_wins` (default: values someone set by hand are\nkept) or `source_wins`. A device at the run's organization or below.\nOutput: `{ deviceId, assetId, outcome: created | updated | unchanged |\nnot_found | skipped, problem }`; `synced: false` if the device hasn't\nsent an inventory.",
+      "properties": {
+        "conflict": true,
+        "create_missing": true,
+        "device_id": true
+      },
+      "required": [
+        "device_id"
+      ],
+      "type": "object"
+    },
     "AiClassify": {
       "additionalProperties": false,
       "description": "Picking a label (`ai.classify`). Output: `{ label, model }`.",
@@ -9667,6 +9680,207 @@
         },
         {
           "additionalProperties": false,
+          "description": "Merge a Huxley Agent device's inventory into its asset (the `cmdb`\nmodule).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.sync_inventory",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentSyncInventory"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Move a story to another state (the `development` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.story.move",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StoryMove"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Change a story's fields (the `development` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.story.update",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StoryUpdate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Email a public note to the ticket's requester (the `servicedesk`\nmodule).",
           "properties": {
             "continue_on_error": {
@@ -10040,6 +10254,41 @@
       },
       "required": [
         "key"
+      ],
+      "type": "object"
+    },
+    "StoryMove": {
+      "additionalProperties": false,
+      "description": "A story to move (`core.story.move`), to `state_id`, or to the first\nstate of a `category` (`unstarted`, `started` or `done`). It goes to the\nbottom of that column, and raises `story.state_changed` if it moved.\nOutput: the story.",
+      "properties": {
+        "category": true,
+        "state_id": true,
+        "story_id": true
+      },
+      "required": [
+        "story_id"
+      ],
+      "type": "object"
+    },
+    "StoryUpdate": {
+      "additionalProperties": false,
+      "description": "Changes to a story (`core.story.update`); what's left out stays as it\nis. `title`, `description` (Markdown), `story_type` (`feature`, `bug`\nor `chore`), `owner_ids` and `label_ids` (lists of ids, replacing\nthem), `estimate` (points), `deadline` (`YYYY-MM-DD`), `epic_id`,\n`iteration_id`, `billable` and `archived` (true or false). An empty\nstring clears `estimate`, `deadline`, `epic_id` or `iteration_id`.\nRaises `story.updated`. Output: the story.",
+      "properties": {
+        "archived": true,
+        "billable": true,
+        "deadline": true,
+        "description": true,
+        "epic_id": true,
+        "estimate": true,
+        "iteration_id": true,
+        "label_ids": true,
+        "owner_ids": true,
+        "story_id": true,
+        "story_type": true,
+        "title": true
+      },
+      "required": [
+        "story_id"
       ],
       "type": "object"
     },

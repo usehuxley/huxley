@@ -3914,6 +3914,99 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.agent.sync_inventory';
+			with: AgentSyncInventory;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.story.move';
+			with: StoryMove;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.story.update';
+			with: StoryUpdate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.ticket.email_reply';
 			with: TicketEmailReply;
 	  }
@@ -6152,6 +6245,67 @@ export interface AgentGetInventory {
 export interface AgentGetEvidence {
 	days?: unknown;
 	org_id?: unknown;
+}
+/**
+ * A Huxley Agent device's inventory into the CMDB
+ * (`core.agent.sync_inventory`): its latest inventory is matched to an
+ * asset of the device's organization (the device's id, then serial
+ * number, then hostname) and merged, as asset sync does. `create_missing`
+ * (default true) makes an asset (of the asset type named by the device's
+ * role, Server or Workstation) for a device that matches none;
+ * `conflict` is `manual_wins` (default: values someone set by hand are
+ * kept) or `source_wins`. A device at the run's organization or below.
+ * Output: `{ deviceId, assetId, outcome: created | updated | unchanged |
+ * not_found | skipped, problem }`; `synced: false` if the device hasn't
+ * sent an inventory.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AgentSyncInventory".
+ */
+export interface AgentSyncInventory {
+	conflict?: unknown;
+	create_missing?: unknown;
+	device_id: unknown;
+}
+/**
+ * A story to move (`core.story.move`), to `state_id`, or to the first
+ * state of a `category` (`unstarted`, `started` or `done`). It goes to the
+ * bottom of that column, and raises `story.state_changed` if it moved.
+ * Output: the story.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StoryMove".
+ */
+export interface StoryMove {
+	category?: unknown;
+	state_id?: unknown;
+	story_id: unknown;
+}
+/**
+ * Changes to a story (`core.story.update`); what's left out stays as it
+ * is. `title`, `description` (Markdown), `story_type` (`feature`, `bug`
+ * or `chore`), `owner_ids` and `label_ids` (lists of ids, replacing
+ * them), `estimate` (points), `deadline` (`YYYY-MM-DD`), `epic_id`,
+ * `iteration_id`, `billable` and `archived` (true or false). An empty
+ * string clears `estimate`, `deadline`, `epic_id` or `iteration_id`.
+ * Raises `story.updated`. Output: the story.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StoryUpdate".
+ */
+export interface StoryUpdate {
+	archived?: unknown;
+	billable?: unknown;
+	deadline?: unknown;
+	description?: unknown;
+	epic_id?: unknown;
+	estimate?: unknown;
+	iteration_id?: unknown;
+	label_ids?: unknown;
+	owner_ids?: unknown;
+	story_id: unknown;
+	story_type?: unknown;
+	title?: unknown;
 }
 /**
  * A public note to email to its ticket's requester

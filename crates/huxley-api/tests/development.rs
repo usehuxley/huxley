@@ -811,7 +811,9 @@ async fn git_deliveries_link_work_and_merges_finish_stories() {
         .unwrap();
     assert!(mine["lastError"].as_str().unwrap().contains("didn't match"));
 
-    // The pull request is merged: linked, and the story moves to done.
+    // The pull request is merged: linked, and announced for workflows
+    // (the Development Git pack moves the story; it isn't installed here,
+    // so the story stays where it is).
     let pr = json!({
         "action": "closed",
         "pull_request": { "number": 7, "title": format!("SSO (DEV-{number})"), "body": "",
@@ -831,10 +833,28 @@ async fn git_deliveries_link_work_and_merges_finish_stories() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{done}");
-    assert_eq!(done["moved"], 1);
+    assert_eq!(done["linked"], 1);
     let uri = format!("/api/v1/dev/stories/{}", story["id"].as_str().unwrap());
     let (_, after) = s.call(&s.owner, "GET", &uri, None).await;
-    assert_eq!(after["stateCategory"], "done");
+    assert_ne!(after["stateCategory"], "done");
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    let changes: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM events_outbox \
+          WHERE subject_id = $1 AND event_type = 'story.git_link_changed' ORDER BY id",
+    )
+    .bind(Uuid::parse_str(story["id"].as_str().unwrap()).unwrap())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // The branch and commit (new), then the pull request (new, merged).
+    let merged = changes.last().unwrap();
+    assert_eq!(merged["kind"], "pull_request");
+    assert_eq!(merged["state"], "merged");
+    assert_eq!(merged["new"], true);
+    assert_eq!(merged["ref"], "7");
+    assert_ne!(merged["stateCategory"], "done");
+    assert_eq!(changes.len(), 3, "{changes:?}");
     let (_, git) = s.call(&s.owner, "GET", &format!("{uri}/git"), None).await;
     let kinds: Vec<&str> = git
         .as_array()
@@ -848,8 +868,12 @@ async fn git_deliveries_link_work_and_merges_finish_stories() {
 
     // GitLab: the secret token header.
     let (_, lab) = s
-        .call(&s.owner, "POST", "/api/v1/dev/git-sources",
-              Some(json!({ "name": unique("Acme GitLab"), "provider": "gitlab", "moveOnMerge": false })))
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/dev/git-sources",
+            Some(json!({ "name": unique("Acme GitLab"), "provider": "gitlab" })),
+        )
         .await;
     let lab_hook = format!("/hooks/dev/{}", lab["source"]["token"].as_str().unwrap());
     let mr = json!({

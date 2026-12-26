@@ -820,6 +820,17 @@ pub enum Step {
     /// An organization's Huxley Agent posture and runs, as evidence.
     #[serde(rename = "core.agent.get_evidence")]
     AgentGetEvidence(AgentGetEvidenceStep),
+    // sc-333 slice 5: automations that were hidden in code.
+    /// Merge a Huxley Agent device's inventory into its asset (the `cmdb`
+    /// module).
+    #[serde(rename = "core.agent.sync_inventory")]
+    AgentSyncInventory(AgentSyncInventoryStep),
+    /// Move a story to another state (the `development` module).
+    #[serde(rename = "core.story.move")]
+    StoryMove(StoryMoveStep),
+    /// Change a story's fields (the `development` module).
+    #[serde(rename = "core.story.update")]
+    StoryUpdate(StoryUpdateStep),
     /// Email a public note to the ticket's requester (the `servicedesk`
     /// module).
     #[serde(rename = "core.ticket.email_reply")]
@@ -1662,6 +1673,22 @@ step!(AgentGetEvidenceStep {
     pub evidence: AgentGetEvidence,
 });
 
+// sc-333 slice 5.
+step!(AgentSyncInventoryStep {
+    #[serde(rename = "with")]
+    pub sync: AgentSyncInventory,
+});
+
+step!(StoryMoveStep {
+    #[serde(rename = "with")]
+    pub story: StoryMove,
+});
+
+step!(StoryUpdateStep {
+    #[serde(rename = "with")]
+    pub story: StoryUpdate,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -1899,6 +1926,9 @@ impl Step {
             AgentListDevices,
             AgentGetInventory,
             AgentGetEvidence,
+            AgentSyncInventory,
+            StoryMove,
+            StoryUpdate,
             TicketEmailReply,
             TicketCreate,
             TicketGet,
@@ -2025,6 +2055,9 @@ impl Step {
             Self::AgentListDevices(_) => "core.agent.list_devices",
             Self::AgentGetInventory(_) => "core.agent.get_inventory",
             Self::AgentGetEvidence(_) => "core.agent.get_evidence",
+            Self::AgentSyncInventory(_) => "core.agent.sync_inventory",
+            Self::StoryMove(_) => "core.story.move",
+            Self::StoryUpdate(_) => "core.story.update",
             Self::TicketCreate(_) => "core.ticket.create",
             Self::TicketGet(_) => "core.ticket.get",
             Self::TicketFind(_) => "core.ticket.find",
@@ -3583,6 +3616,76 @@ pub struct AgentListDevices {
     pub status: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<Value>,
+}
+
+/// A Huxley Agent device's inventory into the CMDB
+/// (`core.agent.sync_inventory`): its latest inventory is matched to an
+/// asset of the device's organization (the device's id, then serial
+/// number, then hostname) and merged, as asset sync does. `create_missing`
+/// (default true) makes an asset (of the asset type named by the device's
+/// role, Server or Workstation) for a device that matches none;
+/// `conflict` is `manual_wins` (default: values someone set by hand are
+/// kept) or `source_wins`. A device at the run's organization or below.
+/// Output: `{ deviceId, assetId, outcome: created | updated | unchanged |
+/// not_found | skipped, problem }`; `synced: false` if the device hasn't
+/// sent an inventory.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSyncInventory {
+    pub device_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create_missing: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<Value>,
+}
+
+/// A story to move (`core.story.move`), to `state_id`, or to the first
+/// state of a `category` (`unstarted`, `started` or `done`). It goes to the
+/// bottom of that column, and raises `story.state_changed` if it moved.
+/// Output: the story.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryMove {
+    pub story_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<Value>,
+}
+
+/// Changes to a story (`core.story.update`); what's left out stays as it
+/// is. `title`, `description` (Markdown), `story_type` (`feature`, `bug`
+/// or `chore`), `owner_ids` and `label_ids` (lists of ids, replacing
+/// them), `estimate` (points), `deadline` (`YYYY-MM-DD`), `epic_id`,
+/// `iteration_id`, `billable` and `archived` (true or false). An empty
+/// string clears `estimate`, `deadline`, `epic_id` or `iteration_id`.
+/// Raises `story.updated`. Output: the story.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryUpdate {
+    pub story_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_type: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteration_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billable: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<Value>,
 }
 
 /// A Huxley Agent device's latest inventory (`core.agent.get_inventory`):

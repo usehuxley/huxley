@@ -12,7 +12,6 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use huxley_core::{RequestContext, Via};
 use huxley_crypto::Binding;
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_dev::git::{self, Delivered, GitLink, Provider, Source, SourceInput};
@@ -317,9 +316,8 @@ pub async fn receive(
         ));
     };
     let items = git::parse(source.provider, &event, &payload);
-    let ctx = RequestContext::system(Via::System);
     let done = system(&state, async |tx| {
-        let done = git::record(tx, &ctx, &source, &items).await?;
+        let done = git::record(tx, &source, &items).await?;
         git::delivered(tx, source.id, None).await?;
         Ok(done)
     })

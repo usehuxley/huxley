@@ -31,3 +31,10 @@ Built-in packs are opt-in: the setup wizard offers them. A module whose automati
 - An event a module's docs promise a default reaction to ships a built-in pack that reacts to it, and that pack is one of the module's required packs: certification reminders, agreement renewals, warranty reminders, project budget alerts, credit hold notices, low stock alerts and knowledge reviews (sc-333). Code raises the event; the pack tells people.
 - How far ahead to warn is the workflow's, not code's: a scheduled workflow calls a finder step with `days` (`core.workforce.expiring_certifications`, `core.asset.expiring_warranties`, like `core.grc.expiring_evidence`), which announces each item once. Sweepers keep only facts that don't depend on a lead time, such as "it has expired".
 - `core.notify` accepts `permission:<key>`, the active people holding a permission at the run's organization, so a pack can reach "whoever can act on this" without naming a role.
+
+## Amendment (2026-12-26): hidden automations (sc-333 slice 5)
+
+Automations that were fixed rules in code are workflows in required packs:
+
+- **Development Git** (`huxley/dev-git`, with Development): a merged pull request moving its story to done. The Git webhook raises `story.git_link_changed` (new links and pull request state changes) and the pack's workflow calls `core.story.move`. The Git source's `move_on_merge` setting is gone: the workflow's trigger is the switch. `core.story.update` changes a story's fields.
+- **Agent inventory** (`huxley/agent-inventory`, with Assets and CMDB): a device's changed inventory merged into its asset, by `core.agent.sync_inventory` on `agent.inventory_changed`, instead of the agent upkeep loop.
