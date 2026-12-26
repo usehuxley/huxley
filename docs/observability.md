@@ -43,8 +43,9 @@ Names follow the OpenTelemetry semantic conventions where there is one. Promethe
 | `huxley_jobs_oldest_due_seconds` | | How long the oldest job due to run has waited for a worker. This is the clearest sign workers are short. |
 | `huxley_audit_unsealed` | | Audit records committed but not yet sealed into the hash chain |
 | `huxley_audit_stream_behind`, `huxley_audit_stream_failures` | `stream` | Each SIEM stream's backlog, and its failed attempts in a row |
+| `huxley_backup_last_success_seconds`, `huxley_backup_failures` | | While [built-in backups](backup.md#built-in-backups) are on: when the last one succeeded (Unix time), and how many failed since |
 
-The scheduler reports the queue and audit gauges. With two schedulers, the dashboards take the larger value.
+The scheduler reports the queue, audit and backup gauges. With two schedulers, the dashboards take the larger value.
 
 ## Import the dashboards
 
@@ -82,5 +83,6 @@ promtool test rules deploy/observability/alerts/huxley.rules.test.yaml
 | `HuxleySchedulerSilent` (critical) | No queue metrics for 10 minutes | Timers, schedules, retention, sealing and streaming have stopped, or telemetry has. Check the scheduler. |
 | `HuxleyAuditNotSealing` (critical) | More than 100 records stay unsealed for 10 minutes | Check the scheduler. |
 | `HuxleyAuditStreamFailing` / `HuxleyAuditStreamBehind` | A SIEM stream fails 5 times in a row, or falls 10,000 records behind for 30 minutes | Check the stream's error under **Settings → Audit Streaming**. |
+| `HuxleyBackupFailing` / `HuxleyBackupStale` | A built-in backup failed (for 5 minutes), or none has succeeded for two days | See **Settings → Backups** for the error, and check a scheduler is running. |
 | `HuxleyDatabasePoolSaturated` | A process uses over 90% of a pool's maximum for 10 minutes | Raise `database.max_connections`, add processes, or add [PgBouncer](kubernetes.md#pgbouncer). |
 | `HuxleySignInsRateLimited` | More than 30 sign-ins a minute are refused for 10 minutes | Possibly password spraying: check the audit log for the addresses. |

@@ -405,6 +405,7 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `platform:email:manage` | Set up how Huxley sends its own email (SMTP or Microsoft Graph) and send test messages | Whole instance |
 | `platform:updates:manage` | See which Huxley version is running and check for new releases | Whole instance |
 | `platform:retention:manage` | Set how long workflow runs, events, notifications and AI call records are kept | Whole instance |
+| `platform:backup:manage` | Set up built-in system backups (where they go, the public keys they're encrypted to, the schedule), run one now and see their history | Whole instance |
 | `platform:audit_streams:manage` | Stream the audit log to a SIEM, and change or remove the streams | Whole instance |
 | `platform:file_scans:manage` | See uploads the malware scan quarantined or couldn't check, and scan them again or delete them | Whole instance |
 

@@ -86,6 +86,7 @@ fn platform_routes() -> Router<AppState> {
                 .merge(crate::agent_task_routes::update_routes()),
         )
         .merge(crate::retention_routes::routes())
+        .merge(crate::backup_routes::routes())
         .merge(crate::email_routes::routes())
         .merge(crate::update_routes::routes())
         .merge(crate::audit_stream_routes::routes())

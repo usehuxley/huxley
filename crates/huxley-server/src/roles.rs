@@ -77,6 +77,32 @@ fn spawn_dispatchers(
     });
 }
 
+/// System backups (ADR-145), which read every table as the database's
+/// owner.
+fn spawn_backups(
+    tasks: &mut Tasks,
+    config: &Config,
+    engine: &huxley_engine::Engine,
+    storage: &huxley_storage::Storage,
+    shutdown: &CancellationToken,
+) {
+    let owner = match config
+        .database()
+        .and_then(|d| huxley_db::connect_owner(d).map_err(Into::into))
+    {
+        Ok(owner) => owner,
+        Err(e) => {
+            tracing::error!(error = %e, "system backups are off: no owner connection");
+            return;
+        }
+    };
+    let (engine, storage, shutdown) = (engine.clone(), storage.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_engine::backup::run_scheduler(engine, owner, storage, shutdown).await;
+        Ok(())
+    });
+}
+
 fn spawn_scheduler(
     tasks: &mut Tasks,
     config: &Config,
@@ -132,6 +158,7 @@ fn spawn_scheduler(
         huxley_engine::run_geocoder(geo_engine, geo_stop).await;
         Ok(())
     });
+    spawn_backups(tasks, config, &engine, storage, shutdown);
     let (retention_engine, retention_stop) = (engine.clone(), shutdown.clone());
     tasks.spawn(async move {
         huxley_engine::retention::run_sweeper(retention_engine, retention_stop).await;
