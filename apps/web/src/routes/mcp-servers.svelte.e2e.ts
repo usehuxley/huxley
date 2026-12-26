@@ -48,7 +48,12 @@ const PROMPTS = [
 	}
 ];
 
-/** A Streamable HTTP MCP server with one tool; needs the bearer token. */
+const RESOURCES = [
+	{ uri: 'notes://board/status', name: 'status', title: 'Board status', description: 'Open notes' }
+];
+
+/** A Streamable HTTP MCP server with one tool, one prompt and one
+ * resource; needs the bearer token. */
 function mcpServer(token: string): Server {
 	return createServer((req, res) => {
 		if (req.headers.authorization !== `Bearer ${token}`) {
@@ -75,13 +80,17 @@ function mcpServer(token: string): Server {
 				case 'initialize':
 					return reply({
 						protocolVersion: '2025-06-18',
-						capabilities: { tools: {}, prompts: {} },
+						capabilities: { tools: {}, prompts: {}, resources: {} },
 						serverInfo: { name: 'notes', version: '1.0' }
 					});
 				case 'tools/list':
 					return reply({ tools: TOOLS });
 				case 'prompts/list':
 					return reply({ prompts: PROMPTS });
+				case 'resources/list':
+					return reply({ resources: RESOURCES });
+				case 'resources/templates/list':
+					return reply({ resourceTemplates: [{ uriTemplate: 'notes://note/{id}', name: 'note' }] });
 				case 'tools/call':
 					return reply({ content: [{ type: 'text', text: 'noted' }] });
 				default:
@@ -274,6 +283,24 @@ test.describe('MCP servers', () => {
 		await page.getByLabel('Key', { exact: true }).fill(`mcp-${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`MCP ${suffix}`);
+
+		// A trigger watches one of its resources: the server and the
+		// resource are picked from lists (read by the trigger's panel).
+		await page.getByRole('button', { name: /^Start: .*Edit triggers$/ }).click();
+		const triggers = page.getByRole('group', { name: 'Triggers' });
+		await triggers.getByLabel('Add a trigger').selectOption({ label: 'MCP resource' });
+		await triggers.getByRole('button', { name: 'Add', exact: true }).click();
+		const watch = triggers
+			.locator('details')
+			.filter({ has: page.locator('summary', { hasText: 'MCP resource' }) });
+		await watch.getByLabel('MCP server').selectOption(key);
+		await expect(watch.getByLabel('Connection')).toContainText('The nearest one (Notes board)');
+		await watch
+			.getByRole('combobox', { name: 'Resource', exact: true })
+			.selectOption('notes://board/status');
+		await expect(watch).toContainText('Open notes');
+		await expect(watch).toContainText('notes://note/{id}');
+
 		await page.getByRole('button', { name: 'Add a step after greet' }).click();
 		await page.getByRole('menuitem', { name: /^Call an MCP Server/ }).click();
 		const settings = page.getByLabel('Step settings');
@@ -315,11 +342,15 @@ test.describe('MCP servers', () => {
 
 		await page.getByRole('radio', { name: 'Code' }).click();
 		const yaml = page.getByRole('textbox', { name: 'Workflow YAML' });
+		await expect(yaml).toContainText('resource: notes://board/status');
 		await expect(yaml).toContainText('type: mcp.call');
 		await expect(yaml).toContainText(`server: ${key}`);
 		await expect(yaml).toContainText('tool: create_note');
 		await expect(yaml).toContainText('Hello {{ inputs.name }}');
 		await expect(yaml).toContainText('prompt: summarize_board');
+		// The editor only draws the lines in view: show the end.
+		await yaml.click();
+		await page.keyboard.press('ControlOrMeta+End');
 		await expect(yaml).toContainText('.output.structured.noteId');
 	});
 });
