@@ -3885,3 +3885,172 @@ async fn site_relay_lists_need_agent_manage_at_the_site() {
         ["agent.site_relay_list_set", "agent.site_relay_list_removed"]
     );
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the switch, then the allowlists, through every permission
+async fn tunnels_are_listed_switched_off_and_allowlists_drafted_with_agent_manage() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    ensure_ca(&pools).await;
+    let app = app(&pools, true);
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let acme = org(&pools, msp, "Acme").await;
+    let globex = org(&pools, msp, "Globex").await;
+    let owner = huxley_testkit::sign_in(&app, &user(&pools, "owner", None).await, PASSWORD).await;
+    let tech_acme = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "technician", Some(acme)).await,
+        PASSWORD,
+    )
+    .await;
+    let tech_globex = huxley_testkit::sign_in(
+        &app,
+        &user(&pools, "technician", Some(globex)).await,
+        PASSWORD,
+    )
+    .await;
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tokens",
+        &owner,
+        Some(json!({ "orgId": acme, "name": "Acme LAN", "expiresInDays": 7, "maxUses": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let device = enrol(&pools, created["secret"].as_str().unwrap(), "ACME-DBGW").await;
+    // What the gateway records from the device's heartbeat.
+    sqlx::query(
+        "INSERT INTO agent_tunnels (device_id, org_id, allows_any, local_entries, max_tunnels, opened, refused) \
+         VALUES ($1, $2, true, 3, 8, 5, 1)",
+    )
+    .bind(device)
+    .bind(acme)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+
+    // Acme's technician sees it, with sizes but never entries; Globex's doesn't.
+    let (status, list) = call(&app, "GET", "/api/v1/agents/tunnels", &tech_acme, None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let found = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["deviceId"] == device.to_string())
+        .expect("the device is listed")
+        .clone();
+    assert_eq!(found["hostname"], "ACME-DBGW");
+    assert_eq!(found["localEntries"], 3);
+    assert_eq!(found["connected"], false);
+    assert_eq!(found["enabled"], true);
+    let (_, list) = call(&app, "GET", "/api/v1/agents/tunnels", &tech_globex, None).await;
+    assert!(
+        !list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["deviceId"] == device.to_string())
+    );
+    let uri = format!("/api/v1/agents/devices/{device}/tunnels");
+    let (status, view) = call(&app, "GET", &uri, &tech_acme, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["opened"], 5);
+    let (status, _) = call(&app, "GET", &uri, &tech_globex, None).await;
+    assert!(
+        matches!(status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN),
+        "{status}"
+    );
+
+    // Only agent:manage switches them off and on.
+    let (status, _) = call(&app, "POST", &format!("{uri}/disable"), &tech_globex, None).await;
+    assert!(matches!(
+        status,
+        StatusCode::NOT_FOUND | StatusCode::FORBIDDEN
+    ));
+    let (status, _) = call(&app, "POST", &format!("{uri}/disable"), &tech_acme, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, view) = call(&app, "POST", &format!("{uri}/disable"), &owner, None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["enabled"], false);
+    let (status, view) = call(&app, "POST", &format!("{uri}/enable"), &owner, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["enabled"], true);
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE target_id = $1 ORDER BY id")
+            .bind(device)
+            .fetch_all(&pools.owner)
+            .await
+            .unwrap();
+    for expected in ["agent.tunnels_disabled", "agent.tunnels_enabled"] {
+        assert!(
+            actions.iter().any(|a| a == expected),
+            "{expected} in {actions:?}"
+        );
+    }
+
+    // A pushed allowlist: drafted with agent:manage, checked, never live
+    // until signed by the root.
+    let uri = format!("/api/v1/agents/tunnels/allowlists/{acme}");
+    let body = json!({ "allow": ["sql.acme.local:1433", "10.1.2.0/24:5432"] });
+    let (status, _) = call(&app, "PUT", &uri, &tech_acme, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for bad in [
+        json!(["sql.acme.local"]),
+        json!(["10.0.0.0/33:1"]),
+        json!(["a b:1"]),
+    ] {
+        let (status, _) = call(&app, "PUT", &uri, &owner, Some(json!({ "allow": bad }))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+    let (status, state) = call(&app, "PUT", &uri, &owner, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{state}");
+    assert_eq!(state["signedPresent"], false);
+    assert_eq!(state["providerOrgId"], msp.to_string());
+    assert_eq!(state["draft"]["allow"][0], "sql.acme.local:1433");
+    let (status, got) = call(&app, "GET", &uri, &tech_acme, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(got["draft"], state["draft"]);
+    let (status, _) = call(&app, "GET", &uri, &tech_globex, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not even its existence");
+    let (_, lists) = call(
+        &app,
+        "GET",
+        "/api/v1/agents/tunnels/allowlists",
+        &tech_globex,
+        None,
+    )
+    .await;
+    assert!(
+        !lists
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["orgId"] == acme.to_string())
+    );
+    // Not signed by the root: refused.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/agents/tunnels/allowlists",
+        &owner,
+        Some(json!({ "signed": { "payload": "e30", "signatures": [] } })),
+    )
+    .await;
+    assert!(
+        status.is_client_error(),
+        "an unsigned allowlist is refused: {status}"
+    );
+}

@@ -151,7 +151,7 @@ A connection can reach its database **through a device with the Huxley Agent** o
 
 1. On the device, turn tunnels on and list the databases it may reach for Huxley: see [Databases on a client's network: tunnels](agents.md#databases-on-a-clients-network-tunnels).
 2. On the database's page, add or edit the client's connection and set its URL to the database **as the device reaches it**: an internal name such as `postgres://sql.acme.local:5432/erp`, or a LAN address. For a MongoDB replica set, list the members in a `mongodb://` URL: `mongodb+srv://` looks them up in the Huxley server's DNS, which doesn't know the client's names.
-3. Set the connection's `via` setting:
+3. Set the connection's **Route** (the `via` setting). The device's ID is under **Settings → Huxley Agent → Database Tunnels**:
    - `agent:<device ID>`: through that device.
    - `site:<site ID>`: through the devices at that CRM site that have tunnels, the most recently seen first. If one is offline, switched off or busy, or its allowlist refuses the database, the next one is tried. Use this for failover.
    

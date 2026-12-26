@@ -7832,6 +7832,130 @@
 				}
 			}
 		},
+		"/api/v1/agents/devices/{id}/tunnels": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "A device's tunnels; `null` when its local config has no `[tunnels]`.",
+				"operationId": "get_agent_device_tunnels",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"oneOf": [
+										{
+											"$ref": "#/components/schemas/TunnelsView"
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/devices/{id}/tunnels/disable": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Switches a device's tunnels off: the gateway refuses new tunnels at\nonce, and the device at its next heartbeat. Huxley can't turn tunnels\non for a device; only its local config can.",
+				"operationId": "disable_agent_tunnels",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TunnelsView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/devices/{id}/tunnels/enable": {
+			"post": {
+				"tags": ["agents"],
+				"summary": "Switches a device's tunnels back on after they were switched off.",
+				"operationId": "enable_agent_tunnels",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"description": "The device ID",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TunnelsView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agents/evidence": {
 			"get": {
 				"tags": ["agents"],
@@ -8825,6 +8949,212 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/tunnels": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Devices with `[tunnels]` in their local config, in organizations where\nthe caller holds `agent:read`: what each last reported (allowlist sizes,\nnever entries) and the Tunnels switch.",
+				"operationId": "list_agent_tunnels",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/TunnelsView"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/tunnels/allowlists": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "Pushed tunnel allowlists in organizations where the caller holds\n`agent:read`.",
+				"operationId": "list_agent_tunnel_allowlists",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AllowlistState"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["agents"],
+				"summary": "Uploads a signed allowlist: checked against the provider's registered\nroot and the version held. The organization's devices fetch it at their\nnext heartbeat and check it again against the root they pinned.",
+				"operationId": "upload_agent_tunnel_allowlist",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/UploadTunnelAllowlist"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AllowlistState"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/agents/tunnels/allowlists/{org_id}": {
+			"get": {
+				"tags": ["agents"],
+				"summary": "An organization's pushed tunnel allowlist: the signed one its devices\nget, and the draft waiting for `huxley-root tunnel-sign`. `null` when\nit has neither.",
+				"operationId": "get_agent_tunnel_allowlist",
+				"parameters": [
+					{
+						"name": "org_id",
+						"in": "path",
+						"description": "The organization whose devices it's for",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"oneOf": [
+										{
+											"$ref": "#/components/schemas/AllowlistState"
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["agents"],
+				"summary": "Drafts an organization's pushed allowlist, for the provider's root to\nsign offline (`huxley-root tunnel-sign`). Nothing changes on devices\nuntil the signed list is uploaded.",
+				"operationId": "draft_agent_tunnel_allowlist",
+				"parameters": [
+					{
+						"name": "org_id",
+						"in": "path",
+						"description": "The organization whose devices it's for",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DraftTunnelAllowlist"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AllowlistState"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -55889,6 +56219,54 @@
 				"type": "string",
 				"enum": ["aligned", "misaligned", "not_applicable", "not_reviewed"]
 			},
+			"AllowlistState": {
+				"type": "object",
+				"description": "What Huxley holds for one organization's pushed allowlist.",
+				"required": ["orgId", "providerOrgId", "version", "signedPresent"],
+				"properties": {
+					"allow": {
+						"type": ["array", "null"],
+						"items": {
+							"type": "string"
+						},
+						"description": "The signed list's entries; none when lifted or not signed yet."
+					},
+					"current": {
+						"type": ["object", "null"],
+						"description": "The signed object, for `huxley-root tunnel-sign` to diff against."
+					},
+					"draft": {
+						"type": ["object", "null"],
+						"description": "What to sign next, if an administrator changed the entries."
+					},
+					"draftedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"providerOrgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"signedPresent": {
+						"type": "boolean",
+						"description": "Whether a signed list exists."
+					},
+					"uploadedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The signed version devices get (0: none yet).",
+						"minimum": 0
+					}
+				}
+			},
 			"AnalyticsCatalog": {
 				"type": "object",
 				"required": ["sources", "ranges"],
@@ -66483,6 +66861,20 @@
 					"version": {
 						"type": "integer",
 						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
+			"DraftTunnelAllowlist": {
+				"type": "object",
+				"description": "A new draft of an organization's pushed allowlist.",
+				"properties": {
+					"allow": {
+						"type": ["array", "null"],
+						"items": {
+							"type": "string"
+						},
+						"description": "`name:port`, `ip:port` or `cidr:port` each (at most 256); `null`\nlifts the pushed list, so devices follow their local list alone."
 					}
 				},
 				"additionalProperties": false
@@ -97726,6 +98118,95 @@
 				],
 				"description": "Who vouches for a pack."
 			},
+			"TunnelsView": {
+				"type": "object",
+				"description": "A device's tunnels, as it last reported them.",
+				"required": [
+					"deviceId",
+					"orgId",
+					"hostname",
+					"enabled",
+					"allowsAny",
+					"localEntries",
+					"pushedEntries",
+					"pushedVersion",
+					"maxTunnels",
+					"openTunnels",
+					"opened",
+					"refused",
+					"connected",
+					"firstSeenAt",
+					"lastSeenAt"
+				],
+				"properties": {
+					"allowsAny": {
+						"type": "boolean",
+						"description": "Whether the device's allowlists allow any target at all."
+					},
+					"changedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"connected": {
+						"type": "boolean",
+						"description": "Whether it holds a control stream on a gateway now."
+					},
+					"deviceId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Switched off in Huxley when false."
+					},
+					"firstSeenAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"hostname": {
+						"type": "string"
+					},
+					"lastSeenAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"localEntries": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Entries in its local allowlist, and in the pushed one it holds\n(never the entries themselves: they're the client's network)."
+					},
+					"maxTunnels": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"openTunnels": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"opened": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Since its network process started."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"pushedEntries": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"pushedVersion": {
+						"type": "integer",
+						"format": "int64",
+						"description": "The pushed allowlist's version it holds (0: none)."
+					},
+					"refused": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
 			"UiPreference": {
 				"type": "object",
 				"description": "One preference: `value` is null when it was never set (or was cleared).",
@@ -98012,6 +98493,17 @@
 					"signed": {
 						"type": "object",
 						"description": "The policy as `huxley-root sign-policy` wrote it."
+					}
+				},
+				"additionalProperties": false
+			},
+			"UploadTunnelAllowlist": {
+				"type": "object",
+				"description": "A signed tunnel allowlist, from `huxley-root tunnel-sign`.",
+				"required": ["signed"],
+				"properties": {
+					"signed": {
+						"type": "object"
 					}
 				},
 				"additionalProperties": false

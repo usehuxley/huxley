@@ -30,7 +30,7 @@ describe('connections', () => {
 		expect(names('mssql')).not.toContain('db_user');
 		expect(names('redis')).toContain('db_user');
 		expect(names('dynamodb')).toContain('role_arn');
-		expect(names('mongodb')).toEqual(['username', 'password', 'tls_mode', 'tls_ca']);
+		expect(names('mongodb')).toEqual(['username', 'password', 'tls_mode', 'tls_ca', 'via']);
 		expect(credentialsFor('mysql').map((c) => c.value)).toEqual(['key', 'iam', 'entra']);
 		expect(needsDbUser('postgres', 'entra') && !needsDbUser('mssql', 'entra')).toBe(true);
 		expect(takesRole('postgres', 'iam') && !takesRole('postgres', 'entra')).toBe(true);

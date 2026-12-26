@@ -49,6 +49,13 @@ export const DATABASE_TLS_FIELDS: ConnectionField[] = [
 		label: 'CA certificate',
 		secret: false,
 		hint: 'Optional PEM, for a server with its own CA'
+	},
+	{
+		// ADR-151: through a Huxley Agent on the client's network.
+		name: 'via',
+		label: 'Route',
+		secret: false,
+		hint: "Optional, for a database on a client's network: agent:<device ID> or site:<site ID> to connect through a Huxley Agent there"
 	}
 ];
 
