@@ -24,3 +24,7 @@ Phase 10 calls for inventory: warehouses and locations (including technicians' v
 - Purchase orders (next) receive through the same movement function with a PO reference. Sales orders allocate the same way.
 - Valuation (FIFO or average cost) isn't kept yet. Received unit costs are in the ledger, so it can be computed later.
 - Moving stock between organizations isn't supported. Transfers stay within the holding organization.
+
+## Amendment (2026-12-26): low stock alerts pack
+
+The built-in **Low stock alerts** pack tells `permission:procurement:write` holders (falling back to `permission:inventory:configure`) on `stock.low`.

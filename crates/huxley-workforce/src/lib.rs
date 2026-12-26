@@ -82,11 +82,11 @@ pub(crate) fn taken(e: sqlx::Error, index: &str, field: &str, message: &str) -> 
     }
 }
 
-/// How often expiring certifications are looked for.
+/// How often expired certifications are looked for.
 const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
 
-/// Announces expiring and expired certifications until shutdown, while the
-/// module is on. Safe in several processes: each is claimed once.
+/// Announces expired certifications until shutdown, while the module is
+/// on (expiring ones are a workflow's: `core.workforce.expiring_certifications`). Safe in several processes: each is claimed once.
 pub async fn run_sweeper(db: sqlx::PgPool, shutdown: tokio_util::sync::CancellationToken) {
     loop {
         if let Err(e) = sweep_once(&db).await {
@@ -104,7 +104,7 @@ async fn sweep_once(db: &sqlx::PgPool) -> WorkforceResult<()> {
     if huxley_modules::is_active(&mut tx, MODULE).await? {
         let announced = requirements::sweep(&mut tx).await?;
         if announced > 0 {
-            tracing::info!(announced, "announced expiring and expired certifications");
+            tracing::info!(announced, "announced expired certifications");
         }
     }
     tx.commit().await?;

@@ -177,13 +177,14 @@ test.describe('billing', () => {
 				}
 			})
 		);
-		// Turning Billing on installed the Invoice review pack at the top,
-		// with its trigger on (sc-197).
+		// Turning Billing on installed its packs at the top, with their
+		// triggers on (sc-197, sc-333).
 		const setup = await ok<{ packs: { key: string; active: boolean }[] }>(
 			api.get('/api/v1/packs/module-packs/billing')
 		);
 		expect(setup.packs).toEqual([
-			expect.objectContaining({ key: 'huxley/invoice-review', active: true })
+			expect.objectContaining({ key: 'huxley/invoice-review', active: true }),
+			expect.objectContaining({ key: 'huxley/billing-credit-hold', active: true })
 		]);
 		const ticket = await ok<{ id: string }>(
 			api.post('/api/v1/tickets', { data: { orgId: client.id, title: `Backups ${stamp}` } })

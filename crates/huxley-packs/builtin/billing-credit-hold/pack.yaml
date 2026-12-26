@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/billing-credit-hold
+name: Credit hold notices
+version: 1.0.0
+publisher: Huxley
+description: Tells the client's account managers, and the people who run billing, when a client goes on credit hold and when it comes off.
+contents:
+  workflows: [credit-hold]

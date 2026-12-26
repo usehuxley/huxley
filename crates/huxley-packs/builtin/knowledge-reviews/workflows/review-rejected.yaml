@@ -1,0 +1,24 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: review-rejected
+  name: Tell the author an article was sent back
+  description: >-
+    When a reviewer sends a knowledge base article back as a draft, tells
+    whoever submitted it, with the reviewer's comment.
+spec:
+  triggers:
+    - type: event
+      event: kb.review_rejected
+      filter: "{{ event.payload.requestedById is not none }}"
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.requestedById }}"
+        exclude: "{{ inputs.actorId }}"
+        title: "Changes requested: {{ inputs.title }}"
+        message: "{{ inputs.change.comment }}"
+        url: "{{ inputs.link }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

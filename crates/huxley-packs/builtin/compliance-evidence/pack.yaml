@@ -2,8 +2,8 @@ apiVersion: usehuxley.io/v1
 kind: Pack
 key: huxley/compliance-evidence
 name: Compliance reminders
-version: 1.3.1
+version: 1.4.0
 publisher: Huxley
-description: Tells compliance program owners when evidence is about to expire, risk owners when reviews are due or a client's risk acceptance is lapsing, policy owners when reviews are due, and vendor owners when reviews are due or documents expire.
+description: Tells compliance program owners when evidence is about to expire, risk owners when reviews are due or a client's risk acceptance is lapsing, policy owners when reviews are due, and vendor owners when reviews are due or documents expire. Optionally (off until you turn it on), opens a ticket when an automatic control test fails.
 contents:
-  workflows: [evidence-expiring, risk-reviews, policy-reviews, vendor-reviews]
+  workflows: [evidence-expiring, risk-reviews, policy-reviews, vendor-reviews, control-failed]

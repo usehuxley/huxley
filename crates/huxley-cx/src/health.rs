@@ -1,7 +1,7 @@
 //! Client health (design doc §8.9): each client company's score, 0 to 100,
 //! a weighted average of factors that have enough data, with the reasons
 //! behind it. Computed daily; a drop of [`DECLINE`] points from a week
-//! before emits `client.health_declining`.
+//! before emits `client.health_declining`, once per decline.
 
 use std::collections::BTreeMap;
 
@@ -482,7 +482,8 @@ pub struct Declining {
 
 /// Scores every client company in `org_id` and below for `today` (again
 /// today replaces today's), and emits `client.health_declining` for those
-/// that dropped [`DECLINE`] points or more from a week before, and
+/// that dropped [`DECLINE`] points or more from a week before (once a
+/// decline starts, not again each day it lasts), and
 /// `client.sentiment_declining` for those whose messages turned negative
 /// (at most once a week each).
 pub async fn compute(
@@ -505,18 +506,6 @@ pub async fn compute(
         let fs = factors(&mut *conn, *company, today).await?;
         let s = score(&fs, &w);
         let why = reasons(&fs, &w);
-        sqlx::query(
-            "INSERT INTO cx_health (org_id, computed_on, score, factors, reasons) VALUES ($1, $2, $3, $4, $5) \
-             ON CONFLICT (org_id, computed_on) DO UPDATE SET score = EXCLUDED.score, factors = EXCLUDED.factors, \
-                 reasons = EXCLUDED.reasons",
-        )
-        .bind(company)
-        .bind(today)
-        .bind(s)
-        .bind(sqlx::types::Json(&fs))
-        .bind(sqlx::types::Json(&why))
-        .execute(&mut *conn)
-        .await?;
         let previous: Option<i16> = sqlx::query_scalar(
             "SELECT score FROM cx_health WHERE org_id = $1 AND computed_on <= $2 AND score IS NOT NULL \
               ORDER BY computed_on DESC LIMIT 1",
@@ -526,8 +515,36 @@ pub async fn compute(
         .fetch_optional(&mut *conn)
         .await?
         .flatten();
-        if let (Some(now), Some(before)) = (s, previous)
-            && before - now >= DECLINE
+        let drop = s
+            .zip(previous)
+            .filter(|(now, before)| before - now >= DECLINE);
+        // Already declining at the last computation (earlier today, or the
+        // last day computed): the same decline, announced when it started.
+        let ongoing: bool = sqlx::query_scalar(
+            "SELECT declining FROM cx_health WHERE org_id = $1 AND computed_on <= $2 \
+              ORDER BY computed_on DESC LIMIT 1",
+        )
+        .bind(company)
+        .bind(today)
+        .fetch_optional(&mut *conn)
+        .await?
+        .unwrap_or(false);
+        sqlx::query(
+            "INSERT INTO cx_health (org_id, computed_on, score, factors, reasons, declining) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
+             ON CONFLICT (org_id, computed_on) DO UPDATE SET score = EXCLUDED.score, factors = EXCLUDED.factors, \
+                 reasons = EXCLUDED.reasons, declining = EXCLUDED.declining",
+        )
+        .bind(company)
+        .bind(today)
+        .bind(s)
+        .bind(sqlx::types::Json(&fs))
+        .bind(sqlx::types::Json(&why))
+        .bind(drop.is_some())
+        .execute(&mut *conn)
+        .await?;
+        if let Some((now, before)) = drop
+            && !ongoing
         {
             outbox::emit(
                 &mut *conn,

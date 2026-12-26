@@ -1,0 +1,23 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: review-requested
+  name: Tell reviewers an article is waiting
+  description: >-
+    When a knowledge base article is submitted for review, tells everyone
+    who can publish articles there (but not its author).
+spec:
+  triggers:
+    - type: event
+      event: kb.review_requested
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: permission:kb:publish
+        exclude: "{{ inputs.actorId }}"
+        title: "Review requested: {{ inputs.title }}"
+        message: Publish it, or send it back with what needs changing.
+        url: "{{ inputs.link }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

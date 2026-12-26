@@ -28,15 +28,18 @@ async fn required_packs_are_installed_once_when_their_module_is_on() {
         .unwrap();
     tx.commit().await.unwrap();
 
-    // Billing on: invoice review, active.
+    // Billing on: invoice review and credit hold notices, active (and
+    // agreement renewals, for Agreements, which Billing turned on).
     huxley_api::required_packs::ensure(&pools.app).await;
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     let status = huxley_api::required_packs::status(&mut tx, "billing")
         .await
         .unwrap();
-    assert_eq!(status.len(), 1);
-    assert_eq!(status[0].key, "huxley/invoice-review");
-    assert!(status[0].active, "{status:?}");
+    assert_eq!(
+        status.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(),
+        ["huxley/invoice-review", "huxley/billing-credit-hold"]
+    );
+    assert!(status.iter().all(|p| p.active), "{status:?}");
     let audited: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events WHERE action = 'pack.auto_installed' AND org_id = $1",
     )
@@ -44,7 +47,7 @@ async fn required_packs_are_installed_once_when_their_module_is_on() {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(audited, 1);
+    assert_eq!(audited, 3);
     // Expenses isn't on: its packs aren't there.
     let expenses = huxley_api::required_packs::status(&mut tx, "expenses")
         .await
@@ -123,7 +126,10 @@ async fn sales_relies_on_quote_review_and_its_notice() {
     let installed = huxley_api::required_packs::ensure_in(&mut tx, &expr)
         .await
         .unwrap();
-    assert_eq!(installed, ["huxley/quote-review"]);
+    assert_eq!(
+        installed,
+        ["huxley/quote-review", "huxley/contract-renewals"]
+    );
     let sales = huxley_api::required_packs::status(&mut tx, "sales")
         .await
         .unwrap();

@@ -27,6 +27,7 @@ huxley-analytics.workspace = true
 huxley-auth.workspace = true
 huxley-authz.workspace = true
 huxley-cmdb.workspace = true
+huxley-contracts.workspace = true
 huxley-core.workspace = true
 huxley-crm.workspace = true
 huxley-crypto.workspace = true
@@ -89,7 +90,6 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-huxley-contracts.workspace = true
 huxley-agent-crypto.workspace = true
 serde-saphyr.workspace = true
 secrecy.workspace = true
