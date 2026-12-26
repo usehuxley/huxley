@@ -131,6 +131,15 @@ Instead of a password, PostgreSQL, MySQL, SQL Server and Redis can **Sign In Wit
 - **AWS IAM (RDS, Aurora)**, for PostgreSQL and MySQL: an IAM user's **Access Key ID** and **Secret Access Key** (for temporary keys, `secret:session-token`), and the **Database User** to sign in as (granted `rds_iam` on PostgreSQL, or created `IDENTIFIED WITH AWSAuthenticationPlugin` on MySQL). The key needs `rds-db:connect` for that user. Give a **Role ARN** to assume a role with the key instead. The region comes from the host (`*.us-east-1.rds.amazonaws.com`); for another host name, such as an RDS Proxy's custom name, set the connection's `region`.
 - **Microsoft Entra App**: the app's **Tenant ID**, **Client ID** and **Client Secret**. On Azure SQL, add the app as a database user (`CREATE USER [app-name] FROM EXTERNAL PROVIDER`). On Azure Database for PostgreSQL or MySQL, the **Database User** is the role made for the app. On Azure Cache for Redis, it's the app's object (principal) ID, as the cache's data access policy names it; Huxley reconnects before the token expires.
 
+#### Signing in as the Huxley server
+
+On a self-hosted server that runs with a cloud identity of its own, a connection can sign in with it instead of stored keys (ADR-155):
+
+- **AWS:** the server's role (an EC2 instance profile, an ECS task role, EKS IRSA or Pod Identity), for DynamoDB and **AWS IAM** sign-ins. A **Role ARN** is assumed with it.
+- **Azure:** the server's managed identity (a VM's, App Service's, or AKS workload identity), for **Microsoft Entra** sign-ins. Give the identity the database role an Entra app would need.
+
+It's off unless whoever runs Huxley turns it on (`HUXLEY_ENGINE__DATABASE_IDENTITY__AWS` or `__AZURE`) and lists the organizations that may use it (`HUXLEY_ENGINE__DATABASE_IDENTITY__ORGS`; see [Configuration](configuration.md#workflows)). Then, on a connection owned by a listed organization, set `identity` to `server` and leave the user name and password empty. Organizations below can use it through that connection when it's shared with them. A connection that another organization owns, even one below, is refused (`kind: connection`) unless that organization is listed too. Each use is recorded in the audit log as `database.server_identity_used`, once an hour per connection and organization.
+
 For a cloud store, the **Endpoint Host** is the account's or region's endpoint:
 
 - **Azure Cosmos DB**: `acme.documents.azure.com`, and the **Database** the containers are in. Sign in with the **Account Key** (a read-only key for a read-only database), or a **Microsoft Entra App**: its **Tenant ID**, **Client ID** and **Client Secret**, with a Cosmos DB data role on the account.

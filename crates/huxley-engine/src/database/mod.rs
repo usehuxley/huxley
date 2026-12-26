@@ -19,6 +19,7 @@ pub(crate) mod aws;
 pub(crate) mod azure;
 pub(crate) mod cosmos;
 pub(crate) mod dynamodb;
+pub(crate) mod identity;
 pub(crate) mod mongodb;
 pub(crate) mod nosql;
 pub(crate) mod redis;
@@ -66,6 +67,9 @@ pub(crate) struct Target {
     pub(crate) password: Zeroizing<String>,
     /// The connection's settings (never secrets): `auth`, `tenant`, ….
     pub(crate) settings: Json,
+    /// Signs in as the Huxley server's own cloud identity (`identity:
+    /// server`), allowed by the operator for the connection's owner.
+    pub(crate) server_identity: bool,
 }
 
 impl std::fmt::Debug for Target {
@@ -225,6 +229,8 @@ pub(crate) struct Pools {
     pub(crate) tokens: nosql::Cache<azure::Token>,
     pub(crate) schemas: nosql::Cache<Json>,
     pub(crate) mongo: Pool<mongodb::MongoConn>,
+    /// When server identity uses were last audited.
+    pub(crate) identity_audited: Arc<identity::Audited>,
 }
 
 /// The addresses a connection to the target may use, under the egress
@@ -355,6 +361,16 @@ impl Engine {
         connections::touch_used(&mut tx, connection_id)
             .await
             .map_err(|e| crate::EngineError::Document(e.to_string()))?;
+        let server_identity = match self
+            .server_identity(&mut tx, &view, &profile, run_id, org_id, database)
+            .await?
+        {
+            Ok(on) => on,
+            Err(failure) => {
+                tx.commit().await?;
+                return Ok(Err(failure));
+            }
+        };
         tx.commit().await?;
         // The connection's TLS settings win over the document's.
         if let Some(mode) = view.settings[db::TLS_MODE_SETTING]
@@ -371,6 +387,8 @@ impl Engine {
             profile.tls_ca = Some(ca.to_owned());
         }
         let (username, password) = match resolved.auth {
+            // The server's identity: any stored login is never used.
+            _ if server_identity => (String::new(), Zeroizing::new(String::new())),
             ResolvedAuth::Basic { username, password } => (username, Zeroizing::new(password)),
             ResolvedAuth::None => (String::new(), Zeroizing::new(String::new())),
             _ => {
@@ -402,7 +420,68 @@ impl Engine {
             username,
             password,
             settings: view.settings.clone(),
+            server_identity,
         }))
+    }
+
+    /// Whether the connection signs in as the server's own cloud identity
+    /// (`identity: server`): `Err` (the step's failure) unless the operator
+    /// allows it for the cloud and the connection's owner. Each use is
+    /// audited, at most once an hour per connection and organization.
+    async fn server_identity(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        view: &connections::ConnectionView,
+        profile: &Profile,
+        run_id: Option<Uuid>,
+        org_id: Uuid,
+        database: &str,
+    ) -> EngineResult<Result<bool, Json>> {
+        match view.settings[db::IDENTITY_SETTING].as_str().map(str::trim) {
+            None | Some("") => return Ok(Ok(false)),
+            Some(db::IDENTITY_SERVER) => {}
+            Some(other) => {
+                return Ok(Err(error(
+                    "connection",
+                    format!("the connection's identity {other:?} isn't server"),
+                )));
+            }
+        }
+        let auth = view.settings[db::AUTH_SETTING]
+            .as_str()
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .and_then(db::Credential::parse);
+        let Some(cloud) = identity::cloud_of(profile.engine, auth) else {
+            return Ok(Err(error(
+                "connection",
+                format!(
+                    "identity server signs in to DynamoDB, or with auth iam (AWS) or entra (Azure); this {} connection doesn't",
+                    profile.engine.label()
+                ),
+            )));
+        };
+        if let Err(failure) = self.database_identity.allows(cloud, view.org_id) {
+            return Ok(Err(failure));
+        }
+        if self.databases.identity_audited.due(view.id, org_id) {
+            huxley_db::audit::record(
+                tx,
+                &huxley_core::RequestContext::system(huxley_core::Via::Workflow),
+                huxley_db::audit::AuditRecord::new("database.server_identity_used")
+                    .org(org_id)
+                    .target("connection", view.id)
+                    .details(json!({
+                        "cloud": cloud.label(),
+                        "database": database,
+                        "connection": view.key,
+                        "connection_org": view.org_id,
+                        "run_id": run_id,
+                    })),
+            )
+            .await?;
+        }
+        Ok(Ok(true))
     }
 
     /// Connects to `database` through `connection` as a workflow in

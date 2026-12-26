@@ -227,6 +227,7 @@ pub fn scheme_fields(scheme: &AuthScheme) -> Fields {
 
 /// Checks the input against the scheme: settings and secrets it knows
 /// about, every secret present (counting ones already stored).
+#[allow(clippy::too_many_lines)] // one check per setting
 fn check(
     definition: &Definition,
     input: &ConnectionInput,
@@ -295,6 +296,17 @@ fn check(
             {
                 return Err(invalid(&format!("settings.{field}"), "text"));
             }
+        }
+        if let Some(identity) = input.settings.get(crate::database::IDENTITY_SETTING)
+            && !identity.is_null()
+            && !identity
+                .as_str()
+                .is_some_and(|i| i.is_empty() || i == crate::database::IDENTITY_SERVER)
+        {
+            return Err(invalid(
+                &format!("settings.{}", crate::database::IDENTITY_SETTING),
+                "server, or empty",
+            ));
         }
         if let Some(arn) = input
             .settings
