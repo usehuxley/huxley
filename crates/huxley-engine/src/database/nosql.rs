@@ -879,6 +879,7 @@ mod tests {
                 read_only: false,
                 max_rows: 10,
                 statement_timeout: 5,
+                redis: None,
             },
             url: String::new(),
             at: huxley_integrations::database::Target {

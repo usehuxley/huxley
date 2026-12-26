@@ -24826,12 +24826,18 @@ export interface components {
 			maxRows?: number | null;
 			/** Format: int32 */
 			port?: number | null;
+			/** @description Redis: send reads to replicas. */
+			readFrom?: components['schemas']['DatabaseRedisReadFrom'];
 			readOnly?: boolean;
 			/**
 			 * @description `DynamoDB`'s region, when the host doesn't name it (`DynamoDB`
 			 *     Local, a VPC endpoint).
 			 */
 			region?: string | null;
+			/** @description Redis Sentinel: the master's name (the host is then a Sentinel). */
+			sentinelMaster?: string | null;
+			/** @description More Sentinels, `host:port`. */
+			sentinels?: string[];
 			/**
 			 * Format: int32
 			 * @description Seconds.
@@ -24893,6 +24899,7 @@ export interface components {
 			 *     server can enforce it.
 			 */
 			readOnly?: boolean;
+			redis?: components['schemas']['DatabaseRedisOptions'] | null;
 			/**
 			 * Format: int32
 			 * @description Seconds.
@@ -24902,6 +24909,26 @@ export interface components {
 			/** @description PEM certificates to trust instead of the public roots. */
 			tlsCa?: string | null;
 		};
+		/** @description How Huxley finds a Redis database's servers (`database.redis`). */
+		DatabaseRedisOptions: {
+			readFrom?: components['schemas']['DatabaseRedisReadFrom'];
+			/**
+			 * @description Redis Sentinel: the name of the master the Sentinels monitor. The
+			 *     URL's host (and `sentinels`) are then Sentinels, asked where the
+			 *     master (and its replicas) are.
+			 */
+			sentinelMaster?: string | null;
+			/**
+			 * @description More Sentinels (`host:port`), asked in turn when the URL's doesn't
+			 *     answer.
+			 */
+			sentinels?: string[];
+		};
+		/**
+		 * @description Where Redis reads go (`database.redis.read_from`).
+		 * @enum {string}
+		 */
+		DatabaseRedisReadFrom: 'primary' | 'replica';
 		/** @description A new database: its document and, optionally, its first connection. */
 		DatabaseRequest: components['schemas']['DatabaseDocument'] & {
 			auth?: components['schemas']['DatabaseCredential'] | null;
