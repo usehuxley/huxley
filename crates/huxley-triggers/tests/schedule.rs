@@ -339,3 +339,33 @@ async fn switched_off_triggers_start_nothing_and_keep_their_address() {
             .is_some()
     );
 }
+
+#[tokio::test]
+async fn scheduled_runs_get_the_workflows_input_defaults() {
+    let Some(pools) = pools().await else { return };
+    let org = org(&pools).await;
+    let engine = Engine::new(
+        pools.app.clone(),
+        huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring()),
+    );
+    let key = format!("dflt-{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let schema = json!({
+        "type": "object",
+        "required": ["days"],
+        "properties": {
+            "days": { "type": "integer", "default": 30 },
+            "kind": { "type": "string", "default": "all" },
+        },
+    });
+    // The schedule gives `kind`; `days` comes from its default.
+    let triggers = json!([{ "type": "schedule", "interval": "1h", "inputs": { "kind": "some" } }]);
+    let workflow = publish(&pools, org, document(&key, &triggers, Some(schema))).await;
+    make_due(&pools, workflow, "schedule").await;
+    tick_until_fired(&engine, &pools, workflow, "schedule").await;
+    let inputs: Vec<Value> = sqlx::query_scalar("SELECT inputs FROM runs WHERE workflow_id = $1")
+        .bind(workflow)
+        .fetch_all(&pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(inputs, [json!({ "days": 30, "kind": "some" })]);
+}
