@@ -3282,6 +3282,33 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/devices/{id}/tunnels/shares': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Which organizations below the device's may use its tunnels (ADR-151:
+		 *     by default only the device's own organization's steps may).
+		 */
+		get: operations['get_agent_tunnel_shares'];
+		/**
+		 * Shares a device's tunnels with organizations below its own (replacing
+		 *     the list), with `agent:manage` at the device's organization. Huxley
+		 *     checks it at once; the device once the provider's root signs the
+		 *     organization's next allowlist, which this drafts. Audited as
+		 *     `agent.tunnel_shares_set`.
+		 */
+		put: operations['set_agent_tunnel_shares'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/evidence': {
 		parameters: {
 			query?: never;
@@ -21099,6 +21126,11 @@ export interface components {
 			draftedAt?: string | null;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * @description The organization's name, for the person signing to read (the ID is
+			 *     what's signed).
+			 */
+			orgName?: string | null;
 			/** Format: uuid */
 			providerOrgId: string;
 			/** @description Whether a signed list exists. */
@@ -39161,6 +39193,10 @@ export interface components {
 					/** @enum {string} */
 					status: 'unsigned';
 			  };
+		/** @description The organizations below a device's that may use its tunnels. */
+		TunnelShares: {
+			orgIds: string[];
+		};
 		/** @description A device's tunnels, as it last reported them. */
 		TunnelsView: {
 			/** @description Whether the device's allowlists allow any target at all. */
@@ -39204,6 +39240,8 @@ export interface components {
 			pushedVersion: number;
 			/** Format: int64 */
 			refused: number;
+			/** @description Organizations below its own that may use it (`agent_tunnel_shares`). */
+			sharedWith: string[];
 		};
 		/** @description One preference: `value` is null when it was never set (or was cleared). */
 		UiPreference: {
@@ -45564,6 +45602,78 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_tunnel_shares: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelShares'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_agent_tunnel_shares: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['TunnelShares'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelShares'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

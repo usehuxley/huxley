@@ -15,6 +15,7 @@
 		describeAuth,
 		describeNoAuth,
 		fieldsFor,
+		unverifiedTunnel,
 		profileOf
 	} from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
@@ -490,6 +491,9 @@
 									{connection.name}
 								</a>
 								{#if connection.shared}<Badge tone="neutral">Shared</Badge>{/if}
+								{#if unverifiedTunnel(connection.settings)}
+									<Badge tone="warning">Unverified TLS Over Tunnel</Badge>
+								{/if}
 							</p>
 							<p class="font-mono text-xs text-fg-muted">
 								{connection.key} · {orgName.get(connection.orgId) ?? 'Unknown organization'}

@@ -36,6 +36,19 @@ const azureBlob = (ai: AiProfile) => ai?.provider === 'azure_blob';
 /** A database's connections hold its login, and may override its TLS. */
 const isDatabase = (profile: AiProfile) => Boolean(profile?.engine);
 
+/** A routed connection's opt-out of verified TLS (ADR-151). */
+export const UNVERIFIED_TLS_SETTING = 'allow_unverified_tls_over_tunnel';
+
+/**
+ * Whether a connection routes through a Huxley Agent with TLS that
+ * doesn't verify the server: shown as a warning.
+ */
+export function unverifiedTunnel(settings: Record<string, unknown> | null | undefined): boolean {
+	if (!settings || typeof settings.via !== 'string' || !settings.via) return false;
+	const value = settings[UNVERIFIED_TLS_SETTING];
+	return value === true || (typeof value === 'string' && value.trim().toLowerCase() === 'true');
+}
+
 /** Database connection settings beside the login (ADR-143). */
 export const DATABASE_TLS_FIELDS: ConnectionField[] = [
 	{
@@ -55,7 +68,13 @@ export const DATABASE_TLS_FIELDS: ConnectionField[] = [
 		name: 'via',
 		label: 'Route',
 		secret: false,
-		hint: "Optional, for a database on a client's network: agent:<device ID> or site:<site ID> to connect through a Huxley Agent there"
+		hint: "Optional, for a database on a client's network: agent:<device ID> or site:<site ID> to connect through a Huxley Agent there. Needs TLS set to verify"
+	},
+	{
+		name: UNVERIFIED_TLS_SETTING,
+		label: 'Unverified TLS Over Tunnel',
+		secret: false,
+		hint: "Optional: true lets a routed connection use TLS that doesn't verify the server. A compromised device on the path could then read the login"
 	}
 ];
 
