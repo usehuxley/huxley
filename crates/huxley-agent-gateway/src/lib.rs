@@ -30,6 +30,7 @@ pub mod standing;
 pub mod tasks;
 pub mod tls;
 pub mod tunnel_allowlists;
+pub mod tunnel_state;
 pub mod tunnels;
 pub mod updates;
 

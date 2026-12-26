@@ -2126,6 +2126,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fast-socks5"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d09fe4a491909a716088083eeb5bcc25427330fdbcd4ecd3dfa5469b3da795df"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "log",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-stream",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3421,8 +3435,10 @@ dependencies = [
  "getrandom 0.4.4",
  "hmac 0.13.0",
  "huxley-advisory",
+ "huxley-agent",
  "huxley-agent-crypto",
  "huxley-agent-gateway",
+ "huxley-agent-proto",
  "huxley-ai",
  "huxley-analytics",
  "huxley-auth",
@@ -3479,7 +3495,9 @@ dependencies = [
  "sha1",
  "sha2 0.11.3",
  "sqlx",
+ "subtle",
  "tar",
+ "tempfile",
  "thiserror 2.0.24",
  "tiberius",
  "time",
@@ -5686,6 +5704,7 @@ dependencies = [
  "bitflags",
  "bson",
  "derive-where",
+ "fast-socks5",
  "futures-core",
  "futures-io",
  "futures-util",
