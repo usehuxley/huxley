@@ -54,6 +54,24 @@ impl Role {
 
 type Tasks = JoinSet<anyhow::Result<()>>;
 
+/// Keeps vendor subscriptions for integration events alive (ADR-129).
+fn spawn_subscription_keeper(
+    tasks: &mut Tasks,
+    engine: &huxley_engine::Engine,
+    crypto: &huxley_crypto::Crypto,
+    shutdown: &CancellationToken,
+) {
+    let (engine, crypto, stop) = (engine.clone(), crypto.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        // Boxed: the keeper's future is large (clippy::large_futures).
+        Box::pin(huxley_triggers::subscriptions::run_keeper(
+            engine, crypto, stop,
+        ))
+        .await;
+        Ok(())
+    });
+}
+
 /// Starts the schedule triggers (one leader across processes) and the SLA
 /// and certification sweepers (safe in several processes).
 /// Workers' event dispatchers: domain events to `event` triggers, and
@@ -137,13 +155,7 @@ fn spawn_scheduler(
         huxley_engine::retention::run_sweeper(retention_engine, retention_stop).await;
         Ok(())
     });
-    // Vendor subscriptions for integration events (ADR-129).
-    let (keeper_engine, keeper_crypto, keeper_stop) =
-        (engine.clone(), crypto.clone(), shutdown.clone());
-    tasks.spawn(async move {
-        huxley_triggers::subscriptions::run_keeper(keeper_engine, keeper_crypto, keeper_stop).await;
-        Ok(())
-    });
+    spawn_subscription_keeper(tasks, &engine, crypto, shutdown);
     let stop = shutdown.clone();
     tasks.spawn(async move {
         huxley_triggers::run_scheduler(engine, stop).await;
