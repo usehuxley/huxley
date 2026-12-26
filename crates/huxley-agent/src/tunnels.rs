@@ -33,6 +33,12 @@ pub const KEEPALIVE: Duration = Duration::from_secs(30);
 /// How long resolving and connecting to the target may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DNS_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the LAN side may leave sent bytes unacknowledged before the
+/// kernel gives up on it (`TCP_USER_TIMEOUT`).
+const USER_TIMEOUT: Duration = Duration::from_secs(30);
+/// Open requests the core checks at once: more are dropped (the gateway
+/// times them out).
+const VERIFYING: usize = 4;
 
 /// The tunnels' settings, switch and counters, shared with the heartbeat.
 #[derive(Debug)]
@@ -45,6 +51,10 @@ pub struct TunnelLink {
     permits: Arc<Semaphore>,
     opened: AtomicU64,
     refused: AtomicU64,
+    /// Cancelled (and replaced) when Huxley switches tunnels off: closes
+    /// the open ones.
+    closer: Mutex<CancellationToken>,
+    verifying: Arc<Semaphore>,
 }
 
 impl TunnelLink {
@@ -57,6 +67,8 @@ impl TunnelLink {
             enabled: AtomicBool::new(false),
             opened: AtomicU64::new(0),
             refused: AtomicU64::new(0),
+            closer: Mutex::new(CancellationToken::new()),
+            verifying: Arc::new(Semaphore::new(VERIFYING)),
         });
         link.set_pushed(pushed);
         link
@@ -70,7 +82,7 @@ impl TunnelLink {
                 p.version,
                 p.allow
                     .as_ref()
-                    .map(|a| Allowlist::parse(a).unwrap_or_default()),
+                    .map(|a| Allowlist::parse_pushed(a).unwrap_or_default()),
             )
         });
         if let Ok(mut held) = self.pushed.lock() {
@@ -91,6 +103,17 @@ impl TunnelLink {
         if was != enabled {
             tracing::info!(enabled, "Huxley switched this device's tunnels");
         }
+        if !enabled && let Ok(mut closer) = self.closer.lock() {
+            // Closes the tunnels already open, not only new ones.
+            closer.cancel();
+            *closer = CancellationToken::new();
+        }
+    }
+
+    fn closer(&self) -> CancellationToken {
+        self.closer
+            .lock()
+            .map_or_else(|_| CancellationToken::new(), |c| c.clone())
     }
 
     pub fn accepts_pushed(&self) -> bool {
@@ -146,10 +169,25 @@ fn own(ip: IpAddr) -> bool {
     std::net::UdpSocket::bind(SocketAddr::new(ip, 0)).is_ok()
 }
 
-/// What only an IP-literal entry may allow: loopback, link-local, this
-/// device's own addresses.
+/// What only an IP-literal entry in the local config may allow: loopback,
+/// link-local, cloud metadata, this device's own addresses.
 pub fn special(ip: IpAddr) -> bool {
-    tunnels::special(ip) || own(tunnels::canonical(ip))
+    tunnels::special(ip) || own(ip) || own(tunnels::canonical(ip))
+}
+
+/// Bounds how long the kernel keeps unacknowledged bytes for a LAN peer
+/// that stopped reading or went away, and probes idle connections.
+fn harden(stream: &TcpStream) {
+    let sock = socket2::SockRef::from(stream);
+    let _ = sock.set_tcp_keepalive(
+        &socket2::TcpKeepalive::new()
+            .with_time(Duration::from_secs(30))
+            .with_interval(Duration::from_secs(10)),
+    );
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let _ = sock.set_tcp_user_timeout(Some(USER_TIMEOUT));
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let _ = USER_TIMEOUT;
 }
 
 /// Why a tunnel didn't open, for the gateway and the local log.
@@ -208,6 +246,7 @@ async fn connect(link: &TunnelLink, target: &str) -> Result<TcpStream, Refusal> 
         match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
             Ok(Ok(stream)) => {
                 let _ = stream.set_nodelay(true);
+                harden(&stream);
                 return Ok(stream);
             }
             Ok(Err(e)) => {
@@ -287,12 +326,20 @@ async fn control_once(
             let Ok(request_json) = String::from_utf8(open.request_json) else {
                 continue;
             };
+            // Each check verifies a post-quantum signature in the core:
+            // more at once than VERIFYING are dropped, not queued.
+            let Ok(verifying) = link.verifying.clone().try_acquire_owned() else {
+                link.refused.fetch_add(1, Ordering::Relaxed);
+                tracing::debug!("tunnels: too many open requests at once; dropped one");
+                continue;
+            };
             tokio::spawn(handle(
                 client.clone(),
                 socket.to_owned(),
                 link.clone(),
                 request_json,
                 stop.clone(),
+                verifying,
             ));
         }
     }
@@ -335,12 +382,15 @@ async fn handle(
     link: Arc<TunnelLink>,
     request_json: String,
     stop: CancellationToken,
+    verifying: tokio::sync::OwnedSemaphorePermit,
 ) {
     let started = Instant::now();
+    let closer = link.closer();
     let verdict = match CoreClient::connect(&socket).await {
         Ok(mut core) => core.call(&Request::TunnelOpen { request_json }).await.ok(),
         Err(_) => None,
     };
+    drop(verifying);
     let (tunnel_id, target) = match verdict {
         Some(Response::TunnelVerified { tunnel_id, target }) => (tunnel_id, target),
         Some(Response::TunnelRefused {
@@ -405,6 +455,10 @@ async fn handle(
     tracing::info!(%tunnel_id, %target, %peer, "tunnel open");
     let idle = Duration::from_secs(u64::from(link.settings.idle_timeout_secs));
     let lifetime = Duration::from_secs(u64::from(link.settings.max_lifetime_secs));
+    let stop = Stops {
+        agent: stop,
+        switched_off: closer,
+    };
     let (up, down, reason) =
         pipe(&mut client, tunnel_id, &peer, stream, idle, lifetime, &stop).await;
     drop(permit);
@@ -428,6 +482,13 @@ fn millis(since: Instant) -> u64 {
     u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// What ends a tunnel from outside: the agent stopping, or Huxley
+/// switching the device's tunnels off.
+struct Stops {
+    agent: CancellationToken,
+    switched_off: CancellationToken,
+}
+
 /// Copies bytes between the LAN socket and the gateway stream. Returns
 /// the bytes sent up (to Huxley) and down, and why it ended. Reads from
 /// either side only as fast as the other takes them, so a slow reader
@@ -439,7 +500,7 @@ async fn pipe(
     stream: TcpStream,
     idle: Duration,
     lifetime: Duration,
-    stop: &CancellationToken,
+    stop: &Stops,
 ) -> (u64, u64, &'static str) {
     let (tx, rx) = tokio::sync::mpsc::channel::<TunnelUp>(2);
     let _ = tx
@@ -462,23 +523,41 @@ async fn pipe(
     let deadline = tokio::time::sleep(lifetime);
     tokio::pin!(deadline);
     let mut buf = vec![0u8; tunnels::MAX_FRAME];
+    // Every wait is bounded by the same stops, the lifetime and the idle
+    // timeout: a side that stops reading can't hold the tunnel open.
+    macro_rules! bounded {
+        ($fut:expr, $stalled:expr) => {
+            tokio::select! {
+                () = stop.agent.cancelled() => Err("the agent stopped"),
+                () = stop.switched_off.cancelled() => Err("Huxley switched this device's tunnels off"),
+                () = &mut deadline => Err("the tunnel reached its longest lifetime"),
+                () = tokio::time::sleep(idle) => Err($stalled),
+                r = $fut => Ok(r),
+            }
+        };
+    }
     let reason = loop {
         let idle_timer = tokio::time::sleep(idle);
         tokio::select! {
-            () = stop.cancelled() => break "the agent stopped",
+            () = stop.agent.cancelled() => break "the agent stopped",
+            () = stop.switched_off.cancelled() => break "Huxley switched this device's tunnels off",
             () = &mut deadline => break "the tunnel reached its longest lifetime",
             () = idle_timer => break "idle",
             n = read.read(&mut buf) => match n {
                 Ok(0) | Err(_) => {
-                    let _ = tx.send(TunnelUp { msg: Some(tunnel_up::Msg::Close(TunnelClose {
+                    let close = TunnelUp { msg: Some(tunnel_up::Msg::Close(TunnelClose {
                         reason: "the target closed the connection".into(),
-                    })) }).await;
+                    })) };
+                    let _ = bounded!(tx.send(close), "the gateway stopped reading");
                     break "the target closed the connection";
                 }
                 Ok(n) => {
                     sent_up += n as u64;
-                    if tx.send(TunnelUp { msg: Some(tunnel_up::Msg::Data(buf[..n].to_vec())) }).await.is_err() {
-                        break "the gateway stream closed";
+                    let data = TunnelUp { msg: Some(tunnel_up::Msg::Data(buf[..n].to_vec())) };
+                    match bounded!(tx.send(data), "the gateway stopped reading") {
+                        Ok(Ok(())) => {}
+                        Ok(Err(_)) => break "the gateway stream closed",
+                        Err(why) => break why,
                     }
                 }
             },
@@ -489,8 +568,10 @@ async fn pipe(
                             break "a frame was too large";
                         }
                         sent_down += bytes.len() as u64;
-                        if write.write_all(&bytes).await.is_err() {
-                            break "the target closed the connection";
+                        match bounded!(write.write_all(&bytes), "the target stopped reading") {
+                            Ok(Ok(())) => {}
+                            Ok(Err(_)) => break "the target closed the connection",
+                            Err(why) => break why,
                         }
                     }
                     Some(tunnel_down::Msg::Close(_)) => break "Huxley closed the tunnel",
@@ -500,6 +581,6 @@ async fn pipe(
             },
         }
     };
-    let _ = write.shutdown().await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), write.shutdown()).await;
     (sent_up, sent_down, reason)
 }

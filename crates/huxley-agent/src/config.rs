@@ -114,6 +114,11 @@ pub struct TunnelSettings {
     /// The longest a tunnel lives.
     #[serde(default = "TunnelSettings::default_max_lifetime")]
     pub max_lifetime_secs: u32,
+    /// Organizations below this device's whose steps may use its tunnels
+    /// too (by default only the device's own organization's may). Huxley's
+    /// signed allowlist can add more; Huxley checks its own sharing too.
+    #[serde(default)]
+    pub shared_with: Vec<uuid::Uuid>,
 }
 
 impl TunnelSettings {
@@ -121,7 +126,9 @@ impl TunnelSettings {
         true
     }
     const fn default_max_tunnels() -> u32 {
-        8
+        // A MongoDB replica set alone holds two monitoring connections per
+        // member besides its pool.
+        32
     }
     const fn default_idle_timeout() -> u32 {
         120
@@ -135,6 +142,9 @@ impl TunnelSettings {
         let bad = |m: &str| Err(ConfigError::Invalid(format!("tunnels: {m}")));
         if let Err(e) = huxley_agent_proto::tunnels::Allowlist::parse(&self.allow) {
             return bad(&format!("allow: {e}"));
+        }
+        if self.shared_with.len() > huxley_agent_proto::tunnels::MAX_SHARES {
+            return bad("shared_with has too many organizations");
         }
         if !(1..=256).contains(&self.max_tunnels) {
             return bad("max_tunnels must be between 1 and 256");
@@ -767,7 +777,7 @@ pub(crate) mod tests {
                 tunnels.max_lifetime_secs,
                 tunnels.accept_pushed
             ),
-            (8, 120, 900, true)
+            (32, 120, 900, true)
         );
         assert!(defaults.tunnels.is_none(), "no [tunnels]: no tunnels");
         let no_ca = "gateway = \"a:1\"\nserver_name = \"a\"\nca_pem = \"nope\"\n";

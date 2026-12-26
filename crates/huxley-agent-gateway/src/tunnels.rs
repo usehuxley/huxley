@@ -52,6 +52,19 @@ pub const PRESENCE_FRESH: Duration = Duration::from_secs(90);
 /// How long a provider's dispatch keys are reused before reading the
 /// policy again.
 const KEYS_TTL: Duration = Duration::from_secs(30);
+/// How often a control stream's keepalive refreshes its presence row at
+/// most (agents send one every 30 seconds, but a chatty one can't make
+/// the gateway write more).
+const PRESENCE_EVERY: Duration = Duration::from_secs(20);
+/// Open requests checked at once (each verifies a post-quantum
+/// signature): more are refused as busy.
+const VERIFYING: usize = 32;
+/// How often open tunnels are checked against the devices' switches and
+/// statuses, to close those switched off or revoked.
+const SWEEP_EVERY: Duration = Duration::from_secs(5);
+/// Nonces are kept this long past a request's expiry, so a clock stepping
+/// back can't make a used one new again.
+const NONCE_MARGIN_SECS: i64 = tunnels::SKEW_SECS + 120;
 
 type OpenTx = mpsc::Sender<Result<TunnelOpen, Status>>;
 
@@ -82,6 +95,10 @@ pub struct Hub {
     pending: Mutex<HashMap<Uuid, Pending>>,
     nonces: Mutex<HashMap<String, i64>>,
     keys: Mutex<HashMap<Uuid, (Instant, Vec<PublicKey>)>>,
+    /// Per device with open tunnels: cancelled to close them all (the
+    /// device switched off or no longer active).
+    closers: Mutex<HashMap<Uuid, (CancellationToken, usize)>>,
+    verifying: Arc<tokio::sync::Semaphore>,
 }
 
 impl std::fmt::Debug for Hub {
@@ -119,7 +136,84 @@ impl Hub {
             pending: Mutex::new(HashMap::new()),
             nonces: Mutex::new(HashMap::new()),
             keys: Mutex::new(HashMap::new()),
+            closers: Mutex::new(HashMap::new()),
+            verifying: Arc::new(tokio::sync::Semaphore::new(VERIFYING)),
         })
+    }
+
+    /// The token that closes `device`'s open tunnels, counted while one
+    /// is open ([`Self::release`] when it closes).
+    fn closer(&self, device: Uuid) -> CancellationToken {
+        let Ok(mut closers) = self.closers.lock() else {
+            return CancellationToken::new();
+        };
+        let entry = closers
+            .entry(device)
+            .or_insert_with(|| (CancellationToken::new(), 0));
+        entry.1 += 1;
+        entry.0.clone()
+    }
+
+    fn release(&self, device: Uuid) {
+        if let Ok(mut closers) = self.closers.lock()
+            && let Some(entry) = closers.get_mut(&device)
+        {
+            entry.1 = entry.1.saturating_sub(1);
+            if entry.1 == 0 {
+                closers.remove(&device);
+            }
+        }
+    }
+
+    /// Closes every open tunnel of `device` now.
+    pub fn close_device(&self, device: Uuid) {
+        if let Ok(mut closers) = self.closers.lock()
+            && let Some((token, _)) = closers.remove(&device)
+        {
+            tracing::info!(%device, "closing the device's open tunnels");
+            token.cancel();
+        }
+    }
+
+    /// Closes the open tunnels of devices switched off or no longer active,
+    /// every few seconds until `stop`.
+    pub async fn sweep(self: Arc<Self>, stop: CancellationToken) {
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => return,
+                () = tokio::time::sleep(SWEEP_EVERY) => {}
+            }
+            let open: Vec<Uuid> = self
+                .closers
+                .lock()
+                .map_or_else(|_| Vec::new(), |c| c.keys().copied().collect());
+            if open.is_empty() {
+                continue;
+            }
+            let closed: Result<Vec<Uuid>, String> = async {
+                let mut tx = begin_scoped(&self.db, &OrgScope::System)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let ids: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT d.id FROM agent_devices d \
+                       LEFT JOIN agent_tunnels t ON t.device_id = d.id \
+                      WHERE d.id = ANY($1) AND (d.status <> 'active' OR t.enabled IS NOT TRUE) \
+                     UNION SELECT u FROM unnest($1::uuid[]) u \
+                      WHERE NOT EXISTS (SELECT 1 FROM agent_devices d WHERE d.id = u)",
+                )
+                .bind(&open)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?;
+                tx.commit().await.map_err(|e| e.to_string())?;
+                Ok(ids)
+            }
+            .await;
+            match closed {
+                Ok(ids) => ids.into_iter().for_each(|d| self.close_device(d)),
+                Err(e) => tracing::warn!(error = %e, "couldn't check open tunnels' devices"),
+            }
+        }
     }
 
     /// Whether this replica holds a control stream for `device`.
@@ -174,9 +268,14 @@ impl Hub {
         tracing::info!(device = %device.id, "tunnel control stream open");
         let hub = self.clone();
         tokio::spawn(async move {
-            // Each keepalive refreshes the presence row; the stream ending
-            // (or failing) removes it.
+            // Keepalives refresh the presence row (at most every
+            // PRESENCE_EVERY); the stream ending (or failing) removes it.
+            let mut refreshed = Instant::now();
             while let Ok(Some(TunnelControlUp {})) = up.message().await {
+                if refreshed.elapsed() < PRESENCE_EVERY {
+                    continue;
+                }
+                refreshed = Instant::now();
                 let _ = hub
                     .presence(
                         &device,
@@ -320,20 +419,26 @@ impl Hub {
         if status != "active" {
             return Err(refusal(Code::Disabled, format!("the device is {status}")));
         }
-        let related: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM organizations d, organizations f \
-              WHERE d.id = $1 AND f.id = $2 AND d.path @> f.path)",
-        )
-        .bind(org_id)
-        .bind(request.for_org_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| internal(&e))?;
-        if !related {
-            return Err(refusal(
-                Code::Forbidden,
-                "the device's organization isn't the step's or above it",
-            ));
+        // The device's own organization's steps, or those of an
+        // organization below it the device is shared with.
+        if request.for_org_id != org_id {
+            let shared: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM agent_tunnel_shares \
+                                 WHERE device_id = $1 AND org_id = $2) \
+                        AND huxley_org_within($2, $3)",
+            )
+            .bind(request.device_id)
+            .bind(request.for_org_id)
+            .bind(org_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| internal(&e))?;
+            if !shared {
+                return Err(refusal(
+                    Code::Forbidden,
+                    "the device isn't shared with the step's organization",
+                ));
+            }
         }
         let enabled: Option<bool> =
             sqlx::query_scalar("SELECT enabled FROM agent_tunnels WHERE device_id = $1")
@@ -361,7 +466,7 @@ impl Hub {
             .nonces
             .lock()
             .map_err(|_| refusal(Code::Offline, "lock"))?;
-        nonces.retain(|_, expires| *expires > now);
+        nonces.retain(|_, expires| *expires + NONCE_MARGIN_SECS > now);
         if nonces.contains_key(&request.nonce) {
             return Err(refusal(
                 Code::BadRequest,
@@ -428,7 +533,21 @@ impl Hub {
                 .await;
             return;
         };
-        let (request, org_id) = match self.check_open(&signed).await {
+        let Ok(verifying) = self.verifying.clone().try_acquire_owned() else {
+            let _ = out
+                .send(Ok(refuse(
+                    None,
+                    &refusal(
+                        Code::Busy,
+                        "the gateway is checking too many tunnel requests",
+                    ),
+                )))
+                .await;
+            return;
+        };
+        let checked = self.check_open(&signed).await;
+        drop(verifying);
+        let (request, org_id) = match checked {
             Ok(v) => v,
             Err(r) => {
                 tracing::warn!(code = %r.code, reason = r.message, "tunnel refused at the gateway");
@@ -498,7 +617,9 @@ impl Hub {
             }
             _ => return,
         }
-        let (sent_up, sent_down, why) = copy(up, agent_up, out, down).await;
+        let closer = self.closer(request.device_id);
+        let (sent_up, sent_down, why) = copy(up, agent_up, out, down, &closer).await;
+        self.release(request.device_id);
         self.record(
             org_id,
             request.device_id,
@@ -541,15 +662,22 @@ impl Hub {
                 pending.remove(&request.tunnel_id);
             }
         };
-        if control
-            .send(Ok(TunnelOpen {
-                request_json: open_json,
-            }))
-            .await
-            .is_err()
-        {
-            forget();
-            return Err(refusal(Code::Offline, "the device's control stream closed"));
+        // Never wait on a slow control stream: a full one is busy.
+        match control.try_send(Ok(TunnelOpen {
+            request_json: open_json,
+        })) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                forget();
+                return Err(refusal(
+                    Code::Busy,
+                    "the device has too many tunnel requests waiting",
+                ));
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                forget();
+                return Err(refusal(Code::Offline, "the device's control stream closed"));
+            }
         }
         if let Ok(Ok(side)) = tokio::time::timeout(OPEN_TIMEOUT, rx).await {
             Ok(side)
@@ -567,10 +695,18 @@ async fn copy(
     mut agent: Streaming<TunnelUp>,
     to_server: mpsc::Sender<Result<BrokerDown, Status>>,
     to_agent: mpsc::Sender<Result<TunnelDown, Status>>,
+    closer: &CancellationToken,
 ) -> (u64, u64, &'static str) {
     let (mut up, mut down) = (0u64, 0u64);
     let why = loop {
         tokio::select! {
+            () = closer.cancelled() => {
+                let close = |reason: &str| TunnelClose { reason: reason.into() };
+                let why = "the device's tunnels were switched off or it isn't active";
+                let _ = to_agent.try_send(Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(close(why))) }));
+                let _ = to_server.try_send(Ok(BrokerDown { msg: Some(broker_down::Msg::Close(close(why))) }));
+                break why;
+            }
             m = server.message() => match m {
                 Ok(Some(BrokerUp { msg: Some(broker_up::Msg::Data(bytes)) })) => {
                     if bytes.len() > tunnels::MAX_FRAME {
@@ -736,6 +872,7 @@ pub async fn serve_broker(
     config: tokio::sync::watch::Receiver<Arc<rustls::ServerConfig>>,
     shutdown: CancellationToken,
 ) -> Result<(), tonic::transport::Error> {
+    tokio::spawn(hub.clone().sweep(shutdown.clone()));
     let (tx, rx) = mpsc::channel(64);
     let stop = shutdown.clone();
     tokio::spawn(async move {

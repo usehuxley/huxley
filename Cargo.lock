@@ -2854,6 +2854,7 @@ dependencies = [
  "seccompiler",
  "serde",
  "serde_json",
+ "socket2",
  "sqlx",
  "tempfile",
  "thiserror 2.0.24",

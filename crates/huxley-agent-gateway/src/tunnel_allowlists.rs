@@ -35,6 +35,9 @@ fn db(e: huxley_db::DbError) -> RegistryError {
 #[serde(rename_all = "camelCase")]
 pub struct AllowlistState {
     pub org_id: Uuid,
+    /// The organization's name, for the person signing to read (the ID is
+    /// what's signed).
+    pub org_name: Option<String>,
     pub provider_org_id: Uuid,
     /// The signed version devices get (0: none yet).
     pub version: u64,
@@ -57,6 +60,7 @@ pub struct AllowlistState {
 #[derive(sqlx::FromRow)]
 struct Row {
     org_id: Uuid,
+    org_name: Option<String>,
     provider_org_id: Uuid,
     version: i64,
     allow: Option<Vec<String>>,
@@ -70,6 +74,7 @@ impl From<Row> for AllowlistState {
     fn from(r: Row) -> Self {
         Self {
             org_id: r.org_id,
+            org_name: r.org_name,
             provider_org_id: r.provider_org_id,
             version: u64::try_from(r.version).unwrap_or(0),
             allow: r.allow,
@@ -82,12 +87,13 @@ impl From<Row> for AllowlistState {
     }
 }
 
-const COLUMNS: &str =
-    "org_id, provider_org_id, version, allow, signed, draft, drafted_at, uploaded_at";
+const COLUMNS: &str = "a.org_id, o.name AS org_name, a.provider_org_id, a.version, a.allow, \
+     a.signed, a.draft, a.drafted_at, a.uploaded_at";
+const FROM: &str = "agent_tunnel_allowlists a LEFT JOIN organizations o ON o.id = a.org_id";
 
 pub async fn get(conn: &mut PgConnection, org_id: Uuid) -> RegistryResult<Option<AllowlistState>> {
     let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM agent_tunnel_allowlists WHERE org_id = $1"
+        "SELECT {COLUMNS} FROM {FROM} WHERE a.org_id = $1"
     )))
     .bind(org_id)
     .fetch_optional(conn)
@@ -98,7 +104,7 @@ pub async fn get(conn: &mut PgConnection, org_id: Uuid) -> RegistryResult<Option
 /// Every allowlist the caller's scope shows.
 pub async fn list_visible(conn: &mut PgConnection) -> RegistryResult<Vec<AllowlistState>> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM agent_tunnel_allowlists ORDER BY provider_org_id, org_id"
+        "SELECT {COLUMNS} FROM {FROM} ORDER BY a.provider_org_id, a.org_id"
     )))
     .fetch_all(conn)
     .await?;
@@ -111,7 +117,7 @@ pub async fn list(
     provider_org_id: Uuid,
 ) -> RegistryResult<Vec<AllowlistState>> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM agent_tunnel_allowlists WHERE provider_org_id = $1 ORDER BY org_id"
+        "SELECT {COLUMNS} FROM {FROM} WHERE a.provider_org_id = $1 ORDER BY a.org_id"
     )))
     .bind(provider_org_id)
     .fetch_all(conn)
@@ -136,12 +142,22 @@ pub async fn set_draft(
                 .map(|e| e.trim().to_owned())
                 .filter(|e| !e.is_empty())
                 .collect();
-            Allowlist::parse(&entries).map_err(RegistryError::Invalid)?;
+            Allowlist::parse_pushed(&entries).map_err(RegistryError::Invalid)?;
             Some(entries)
         }
         None => None,
     };
     let current = get(&mut *conn, org_id).await?;
+    // Which organizations each of its devices is shared with, as Huxley
+    // holds it now: the device checks a step's organization against it.
+    let rows: Vec<(Uuid, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT device_id, array_agg(org_id ORDER BY org_id) FROM agent_tunnel_shares \
+          WHERE device_org_id = $1 GROUP BY device_id",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let shares: std::collections::BTreeMap<Uuid, Vec<Uuid>> = rows.into_iter().collect();
     let draft = PushedAllowlist {
         kind: ALLOWLIST_KIND.into(),
         v: 1,
@@ -150,6 +166,7 @@ pub async fn set_draft(
         version: current.as_ref().map_or(0, |c| c.version) + 1,
         issued_at: OffsetDateTime::now_utc().unix_timestamp(),
         allow,
+        shares,
     };
     sqlx::query(
         "INSERT INTO agent_tunnel_allowlists (org_id, provider_org_id, draft, drafted_by, drafted_at) \
@@ -172,6 +189,7 @@ pub async fn set_draft(
                 "version": draft.version,
                 "entries": draft.allow.as_ref().map(Vec::len),
                 "lifted": draft.allow.is_none(),
+                "sharedDevices": draft.shares.len(),
             })),
     )
     .await
@@ -244,4 +262,97 @@ pub async fn upload(
     .await
     .map_err(db)?;
     get(conn, list.org_id).await?.ok_or(RegistryError::NotFound)
+}
+
+/// Drafts the next allowlist for `org_id` with the entries it has now (the
+/// waiting draft's, else the signed list's) and the shares as they are
+/// now, after a share changed.
+pub async fn refresh_draft(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+) -> RegistryResult<AllowlistState> {
+    let current = get(&mut *conn, org_id).await?;
+    let allow = current.and_then(|c| match c.draft {
+        Some(d) => d.allow,
+        None => c.allow,
+    });
+    set_draft(conn, ctx, org_id, allow).await
+}
+
+/// The organizations below `device_id`'s that may use its tunnels.
+pub async fn shares_of(conn: &mut PgConnection, device_id: Uuid) -> RegistryResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT org_id FROM agent_tunnel_shares WHERE device_id = $1 ORDER BY org_id",
+    )
+    .bind(device_id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Shares `device_id`'s tunnels with `orgs` (replacing the list), each
+/// strictly below the device's organization, and drafts the device
+/// organization's next allowlist so its devices learn it once the root
+/// signs. Audited as `agent.tunnel_shares_set`.
+pub async fn set_shares(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    device_id: Uuid,
+    orgs: Vec<Uuid>,
+) -> RegistryResult<Vec<Uuid>> {
+    let mut orgs = orgs;
+    orgs.sort_unstable();
+    orgs.dedup();
+    if orgs.len() > huxley_agent_proto::tunnels::MAX_SHARES {
+        return Err(RegistryError::Invalid(format!(
+            "at most {} organizations",
+            huxley_agent_proto::tunnels::MAX_SHARES
+        )));
+    }
+    let device_org: Uuid = sqlx::query_scalar(
+        "SELECT org_id FROM agent_devices WHERE id = $1 AND status <> 'revoked'",
+    )
+    .bind(device_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(RegistryError::NotFound)?;
+    let below: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM organizations o, organizations d \
+          WHERE d.id = $1 AND o.id = ANY($2) AND o.id <> d.id AND d.path @> o.path",
+    )
+    .bind(device_org)
+    .bind(&orgs)
+    .fetch_one(&mut *conn)
+    .await?;
+    if usize::try_from(below).ok() != Some(orgs.len()) {
+        return Err(RegistryError::Invalid(
+            "a device can be shared only with organizations below its own".into(),
+        ));
+    }
+    sqlx::query("DELETE FROM agent_tunnel_shares WHERE device_id = $1")
+        .bind(device_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "INSERT INTO agent_tunnel_shares (device_id, device_org_id, org_id, created_by) \
+         SELECT $1, $2, unnest($3::uuid[]), $4",
+    )
+    .bind(device_id)
+    .bind(device_org)
+    .bind(&orgs)
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.tunnel_shares_set")
+            .org(device_org)
+            .target("agent_device", device_id)
+            .details(json!({ "orgs": orgs })),
+    )
+    .await
+    .map_err(db)?;
+    refresh_draft(conn, ctx, device_org).await?;
+    Ok(orgs)
 }

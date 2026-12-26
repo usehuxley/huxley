@@ -229,7 +229,9 @@ fn main() -> anyhow::Result<()> {
                 None => None,
             };
             println!("Tunnel allowlist (root {}):\n", grouped(&root.fingerprint));
-            for line in huxley_root::tunnel_diff(current.as_ref(), &draft) {
+            for line in
+                huxley_root::tunnel_diff(current.as_ref(), &draft, state.org_name.as_deref())
+            {
                 println!("{line}");
             }
             println!();

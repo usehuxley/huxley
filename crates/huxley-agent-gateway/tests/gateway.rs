@@ -542,6 +542,7 @@ async fn the_gateway_role_reaches_only_agent_tables() {
     let mut tx = begin_scoped(&db, &OrgScope::System).await.unwrap();
     for table in [
         "users",
+        "organizations",
         "vault_items",
         "workflows",
         "api_tokens",
@@ -558,12 +559,13 @@ async fn the_gateway_role_reaches_only_agent_tables() {
         sp.rollback().await.unwrap();
     }
     // Of assets, only which site each is at (sc-288: site relay lists);
-    // of organizations, only the tree (ADR-151: a tunnel's device must be
-    // at or above the step's organization).
+    // of organizations, only whether one is within another (ADR-151: a
+    // shared tunnel's step organization).
     for (query, allowed) in [
-        ("SELECT id, path FROM organizations LIMIT 1", true),
-        ("SELECT name FROM organizations LIMIT 1", false),
-        ("SELECT * FROM organizations LIMIT 1", false),
+        (
+            "SELECT huxley_org_within(gen_random_uuid(), gen_random_uuid())",
+            true,
+        ),
         ("SELECT id, org_id, site_id FROM assets LIMIT 1", true),
         ("SELECT name FROM assets LIMIT 1", false),
         ("SELECT notes FROM assets LIMIT 1", false),

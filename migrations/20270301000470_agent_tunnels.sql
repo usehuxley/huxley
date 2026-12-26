@@ -93,9 +93,31 @@ GRANT SELECT (org_id, version, signed) ON agent_tunnel_allowlists TO huxley_agen
 CREATE POLICY agent_tunnel_allowlists_gateway ON agent_tunnel_allowlists FOR SELECT TO huxley_agent_gateway
     USING ((SELECT huxley_scope_all()) OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
 
--- The gateway checks a tunnel's device belongs to the step's organization
--- or one above it: it needs the hierarchy, nothing else about
--- organizations.
-GRANT SELECT (id, path) ON organizations TO huxley_agent_gateway;
-CREATE POLICY organizations_agent_gateway ON organizations FOR SELECT TO huxley_agent_gateway
+-- Organizations below a device's whose steps may use its tunnels too
+-- (ADR-151: by default only the device's own organization's may). Managed
+-- with agent:manage at the device's organization; the gateway and the
+-- engine check it, and the signed allowlist carries it to the device.
+CREATE TABLE agent_tunnel_shares (
+    device_id     uuid NOT NULL REFERENCES agent_devices (id) ON DELETE CASCADE,
+    device_org_id uuid NOT NULL REFERENCES organizations (id) ON DELETE CASCADE,
+    org_id        uuid NOT NULL REFERENCES organizations (id) ON DELETE CASCADE,
+    created_by    uuid REFERENCES users (id) ON DELETE SET NULL,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (device_id, org_id),
+    CHECK (org_id <> device_org_id)
+);
+CREATE INDEX agent_tunnel_shares_device_org ON agent_tunnel_shares (device_org_id);
+
+ALTER TABLE agent_tunnel_shares ENABLE ROW LEVEL SECURITY;
+CREATE POLICY agent_tunnel_shares_scope ON agent_tunnel_shares FOR ALL TO huxley_app
+    USING ((SELECT huxley_scope_all()) OR device_org_id = ANY ((SELECT huxley_scope_ids())::uuid[])
+           OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
+    WITH CHECK ((SELECT huxley_scope_all()) OR device_org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
+GRANT SELECT (device_id, org_id) ON agent_tunnel_shares TO huxley_agent_gateway;
+CREATE POLICY agent_tunnel_shares_gateway ON agent_tunnel_shares FOR SELECT TO huxley_agent_gateway
     USING (true);
+
+-- The gateway checks a shared tunnel's step organization is below the
+-- device's with huxley_org_within (SECURITY DEFINER, fixed search_path; see
+-- 20261124000046), and gets nothing else about organizations.
+GRANT EXECUTE ON FUNCTION huxley_org_within(uuid, uuid) TO huxley_agent_gateway;

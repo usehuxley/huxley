@@ -64,6 +64,10 @@ pub struct Core {
     runs_ready: tokio::sync::Notify,
     /// The release platform this device takes updates for, if any.
     platform: Option<String>,
+    /// When each tunnel refusal (code and reason) was last written to the
+    /// local log, and how many since went unwritten (one line each a minute).
+    refusals_logged:
+        std::sync::Mutex<std::collections::HashMap<String, (Option<std::time::Instant>, u64)>>,
 }
 
 /// Reports kept at most (the oldest go first when the gateway is away for
@@ -215,6 +219,7 @@ impl Core {
             endorsement: Box::new(crate::identity::platform_endorsement_key),
             inventory: Box::new(crate::inventory::collect),
             runs_ready: tokio::sync::Notify::new(),
+            refusals_logged: std::sync::Mutex::new(std::collections::HashMap::new()),
             platform: crate::update::platform(),
         })
     }
@@ -850,17 +855,45 @@ impl Core {
     /// policy lists, for this device and organization, within its minute,
     /// once. The verdict goes into the local log. The allowlists are the
     /// network process's to check, since it resolves the target's name.
+    #[allow(clippy::too_many_lines)] // each check in turn, each refusal logged
     async fn check_tunnel(&self, request_json: &str) -> Response {
         use huxley_agent_proto::tunnels::{self as tunnels, Code};
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let refuse = |tunnel_id: Option<Uuid>,
                       code: huxley_agent_proto::tunnels::Code,
                       reason: String| async move {
-            self.record(
-                "tunnel.refused",
-                json!({ "tunnelId": tunnel_id, "code": code.as_str(), "reason": reason }),
-            )
-            .await;
+            // One line per refusal (code and reason) a minute, with how many went
+            // unwritten: a flood of bad requests can't fill the log.
+            let suppressed = self.refusals_logged.lock().ok().and_then(|mut logged| {
+                if logged.len() > 1000 {
+                    logged.clear();
+                }
+                let key: String = format!("{}:{reason}", code.as_str())
+                    .chars()
+                    .take(200)
+                    .collect();
+                let entry = logged.entry(key).or_insert((None, 0));
+                if entry.0.is_some_and(|at: std::time::Instant| {
+                    at.elapsed() < std::time::Duration::from_secs(60)
+                }) {
+                    entry.1 += 1;
+                    None
+                } else {
+                    let n = entry.1;
+                    *entry = (Some(std::time::Instant::now()), 0);
+                    Some(n)
+                }
+            });
+            if let Some(suppressed) = suppressed {
+                self.record(
+                    "tunnel.refused",
+                    json!({
+                        "tunnelId": tunnel_id, "code": code.as_str(), "reason": reason,
+                        "alsoRefusedUnlogged": suppressed,
+                    }),
+                )
+                .await;
+            }
             Response::TunnelRefused {
                 tunnel_id,
                 code: code.as_str().into(),
@@ -911,7 +944,11 @@ impl Core {
             drop(state);
             return refuse(claimed, Code::Disabled, "this device isn't active".into()).await;
         }
-        state.tunnel_nonces.retain(|_, expires| *expires > now);
+        // Kept past expiry, so a clock stepping back can't make a used
+        // nonce new again.
+        state
+            .tunnel_nonces
+            .retain(|_, expires| *expires + tunnels::SKEW_SECS + 120 > now);
         let verdict = tunnels::verify_request(&signed, &policy, device_id, org_id, now, |n| {
             state.tunnel_nonces.contains_key(n)
         });
@@ -928,7 +965,34 @@ impl Core {
         if let Err(e) = self.store.save(&state) {
             return error(e.to_string());
         }
+        // Only the device's own organization's steps, or an organization
+        // the device's config or the root-signed allowlist shares it with.
+        let shared = |org: Uuid| {
+            self.config
+                .tunnels
+                .as_ref()
+                .is_some_and(|t| t.shared_with.contains(&org))
+                || state
+                    .pushed_tunnels
+                    .as_ref()
+                    .filter(|_| {
+                        self.config
+                            .tunnels
+                            .as_ref()
+                            .is_some_and(|t| t.accept_pushed)
+                    })
+                    .is_some_and(|p| p.shares.contains(&org))
+        };
+        let allowed_org = request.for_org_id == org_id || shared(request.for_org_id);
         drop(state);
+        if !allowed_org {
+            return refuse(
+                Some(request.tunnel_id),
+                Code::Forbidden,
+                "this device isn't shared with the step's organization".into(),
+            )
+            .await;
+        }
         self.record(
             "tunnel.allowed",
             json!({
@@ -957,7 +1021,8 @@ impl Core {
             Some(text) => huxley_agent_crypto::PublicKey::from_text(text).ok(),
             None => self.config.root_key.clone(),
         };
-        let (Some(pinned), Some(org_id)) = (pinned, state.org_id) else {
+        let (Some(pinned), Some(org_id), Some(device_id)) = (pinned, state.org_id, state.device_id)
+        else {
             drop(state);
             return error("no root is pinned, or not enrolled");
         };
@@ -979,6 +1044,7 @@ impl Core {
         state.pushed_tunnels = Some(ipc::PushedTunnels {
             version: list.version,
             allow: list.allow.clone(),
+            shares: list.shares.get(&device_id).cloned().unwrap_or_default(),
         });
         if let Err(e) = self.store.save(&state) {
             return error(e.to_string());
@@ -991,6 +1057,7 @@ impl Core {
                 "version": list.version,
                 "entries": list.allow.as_ref().map(Vec::len),
                 "lifted": list.allow.is_none(),
+                "sharedWith": list.shares.get(&device_id),
             }),
         )
         .await;

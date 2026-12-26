@@ -624,28 +624,18 @@ async fn without_tunnels_in_the_config_nothing_opens() {
 #[allow(clippy::too_many_lines)] // the pushed list, from draft to the device and back
 async fn a_pushed_allowlist_signed_by_the_root_narrows_the_local_one() {
     use huxley_agent_gateway::tunnel_allowlists;
-    let second = echo_on("127.0.0.2").await;
-    let Some(w) = world(move |port| {
-        format!("[tunnels]\nallow = [\"127.0.0.1:{port}\", \"127.0.0.2:{second}\"]\n")
-    })
-    .await
-    else {
+    let Some(w) = world(|port| format!("[tunnels]\nallow = [\"127.0.0.1:{port}\"]\n")).await else {
         return;
     };
     let first = format!("127.0.0.1:{}", w.echo_port);
-    let other = format!("127.0.0.2:{second}");
     let ctx = RequestContext::system(Via::System);
     let draft = |allow: Option<Vec<String>>| {
         let (pools, ctx, org) = (w.pools.app.clone(), ctx.clone(), w.client);
         async move {
             let mut tx = begin_scoped(&pools, &OrgScope::System).await.unwrap();
-            let d = tunnel_allowlists::set_draft(&mut tx, &ctx, org, allow)
-                .await
-                .unwrap()
-                .draft
-                .unwrap();
+            let d = tunnel_allowlists::set_draft(&mut tx, &ctx, org, allow).await;
             tx.commit().await.unwrap();
-            d
+            d.map(|d| d.draft.unwrap())
         }
     };
     let upload = |signed: huxley_agent_crypto::Signed| {
@@ -688,12 +678,22 @@ async fn a_pushed_allowlist_signed_by_the_root_narrows_the_local_one() {
                 .await
         }
     };
-    // Both local entries open, before any pushed list.
+    // The local entry opens, before any pushed list.
     drop(open(first.clone()).await.unwrap());
-    drop(open(other.clone()).await.unwrap());
+
+    // A pushed list can't name loopback, link-local, metadata or the
+    // device's own addresses: only the device's own config can.
+    for special in [first.as_str(), "169.254.169.254:80", "[fd00:ec2::254]:80"] {
+        assert!(
+            draft(Some(vec![special.to_owned()])).await.is_err(),
+            "{special}"
+        );
+    }
 
     // Only the provider's registered root can sign a pushed list.
-    let d = draft(Some(vec![other.clone()])).await;
+    let d = draft(Some(vec!["10.99.0.0/16:5432".to_owned()]))
+        .await
+        .unwrap();
     assert_eq!(
         (d.version, d.provider_org_id, d.org_id),
         (1, w.provider, w.client)
@@ -705,38 +705,241 @@ async fn a_pushed_allowlist_signed_by_the_root_narrows_the_local_one() {
     let state = upload(signed.clone()).await.unwrap();
     assert_eq!(
         (state.version, state.allow.clone()),
-        (1, Some(vec![other.clone()]))
+        (1, Some(vec!["10.99.0.0/16:5432".to_owned()]))
     );
     // The same version again isn't newer.
     assert!(upload(signed).await.is_err());
 
-    // The device takes it, and from then a target must be in both lists.
+    // The device takes it, and from then a target must be in both lists:
+    // the local loopback entry alone no longer opens (and a pushed list
+    // never allows loopback).
     wait_for("the device to take the pushed list", || async {
         (pushed_version().await == Some(1)).then_some(())
     })
     .await;
     let r = open(first.clone()).await;
     assert!(matches!(&r, Err(f) if f.code == Code::NotAllowed), "{r:?}");
-    drop(open(other.clone()).await.unwrap());
-    // A pushed entry the local list doesn't have doesn't widen it.
-    let third = echo_on("127.0.0.3").await;
-    let d = draft(Some(vec![other.clone(), format!("127.0.0.3:{third}")])).await;
+    // In the pushed list but not the local one: still refused.
+    let r = open("10.99.1.1:5432".to_owned()).await;
+    assert!(matches!(&r, Err(f) if f.code == Code::NotAllowed), "{r:?}");
+
+    // Lifting the pushed list (signed too) leaves the local list alone.
+    let d = draft(None).await.unwrap();
     upload(d.sign(&[&w.root]).unwrap()).await.unwrap();
     wait_for("version 2", || async {
         (pushed_version().await == Some(2)).then_some(())
     })
     .await;
-    let r = open(format!("127.0.0.3:{third}")).await;
-    assert!(matches!(&r, Err(f) if f.code == Code::NotAllowed), "{r:?}");
+    drop(open(first).await.unwrap());
+    w.stop.cancel();
+}
 
-    // Lifting the pushed list (signed too) leaves the local list alone.
-    let d = draft(None).await;
-    upload(d.sign(&[&w.root]).unwrap()).await.unwrap();
-    wait_for("version 3", || async {
-        (pushed_version().await == Some(3)).then_some(())
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // sharing, at the gateway and then on the device
+async fn a_device_serves_other_organizations_only_when_shared_and_signed() {
+    use huxley_agent_gateway::tunnel_allowlists;
+    let Some(w) = world(|port| format!("[tunnels]\nallow = [\"127.0.0.1:{port}\"]\n")).await else {
+        return;
+    };
+    let allowed = format!("127.0.0.1:{}", w.echo_port);
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    let site = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        w.client,
+        huxley_orgs::OrgKind::Client,
+        &huxley_db::testing::unique("Client site"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    wait_for("the device's control stream", || async {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT p.device_id FROM agent_tunnel_presence p \
+               JOIN agent_tunnels t ON t.device_id = p.device_id \
+              WHERE p.device_id = $1 AND t.allows_any",
+        )
+        .bind(w.device)
+        .fetch_optional(&w.pools.owner)
+        .await
+        .unwrap()
     })
     .await;
-    drop(open(first).await.unwrap());
+    let client = broker_client(cas(&w.pools).await);
+    let for_org = |org: Uuid| {
+        let mut r = w.request(&allowed);
+        r.for_org_id = org;
+        r
+    };
+    let code = |r: Result<tunnels::Opened, tunnels::OpenFailure>| r.err().map(|f| f.code);
+
+    // Not shared: a step of an organization below the device's is refused
+    // at the gateway.
+    assert_eq!(
+        code(client.open(&w.broker, &w.sign(&for_org(site)).await).await),
+        Some(Code::Forbidden)
+    );
+    // Only organizations below the device's can be shared with.
+    let share = |orgs: Vec<Uuid>| {
+        let (pools, ctx, device) = (w.pools.app.clone(), ctx.clone(), w.device);
+        async move {
+            let mut tx = begin_scoped(&pools, &OrgScope::System).await.unwrap();
+            let r = tunnel_allowlists::set_shares(&mut tx, &ctx, device, orgs).await;
+            tx.commit().await.unwrap();
+            r
+        }
+    };
+    assert!(share(vec![w.other_client]).await.is_err());
+    assert!(share(vec![w.provider]).await.is_err());
+    // Shared in Huxley: the gateway lets it through, but the device
+    // refuses until the root signs the share.
+    assert_eq!(share(vec![site]).await.unwrap(), vec![site]);
+    assert_eq!(
+        code(client.open(&w.broker, &w.sign(&for_org(site)).await).await),
+        Some(Code::Forbidden)
+    );
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    let state = tunnel_allowlists::get(&mut tx, w.client)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    let draft = state.draft.unwrap();
+    assert_eq!(draft.shares.get(&w.device), Some(&vec![site]));
+    assert_eq!(draft.allow, None, "sharing alone doesn't add a pushed list");
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    tunnel_allowlists::upload(&mut tx, &ctx, &draft.sign(&[&w.root]).unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    wait_for("the device to take the signed share", || async {
+        let v: Option<i64> =
+            sqlx::query_scalar("SELECT pushed_version FROM agent_tunnels WHERE device_id = $1")
+                .bind(w.device)
+                .fetch_optional(&w.pools.owner)
+                .await
+                .unwrap();
+        (v == Some(1)).then_some(())
+    })
+    .await;
+    drop(
+        client
+            .open(&w.broker, &w.sign(&for_org(site)).await)
+            .await
+            .unwrap(),
+    );
+    // Still not a sibling's, or the provider's.
+    for org in [w.other_client, w.provider] {
+        assert_eq!(
+            code(client.open(&w.broker, &w.sign(&for_org(org)).await).await),
+            Some(Code::Forbidden)
+        );
+    }
+    // Unshared in Huxley: the gateway refuses again at once.
+    share(vec![]).await.unwrap();
+    assert_eq!(
+        code(client.open(&w.broker, &w.sign(&for_org(site)).await).await),
+        Some(Code::Forbidden)
+    );
+    w.stop.cancel();
+}
+
+/// A LAN target that accepts and then never reads.
+async fn sink() -> u16 {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((s, _)) = listener.accept().await {
+            held.push(s);
+        }
+    });
+    port
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn switching_tunnels_off_closes_open_ones_even_when_the_target_stops_reading() {
+    let stalled = sink().await;
+    let Some(w) = world(move |port| {
+        format!("[tunnels]\nallow = [\"127.0.0.1:{port}\", \"127.0.0.1:{stalled}\"]\n")
+    })
+    .await
+    else {
+        return;
+    };
+    let open_tunnels = || async {
+        sqlx::query_scalar::<_, i32>(
+            "SELECT t.open_tunnels FROM agent_tunnels t \
+               JOIN agent_tunnel_presence p ON p.device_id = t.device_id \
+              WHERE t.device_id = $1 AND t.allows_any",
+        )
+        .bind(w.device)
+        .fetch_optional(&w.pools.owner)
+        .await
+        .unwrap()
+    };
+    wait_for("the device's control stream", || async {
+        open_tunnels().await
+    })
+    .await;
+    let client = broker_client(cas(&w.pools).await);
+    let echoing = client
+        .open(
+            &w.broker,
+            &w.sign(&w.request(&format!("127.0.0.1:{}", w.echo_port)))
+                .await,
+        )
+        .await
+        .unwrap();
+    let stuck = client
+        .open(
+            &w.broker,
+            &w.sign(&w.request(&format!("127.0.0.1:{stalled}"))).await,
+        )
+        .await
+        .unwrap();
+    // Far more than the kernel buffers: the agent's write to the target
+    // blocks.
+    let (_, mut stuck_w) = tokio::io::split(stuck.stream);
+    let flood = tokio::spawn(async move {
+        let chunk = vec![7u8; 64 * 1024];
+        for _ in 0..1024 {
+            if stuck_w.write_all(&chunk).await.is_err() {
+                return;
+            }
+        }
+    });
+    wait_for("both tunnels open on the device", || async {
+        (open_tunnels().await == Some(2)).then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    // Switched off: both close on the device (its permits come back even
+    // with a write blocked), and at the gateway.
+    sqlx::query("UPDATE agent_tunnels SET enabled = false WHERE device_id = $1")
+        .bind(w.device)
+        .execute(&w.pools.owner)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    wait_for("the device to close its tunnels", || async {
+        (open_tunnels().await == Some(0)).then_some(())
+    })
+    .await;
+    assert!(started.elapsed() < Duration::from_secs(20));
+    let mut echoing = echoing.stream;
+    let mut buf = [0u8; 1];
+    let read = tokio::time::timeout(Duration::from_secs(10), echoing.read(&mut buf)).await;
+    assert!(
+        matches!(read, Ok(Ok(0) | Err(_))),
+        "the open tunnel was closed: {read:?}"
+    );
+    flood.abort();
     w.stop.cancel();
 }
 

@@ -58,9 +58,10 @@ A **connection** (not the database document) says how to reach the database, bec
 
 ### Who may route through which agent
 
-Every tunnel open is checked by the engine when the step runs, and again by the gateway:
+Every tunnel open is checked by the engine when the step runs, again by the gateway, and again by the device:
 
-1. The device's organization must be the run's organization or one of its ancestors (`for_org` in `Target`). So client A's workflow can use client A's devices (or an MSP-owned device that serves the MSP's own networks), never client B's, even through a shared MSP-level connection.
+1. A device serves its **own organization's steps only** (`for_org` in `Target`), unless it's **explicitly shared** with organizations below its own: a per-device list (`agent_tunnel_shares`) managed with `agent:manage` at the device's organization and audited (`agent.tunnel_shares_set`). Being an ancestor isn't enough. Routing skips the egress policy, so an MSP device a client could route through would reach the MSP's own network, including Huxley's database. The engine and the gateway check the share table (the gateway with the `huxley_org_within` function only: it can't read organizations). The device checks the step's organization too: its own, or one in its local `shared_with`, or one the **root-signed** allowlist shares the device with (`shares`, per device, drafted from the share table). So a compromised server can't share a device by itself.
+2. Saving a connection with `via` needs `connection:manage` at the connection's organization and `agent:read` at the device's or site's organization. The device or site must be the connection's organization's, or shared with it.
 2. The device must be active (not revoked or quarantined), and its tunnels enabled in Huxley (Settings → Huxley Agent: a per-device **Tunnels** switch, on when first seen, as relays are; switching off needs `agent:manage` and is audited).
 3. The open request is signed (below), so the gateway can't open tunnels by itself.
 4. The agent's local allowlist must allow the exact target. This is the last word.
@@ -195,9 +196,24 @@ A LAN connection the agent couldn't make is `connection` (`unreachable`, `dns`),
 - A new live byte path (engine → broker → gateway → agent) and a new internal listener to deploy, monitor and secure.
 - Every statement pays the extra round trips. Steps that run many small statements are slower through an agent than directly.
 
+### TLS over a tunnel
+
+A device always sits on a routed connection's path, so a compromised one could read anything the database's TLS doesn't protect: with `tls: require` the engine accepts any certificate, so it could read MySQL `caching_sha2_password` exchanges, SQL Server Login7 and Redis `AUTH`. A connection with `via` therefore needs TLS **`verify`**, checked when the connection is saved and again when the step runs. That covers the HTTP stores too (Cosmos DB, Table Storage, DynamoDB). The only exception is the per-connection setting `allow_unverified_tls_over_tunnel: true`. It's audited when set, recorded in every `database.tunnel_opened` with the TLS mode, and shown as a warning in the web app.
+
+### Hardening (security review, 2026-12-26)
+
+- **Stalled peers.** On the device, every write to the LAN target and to the gateway is bounded by the agent stopping, the switch, the lifetime and the idle timeout. LAN sockets set `TCP_USER_TIMEOUT` (30 seconds, Linux) and keepalives.
+- **Switching off closes open tunnels.** The gateway closes a device's open tunnels within 5 seconds of its switch going off or its status leaving `active`. The device closes its own as soon as its heartbeat says so.
+- **Bounded work.** Presence rows are refreshed at most every 20 seconds. The gateway never waits on a full control stream (it refuses as `busy`). Open requests are verified at most 32 at a time at the gateway and 4 at the device, and the rest are refused or dropped. The device writes one `tunnel.refused` line per code and reason a minute, with a count of the rest.
+- **Nonces** are kept for 150 seconds past a request's expiry on both the gateway and the device, so a clock stepping back can't make a used one new.
+- **Special addresses.** Loopback, link-local, cloud metadata (`168.63.129.16`, `100.100.100.200`, `192.0.0.192`, `fd00:ec2::254`, `fd20:ce::254`, and `169.254.169.254` as link-local) and the device's own addresses open only with an IP-literal entry in the device's **own** config. A pushed list can't name them, and never allows them. NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`) and IPv4-mapped addresses are checked as the IPv4 address they embed.
+- **Signing a pushed list** shows the organization's name and every share added or removed. Drafting or uploading needs `agent:manage` at the organization's provider.
+- `max_tunnels` defaults to 32: a MongoDB replica set alone holds two monitoring connections per member besides its pool.
+
 ## Decisions by the product owner (2026-12-26)
 
 - **Route:** both a device and a site; the site is for failover (`via: agent:<id>` or `site:<id>`).
 - **Allowlist:** both a local list and a list Huxley pushes, signed by the org root and checked by the device against the root it already trusts. They combine as the intersection (above): restrictive by design.
 - **Approval quorum:** none. Each open is signed by the dispatch key, single use, valid for at most 60 seconds, checked against the organization, and audited.
 - **First release:** includes MongoDB replica sets and private-endpoint cloud stores (Cosmos DB, Azure SQL, RDS behind a private link), as well as SQL and Redis.
+- **Cross-organization use** (after the security review): a device serves its own organization's steps only, and those of organizations below it only when explicitly shared. Routed connections need TLS `verify` unless a connection opts out, audited.

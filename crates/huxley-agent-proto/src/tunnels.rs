@@ -39,6 +39,8 @@ pub const MAX_ENTRIES: usize = 256;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
 pub const ALLOWLIST_KIND: &str = "tunnel-allowlist";
+/// The most organizations a device's tunnels may be shared with.
+pub const MAX_SHARES: usize = 64;
 
 /// Dispatch suites this build verifies (as for task envelopes).
 const DISPATCH_SUITES: &[huxley_agent_crypto::SignatureSuite] =
@@ -325,10 +327,25 @@ pub struct Cidr {
     pub prefix: u8,
 }
 
-/// IPv4-mapped IPv6 addresses as IPv4, so `::ffff:10.0.0.1` is `10.0.0.1`.
+/// The IPv4 address an IPv6 address stands for, if it embeds one: IPv4-
+/// mapped (`::ffff:10.0.0.1`), NAT64 (`64:ff9b::a00:1`, RFC 6052) and 6to4
+/// (`2002:a00:1::`, RFC 3056). Checks use this, so an embedding can't get
+/// round an IPv4 rule; the address dialled stays the one resolved.
 pub fn canonical(ip: IpAddr) -> IpAddr {
     match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return IpAddr::V4(v4);
+            }
+            let s = v6.segments();
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return IpAddr::V4(Ipv4Addr::from((u32::from(s[6]) << 16) | u32::from(s[7])));
+            }
+            if s[0] == 0x2002 {
+                return IpAddr::V4(Ipv4Addr::from((u32::from(s[1]) << 16) | u32::from(s[2])));
+            }
+            ip
+        }
         v4 @ IpAddr::V4(_) => v4,
     }
 }
@@ -427,12 +444,32 @@ pub fn never(ip: IpAddr) -> bool {
     }
 }
 
-/// Loopback and link-local addresses (the caller adds the device's own):
-/// only an IP-literal entry allows them.
+/// Cloud metadata and host services outside link-local: Azure's wire
+/// server, Alibaba Cloud's and Oracle Cloud's metadata, and AWS's and
+/// Google Cloud's IPv6 metadata.
+const METADATA_V4: [Ipv4Addr; 3] = [
+    Ipv4Addr::new(168, 63, 129, 16),
+    Ipv4Addr::new(100, 100, 100, 200),
+    Ipv4Addr::new(192, 0, 0, 192),
+];
+const METADATA_V6: [std::net::Ipv6Addr; 2] = [
+    std::net::Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254),
+    std::net::Ipv6Addr::new(0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254),
+];
+
+/// Loopback, link-local (which includes 169.254.169.254) and cloud
+/// metadata addresses (the caller adds the device's own): only an
+/// IP-literal entry in the device's own config allows them.
 pub fn special(ip: IpAddr) -> bool {
+    let raw = ip;
     match canonical(ip) {
-        IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local(),
-        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unicast_link_local(),
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local() || METADATA_V4.contains(&v4),
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unicast_link_local()
+                || METADATA_V6.contains(&v6)
+                || matches!(raw, IpAddr::V6(r) if METADATA_V6.contains(&r))
+        }
     }
 }
 
@@ -440,6 +477,10 @@ pub fn special(ip: IpAddr) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Allowlist {
     entries: Vec<Entry>,
+    /// Whether the list may allow special addresses (loopback, link-local,
+    /// metadata, the device's own) with an IP-literal entry: only the
+    /// device's own config. A pushed list never allows them.
+    local: bool,
 }
 
 impl Allowlist {
@@ -454,7 +495,35 @@ impl Allowlist {
                 .iter()
                 .map(|e| Entry::parse(e.as_ref()))
                 .collect::<Result<_, _>>()?,
+            local: true,
         })
+    }
+
+    /// A list Huxley pushed: like [`Self::parse`], but it never allows a
+    /// special address, and naming one with an IP-literal entry is an
+    /// error.
+    ///
+    /// # Errors
+    /// The first entry that isn't valid or names a special address.
+    pub fn parse_pushed<S: AsRef<str>>(entries: &[S]) -> Result<Self, String> {
+        let mut list = Self::parse(entries)?;
+        list.local = false;
+        for (text, entry) in entries.iter().zip(&list.entries) {
+            if let Entry::Net {
+                cidr,
+                literal: true,
+                ..
+            } = entry
+                && special(cidr.network)
+            {
+                return Err(format!(
+                    "{:?}: only the device's own config can allow loopback, link-local or \
+                     metadata addresses",
+                    text.as_ref()
+                ));
+            }
+        }
+        Ok(list)
     }
 
     pub fn len(&self) -> usize {
@@ -498,17 +567,20 @@ impl Allowlist {
             Host::Ip(_) => false,
         };
         let mut allowed = Vec::new();
-        for ip in resolved.iter().copied().map(canonical) {
-            let ok = if never(ip) {
+        for raw in resolved.iter().copied() {
+            let ip = canonical(raw);
+            let ok = if never(ip) || never(raw) {
                 false
-            } else if special(ip) {
-                self.literal(ip, port)
+            } else if special(raw) || special(ip) {
+                self.local && self.literal(ip, port)
             } else {
                 named || self.net(ip, port)
             };
             if ok {
-                if !allowed.contains(&ip) {
-                    allowed.push(ip);
+                // The address as resolved: an embedded IPv4 is only for
+                // checking.
+                if !allowed.contains(&raw) {
+                    allowed.push(raw);
                 }
             } else if !named {
                 // An address entry must cover every address a name has:
@@ -562,6 +634,11 @@ pub struct PushedAllowlist {
     /// The entries. `None` lifts the pushed list: the device then follows
     /// its local allowlist alone.
     pub allow: Option<Vec<String>>,
+    /// Per device, the organizations below the device's whose steps may
+    /// use its tunnels too (by default only the device's own organization's
+    /// may).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shares: std::collections::BTreeMap<Uuid, Vec<Uuid>>,
 }
 
 impl PushedAllowlist {
@@ -583,7 +660,12 @@ impl PushedAllowlist {
             return Err("version must be at least 1".into());
         }
         if let Some(allow) = &self.allow {
-            Allowlist::parse(allow)?;
+            Allowlist::parse_pushed(allow)?;
+        }
+        if self.shares.len() > MAX_ENTRIES || self.shares.values().any(|o| o.len() > MAX_SHARES) {
+            return Err(format!(
+                "at most {MAX_ENTRIES} devices with at most {MAX_SHARES} organizations each"
+            ));
         }
         Ok(())
     }
@@ -1014,6 +1096,7 @@ mod tests {
             version,
             issued_at: 0,
             allow,
+            shares: std::collections::BTreeMap::new(),
         };
         let entries = Some(vec!["10.1.2.0/24:5432".to_owned()]);
         let signed = make(2, org, entries.clone()).sign(&[&root]).unwrap();
@@ -1032,5 +1115,69 @@ mod tests {
             .sign(&[&root])
             .unwrap();
         assert!(PushedAllowlist::verify(&bad, &root.public(), org, None).is_err());
+    }
+
+    #[test]
+    fn embedded_ipv4_and_metadata_addresses_get_no_way_round() {
+        // NAT64 and 6to4 forms of 10.1.2.3 are checked as 10.1.2.3, and
+        // dialled as resolved.
+        let l = list(&["10.1.2.0/24:5432"]);
+        let nat64 = ip("64:ff9b::a01:203");
+        let six_to_four = ip("2002:a01:203::1");
+        assert_eq!(canonical(nat64), ip("10.1.2.3"));
+        assert_eq!(canonical(six_to_four), ip("10.1.2.3"));
+        assert_eq!(
+            l.permits(&target("db.lan:5432"), &[nat64], special),
+            Some(vec![nat64])
+        );
+        // And NAT64 of loopback or metadata is special.
+        for bad in [
+            "64:ff9b::7f00:1",
+            "2002:a9fe:a9fe::",
+            "168.63.129.16",
+            "100.100.100.200",
+            "fd00:ec2::254",
+            "169.254.169.254",
+        ] {
+            assert!(special(ip(bad)), "{bad}");
+            let wide = list(&["0.0.0.0/0:80", "[::/0]:80"]);
+            assert!(
+                wide.permits(&target("x.lan:80"), &[ip(bad)], special)
+                    .is_none(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_local_list_names_special_addresses() {
+        assert!(Allowlist::parse_pushed(&["127.0.0.1:5432"]).is_err());
+        assert!(Allowlist::parse_pushed(&["[fd00:ec2::254]:80"]).is_err());
+        assert!(Allowlist::parse_pushed(&["168.63.129.16:80"]).is_err());
+        let local = list(&["127.0.0.1:5432"]);
+        let pushed = Allowlist::parse_pushed(&["0.0.0.0/0:5432"]).unwrap();
+        let lo = [ip("127.0.0.1")];
+        assert!(
+            local
+                .permits(&target("127.0.0.1:5432"), &lo, special)
+                .is_some()
+        );
+        assert!(
+            pushed
+                .permits(&target("127.0.0.1:5432"), &lo, special)
+                .is_none()
+        );
+        assert!(permitted(&[&local, &pushed], &target("127.0.0.1:5432"), &lo, special).is_none());
+        let draft = PushedAllowlist {
+            kind: ALLOWLIST_KIND.into(),
+            v: 1,
+            provider_org_id: Uuid::nil(),
+            org_id: Uuid::nil(),
+            version: 1,
+            issued_at: 0,
+            allow: Some(vec!["127.0.0.1:5432".into()]),
+            shares: std::collections::BTreeMap::new(),
+        };
+        assert!(draft.check().is_err());
     }
 }

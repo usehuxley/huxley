@@ -341,6 +341,9 @@ pub fn sign(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TunnelAllowlistState {
+    /// Shown, not signed: the signed list names the organization's ID.
+    #[serde(default)]
+    pub org_name: Option<String>,
     pub current: Option<Signed>,
     pub draft: Option<huxley_agent_proto::tunnels::PushedAllowlist>,
 }
@@ -353,15 +356,37 @@ pub struct TunnelAllowlistUpload {
 }
 
 /// What a tunnel allowlist draft changes, for the person holding the key
-/// to read before signing: every entry added or removed.
+/// to read before signing: every entry and share added or removed.
 pub fn tunnel_diff(
     current: Option<&huxley_agent_proto::tunnels::PushedAllowlist>,
     draft: &huxley_agent_proto::tunnels::PushedAllowlist,
+    org_name: Option<&str>,
 ) -> Vec<String> {
     let mut out = vec![format!(
-        "  tunnel allowlist for organization {}, version {}",
-        draft.org_id, draft.version
+        "  tunnel allowlist for {} ({}), version {}",
+        org_name.map_or_else(|| "organization".to_owned(), |n| format!("{n:?}")),
+        draft.org_id,
+        draft.version
     )];
+    let mut shares = Vec::new();
+    let none = std::collections::BTreeMap::new();
+    let before_shares = current.map_or(&none, |c| &c.shares);
+    for (device, orgs) in &draft.shares {
+        let had = before_shares.get(device);
+        for org in orgs.iter().filter(|o| !had.is_some_and(|h| h.contains(o))) {
+            shares.push(format!(
+                "    + device {device} shared with organization {org}"
+            ));
+        }
+    }
+    for (device, orgs) in before_shares {
+        let has = draft.shares.get(device);
+        for org in orgs.iter().filter(|o| !has.is_some_and(|h| h.contains(o))) {
+            shares.push(format!(
+                "    - device {device} no longer shared with organization {org}"
+            ));
+        }
+    }
     let before = current.and_then(|c| c.allow.clone());
     match (&before, &draft.allow) {
         (_, None) => {
@@ -387,6 +412,10 @@ pub fn tunnel_diff(
                 out.push("  (no entries change)".into());
             }
         }
+    }
+    if !shares.is_empty() {
+        out.push("  sharing: steps of these organizations may use these devices' tunnels:".into());
+        out.extend(shares);
     }
     out
 }
@@ -618,9 +647,10 @@ mod tests {
             version,
             issued_at: 0,
             allow,
+            shares: std::collections::BTreeMap::new(),
         };
         let first = draft(1, Some(vec!["10.1.2.0/24:5432".into()]));
-        let diff = tunnel_diff(None, &first);
+        let diff = tunnel_diff(None, &first, Some("Acme"));
         assert!(
             diff.iter().any(|l| l == "    + 10.1.2.0/24:5432"),
             "{diff:?}"
@@ -631,7 +661,7 @@ mod tests {
         // Not newer than what Huxley holds.
         assert!(tunnel_sign(&file, &root, &draft(1, None), Some(&upload.signed)).is_err());
         let second = draft(2, None);
-        assert!(tunnel_diff(Some(&first), &second)[1].contains("LIFTS"));
+        assert!(tunnel_diff(Some(&first), &second, None)[1].contains("LIFTS"));
         tunnel_sign(&file, &root, &second, Some(&upload.signed)).unwrap();
         // Another provider's draft, or an entry that doesn't parse.
         let mut theirs = draft(2, None);

@@ -115,6 +115,7 @@ pub enum Phase {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[allow(clippy::large_enum_variant)] // one answer per IPC call, never stored
 pub enum Response {
     Hello {
         phase: Phase,
@@ -275,6 +276,9 @@ pub struct PushedTunnels {
     pub version: u64,
     /// None: the pushed list was lifted (the local one alone applies).
     pub allow: Option<Vec<String>>,
+    /// Organizations below this device's whose steps may use its tunnels.
+    #[serde(default)]
+    pub shares: Vec<Uuid>,
 }
 
 /// What happened to a task, for the gateway.
