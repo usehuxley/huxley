@@ -568,7 +568,7 @@ Decided 2026-12-06 (ADR-123), after the NSA's December 2026 guidance. ADR-120's 
 | Org root key (offline mode), Huxley's TUF root | Ed25519 | SLH-DSA-SHA2-256s | `ed25519+slh-dsa-sha2-256s` |
 | Org root key (KMS without Ed25519) | ECDSA P-384 | SLH-DSA-SHA2-256s | `p384+slh-dsa-sha2-256s` |
 | Dispatch key, TUF targets/snapshot/timestamp, release signatures | Ed25519 | ML-DSA-87 | `ed25519+ml-dsa-87` |
-| Approvals | WebAuthn assertion (ES256 or EdDSA) | ML-DSA-87, seed unlocked by the passkey PRF | `webauthn+ml-dsa-87` |
+| Approvals | WebAuthn assertion (ES256, ES384, RS256 or EdDSA) | ML-DSA-87, seed unlocked by the passkey PRF | `webauthn+ml-dsa-87` |
 | Secrets encrypted to a device | X25519 | ML-KEM-1024 | `x25519+ml-kem-1024` (combiner below), AES-256-GCM |
 | Agent ↔ gateway TLS 1.3 | X25519MLKEM768, **required** | | classical-only key exchange is refused |
 | Agent CA, gateway and device certificates | ECDSA P-384 (CA, gateway); P-256 for hardware-backed device keys | none yet | |

@@ -19,6 +19,7 @@
 	import ActionPicker from './ActionPicker.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import InputsEditor from './InputsEditor.svelte';
+	import McpResourceTriggerFields from './McpResourceTriggerFields.svelte';
 	import SidePanel from './SidePanel.svelte';
 	import { TRIGGERS, newTrigger, specOf, triggerId, triggerKey } from './triggers.ts';
 
@@ -58,6 +59,15 @@
 			trigger[field.path] = '';
 			editor.changed();
 		} else set(trigger, field.path, value);
+	}
+
+	/** An MCP resource poll's field: `server` and `resource` stay (empty)
+	 * when cleared, since they're what make it one. */
+	function setMcp(trigger: Step, field: string, value: string | undefined) {
+		if (!value && (field === 'server' || field === 'resource')) {
+			trigger[field] = '';
+			editor.changed();
+		} else set(trigger, field, value);
 	}
 
 	function setJson(i: number, trigger: Step, field: string, raw: string) {
@@ -170,87 +180,96 @@
 
 					{#each tspec?.fields ?? [] as field (field.path)}
 						{@const value = getField(trigger, field.path)}
-						<div class="flex flex-col gap-1">
-							{#if field.kind !== 'action'}
-								<label for={fieldId(i, field)} class="text-sm font-medium text-fg">
-									{field.label}
-								</label>
-							{/if}
-							{#if field.kind === 'select'}
-								<select
-									id={fieldId(i, field)}
-									class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-									value={text(value) || field.options?.[0]?.value}
-									disabled={editor.readonly}
-									onchange={(e) =>
-										set(
-											trigger,
-											field.path,
-											// The first option is the default: leave it out.
-											e.currentTarget.value === field.options?.[0]?.value
-												? undefined
-												: e.currentTarget.value
-										)}
-								>
-									{#each field.options ?? [] as option (option.value)}
-										<option value={option.value}>{option.label}</option>
-									{/each}
-								</select>
-							{:else if field.kind === 'json'}
-								<textarea
-									id={fieldId(i, field)}
-									rows="4"
-									class="rounded-control border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
-									value={json(value)}
-									readonly={editor.readonly}
-									onchange={(e) => setJson(i, trigger, field.path, e.currentTarget.value)}
-								></textarea>
-								{#if jsonErrors[`${i}.${field.path}`]}
-									<p class="text-xs text-danger" role="alert">
-										{jsonErrors[`${i}.${field.path}`]}
-									</p>
+						{#if field.kind === 'mcpServer'}
+							<McpResourceTriggerFields
+								{editor}
+								{trigger}
+								index={i}
+								set={(path: string, v: string | undefined) => setMcp(trigger, path, v)}
+							/>
+						{:else}
+							<div class="flex flex-col gap-1">
+								{#if field.kind !== 'action'}
+									<label for={fieldId(i, field)} class="text-sm font-medium text-fg">
+										{field.label}
+									</label>
 								{/if}
-							{:else if field.kind === 'action'}
-								{#key triggerId(trigger)}
-									<ActionPicker
+								{#if field.kind === 'select'}
+									<select
+										id={fieldId(i, field)}
+										class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+										value={text(value) || field.options?.[0]?.value}
+										disabled={editor.readonly}
+										onchange={(e) =>
+											set(
+												trigger,
+												field.path,
+												// The first option is the default: leave it out.
+												e.currentTarget.value === field.options?.[0]?.value
+													? undefined
+													: e.currentTarget.value
+											)}
+									>
+										{#each field.options ?? [] as option (option.value)}
+											<option value={option.value}>{option.label}</option>
+										{/each}
+									</select>
+								{:else if field.kind === 'json'}
+									<textarea
+										id={fieldId(i, field)}
+										rows="4"
+										class="rounded-control border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+										value={json(value)}
+										readonly={editor.readonly}
+										onchange={(e) => setJson(i, trigger, field.path, e.currentTarget.value)}
+									></textarea>
+									{#if jsonErrors[`${i}.${field.path}`]}
+										<p class="text-xs text-danger" role="alert">
+											{jsonErrors[`${i}.${field.path}`]}
+										</p>
+									{/if}
+								{:else if field.kind === 'action'}
+									{#key triggerId(trigger)}
+										<ActionPicker
+											id={fieldId(i, field)}
+											label={field.label}
+											actions={editor.actions}
+											{value}
+											readonly={editor.readonly}
+											onchange={(action) => set(trigger, field.path, action)}
+										/>
+									{/key}
+								{:else if field.kind === 'list'}
+									<input
+										id={fieldId(i, field)}
+										class="rounded-control border border-border bg-surface px-2 py-1 font-mono text-sm text-fg"
+										value={listText(value)}
+										readonly={editor.readonly}
+										onchange={(e) => set(trigger, field.path, listValue(e.currentTarget.value))}
+									/>
+								{:else if field.kind === 'expression'}
+									<ExpressionInput
 										id={fieldId(i, field)}
 										label={field.label}
-										actions={editor.actions}
-										{value}
+										value={text(value)}
+										names={trigger.type === 'integration_event'
+											? INTEGRATION_EVENT_NAMES
+											: EVENT_NAMES}
 										readonly={editor.readonly}
-										onchange={(action) => set(trigger, field.path, action)}
+										onchange={(v) => set(trigger, field.path, v)}
 									/>
-								{/key}
-							{:else if field.kind === 'list'}
-								<input
-									id={fieldId(i, field)}
-									class="rounded-control border border-border bg-surface px-2 py-1 font-mono text-sm text-fg"
-									value={listText(value)}
-									readonly={editor.readonly}
-									onchange={(e) => set(trigger, field.path, listValue(e.currentTarget.value))}
-								/>
-							{:else if field.kind === 'expression'}
-								<ExpressionInput
-									id={fieldId(i, field)}
-									label={field.label}
-									value={text(value)}
-									names={trigger.type === 'integration_event'
-										? INTEGRATION_EVENT_NAMES
-										: EVENT_NAMES}
-									readonly={editor.readonly}
-									onchange={(v) => set(trigger, field.path, v)}
-								/>
-							{:else}
-								<input
-									id={fieldId(i, field)}
-									class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
-									value={text(value)}
-									readonly={editor.readonly}
-									onchange={(e) => setText(trigger, field, e.currentTarget.value.trim())}
-								/>
-							{/if}
-							{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
-						</div>
+								{:else}
+									<input
+										id={fieldId(i, field)}
+										class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-fg"
+										value={text(value)}
+										readonly={editor.readonly}
+										onchange={(e) => setText(trigger, field, e.currentTarget.value.trim())}
+									/>
+								{/if}
+								{#if field.hint}<p class="text-xs text-fg-muted">{field.hint}</p>{/if}
+							</div>
+						{/if}
 					{/each}
 
 					{#if !editor.readonly}

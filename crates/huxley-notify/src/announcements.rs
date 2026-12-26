@@ -812,6 +812,7 @@ fn portal_message(
             unsubscribe,
         ),
         None => huxley_email::Email {
+            sender: None,
             list_unsubscribe: unsubscribe,
             ..email
         },

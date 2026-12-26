@@ -10,7 +10,8 @@
 # the environment for the test: KRB5_CONFIG, the client keytab
 # (KRB5_CLIENT_KTNAME, principal agent@TEST.LOCAL), KRB5CCNAME, and
 # HUXLEY_TEST_SQUID_KERBEROS=localhost:PORT (so the proxy's service is
-# HTTP/localhost). Stop it with: kill "$(cat DIR/kdc.pid)";
+# HTTP/localhost). alice@TEST.LOCAL has the password "alice-s3cret", for
+# Kerberos with a password (sc-320). Stop it with: kill "$(cat DIR/kdc.pid)";
 # $ENGINE stop huxley-test-squid-krb
 set -eu
 dir=$(mkdir -p "$1" && cd "$1" && pwd)
@@ -52,6 +53,7 @@ rm -f "$dir"/principal* "$dir"/*.keytab
 kdb5_util create -s -r TEST.LOCAL -P throwaway-master > /dev/null
 kadmin.local -q "addprinc -randkey HTTP/localhost@TEST.LOCAL" > /dev/null
 kadmin.local -q "addprinc -randkey agent@TEST.LOCAL" > /dev/null
+kadmin.local -q "addprinc -pw alice-s3cret alice@TEST.LOCAL" > /dev/null
 kadmin.local -q "ktadd -k $dir/http.keytab HTTP/localhost@TEST.LOCAL" > /dev/null
 kadmin.local -q "ktadd -k $dir/agent.keytab agent@TEST.LOCAL" > /dev/null
 chmod 644 "$dir/http.keytab"

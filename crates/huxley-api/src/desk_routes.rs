@@ -949,10 +949,18 @@ pub async fn post_message(
         .put(&key, body.clone())
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    let (stored, new) = scoped(&state, &OrgScope::System, async |tx| {
-        mail::store(tx, &mailbox, email_id, &parsed, body.len()).await
-    })
-    .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let (stored, new) = mail::store(&mut tx, &mailbox, email_id, &parsed, body.len())
+        .await
+        .map_err(map)?;
+    if new && mailbox.purpose == "marketing_bounces" {
+        huxley_marketing::bounces::process(&mut tx, stored, mailbox.org_id, &body)
+            .await
+            .map_err(crate::marketing_routes::map)?;
+    }
+    tx.commit().await.map_err(db_err)?;
     if !new {
         // Kept once: drop the copy just stored.
         let _ = state.storage.delete(&key).await;

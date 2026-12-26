@@ -179,22 +179,10 @@ export const TRIGGERS: TriggerSpec[] = [
 			'An MCP server’s resource, read at an interval. A run starts each time its content changes, with the resource in trigger.item.',
 		template: { server: '', resource: '', interval: '15m' },
 		fields: [
-			{
-				path: 'server',
-				label: 'MCP server',
-				kind: 'text',
-				kept: true,
-				hint: 'Its integration key, from Integrations'
-			},
-			{
-				path: 'resource',
-				label: 'Resource URI',
-				kind: 'text',
-				kept: true,
-				hint: 'e.g. file:///status.json. The server’s resources are listed on an mcp.call step.'
-			},
-			{ path: 'interval', label: 'Check every', kind: 'text', hint: 'e.g. 15m (at least 1m)' },
-			{ path: 'connection', label: 'Connection', kind: 'text', hint: 'Default: the nearest one' }
+			// The server, its connection and the resource, picked together
+			// (McpResourceTriggerFields).
+			{ path: 'server', label: 'MCP server', kind: 'mcpServer', kept: true },
+			{ path: 'interval', label: 'Check every', kind: 'text', hint: 'e.g. 15m (at least 1m)' }
 		],
 		switchable: true
 	},

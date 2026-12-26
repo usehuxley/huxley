@@ -574,6 +574,16 @@ The `nosql.*` steps (ADR-143) name a fixed `collection` and take their fields un
 - **Addresses:** requests go to the URL's host under the egress policy, like HTTP steps, and redirects aren't followed. Emulators on `http://` URLs need TLS set to disable.
 - **Failures:** `database` with the store's `code` (such as `ConditionalCheckFailedException` or `EntityAlreadyExists`), `auth` for a refused key or token, `read_only`, `connection`, `egress`, `timeout`, `too_large` (an answer over the response size limit) and `definition` (a filter, key or update the store can't take).
 
+#### Known limits
+
+These come from what each store's API does in one request. Huxley refuses a step it can't run as written (`kind: definition`) rather than quietly doing less.
+
+- **Cosmos DB finds across partitions don't sort.** The gateway only runs `ORDER BY` (and `TOP`) inside one partition. A `nosql.find` with `sort` whose `filter` doesn't fix the partition key fails with `kind: definition`; without `sort`, a find across partitions returns items in no set order, up to `limit`. To sort, put the partition key in the filter (one step per partition, or a `foreach` over them), or sort the step's output in an expression or script afterwards.
+- **Table Storage updates take `$set` only.** An update merges properties into the entity (Merge Entity), so `$unset` and `$inc` are refused. To remove a property or count, read the entity with `nosql.get`, change it in the workflow, and write it back with `nosql.update` and `$set` (two steps, so another writer can change it in between).
+- **Cosmos DB changes at most ten fields in one update** (a limit of partial document update). Split larger changes across steps.
+- **`skip` isn't supported** on Cosmos DB, DynamoDB or Table Storage; page with filters on a key or sort field instead.
+- **DynamoDB finds that don't fix the partition key are Scans**, which read the table (up to the row limit) and cost read capacity for every item read, not only the matches.
+
 ### Paging styles
 
 Set in an action's **Pagination** (the overlay's `pagination`). Paths are dot-separated paths in the response body; `items` is where each page's list is (the body itself if left out).

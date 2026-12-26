@@ -1,6 +1,6 @@
 # Malware scanning
 
-Huxley can check every uploaded file for malware before anyone downloads it. That covers files attached to records, attachments taken from inbound email, and expense receipts. Scanning is off until whoever runs your Huxley server turns it on.
+Huxley can check every uploaded file for malware before anyone downloads it. That covers files attached to records, attachments taken from inbound email, expense receipts, and storefront item images (clients only see an image once it's scanned clean). Scanning is off until whoever runs your Huxley server turns it on.
 
 **Who this is for:** administrators who review files that were blocked, and the people running the Huxley server, who set up the scanner.
 
@@ -40,7 +40,7 @@ Files uploaded while scanning was off aren't scanned later, and stay downloadabl
 3. Choose which files to list: **Quarantined** (a scan found something), **Couldn’t Scan** (failed after 10 tries) or **Waiting** (not scanned yet).
 4. For each file:
    - **Scan Again** sends it to the scanner once more, for example after the scanner was down.
-   - **Delete** removes it. For an attachment, the file goes; for an expense receipt, the receipt goes but the expense entry stays.
+   - **Delete** removes it. For an attachment, the file goes; for an expense receipt, the receipt goes but the expense entry stays; for a storefront image, the item loses its image.
 
 <Screenshot alt="Settings → Malware Scanning: the Scanner status with an Answering badge and the ClamAV version, Files not yet scanned: 0, the Quarantined, Couldn’t Scan and Waiting filters with counts, and one quarantined file listed with 'Found: Eicar-Test-Signature' and the Scan Again and Delete buttons" />
 

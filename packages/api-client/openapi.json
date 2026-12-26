@@ -3678,6 +3678,162 @@
 						"portalSession": []
 					}
 				]
+			},
+			"put": {
+				"tags": ["portal"],
+				"summary": "Changes a request that hasn't been quoted yet: its lines, anything not\nlisted, and the note (send `version`).",
+				"operationId": "portal_storefront_request_edit",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontRequestInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/storefront/requests/{id}/cancel": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Cancels a request that hasn't been quoted yet.",
+				"operationId": "portal_storefront_request_cancel",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/storefront/requests/{id}/decision": {
+			"post": {
+				"tags": ["portal"],
+				"summary": "Approves or rejects a colleague's request waiting for approval\n(approvers and admins).",
+				"operationId": "portal_storefront_request_decide",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontDecision"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
 			}
 		},
 		"/api/portal/v1/surveys/{token}": {
@@ -29534,6 +29690,174 @@
 				}
 			}
 		},
+		"/api/v1/marketing/forms": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "list_marketing_forms",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/MarketingSignupForm"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "create_marketing_form",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewMarketingForm"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingSignupForm"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/forms/{id}": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_marketing_form",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingSignupForm"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"operationId": "update_marketing_form",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingSignupFormInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingSignupForm"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["marketing"],
+				"operationId": "delete_marketing_form",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/marketing/forms/{id}/signups": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "The latest sign-ups (500), newest first: the record of consent.",
+				"operationId": "list_marketing_form_signups",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/MarketingSignup"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/marketing/lists": {
 			"get": {
 				"tags": ["marketing"],
@@ -31551,6 +31875,35 @@
 							"application/problem+json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/orgs/{id}/pricing": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "How a client is priced: its price book (its own, else the nearest one\nabove it), the book's discount and its own prices.",
+				"operationId": "get_client_pricing",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ClientPricing"
 								}
 							}
 						}
@@ -33670,6 +34023,155 @@
 			"delete": {
 				"tags": ["portal"],
 				"operationId": "delete_portal_identity_provider",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/price-books": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "Every price book, by name, with the clients using it.",
+				"operationId": "list_price_books",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/PriceBook"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["sales"],
+				"operationId": "create_price_book",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PriceBookInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PriceBook"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/price-books/{id}": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "A price book with its prices and clients.",
+				"operationId": "get_price_book",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PriceBook"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["sales"],
+				"summary": "Changes a price book; its prices and clients are replaced by those sent.",
+				"operationId": "update_price_book",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PriceBookInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PriceBook"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["sales"],
+				"summary": "Deletes a price book: its clients go back to list prices.",
+				"operationId": "delete_price_book",
 				"parameters": [
 					{
 						"name": "id",
@@ -43618,7 +44120,7 @@
 			},
 			"put": {
 				"tags": ["sales"],
-				"summary": "Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF, at most 5 MB).",
+				"summary": "Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF,\nat most 5 MB). With upload scanning on, clients see it once it's\nscanned clean.",
 				"operationId": "put_storefront_item_image",
 				"parameters": [
 					{
@@ -60426,6 +60928,38 @@
 					}
 				}
 			},
+			"ClientPricing": {
+				"type": "object",
+				"description": "How a client is priced: the book it uses, if any.",
+				"required": ["discountPct", "prices"],
+				"properties": {
+					"book": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/PriceBookClient",
+								"description": "The book (none: list prices)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"discountPct": {
+						"type": "string",
+						"description": "Off the list price of products the book doesn't list."
+					},
+					"prices": {
+						"type": "object",
+						"description": "The book's own prices, by product.",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					}
+				}
+			},
 			"ClientStatus": {
 				"type": "object",
 				"description": "A client's position from its synced invoices.",
@@ -74123,8 +74657,27 @@
 			},
 			"MarketingSettings": {
 				"type": "object",
-				"required": ["consentMode", "sendRate", "trackOpens", "trackClicks", "footer", "version"],
+				"required": [
+					"consentMode",
+					"sendRate",
+					"trackOpens",
+					"trackClicks",
+					"footer",
+					"senderDomains",
+					"version"
+				],
 				"properties": {
+					"bounceMailboxAddress": {
+						"type": ["string", "null"]
+					},
+					"bounceMailboxId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The mailbox bounce reports arrive in (its purpose is\n`marketing_bounces`); its address is campaign email's Return-Path."
+					},
+					"bounceMailboxName": {
+						"type": ["string", "null"]
+					},
 					"consentMode": {
 						"$ref": "#/components/schemas/ConsentMode"
 					},
@@ -74132,10 +74685,28 @@
 						"type": "string",
 						"description": "Shown at the end of every campaign email, e.g. a postal address."
 					},
+					"fromAddress": {
+						"type": ["string", "null"]
+					},
+					"fromName": {
+						"type": ["string", "null"],
+						"description": "Campaign email's From name and address (none: the system mailer's)."
+					},
+					"replyTo": {
+						"type": ["string", "null"],
+						"description": "Where replies to campaign email go (none: the From address)."
+					},
 					"sendRate": {
 						"type": "integer",
 						"format": "int32",
 						"description": "Campaign emails sent per minute, at most."
+					},
+					"senderDomains": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "More domains the sender may use, besides the system mailer's and\nthe mailboxes'."
 					},
 					"trackClicks": {
 						"type": "boolean",
@@ -74155,15 +74726,34 @@
 				"type": "object",
 				"required": ["consentMode", "sendRate", "version"],
 				"properties": {
+					"bounceMailboxId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
 					"consentMode": {
 						"$ref": "#/components/schemas/ConsentMode"
 					},
 					"footer": {
 						"type": "string"
 					},
+					"fromAddress": {
+						"type": ["string", "null"]
+					},
+					"fromName": {
+						"type": ["string", "null"]
+					},
+					"replyTo": {
+						"type": ["string", "null"]
+					},
 					"sendRate": {
 						"type": "integer",
 						"format": "int32"
+					},
+					"senderDomains": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
 					},
 					"trackClicks": {
 						"type": "boolean"
@@ -74174,6 +74764,217 @@
 					"version": {
 						"type": "integer",
 						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingSignup": {
+				"type": "object",
+				"description": "One sign-up: the record of consent.",
+				"required": [
+					"id",
+					"email",
+					"firstName",
+					"lastName",
+					"company",
+					"consentText",
+					"status",
+					"contactIds",
+					"createdAt"
+				],
+				"properties": {
+					"company": {
+						"type": "string"
+					},
+					"confirmedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"consentText": {
+						"type": "string",
+						"description": "The consent text as it was shown."
+					},
+					"contactIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The contacts it opted in."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"email": {
+						"type": "string"
+					},
+					"firstName": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ip": {
+						"type": ["string", "null"]
+					},
+					"lastName": {
+						"type": "string"
+					},
+					"status": {
+						"type": "string",
+						"description": "`pending` (waiting for the emailed confirmation), `confirmed` or\n`expired`."
+					},
+					"userAgent": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"MarketingSignupForm": {
+				"type": "object",
+				"description": "A sign-up form.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"slug",
+					"title",
+					"intro",
+					"consentText",
+					"askCompany",
+					"confirm",
+					"thanks",
+					"active",
+					"signups",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"askCompany": {
+						"type": "boolean",
+						"description": "Asks for a company name."
+					},
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A campaign new sign-ups join, as registered."
+					},
+					"campaignName": {
+						"type": ["string", "null"]
+					},
+					"confirm": {
+						"type": "boolean",
+						"description": "Emails a confirmation link first (double opt-in)."
+					},
+					"consentText": {
+						"type": "string",
+						"description": "What people agree to, by the box they tick."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"intro": {
+						"type": "string",
+						"description": "Shown above the fields (Markdown-free plain text)."
+					},
+					"listId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A static list new sign-ups go on."
+					},
+					"listName": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string",
+						"description": "Staff's name for it."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization running it; new contacts are made here."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"signups": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Sign-ups recorded (confirmed)."
+					},
+					"slug": {
+						"type": "string",
+						"description": "In its public address, `/hooks/marketing/forms/<slug>`."
+					},
+					"thanks": {
+						"type": "string",
+						"description": "Shown once they've signed up."
+					},
+					"title": {
+						"type": "string",
+						"description": "The page's heading."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"MarketingSignupFormInput": {
+				"type": "object",
+				"required": ["name", "title", "consentText"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"askCompany": {
+						"type": "boolean"
+					},
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"confirm": {
+						"type": "boolean"
+					},
+					"consentText": {
+						"type": "string"
+					},
+					"intro": {
+						"type": "string"
+					},
+					"listId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"thanks": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
 					}
 				},
 				"additionalProperties": false
@@ -75391,6 +76192,21 @@
 					"reference": {
 						"type": ["string", "null"],
 						"description": "…or by reference (e.g. `T-1042`, or just its number)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"NewMarketingForm": {
+				"type": "object",
+				"required": ["orgId", "form"],
+				"properties": {
+					"form": {
+						"$ref": "#/components/schemas/MarketingSignupFormInput"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization it belongs to."
 					}
 				},
 				"additionalProperties": false
@@ -80555,6 +81371,137 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"PriceBook": {
+				"type": "object",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"discountPct",
+					"active",
+					"productCount",
+					"prices",
+					"clients",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"clients": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PriceBookClient"
+						},
+						"description": "The clients using it."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"description": {
+						"type": "string"
+					},
+					"discountPct": {
+						"type": "string",
+						"description": "Off the list price of products it doesn't list (0 to 100)."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"prices": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PriceBookPrice"
+						}
+					},
+					"productCount": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many products it prices."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"PriceBookClient": {
+				"type": "object",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"PriceBookInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"clientIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The clients that use it: replaces them all. A client using another\nbook moves to this one."
+					},
+					"description": {
+						"type": "string"
+					},
+					"discountPct": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"prices": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PriceBookPrice"
+						},
+						"description": "Its prices: replaces them all."
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"PriceBookPrice": {
+				"type": "object",
+				"description": "A product's price in a book.",
+				"required": ["productId", "price"],
+				"properties": {
+					"price": {
+						"type": "string"
+					},
+					"productId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
 			},
 			"ProblemInput": {
 				"type": "object",
@@ -92274,6 +93221,11 @@
 				],
 				"description": "A new storage integration: its document and, optionally, its first\nconnection's credentials."
 			},
+			"StorefrontApprovalStatus": {
+				"type": "string",
+				"description": "Where a request's approval stands.",
+				"enum": ["pending", "approved", "rejected"]
+			},
 			"StorefrontCategory": {
 				"type": "object",
 				"required": ["id", "name", "description", "position"],
@@ -92339,6 +93291,21 @@
 						"type": "string"
 					}
 				}
+			},
+			"StorefrontDecision": {
+				"type": "object",
+				"required": ["approve"],
+				"properties": {
+					"approve": {
+						"type": "boolean",
+						"description": "Approve (send it to sales) or reject it."
+					},
+					"note": {
+						"type": "string",
+						"description": "Why, for the requester."
+					}
+				},
+				"additionalProperties": false
 			},
 			"StorefrontDisplay": {
 				"type": "object",
@@ -92427,6 +93394,10 @@
 					"id": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"imageScan": {
+						"type": ["string", "null"],
+						"description": "The image's malware scan (ADR-094): `pending`, `clean`, `infected`\nor `failed`; none when it was uploaded with scanning off."
 					},
 					"name": {
 						"type": ["string", "null"],
@@ -92547,10 +93518,13 @@
 			"StorefrontProduct": {
 				"type": "object",
 				"description": "The catalog product an item is.",
-				"required": ["id", "sku", "name", "active"],
+				"required": ["id", "sku", "name", "active", "currency"],
 				"properties": {
 					"active": {
 						"type": "boolean"
+					},
+					"currency": {
+						"type": "string"
 					},
 					"id": {
 						"type": "string",
@@ -92576,11 +93550,46 @@
 					"customRequest",
 					"note",
 					"currency",
+					"decisionNote",
+					"version",
 					"createdAt",
+					"updatedAt",
 					"lines",
-					"quotes"
+					"quotes",
+					"canEdit",
+					"canDecide"
 				],
 				"properties": {
+					"amount": {
+						"type": ["string", "null"],
+						"description": "The estimate: one-time, in `currency` (staff only)."
+					},
+					"approvalStatus": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/StorefrontApprovalStatus",
+								"description": "None when it needed no approval."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"canDecide": {
+						"type": "boolean",
+						"description": "In the portal: the viewer may approve or reject it."
+					},
+					"canEdit": {
+						"type": "boolean",
+						"description": "In the portal: the viewer may change or cancel it."
+					},
+					"cancelledAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"cancelledByName": {
+						"type": ["string", "null"]
+					},
 					"contactId": {
 						"type": ["string", "null"],
 						"format": "uuid"
@@ -92593,6 +93602,17 @@
 						"type": "string"
 					},
 					"customRequest": {
+						"type": "string"
+					},
+					"decidedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"decidedByName": {
+						"type": ["string", "null"],
+						"description": "The client approver who decided."
+					},
+					"decisionNote": {
 						"type": "string"
 					},
 					"id": {
@@ -92636,11 +93656,23 @@
 						},
 						"description": "Quotes made for it (in the portal: those sent that the viewer may see)."
 					},
+					"recurring": {
+						"type": ["string", "null"],
+						"description": "The estimate: per month (staff only)."
+					},
 					"requesterName": {
 						"type": "string"
 					},
 					"status": {
 						"$ref": "#/components/schemas/StorefrontRequestStatus"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
 					}
 				}
 			},
@@ -92659,6 +93691,11 @@
 					},
 					"note": {
 						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (changes only)."
 					}
 				},
 				"additionalProperties": false
@@ -92750,7 +93787,15 @@
 			},
 			"StorefrontRequestStatus": {
 				"type": "string",
-				"enum": ["requested", "quoted", "accepted", "closed"]
+				"enum": [
+					"pending_approval",
+					"rejected",
+					"requested",
+					"quoted",
+					"accepted",
+					"closed",
+					"cancelled"
+				]
 			},
 			"StorefrontSettings": {
 				"type": "object",
@@ -92762,6 +93807,7 @@
 					"everyoneRequests",
 					"allowCustom",
 					"intro",
+					"approval",
 					"version"
 				],
 				"properties": {
@@ -92772,6 +93818,14 @@
 					"allowCustom": {
 						"type": "boolean",
 						"description": "Clients may describe something that isn't listed."
+					},
+					"approval": {
+						"type": "boolean",
+						"description": "Client users' requests go to a client approver before sales."
+					},
+					"approvalThreshold": {
+						"type": ["string", "null"],
+						"description": "Only requests whose first-year estimate (one-time plus 12 months of\nrecurring) is at least this need approval; none: every request."
 					},
 					"clients": {
 						"type": "array",
@@ -92827,6 +93881,14 @@
 					},
 					"allowCustom": {
 						"type": "boolean"
+					},
+					"approval": {
+						"type": "boolean",
+						"description": "Client users' requests go to a client approver before sales."
+					},
+					"approvalThreshold": {
+						"type": ["string", "null"],
+						"description": "Only requests worth at least this (first year) need approval; none: all."
 					},
 					"clientIds": {
 						"type": "array",

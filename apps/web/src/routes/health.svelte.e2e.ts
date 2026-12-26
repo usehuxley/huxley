@@ -82,8 +82,17 @@ test.describe('client health', () => {
 		await expect(factors).toContainText('too few to tell');
 
 		await page.goto(`/settings/organizations/${clientId}`);
+		// Typing before the page hydrates is undone when it does: the field
+		// went back to 3 and the 6 was added to it, so the browser refused
+		// to submit 36 (max 10) and no message came.
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 		await page.getByLabel('SLA targets met').fill('6');
+		await expect(page.getByLabel('SLA targets met')).toHaveValue('6');
+		const saved = page.waitForResponse(
+			(r) => r.request().method() === 'POST' && r.url().includes('/healthModel')
+		);
 		await page.getByRole('button', { name: 'Save Weights' }).click();
+		expect((await saved).ok()).toBe(true);
 		await expect(page.getByText('Weights saved.', { exact: false })).toBeVisible();
 		await expect(page.getByLabel('SLA targets met')).toHaveValue('6');
 	});

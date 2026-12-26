@@ -7,8 +7,10 @@
 //! and the proxy's other schemes are tried. Linux: MIT Kerberos
 //! (`libgssapi_krb5.so.2`) or Heimdal (`libgssapi.so.3`). macOS: the GSS
 //! framework. The credentials are GSSAPI's defaults: the credential cache
-//! (`KRB5CCNAME`) or a client keytab (`KRB5_CLIENT_KTNAME`). NTLM needs a
-//! GSSAPI NTLM mechanism (`gss-ntlmssp` on Linux) with its own credentials.
+//! (`KRB5CCNAME`) or a client keytab (`KRB5_CLIENT_KTNAME`); or, where the
+//! library has `gss_acquire_cred_with_password` (sc-320), a ticket got
+//! with a username and password ([`Credentials`]). NTLM needs a GSSAPI
+//! NTLM mechanism (`gss-ntlmssp` on Linux) with its own credentials.
 //!
 //! Like `huxley-agent-tpm-win`, this crate holds `unsafe` code: the few
 //! GSSAPI calls, each in its own block with a SAFETY comment. Choosing when
@@ -43,7 +45,7 @@ impl std::error::Error for Error {}
 #[cfg(unix)]
 mod gss;
 #[cfg(unix)]
-pub use gss::{Context, available};
+pub use gss::{Context, Credentials, available, password_supported};
 
 /// Without GSSAPI (not Unix): no contexts.
 #[cfg(not(unix))]
@@ -51,12 +53,40 @@ pub use gss::{Context, available};
 pub struct Context(());
 
 #[cfg(not(unix))]
+fn unavailable() -> Error {
+    Error {
+        doing: "GSSAPI",
+        message: "not available on this platform".into(),
+    }
+}
+
+/// Without GSSAPI (not Unix): no credentials.
+#[cfg(not(unix))]
+#[derive(Debug)]
+pub struct Credentials(());
+
+#[cfg(not(unix))]
+impl Credentials {
+    pub fn with_password(
+        _principal: &str,
+        _password: &[u8],
+    ) -> Result<(Self, Option<std::time::Duration>), Error> {
+        Err(unavailable())
+    }
+}
+
+#[cfg(not(unix))]
 impl Context {
     pub fn new(_mech: Mech, _proxy_host: &str) -> Result<Self, Error> {
-        Err(Error {
-            doing: "GSSAPI",
-            message: "not available on this platform".into(),
-        })
+        Err(unavailable())
+    }
+
+    pub fn with_credentials(
+        _mech: Mech,
+        _proxy_host: &str,
+        _credentials: Option<std::sync::Arc<Credentials>>,
+    ) -> Result<Self, Error> {
+        Err(unavailable())
     }
 
     pub fn step(&mut self, _input: Option<&[u8]>) -> Result<Vec<u8>, Error> {
@@ -66,5 +96,10 @@ impl Context {
 
 #[cfg(not(unix))]
 pub fn available() -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+pub fn password_supported() -> bool {
     false
 }

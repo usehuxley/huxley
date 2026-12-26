@@ -53,7 +53,7 @@ Each process also holds a connection pool, so many pods can exhaust PostgreSQL's
 
 **KEDA's trigger** is a PostgreSQL query counting a pool's due and running jobs. The target is the pool's per-process `concurrency`. `minReplicas` is at least 1, since timers are polled. No metrics stack is needed.
 
-**CI** runs `helm lint` and `helm template` on two value sets (everything on, and minimal), and validates the output with kubeconform, including KEDA's CRDs. It also checks that the chart refuses to render with default values.
+**CI** runs `helm lint` and `helm template` on two value sets (everything on, and minimal), and validates the output with kubeconform, including KEDA's CRDs, against schemas kept in `deploy/helm/schemas` (`refresh.sh` there updates them). It also checks that the chart refuses to render with default values.
 
 ## Consequences
 

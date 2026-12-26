@@ -759,9 +759,15 @@ pub async fn test_message(
             company: "Example Ltd".into(),
         },
     };
-    let footer = settings::get(&mut *conn).await?.footer;
-    let r = render(&email, &merge, &footer, Some((public_url, "hxm_test")));
-    Ok(message(to, &format!("[Test] {}", r.subject), r, None))
+    let s = settings::get(&mut *conn).await?;
+    let r = render(&email, &merge, &s.footer, Some((public_url, "hxm_test")));
+    Ok(message(
+        to,
+        &format!("[Test] {}", r.subject),
+        r,
+        None,
+        settings::sender(&s),
+    ))
 }
 
 /// A preview of what it looks like (HTML), for the first member.
@@ -787,6 +793,7 @@ fn message(
     subject: &str,
     r: Rendered,
     unsubscribe: Option<String>,
+    sender: Option<huxley_email::Sender>,
 ) -> huxley_email::Email {
     huxley_email::Email {
         to: to.to_owned(),
@@ -795,6 +802,7 @@ fn message(
         html: r.html,
         reply: None,
         attachments: Vec::new(),
+        sender,
         list_unsubscribe: unsubscribe.map(|url| huxley_email::ListUnsubscribe {
             url,
             one_click: true,
@@ -972,7 +980,13 @@ pub async fn send_batch(
             public_url.trim_end_matches('/')
         );
         let result = mailer
-            .send(message(&d.address, &subject, r, Some(unsubscribe)))
+            .send(message(
+                &d.address,
+                &subject,
+                r,
+                Some(unsubscribe),
+                settings::sender(&s),
+            ))
             .await;
         let attempts = d.attempts + 1;
         let (status, error, backoff) = match &result {

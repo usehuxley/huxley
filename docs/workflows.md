@@ -397,6 +397,8 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Record a standards check** | `core.advisory.record_check` | Keep what an automatic check found as a client's alignment with a standard; a drift to misaligned raises standard.misaligned. | Advisory |
 | **Find business reviews due** | `core.advisory.reviews_due` | Create the next QBR, EBR or security review for clients whose tier's cadence says one is due, and find overdue action items. | Advisory |
 | **Log a sales email** | `core.sales.log_email` | File an email on the contacts and leads it is to or from, and on their client's open opportunity. | Sales |
+| **Add to campaign** | `core.marketing.add_to_campaign` | Add contacts, or everyone on a list, to a marketing campaign, optionally at a status. | Marketing |
+| **Set campaign member status** | `core.marketing.set_member_status` | Record how campaign members responded: registered, attended, no-show, converted and so on. | Marketing |
 | **Send for signature** | `core.sign.send` | Send a document for signature: a signing template with each role filled, or a quote, agreement or policy as its PDF with a signature page. envelope.completed follows when everyone has signed. | Document Signing |
 | **Void an envelope** | `core.sign.void` | Stop an envelope out for signature. Signers still due to sign are told why. | Document Signing |
 | **Get an envelope** | `core.sign.get` | An envelope’s status and its recipients, for example to wait until it’s signed. | Document Signing |
@@ -567,6 +569,8 @@ These need the [Service desk](servicedesk.md) module.
 |---|---|
 | `core.quote.review` | Records a quote review's decision (`review_id` from `quote.submitted_for_review`, `decision`: approved, changes_requested or rejected, `by`, `comment`). A changed quote fails it with `kind: conflict`. Raises `quote.approved`, `quote.changes_requested` or `quote.rejected` (see [Sales and quoting](sales.md)). |
 | `core.sales.log_email` | Logs an email from a sales mailbox (`email_id`) as activities on the contacts it's from or to and on open leads with those addresses, each once. Output: `{logged, unmatched}`. |
+| `core.marketing.add_to_campaign` | Adds contacts to a campaign in the run's organization or below: `campaign_id`, and `contact_ids` (one id or a list) or `list_id` (everyone on the list now), or both. Contacts must be in the campaign's organizations. With `status` (and `note`) it's set on them too, e.g. `registered`. Output: `{added, already, changed}`. |
+| `core.marketing.set_member_status` | Sets members' `status` on a campaign: `campaign_id`, `contact_ids` (one id or a list), `status` (`targeted`, `sent`, `responded`, `registered`, `attended`, `no_show`, `converted`, `unsubscribed` or `bounced`) and an optional `note`. Contacts who aren't members are skipped. Output: `{changed}`. |
 | `core.sign.send` | Sends a document for signature. **From a template** (`template_id`): `roles` maps each of its role keys to `{ "user_id" }`, `{ "contact_id" }` or `{ "name", "email" }`, and `org_id` is who it's for (the run's organization or one below it; default the run's); the template must be the run organization's, one above it or one below it. **From a record** (`source`): `{ "quote": <id> }` (a sent quote), `{ "agreement": <id> }` or `{ "policy": <id> }` (its published version), at the run's organization or below, sent as its PDF with a signature page; `recipients` lists who signs, in order, as `{ "user_id" }`, `{ "contact_id" }` or `{ "name", "email" }`, each with an optional `step` (default 1) and `"cc": true` for a copy only (a quote's contact signs when no one's listed). Signing a quote accepts it; signing a policy records the signers' attestations. Optionally `title`, `message`, `require_code`, `expires_in_days`, and `send: false` to leave a draft. Output: the envelope. `envelope.completed` and the other `envelope.*` events follow (see [Document signing](signing.md)). |
 | `core.sign.void` | Voids an envelope out for signature (`envelope_id`, `reason`). Output: the envelope. |
 | `core.sign.get` | An envelope (`envelope_id`) in the run's organization or below: its `status`, recipients and their statuses. Output: the envelope. |
@@ -766,7 +770,7 @@ Feed text you already have, such as an `http.request` body, reads the same way w
 
 ### Watching an MCP resource
 
-An [MCP server](integrations.md#add-an-mcp-server) may offer resources: documents or data at a URI, such as a status page or a configuration file. To start a run when one changes, add a **Poll** trigger of the kind **MCP resource** (in the editor's trigger list), with the server's integration key and the resource's URI:
+An [MCP server](integrations.md#add-an-mcp-server) may offer resources: documents or data at a URI, such as a status page or a configuration file. To start a run when one changes, add a **Poll** trigger of the kind **MCP resource** (in the editor's trigger list). Pick the **MCP server** and, optionally, its **Connection** from the lists, then the **Resource** from those the server lists (Refresh lists them again). To type a URI instead, such as a resource template with its parts filled in, choose **Another URI…** (a server that lists no resources shows the box straight away). In YAML, `server` is the server's integration key and `resource` the URI:
 
 ```yaml
 triggers:

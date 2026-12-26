@@ -112,6 +112,9 @@ pub enum Perm {
     /// Ask for a quote from the storefront (ADR-147). Client users may too
     /// when the storefront lets everyone request.
     StorefrontRequest,
+    /// Approve or reject colleagues' storefront requests before they reach
+    /// sales, when the storefront asks for approval (sc-327).
+    StorefrontApprove,
 }
 
 impl Role {
@@ -125,7 +128,8 @@ impl Role {
             | Perm::Compliance
             | Perm::Plans
             | Perm::AgentsApprove
-            | Perm::StorefrontRequest => {
+            | Perm::StorefrontRequest
+            | Perm::StorefrontApprove => {
                 matches!(self, Self::ClientApprover | Self::ClientAdmin)
             }
             Perm::TicketsCompany
@@ -155,6 +159,7 @@ impl Role {
             (Perm::AgentsManage, "portal.agent:manage"),
             (Perm::AgentsApprove, "portal.agent:approve"),
             (Perm::StorefrontRequest, "portal.storefront:request"),
+            (Perm::StorefrontApprove, "portal.storefront:approve"),
         ]
         .into_iter()
         .filter(|(p, _)| self.can(*p))
@@ -246,7 +251,8 @@ mod tests {
                 "portal.agent:read",
                 "portal.agent:manage",
                 "portal.agent:approve",
-                "portal.storefront:request"
+                "portal.storefront:request",
+                "portal.storefront:approve"
             ]
         );
         assert!(Role::ClientApprover.can(Perm::Compliance));

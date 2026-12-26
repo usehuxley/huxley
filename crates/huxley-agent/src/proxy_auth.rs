@@ -7,10 +7,13 @@
 //!   them. Negotiate tries Kerberos, then NTLM.
 //! - **Linux and macOS:** NTLM as `proxy_username`/`proxy_password` when
 //!   the config has them, with the agent's own `NTLMv2` ([`crate::ntlm`],
-//!   sc-300). Negotiate through GSSAPI, when a library is installed, with
-//!   its default credentials: a client keytab (`KRB5_CLIENT_KTNAME`) or a
-//!   credential cache (`KRB5CCNAME`); without a username, NTLM through a
-//!   GSSAPI NTLM mechanism (gss-ntlmssp) too.
+//!   sc-300). Negotiate through GSSAPI, when a library is installed: as
+//!   that account too, with a Kerberos ticket the agent gets from its
+//!   password (sc-320), when the library can (MIT Kerberos; the ticket
+//!   stays in the process, in a private in-memory cache); otherwise with
+//!   GSSAPI's default credentials, a client keytab (`KRB5_CLIENT_KTNAME`)
+//!   or a credential cache (`KRB5CCNAME`). Without a username, NTLM
+//!   through a GSSAPI NTLM mechanism (gss-ntlmssp) too.
 //!
 //! Only the proxy named in agent.toml gets these, never one found in the
 //! environment or the OS settings: an NTLM exchange with a WPAD-supplied
@@ -72,11 +75,113 @@ impl AuthExchange for Gss {
     }
 }
 
+/// Negotiate as the configured account (sc-320): its Kerberos credentials
+/// are got on the first leg, which runs off the runtime (it may ask the
+/// KDC).
+#[cfg(not(windows))]
+struct GssWithPassword {
+    account: ProxyCredentials,
+    proxy_host: String,
+    context: Option<huxley_agent_gss::Context>,
+}
+
+#[cfg(not(windows))]
+impl AuthExchange for GssWithPassword {
+    fn step(&mut self, challenge: Option<&[u8]>) -> Result<Vec<u8>, String> {
+        let mut context = if let Some(c) = self.context.take() {
+            c
+        } else {
+            huxley_agent_gss::Context::with_credentials(
+                huxley_agent_gss::Mech::Spnego,
+                &self.proxy_host,
+                Some(kerberos::credentials(&self.account)?),
+            )
+            .map_err(|e| e.to_string())?
+        };
+        let token = context.step(challenge).map_err(|e| e.to_string());
+        self.context = Some(context);
+        token
+    }
+}
+
+/// Kerberos credentials from the configured password (sc-320), shared by
+/// the process's connections: one ticket-granting ticket, got again a few
+/// minutes before it expires. A failure (a wrong password, no KDC) is kept
+/// for a minute, so a reconnecting agent can't lock the account out.
+#[cfg(not(windows))]
+mod kerberos {
+    use std::sync::{Arc, Mutex, PoisonError};
+    use std::time::{Duration, Instant};
+
+    use huxley_agent_gss::Credentials;
+
+    use crate::config::ProxyCredentials;
+
+    /// How long credentials are kept when GSSAPI doesn't say.
+    const DEFAULT_LIFE: Duration = Duration::from_hours(1);
+    /// How long before they expire they're got again.
+    const MARGIN: Duration = Duration::from_mins(5);
+    /// How long a failure is kept.
+    const RETRY: Duration = Duration::from_secs(60);
+
+    struct Cached {
+        account: ProxyCredentials,
+        got: Result<Arc<Credentials>, String>,
+        until: Instant,
+    }
+
+    static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
+
+    /// The credentials for `account`, from the cache or the KDC. Blocks;
+    /// concurrent callers wait for one request to the KDC.
+    pub(super) fn credentials(account: &ProxyCredentials) -> Result<Arc<Credentials>, String> {
+        let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(c) = cache.as_ref()
+            && c.account == *account
+            && Instant::now() < c.until
+        {
+            return c.got.clone();
+        }
+        let principal = principal(&account.username);
+        let (got, until) = match Credentials::with_password(&principal, account.password.as_bytes())
+        {
+            Ok((credentials, lasts)) => {
+                let keep = lasts.map_or(DEFAULT_LIFE, |d| d.saturating_sub(MARGIN));
+                (Ok(Arc::new(credentials)), Instant::now() + keep.max(RETRY))
+            }
+            Err(e) => (
+                Err(format!("Kerberos as {principal}: {e}")),
+                Instant::now() + RETRY,
+            ),
+        };
+        *cache = Some(Cached {
+            account: account.clone(),
+            got: got.clone(),
+            until,
+        });
+        got
+    }
+
+    /// The Kerberos principal for a configured username: `user@domain`
+    /// with the realm in capitals (as Active Directory's is), or, for
+    /// `DOMAIN\user` (a `NetBIOS` name, not a realm), `user` in the default
+    /// realm from krb5.conf.
+    pub(super) fn principal(username: &str) -> String {
+        if let Some((_, user)) = username.split_once('\\') {
+            return user.to_owned();
+        }
+        match username.rsplit_once('@') {
+            Some((user, realm)) => format!("{user}@{}", realm.to_ascii_uppercase()),
+            None => username.to_owned(),
+        }
+    }
+}
+
 #[cfg(not(windows))]
 impl ProxyAuth for SystemAuth {
-    /// With a username, NTLM as that account comes first: it's the one the
-    /// config names, where Negotiate could only use GSSAPI's default
-    /// credentials.
+    /// With a username, NTLM as that account comes first: it needs no
+    /// Kerberos setup on the device. A proxy that offers only Negotiate
+    /// gets Kerberos as that account where GSSAPI can take a password.
     fn schemes(&self) -> Vec<Scheme> {
         let gss = huxley_agent_gss::available();
         match (&self.credentials, gss) {
@@ -88,8 +193,18 @@ impl ProxyAuth for SystemAuth {
     }
 
     fn start(&self, scheme: Scheme, proxy_host: &str) -> Result<Box<dyn AuthExchange>, String> {
-        if let (Scheme::Ntlm, Some(c)) = (scheme, &self.credentials) {
-            return Ok(Box::new(crate::ntlm::Ntlm::new(&c.username, &c.password)));
+        match (scheme, &self.credentials) {
+            (Scheme::Ntlm, Some(c)) => {
+                return Ok(Box::new(crate::ntlm::Ntlm::new(&c.username, &c.password)));
+            }
+            (Scheme::Negotiate, Some(c)) if huxley_agent_gss::password_supported() => {
+                return Ok(Box::new(GssWithPassword {
+                    account: c.clone(),
+                    proxy_host: proxy_host.to_owned(),
+                    context: None,
+                }));
+            }
+            _ => {}
         }
         let mech = match scheme {
             Scheme::Negotiate => huxley_agent_gss::Mech::Spnego,
@@ -120,6 +235,18 @@ mod tests {
     #[test]
     fn a_username_puts_ntlm_first() {
         assert_eq!(alice().schemes().first(), Some(&Scheme::Ntlm));
+    }
+
+    #[test]
+    fn usernames_map_to_kerberos_principals() {
+        use super::kerberos::principal;
+        assert_eq!(
+            principal("alice@corp.example.com"),
+            "alice@CORP.EXAMPLE.COM"
+        );
+        assert_eq!(principal("CORP\\alice"), "alice");
+        assert_eq!(principal("alice"), "alice");
+        assert_eq!(principal("a@b@corp.test"), "a@b@CORP.TEST");
     }
 
     /// The agent's `NTLMv2` against another implementation's acceptor

@@ -1,13 +1,19 @@
 <script lang="ts">
+	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
-	import { Badge, Card } from '@usehuxley/ui';
+	import { Badge, Button, Card, Field, Input } from '@usehuxley/ui';
 	import { BILLING, STATUS } from '#lib/quotes/format.ts';
 	import { REQUEST_STATUS, price } from '#lib/storefront/format.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	let r = $derived(data.request);
 	let status = $derived(REQUEST_STATUS[r.status] ?? REQUEST_STATUS.requested);
+	let editing = $state(false);
+	let confirmCancel = $state(false);
+	// Lines whose item has left the storefront can't be kept when changing.
+	let kept = $derived(r.lines.filter((l) => l.itemId));
+	const when = (iso: string) => new Date(iso).toLocaleDateString();
 </script>
 
 <svelte:head>
@@ -32,11 +38,139 @@
 			class="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-fg"
 			role="status"
 		>
-			Thanks — your request is with us. We’ll send you a quote.
+			{r.status === 'pending_approval'
+				? 'Thanks — your request is waiting for an approver at your company. Once they approve it, it comes to us for a quote.'
+				: 'Thanks — your request is with us. We’ll send you a quote.'}
+		</p>
+	{/if}
+	{#if form?.message}
+		<p class="text-sm text-danger" role="alert">{form.message}</p>
+	{/if}
+
+	{#if r.status === 'pending_approval'}
+		<Card title="Approval">
+			{#if r.canDecide}
+				<form method="POST" action="?/decide" use:enhance class="flex flex-col gap-3">
+					<p class="text-sm text-fg">
+						{r.requesterName} asked for this. Approve it to send it to us for a quote.
+					</p>
+					<Field label="Note (optional)" for="decision-note">
+						<textarea
+							id="decision-note"
+							name="note"
+							rows="2"
+							maxlength="2000"
+							class="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg"
+						></textarea>
+					</Field>
+					<div class="flex gap-2">
+						<Button type="submit" variant="primary" name="decision" value="approve">Approve</Button>
+						<Button type="submit" variant="danger" name="decision" value="reject">Reject</Button>
+					</div>
+				</form>
+			{:else}
+				<p class="text-sm text-fg-muted">
+					Waiting for an approver at your company. It comes to us once they approve it.
+				</p>
+			{/if}
+		</Card>
+	{:else if r.approvalStatus === 'approved' || r.approvalStatus === 'rejected'}
+		<p class="text-sm text-fg-muted">
+			{r.approvalStatus === 'approved' ? 'Approved' : 'Not approved'} by {r.decidedByName ??
+				'an approver'}{r.decidedAt ? ` on ${when(r.decidedAt)}` : ''}.{#if r.decisionNote}
+				“{r.decisionNote}”{/if}
+		</p>
+	{/if}
+	{#if r.status === 'cancelled'}
+		<p class="text-sm text-fg-muted">
+			Cancelled by {r.cancelledByName ?? 'your company'}{r.cancelledAt
+				? ` on ${when(r.cancelledAt)}`
+				: ''}.
 		</p>
 	{/if}
 
+	{#if editing && r.canEdit}
+		<Card title="Change Your Request">
+			<form
+				method="POST"
+				action="?/edit"
+				use:enhance={() =>
+					async ({ result, update }) => {
+						await update();
+						if (result.type === 'success') editing = false;
+					}}
+				class="flex flex-col gap-4"
+			>
+				<input type="hidden" name="version" value={r.version} />
+				{#each kept as l (l.id)}
+					<fieldset class="grid gap-2 sm:grid-cols-[1fr_7rem]">
+						<legend class="mb-1 text-sm font-medium text-fg">{l.name}</legend>
+						<input type="hidden" name="itemId" value={l.itemId} />
+						<Field label="Note" for="note-{l.id}">
+							<Input id="note-{l.id}" name="lineNote" value={l.note} maxlength={1000} />
+						</Field>
+						<Field label="Quantity" for="qty-{l.id}" hint="0 removes it">
+							<Input
+								id="qty-{l.id}"
+								name="quantity"
+								type="number"
+								min="0"
+								step="any"
+								value={l.quantity}
+							/>
+						</Field>
+					</fieldset>
+				{/each}
+				{#if kept.length < r.lines.length}
+					<p class="text-sm text-fg-muted">
+						Items no longer in the storefront are left out when you save.
+					</p>
+				{/if}
+				<Field label="Anything not listed" for="edit-custom">
+					<textarea
+						id="edit-custom"
+						name="customRequest"
+						rows="2"
+						maxlength="4000"
+						class="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg"
+						>{r.customRequest}</textarea
+					>
+				</Field>
+				<Field label="Note" for="edit-note">
+					<textarea
+						id="edit-note"
+						name="note"
+						rows="2"
+						maxlength="4000"
+						class="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg"
+						>{r.note}</textarea
+					>
+				</Field>
+				<div class="flex gap-2">
+					<Button type="submit" variant="primary">Save Changes</Button>
+					<Button type="button" onclick={() => (editing = false)}>Discard</Button>
+				</div>
+			</form>
+		</Card>
+	{/if}
+
 	<Card title="What You Asked For">
+		{#if r.canEdit && !editing}
+			<div class="mb-3 flex flex-wrap items-center gap-2">
+				<Button size="sm" onclick={() => (editing = true)}>Change Request</Button>
+				{#if confirmCancel}
+					<form method="POST" action="?/cancel" use:enhance class="flex items-center gap-2">
+						<span class="text-sm text-fg">Cancel this request?</span>
+						<Button type="submit" size="sm" variant="danger">Yes, Cancel It</Button>
+						<Button type="button" size="sm" onclick={() => (confirmCancel = false)}>Keep It</Button>
+					</form>
+				{:else}
+					<Button size="sm" variant="ghost" onclick={() => (confirmCancel = true)}>
+						Cancel Request
+					</Button>
+				{/if}
+			</div>
+		{/if}
 		<ul class="flex flex-col divide-y divide-border text-sm" aria-label="Requested items">
 			{#each r.lines as l (l.id)}
 				{@const estimate = price(
@@ -75,9 +209,11 @@
 	<Card title="Quotes">
 		{#if r.quotes.length === 0}
 			<p class="text-sm text-fg-muted">
-				{r.status === 'closed'
+				{r.status === 'closed' || r.status === 'cancelled' || r.status === 'rejected'
 					? 'This request is closed.'
-					: 'We’re working on it. Quotes we send for it show up here.'}
+					: r.status === 'pending_approval'
+						? 'Quotes show up here once it’s approved and we’ve quoted it.'
+						: 'We’re working on it. Quotes we send for it show up here.'}
 			</p>
 		{:else}
 			<ul class="flex flex-col gap-2 text-sm" aria-label="Quotes for this request">

@@ -458,7 +458,12 @@ struct Ready {
     selected: bool,
 }
 
-async fn ready(conn: &mut PgConnection, i: usize, l: &LineInput) -> SalesResult<Ready> {
+async fn ready(
+    conn: &mut PgConnection,
+    pricing: &crate::price_books::Pricing,
+    i: usize,
+    l: &LineInput,
+) -> SalesResult<Ready> {
     let field = |f: &str| format!("lines/{i}/{f}");
     let product: Option<ProductDefaults> = match l.product_id {
         Some(p) => Some(
@@ -495,9 +500,13 @@ async fn ready(conn: &mut PgConnection, i: usize, l: &LineInput) -> SalesResult<
         .unit_cost
         .or_else(|| product.as_ref().and_then(|p| p.cost))
         .unwrap_or_default();
+    // Left out: the client's price (its price book's, else the list price).
     let unit_price = l
         .unit_price
-        .or_else(|| product.as_ref().and_then(|p| p.price))
+        .or_else(|| {
+            let p = product.as_ref()?;
+            pricing.price(l.product_id?, p.price)
+        })
         .unwrap_or_default();
     for (f, v) in [
         ("quantity", quantity),
@@ -555,9 +564,10 @@ async fn set_lines(
     if lines.len() > 500 {
         return Err(SalesError::invalid("lines", "at most 500 lines"));
     }
+    let pricing = crate::price_books::for_client(&mut *conn, org_id).await?;
     let mut ready_lines = Vec::with_capacity(lines.len());
     for (i, l) in lines.iter().enumerate() {
-        ready_lines.push(ready(&mut *conn, i, l).await?);
+        ready_lines.push(ready(&mut *conn, &pricing, i, l).await?);
     }
     // Lines named by id keep it; the rest are new, and lines not named go.
     let existing: Vec<Uuid> =

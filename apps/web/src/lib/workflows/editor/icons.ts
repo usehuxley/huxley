@@ -135,6 +135,8 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.advisory.record_check': ListChecks,
 	'core.advisory.reviews_due': CalendarClock,
 	'core.sales.log_email': ListChecks,
+	'core.marketing.add_to_campaign': Megaphone,
+	'core.marketing.set_member_status': Megaphone,
 	'core.sign.send': FilePenLine,
 	'core.sign.void': FilePenLine,
 	'core.secret_link.create': KeyRound,

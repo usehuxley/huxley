@@ -724,7 +724,8 @@ impl AuthService {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawPasskeyKey {
     pub credential_id: Vec<u8>,
-    /// `ES256` (P-256, uncompressed SEC1) or `EdDSA` (Ed25519, 32 bytes).
+    /// `ES256` (P-256, uncompressed SEC1), `ES384` (P-384, uncompressed
+    /// SEC1), `RS256` (a DER `RSAPublicKey`) or `EdDSA` (Ed25519, 32 bytes).
     pub algorithm: &'static str,
     pub public_key: Vec<u8>,
 }
@@ -746,28 +747,102 @@ pub async fn raw_public_key(
     Ok(row.and_then(|(passkey,)| raw_key_of(&passkey.0, credential_id)))
 }
 
-/// A webauthn-rs passkey's raw public key (ES256 or Ed25519), for the
-/// agent's assertion verifier; `None` for other algorithms. Portal
-/// passkeys use it too.
+/// A webauthn-rs passkey's raw public key (ES256, ES384, RS256 or
+/// Ed25519), for the agent's assertion verifier; `None` for other
+/// algorithms. Portal passkeys use it too.
 pub fn raw_key_of(passkey: &Passkey, credential_id: &[u8]) -> Option<RawPasskeyKey> {
-    use webauthn_rs::prelude::{COSEKeyType, ECDSACurve, EDDSACurve};
+    use webauthn_rs::prelude::{COSEAlgorithm, COSEKeyType, ECDSACurve, EDDSACurve};
     let key = passkey.get_public_key();
-    match &key.key {
-        COSEKeyType::EC_EC2(ec) if ec.curve == ECDSACurve::SECP256R1 => {
-            let mut raw = vec![0x04];
-            raw.extend_from_slice(&ec.x);
-            raw.extend_from_slice(&ec.y);
-            Some(RawPasskeyKey {
-                credential_id: credential_id.to_vec(),
-                algorithm: "ES256",
-                public_key: raw,
-            })
+    let (algorithm, public_key) = match (&key.key, key.type_) {
+        (COSEKeyType::EC_EC2(ec), COSEAlgorithm::ES256) if ec.curve == ECDSACurve::SECP256R1 => {
+            ("ES256", sec1_point(&ec.x, &ec.y))
         }
-        COSEKeyType::EC_OKP(okp) if okp.curve == EDDSACurve::ED25519 => Some(RawPasskeyKey {
-            credential_id: credential_id.to_vec(),
-            algorithm: "EdDSA",
-            public_key: okp.x.clone(),
-        }),
-        _ => None,
+        (COSEKeyType::EC_EC2(ec), COSEAlgorithm::ES384) if ec.curve == ECDSACurve::SECP384R1 => {
+            ("ES384", sec1_point(&ec.x, &ec.y))
+        }
+        (COSEKeyType::RSA(rsa), COSEAlgorithm::RS256) => {
+            ("RS256", rsa_public_key_der(&rsa.n, &rsa.e))
+        }
+        (COSEKeyType::EC_OKP(okp), _) if okp.curve == EDDSACurve::ED25519 => {
+            ("EdDSA", okp.x.clone())
+        }
+        _ => return None,
+    };
+    Some(RawPasskeyKey {
+        credential_id: credential_id.to_vec(),
+        algorithm,
+        public_key,
+    })
+}
+
+/// An uncompressed SEC1 point.
+fn sec1_point(x: &[u8], y: &[u8]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity(1 + x.len() + y.len());
+    raw.push(0x04);
+    raw.extend_from_slice(x);
+    raw.extend_from_slice(y);
+    raw
+}
+
+/// The DER `RSAPublicKey` (RFC 8017 A.1.1) for modulus `n` and exponent `e`,
+/// both big-endian.
+fn rsa_public_key_der(n: &[u8], e: &[u8]) -> Vec<u8> {
+    let mut body = der_unsigned_integer(n);
+    body.extend(der_unsigned_integer(e));
+    let mut out = vec![0x30];
+    out.extend(der_length(body.len()));
+    out.extend(body);
+    out
+}
+
+fn der_unsigned_integer(bytes: &[u8]) -> Vec<u8> {
+    let start = bytes.iter().position(|b| *b != 0).unwrap_or(bytes.len());
+    let mut value = bytes[start..].to_vec();
+    if value.first().is_none_or(|b| b & 0x80 != 0) {
+        value.insert(0, 0);
+    }
+    let mut out = vec![0x02];
+    out.extend(der_length(value.len()));
+    out.extend(value);
+    out
+}
+
+fn der_length(len: usize) -> Vec<u8> {
+    if len < 0x80 {
+        return vec![u8::try_from(len).expect("short form")];
+    }
+    let bytes: Vec<u8> = len
+        .to_be_bytes()
+        .into_iter()
+        .skip_while(|b| *b == 0)
+        .collect();
+    let mut out = vec![0x80 | u8::try_from(bytes.len()).expect("a few bytes")];
+    out.extend(bytes);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rsa_keys_encode_as_minimal_der() {
+        // A leading zero goes on a high-bit modulus; the exponent's padding
+        // in webauthn-rs's three bytes comes off.
+        assert_eq!(
+            rsa_public_key_der(&[0x80, 0x01], &[0, 1, 0]),
+            [
+                0x30, 0x09, 0x02, 0x03, 0x00, 0x80, 0x01, 0x02, 0x02, 0x01, 0x00
+            ]
+        );
+        assert_eq!(
+            rsa_public_key_der(&[0x01], &[0x01, 0x00, 0x01]),
+            [0x30, 0x08, 0x02, 0x01, 0x01, 0x02, 0x03, 0x01, 0x00, 0x01]
+        );
+        // A 2048-bit modulus takes long-form lengths.
+        let der = rsa_public_key_der(&[0xff; 256], &[0x01, 0x00, 0x01]);
+        assert_eq!(&der[..4], [0x30, 0x82, 0x01, 0x0a]);
+        assert_eq!(&der[4..9], [0x02, 0x82, 0x01, 0x01, 0x00]);
+        assert_eq!(der.len(), 4 + 0x010a);
     }
 }

@@ -183,6 +183,7 @@
 								'/sales/storefront',
 								'Storefront'
 							),
+							...item(on('sales') && can('sales:read'), '/sales/price-books', 'Price Books'),
 							...item(on('contracts') && can('catalog:read'), '/catalog', 'Catalog')
 						]
 					},
@@ -194,7 +195,8 @@
 								'/marketing/campaigns',
 								'Campaigns'
 							),
-							...item(on('marketing') && can('marketing:read'), '/marketing/lists', 'Lists')
+							...item(on('marketing') && can('marketing:read'), '/marketing/lists', 'Lists'),
+							...item(on('marketing') && can('marketing:read'), '/marketing/forms', 'Sign-Up Forms')
 						]
 					}
 				]

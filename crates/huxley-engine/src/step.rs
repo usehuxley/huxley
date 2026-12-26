@@ -353,6 +353,12 @@ impl Engine {
                 .await
                 .into(),
             Step::SalesLogEmail(_) => self.sales_log_email(org_id, input).await.into(),
+            Step::MarketingAddToCampaign(_) => {
+                self.marketing_add_to_campaign(org_id, input).await.into()
+            }
+            Step::MarketingSetMemberStatus(_) => {
+                self.marketing_set_member_status(org_id, input).await.into()
+            }
             Step::SignSend(_) => self.sign_send(org_id, run_id, input).await.into(),
             Step::SignVoid(_) => self.sign_void(org_id, input).await.into(),
             Step::SignGet(_) => self.sign_get(org_id, input).await.into(),

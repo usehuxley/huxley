@@ -10,9 +10,11 @@
 //! Money is `numeric(18,4)` with an explicit currency, as decimal strings
 //! in JSON.
 
+pub mod bounces;
 pub mod campaigns;
 pub mod consent;
 pub mod email;
+pub mod forms;
 pub mod lists;
 pub mod members;
 pub mod settings;

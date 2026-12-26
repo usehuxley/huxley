@@ -50,6 +50,7 @@ fn business_routes() -> Router<AppState> {
     crate::agreement_routes::routes()
         .merge(crate::sales_routes::routes())
         .nest("/storefront", crate::storefront_routes::routes())
+        .merge(crate::price_book_routes::routes())
         .merge(crate::inventory_routes::routes())
         .merge(crate::purchasing_routes::routes())
         .merge(crate::vendor_routes::routes())
@@ -107,6 +108,7 @@ fn organizing_routes() -> Router<AppState> {
         .merge(crate::dev_git_routes::routes())
         .merge(crate::marketing_routes::routes())
         .merge(crate::marketing_email_routes::routes())
+        .merge(crate::marketing_form_routes::routes())
 }
 
 #[allow(clippy::too_many_lines)] // every route group
@@ -301,6 +303,8 @@ fn hook_routes() -> Router<AppState> {
         )
         // Campaign email's unsubscribe page and tracking (ADR-146).
         .merge(crate::marketing_email_routes::hook_routes())
+        // Sign-up forms and their confirmation links (sc-330).
+        .merge(crate::marketing_form_routes::hook_routes())
         // Forms filled in through public links.
         .route(
             "/public/forms/{token}",

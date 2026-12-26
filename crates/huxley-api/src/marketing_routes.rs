@@ -115,7 +115,7 @@ pub(crate) async fn scoped<T>(
 }
 
 /// Where the caller reads marketing; 403 when nowhere.
-async fn reader(state: &AppState, authed: &Authed) -> ApiResult<OrgScope> {
+pub(crate) async fn reader(state: &AppState, authed: &Authed) -> ApiResult<OrgScope> {
     require_module(state, MODULE).await?;
     let scope = authed
         .module_scope(state, permissions::MARKETING_READ, MODULE)
@@ -128,7 +128,11 @@ async fn reader(state: &AppState, authed: &Authed) -> ApiResult<OrgScope> {
 
 /// `marketing:manage` at an organization with the module on there; the
 /// scope to work in.
-async fn manager_at(state: &AppState, authed: &Authed, org: Uuid) -> ApiResult<OrgScope> {
+pub(crate) async fn manager_at(
+    state: &AppState,
+    authed: &Authed,
+    org: Uuid,
+) -> ApiResult<OrgScope> {
     require_module_at(state, MODULE, org).await?;
     authed
         .require_at(state, permissions::MARKETING_MANAGE, org)
@@ -179,7 +183,7 @@ async fn list_manager(state: &AppState, authed: &Authed, id: Uuid) -> ApiResult<
 }
 
 /// Campaigns and lists are run by providers.
-async fn require_provider(state: &AppState, org: Uuid) -> ApiResult<()> {
+pub(crate) async fn require_provider(state: &AppState, org: Uuid) -> ApiResult<()> {
     let provider = scoped(state, &OrgScope::System, async |tx| {
         Ok(sqlx::query_scalar::<_, bool>(
             "SELECT kind = 'provider' FROM organizations WHERE id = $1",
@@ -792,9 +796,10 @@ pub async fn update_settings(
     require_module(&state, MODULE).await?;
     authed.require_instance(permissions::MARKETING_CONFIGURE)?;
     let ctx = authed.user.ctx.clone();
+    let system_from = state.auth.mailer().from_address();
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
-            settings::update(tx, &ctx, &body).await
+            settings::update(tx, &ctx, &body, system_from.as_deref()).await
         })
         .await?,
     ))

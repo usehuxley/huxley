@@ -1701,8 +1701,49 @@ export interface paths {
 			cookie?: never;
 		};
 		get: operations['portal_storefront_request_get'];
-		put?: never;
+		/**
+		 * Changes a request that hasn't been quoted yet: its lines, anything not
+		 *     listed, and the note (send `version`).
+		 */
+		put: operations['portal_storefront_request_edit'];
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/storefront/requests/{id}/cancel': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Cancels a request that hasn't been quoted yet. */
+		post: operations['portal_storefront_request_cancel'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/portal/v1/storefront/requests/{id}/decision': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Approves or rejects a colleague's request waiting for approval
+		 *     (approvers and admins).
+		 */
+		post: operations['portal_storefront_request_decide'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -11205,6 +11246,55 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/marketing/forms': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_marketing_forms'];
+		put?: never;
+		post: operations['create_marketing_form'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/forms/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['get_marketing_form'];
+		put: operations['update_marketing_form'];
+		post?: never;
+		delete: operations['delete_marketing_form'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/forms/{id}/signups': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The latest sign-ups (500), newest first: the record of consent. */
+		get: operations['list_marketing_form_signups'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/marketing/lists': {
 		parameters: {
 			query?: never;
@@ -11874,6 +11964,26 @@ export interface paths {
 		 *     portal (and those of the organizations below it).
 		 */
 		post: operations['create_portal_identity_provider'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/orgs/{id}/pricing': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * How a client is priced: its price book (its own, else the nearest one
+		 *     above it), the book's discount and its own prices.
+		 */
+		get: operations['get_client_pricing'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -12727,6 +12837,42 @@ export interface paths {
 		put: operations['update_portal_identity_provider'];
 		post?: never;
 		delete: operations['delete_portal_identity_provider'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/price-books': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Every price book, by name, with the clients using it. */
+		get: operations['list_price_books'];
+		put?: never;
+		post: operations['create_price_book'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/price-books/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A price book with its prices and clients. */
+		get: operations['get_price_book'];
+		/** Changes a price book; its prices and clients are replaced by those sent. */
+		put: operations['update_price_book'];
+		post?: never;
+		/** Deletes a price book: its clients go back to list prices. */
+		delete: operations['delete_price_book'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -16385,7 +16531,11 @@ export interface paths {
 			cookie?: never;
 		};
 		get: operations['get_storefront_item_image'];
-		/** Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF, at most 5 MB). */
+		/**
+		 * Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF,
+		 *     at most 5 MB). With upload scanning on, clients see it once it's
+		 *     scanned clean.
+		 */
 		put: operations['put_storefront_item_image'];
 		post?: never;
 		delete: operations['delete_storefront_item_image'];
@@ -22929,6 +23079,16 @@ export interface components {
 			/** Format: int32 */
 			score?: number | null;
 		};
+		/** @description How a client is priced: the book it uses, if any. */
+		ClientPricing: {
+			book?: components['schemas']['PriceBookClient'] | null;
+			/** @description Off the list price of products the book doesn't list. */
+			discountPct: string;
+			/** @description The book's own prices, by product. */
+			prices: {
+				[key: string]: string;
+			};
+		};
 		/** @description A client's position from its synced invoices. */
 		ClientStatus: {
 			balance: string;
@@ -28822,14 +28982,32 @@ export interface components {
 		/** @enum {string} */
 		MarketingListKind: 'static' | 'dynamic';
 		MarketingSettings: {
+			bounceMailboxAddress?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The mailbox bounce reports arrive in (its purpose is
+			 *     `marketing_bounces`); its address is campaign email's Return-Path.
+			 */
+			bounceMailboxId?: string | null;
+			bounceMailboxName?: string | null;
 			consentMode: components['schemas']['ConsentMode'];
 			/** @description Shown at the end of every campaign email, e.g. a postal address. */
 			footer: string;
+			fromAddress?: string | null;
+			/** @description Campaign email's From name and address (none: the system mailer's). */
+			fromName?: string | null;
+			/** @description Where replies to campaign email go (none: the From address). */
+			replyTo?: string | null;
 			/**
 			 * Format: int32
 			 * @description Campaign emails sent per minute, at most.
 			 */
 			sendRate: number;
+			/**
+			 * @description More domains the sender may use, besides the system mailer's and
+			 *     the mailboxes'.
+			 */
+			senderDomains: string[];
 			/** @description Count clicks by sending links through Huxley. */
 			trackClicks: boolean;
 			/** @description Count opens with a tracking image. */
@@ -28838,14 +29016,114 @@ export interface components {
 			version: number;
 		};
 		MarketingSettingsInput: {
+			/** Format: uuid */
+			bounceMailboxId?: string | null;
 			consentMode: components['schemas']['ConsentMode'];
 			footer?: string;
+			fromAddress?: string | null;
+			fromName?: string | null;
+			replyTo?: string | null;
 			/** Format: int32 */
 			sendRate: number;
+			senderDomains?: string[];
 			trackClicks?: boolean;
 			trackOpens?: boolean;
 			/** Format: int32 */
 			version: number;
+		};
+		/** @description One sign-up: the record of consent. */
+		MarketingSignup: {
+			company: string;
+			/** Format: date-time */
+			confirmedAt?: string | null;
+			/** @description The consent text as it was shown. */
+			consentText: string;
+			/** @description The contacts it opted in. */
+			contactIds: string[];
+			/** Format: date-time */
+			createdAt: string;
+			email: string;
+			firstName: string;
+			/** Format: uuid */
+			id: string;
+			ip?: string | null;
+			lastName: string;
+			/**
+			 * @description `pending` (waiting for the emailed confirmation), `confirmed` or
+			 *     `expired`.
+			 */
+			status: string;
+			userAgent?: string | null;
+		};
+		/** @description A sign-up form. */
+		MarketingSignupForm: {
+			active: boolean;
+			/** @description Asks for a company name. */
+			askCompany: boolean;
+			/**
+			 * Format: uuid
+			 * @description A campaign new sign-ups join, as registered.
+			 */
+			campaignId?: string | null;
+			campaignName?: string | null;
+			/** @description Emails a confirmation link first (double opt-in). */
+			confirm: boolean;
+			/** @description What people agree to, by the box they tick. */
+			consentText: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Shown above the fields (Markdown-free plain text). */
+			intro: string;
+			/**
+			 * Format: uuid
+			 * @description A static list new sign-ups go on.
+			 */
+			listId?: string | null;
+			listName?: string | null;
+			/** @description Staff's name for it. */
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The provider organization running it; new contacts are made here.
+			 */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: int64
+			 * @description Sign-ups recorded (confirmed).
+			 */
+			signups: number;
+			/** @description In its public address, `/hooks/marketing/forms/<slug>`. */
+			slug: string;
+			/** @description Shown once they've signed up. */
+			thanks: string;
+			/** @description The page's heading. */
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		MarketingSignupFormInput: {
+			active?: boolean;
+			askCompany?: boolean;
+			/** Format: uuid */
+			campaignId?: string | null;
+			confirm?: boolean;
+			consentText: string;
+			intro?: string;
+			/** Format: uuid */
+			listId?: string | null;
+			name: string;
+			thanks?: string;
+			title: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
 		};
 		/** @description One cell of the priority matrix. */
 		MatrixCell: {
@@ -29456,6 +29734,14 @@ export interface components {
 			otherId?: string | null;
 			/** @description …or by reference (e.g. `T-1042`, or just its number). */
 			reference?: string | null;
+		};
+		NewMarketingForm: {
+			form: components['schemas']['MarketingSignupFormInput'];
+			/**
+			 * Format: uuid
+			 * @description The provider organization it belongs to.
+			 */
+			orgId: string;
 		};
 		NewMarketingList: {
 			list: components['schemas']['MarketingListInput'];
@@ -31710,6 +31996,58 @@ export interface components {
 		};
 		PreviewRequest: {
 			spec: string;
+		};
+		PriceBook: {
+			active: boolean;
+			/** @description The clients using it. */
+			clients: components['schemas']['PriceBookClient'][];
+			/** Format: date-time */
+			createdAt: string;
+			description: string;
+			/** @description Off the list price of products it doesn't list (0 to 100). */
+			discountPct: string;
+			/** Format: uuid */
+			id: string;
+			name: string;
+			prices: components['schemas']['PriceBookPrice'][];
+			/**
+			 * Format: int64
+			 * @description How many products it prices.
+			 */
+			productCount: number;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		PriceBookClient: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+		};
+		PriceBookInput: {
+			active?: boolean;
+			/**
+			 * @description The clients that use it: replaces them all. A client using another
+			 *     book moves to this one.
+			 */
+			clientIds?: string[];
+			description?: string;
+			discountPct?: string;
+			name: string;
+			/** @description Its prices: replaces them all. */
+			prices?: components['schemas']['PriceBookPrice'][];
+			/**
+			 * Format: int32
+			 * @description The version you read (updates only).
+			 */
+			version?: number | null;
+		};
+		/** @description A product's price in a book. */
+		PriceBookPrice: {
+			price: string;
+			/** Format: uuid */
+			productId: string;
 		};
 		ProblemInput: {
 			knownError?: boolean | null;
@@ -36618,6 +36956,11 @@ export interface components {
 			/** @description Whether the organizations below may use it (default yes). */
 			shared?: boolean | null;
 		};
+		/**
+		 * @description Where a request's approval stands.
+		 * @enum {string}
+		 */
+		StorefrontApprovalStatus: 'pending' | 'approved' | 'rejected';
 		StorefrontCategory: {
 			description: string;
 			/** Format: uuid */
@@ -36655,6 +36998,12 @@ export interface components {
 			id: string;
 			name: string;
 		};
+		StorefrontDecision: {
+			/** @description Approve (send it to sales) or reject it. */
+			approve: boolean;
+			/** @description Why, for the requester. */
+			note?: string;
+		};
 		/** @description What the client sees of an item: its own values, else its product's. */
 		StorefrontDisplay: {
 			billing: components['schemas']['QuoteBilling'];
@@ -36683,6 +37032,11 @@ export interface components {
 			hasImage: boolean;
 			/** Format: uuid */
 			id: string;
+			/**
+			 * @description The image's malware scan (ADR-094): `pending`, `clean`, `infected`
+			 *     or `failed`; none when it was uploaded with scanning off.
+			 */
+			imageScan?: string | null;
 			/** @description The item's own values (none: the product's). */
 			name?: string | null;
 			/**
@@ -36734,18 +37088,34 @@ export interface components {
 		/** @description The catalog product an item is. */
 		StorefrontProduct: {
 			active: boolean;
+			currency: string;
 			/** Format: uuid */
 			id: string;
 			name: string;
 			sku: string;
 		};
 		StorefrontRequest: {
+			/** @description The estimate: one-time, in `currency` (staff only). */
+			amount?: string | null;
+			approvalStatus?: components['schemas']['StorefrontApprovalStatus'] | null;
+			/** @description In the portal: the viewer may approve or reject it. */
+			canDecide: boolean;
+			/** @description In the portal: the viewer may change or cancel it. */
+			canEdit: boolean;
+			/** Format: date-time */
+			cancelledAt?: string | null;
+			cancelledByName?: string | null;
 			/** Format: uuid */
 			contactId?: string | null;
 			/** Format: date-time */
 			createdAt: string;
 			currency: string;
 			customRequest: string;
+			/** Format: date-time */
+			decidedAt?: string | null;
+			/** @description The client approver who decided. */
+			decidedByName?: string | null;
+			decisionNote: string;
 			/** Format: uuid */
 			id: string;
 			lines: components['schemas']['StorefrontRequestLine'][];
@@ -36767,14 +37137,25 @@ export interface components {
 			orgName: string;
 			/** @description Quotes made for it (in the portal: those sent that the viewer may see). */
 			quotes: components['schemas']['StorefrontRequestQuote'][];
+			/** @description The estimate: per month (staff only). */
+			recurring?: string | null;
 			requesterName: string;
 			status: components['schemas']['StorefrontRequestStatus'];
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
 		};
 		StorefrontRequestInput: {
 			/** @description Something that isn't listed, in their words. */
 			customRequest?: string;
 			lines?: components['schemas']['StorefrontRequestLineInput'][];
 			note?: string;
+			/**
+			 * Format: int32
+			 * @description The version you read (changes only).
+			 */
+			version?: number | null;
 		};
 		StorefrontRequestLine: {
 			billing: components['schemas']['QuoteBilling'];
@@ -36811,12 +37192,26 @@ export interface components {
 			title: string;
 		};
 		/** @enum {string} */
-		StorefrontRequestStatus: 'requested' | 'quoted' | 'accepted' | 'closed';
+		StorefrontRequestStatus:
+			| 'pending_approval'
+			| 'rejected'
+			| 'requested'
+			| 'quoted'
+			| 'accepted'
+			| 'closed'
+			| 'cancelled';
 		StorefrontSettings: {
 			/** @description Offered to every client; else only to `client_ids`. */
 			allClients: boolean;
 			/** @description Clients may describe something that isn't listed. */
 			allowCustom: boolean;
+			/** @description Client users' requests go to a client approver before sales. */
+			approval: boolean;
+			/**
+			 * @description Only requests whose first-year estimate (one-time plus 12 months of
+			 *     recurring) is at least this need approval; none: every request.
+			 */
+			approvalThreshold?: string | null;
 			/** @description The clients it's offered to (and their sub-organizations) when not all are. */
 			clients: components['schemas']['StorefrontClient'][];
 			/** @description Generic items' prices and the opportunities' currency. */
@@ -36845,6 +37240,10 @@ export interface components {
 		StorefrontSettingsInput: {
 			allClients?: boolean;
 			allowCustom: boolean;
+			/** @description Client users' requests go to a client approver before sales. */
+			approval?: boolean;
+			/** @description Only requests worth at least this (first year) need approval; none: all. */
+			approvalThreshold?: string | null;
 			/** @description Used when not offered to all clients. */
 			clientIds?: string[];
 			currency: string;
@@ -41567,6 +41966,109 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['StorefrontRequest'];
+				};
+			};
+		};
+	};
+	portal_storefront_request_edit: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorefrontRequestInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontRequest'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_storefront_request_cancel: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontRequest'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_storefront_request_decide: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StorefrontDecision'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StorefrontRequest'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -60448,6 +60950,142 @@ export interface operations {
 			};
 		};
 	};
+	list_marketing_forms: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignupForm'][];
+				};
+			};
+		};
+	};
+	create_marketing_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewMarketingForm'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignupForm'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_marketing_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignupForm'];
+				};
+			};
+		};
+	};
+	update_marketing_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingSignupFormInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignupForm'];
+				};
+			};
+		};
+	};
+	delete_marketing_form: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_marketing_form_signups: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingSignup'][];
+				};
+			};
+		};
+	};
 	list_marketing_lists: {
 		parameters: {
 			query?: never;
@@ -61941,6 +62579,27 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_client_pricing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ClientPricing'];
 				};
 			};
 		};
@@ -63546,6 +64205,129 @@ export interface operations {
 		};
 	};
 	delete_portal_identity_provider: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	list_price_books: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PriceBook'][];
+				};
+			};
+		};
+	};
+	create_price_book: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PriceBookInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PriceBook'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_price_book: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PriceBook'];
+				};
+			};
+		};
+	};
+	update_price_book: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PriceBookInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PriceBook'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_price_book: {
 		parameters: {
 			query?: never;
 			header?: never;

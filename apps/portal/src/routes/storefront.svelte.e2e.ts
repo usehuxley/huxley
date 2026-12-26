@@ -4,6 +4,7 @@ import { portalLinkIn, signInApi } from '@usehuxley/e2e';
 // Full-stack (ADR-147): a client user browses the storefront by category,
 // puts items on a request with a note and something unlisted, and sends
 // it; it shows under Your Requests, and staff have an opportunity for it.
+// Then they change the request and cancel it.
 // Needs the service-desk preset, MAILPIT_URL and the API's portal URL set
 // to this preview server.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -149,6 +150,23 @@ test.describe('storefront in the portal', () => {
 		);
 		expect(opportunities).toHaveLength(1);
 		expect(opportunities[0].source).toBe('Storefront');
+
+		// Until it's quoted, Sky can change it (sc-327)…
+		await page.getByRole('list', { name: 'Requests' }).getByRole('link').first().click();
+		await page.getByRole('button', { name: 'Change Request' }).click();
+		await page
+			.getByRole('group', { name: `Laptop ${stamp}` })
+			.getByLabel('Quantity')
+			.fill('3');
+		await page.getByRole('button', { name: 'Save Changes' }).click();
+		await expect(page.getByRole('list', { name: 'Requested items' })).toContainText(
+			`3 × Laptop ${stamp}`
+		);
+		// …and cancel it.
+		await page.getByRole('button', { name: 'Cancel Request' }).click();
+		await page.getByRole('button', { name: 'Yes, Cancel It' }).click();
+		await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Change Request' })).toHaveCount(0);
 		await owner.dispose();
 	});
 });

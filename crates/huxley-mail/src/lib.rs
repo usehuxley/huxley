@@ -258,6 +258,96 @@ pub fn strip_reply(text: &str) -> String {
     }
 }
 
+/// One recipient of a delivery status notification (RFC 3464).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DsnRecipient {
+    /// Lower-cased, without the address type.
+    pub address: String,
+    /// `failed`, `delayed`, `delivered`, `relayed` or `expanded`.
+    pub action: String,
+    /// The status code, e.g. `5.1.1`.
+    pub status: String,
+    pub diagnostic: Option<String>,
+}
+
+impl DsnRecipient {
+    /// A permanent failure: the address won't take mail.
+    pub fn permanent(&self) -> bool {
+        self.action == "failed" && self.status.starts_with('5')
+    }
+}
+
+/// The recipients a delivery status notification reports on: the
+/// `message/delivery-status` part of a `multipart/report` (RFC 3464).
+/// `None` if the message isn't one.
+pub fn delivery_status(raw: &[u8]) -> Option<Vec<DsnRecipient>> {
+    let message = MessageParser::new().parse(raw)?;
+    let part = message
+        .parts()
+        .find(|p| p.is_content_type("message", "delivery-status"))?;
+    let body = part.decoded();
+    Some(dsn_fields(&String::from_utf8_lossy(&body)))
+}
+
+/// The per-recipient blocks of a delivery-status body.
+fn dsn_fields(body: &str) -> Vec<DsnRecipient> {
+    let body = body.replace("\r\n", "\n");
+    let mut out = Vec::new();
+    for block in body.split("\n\n") {
+        // Unfold continuation lines, then read `Name: value` fields.
+        let mut fields: Vec<(String, String)> = Vec::new();
+        for line in block.lines() {
+            if line.starts_with([' ', '\t']) {
+                if let Some(last) = fields.last_mut() {
+                    last.1.push(' ');
+                    last.1.push_str(line.trim());
+                }
+            } else if let Some((name, value)) = line.split_once(':') {
+                fields.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
+            }
+        }
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        let Some(recipient) = field("final-recipient").or_else(|| field("original-recipient"))
+        else {
+            continue;
+        };
+        // `rfc822; someone@example.com`
+        let address = recipient
+            .split_once(';')
+            .map_or(recipient, |(_, a)| a)
+            .trim()
+            .trim_matches(['<', '>'])
+            .to_lowercase();
+        if !address.contains('@') {
+            continue;
+        }
+        out.push(DsnRecipient {
+            address,
+            action: field("action").unwrap_or_default().to_ascii_lowercase(),
+            status: field("status")
+                .unwrap_or_default()
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+            diagnostic: field("diagnostic-code").map(|d| {
+                d.split_once(';')
+                    .map_or(d, |(_, t)| t)
+                    .trim()
+                    .chars()
+                    .take(500)
+                    .collect()
+            }),
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,5 +449,46 @@ Content-Transfer-Encoding: base64\r\n\r\naGVsbG8=\r\n--XX--\r\n";
         );
         // Nothing but a quote: keep it all rather than nothing.
         assert_eq!(strip_reply("> only quote"), "> only quote");
+    }
+
+    #[test]
+    fn reads_delivery_status_notifications() {
+        let raw = "From: Mail Delivery System <MAILER-DAEMON@mx.example.net>\r\n\
+To: bounces@example.com\r\n\
+Subject: Undelivered Mail Returned to Sender\r\n\
+Message-ID: <dsn1@mx.example.net>\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/report; report-type=delivery-status; boundary=\"b1\"\r\n\
+\r\n\
+--b1\r\n\
+Content-Type: text/plain\r\n\
+\r\n\
+Your message could not be delivered.\r\n\
+--b1\r\n\
+Content-Type: message/delivery-status\r\n\
+\r\n\
+Reporting-MTA: dns; mx.example.net\r\n\
+\r\n\
+Final-Recipient: rfc822; Gone@Example.org\r\n\
+Action: failed\r\n\
+Status: 5.1.1\r\n\
+Diagnostic-Code: smtp; 550 5.1.1 <gone@example.org>:\r\n\
+\tRecipient address rejected\r\n\
+\r\n\
+Final-Recipient: rfc822; slow@example.org\r\n\
+Action: delayed\r\n\
+Status: 4.4.1\r\n\
+--b1--\r\n";
+        let got = delivery_status(raw.as_bytes()).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].address, "gone@example.org");
+        assert!(got[0].permanent());
+        assert_eq!(
+            got[0].diagnostic.as_deref(),
+            Some("550 5.1.1 <gone@example.org>: Recipient address rejected")
+        );
+        assert_eq!(got[1].address, "slow@example.org");
+        assert!(!got[1].permanent());
+        assert!(delivery_status(b"From: a@example.com\r\nSubject: hi\r\n\r\nhello").is_none());
     }
 }
