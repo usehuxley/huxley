@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, signInApi, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack with real email: a client's own portal theme recolours the
 // portal for its contacts, and without one they get their MSP's. Everything
@@ -103,7 +103,7 @@ test.describe('portal themes', () => {
 		expect(
 			await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
 		).toBe('rgb(253, 246, 227)');
-		const response = await page.reload();
+		const response = await reloadHydrated(page);
 		const policy = response!.headers()['content-security-policy'];
 		expect(policy).toMatch(/style-src 'self' 'nonce-/);
 		expect(policy).not.toMatch(/style-src [^;]*unsafe-inline/);
@@ -114,7 +114,7 @@ test.describe('portal themes', () => {
 
 		// Without its own, the client wears its MSP's (and Huxley's other colours).
 		await setTheme(api, client, null);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect.poll(() => token(page, '--hx-accent')).toBe('#5c940d');
 		expect(await token(page, '--hx-bg')).toBe('#eef1f4');
 		await api.dispose();

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { openNew, openNewWorkflow } from '#lib/testing/lists.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
 import { openMore, publishVersion } from '#lib/testing/workflows.ts';
@@ -83,7 +83,7 @@ test.describe('forms', () => {
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// A workflow that listens for it.
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Laptops ${suffix}`);
 		await page.getByLabel('Key', { exact: true }).fill(`laptops-${suffix}`);
@@ -108,7 +108,7 @@ spec:
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// Fill it in: a bad answer is pointed out, then it goes through.
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await page.getByRole('link', { name: formName }).click();
 		await page.getByLabel('Who is it for?').fill('Ada');
 		await page.getByLabel('How many?').fill('0');
@@ -126,7 +126,7 @@ spec:
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		const formName = `Onboarding ${suffix}`;
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -212,7 +212,7 @@ spec:
 		});
 
 		// People see it in that order.
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await page.getByRole('link', { name: formName }).click();
 		await expect(page.getByLabel('Department')).toBeVisible();
 		await expect(page.getByLabel('Full name *')).toBeVisible();
@@ -222,7 +222,7 @@ spec:
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		const formName = `Equipment ${suffix}`;
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -252,7 +252,7 @@ spec:
 		await expect(page.getByText('Version 1 published')).toBeVisible();
 
 		// Filling it in: hidden, then asked, and not required while hidden.
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await page.getByRole('link', { name: formName }).click();
 		await expect(page.getByLabel('Laptop model *')).toBeHidden();
 		await page.getByRole('button', { name: 'Submit' }).click();
@@ -265,7 +265,7 @@ spec:
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
 		const formName = `Callback ${suffix}`;
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(formName);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -312,7 +312,7 @@ spec:
 		expect(schema.properties.best_time).toMatchObject({ format: 'time' });
 
 		// Filling it in.
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await page.getByRole('link', { name: formName }).click();
 		await expect(page.getByRole('heading', { name: 'About the call' })).toBeVisible();
 		await expect(page.getByText('We ring you back.')).toBeVisible();
@@ -335,7 +335,7 @@ spec:
 	test('anyone with a public link can fill a form in', async ({ browser }) => {
 		const page = await signIn(browser);
 		const suffix = Date.now().toString(36);
-		await page.goto('/forms');
+		await gotoHydrated(page, '/forms');
 		await openNew(page, 'form');
 		await page.getByLabel('Name').fill(`Visitor ${suffix}`);
 		await page.getByRole('button', { name: 'Create' }).click();
@@ -349,7 +349,7 @@ spec:
 
 		// A visitor, signed out.
 		const visitor = await (await browser.newContext()).newPage();
-		await visitor.goto(url);
+		await gotoHydrated(visitor, url);
 		await expect(visitor.getByRole('heading', { level: 1 })).toHaveText(`Visitor ${suffix}`);
 		await visitor.getByRole('textbox').first().fill('Ada');
 		await visitor.getByRole('button', { name: 'Send' }).click();
@@ -357,11 +357,11 @@ spec:
 
 		// Turned off: the link stops working.
 		await expect(page.getByText('last used never')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await openMore(page, 'Public Links…');
 		await page.getByRole('button', { name: 'Turn Off' }).click();
 		await expect(page.getByText('The link no longer works.')).toBeVisible();
-		const gone = await visitor.goto(url);
+		const gone = await gotoHydrated(visitor, url);
 		expect(gone?.status()).toBe(404);
 	});
 });

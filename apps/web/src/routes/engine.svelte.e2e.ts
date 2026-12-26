@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: a workflow that fails on some inputs shows on the Engine
 // dashboard (in the workflows table and among the top failures) and on the
@@ -168,7 +168,7 @@ test.describe('engine dashboard', () => {
 		// The list scrolls inside its panel: the page is never taller than the window.
 		const height = await page.evaluate(() => document.documentElement.scrollHeight);
 		expect(height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
-		await page.goto(`/runs?run=${latest}`);
+		await gotoHydrated(page, `/runs?run=${latest}`);
 		await expect(details.getByRole('heading', { level: 2 })).toContainText(name);
 		await expect(details.getByRole('heading', { level: 2 })).toContainText('Failed');
 		await expect(details).toContainText('quota D4 exceeded');
@@ -189,7 +189,7 @@ test.describe('engine dashboard', () => {
 		// A tall window: Taller then grows the canvas a lot, as on a desktop.
 		await page.setViewportSize({ width: 1440, height: 1300 });
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto(`/runs/${run}`);
+		await gotoHydrated(page, `/runs/${run}`);
 		const graph = page.getByRole('region', { name: 'Run graph' });
 		await expect(graph.getByRole('heading', { name: 'Where it broke' })).toBeVisible();
 		await expect(graph.getByRole('button', { name: 'Step boom: failed' })).toBeVisible();

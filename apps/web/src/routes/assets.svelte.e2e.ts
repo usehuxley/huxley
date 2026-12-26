@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API and the cmdb module (the service-desk preset).
@@ -78,7 +78,7 @@ test.describe('assets', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const client = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/clients/${client}?tab=assets`);
+		await gotoHydrated(page, `/clients/${client}?tab=assets`);
 		await expect(page.getByRole('list', { name: 'Client assets' })).toContainText(`VM ${stamp}`);
 		await page.getByRole('link', { name: 'New Asset' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
@@ -145,7 +145,7 @@ test.describe('assets', () => {
 		const t = (await ticket.json()) as { id: string; reference: string };
 		await api.dispose();
 		await signIn(page);
-		await page.goto(`/tickets/${t.id}`);
+		await gotoHydrated(page, `/tickets/${t.id}`);
 		await expect(page.getByText('No assets linked.')).toBeVisible();
 		// Picking a found asset links it.
 		const results = page.getByRole('listbox', { name: 'Find an asset to link results' });
@@ -193,7 +193,7 @@ test.describe('assets', () => {
 		);
 
 		// A new asset of that type asks for its fields.
-		await page.goto(`/assets/new?org=${client}`);
+		await gotoHydrated(page, `/assets/new?org=${client}`);
 		await expect(async () => {
 			await page
 				.getByLabel('Type', { exact: true })
@@ -246,7 +246,7 @@ test.describe('assets', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/settings/asset-sync');
+		await gotoHydrated(page, '/settings/asset-sync');
 		await expect(async () => {
 			await page.getByRole('button', { name: 'New Mapping' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
@@ -272,7 +272,7 @@ test.describe('assets', () => {
 		await expect(page.getByText('Synced: 2 rows: 2 new').first()).toBeVisible();
 
 		// The asset shows where its values came from.
-		await page.goto(`/assets?q=PC-A-${stamp}`);
+		await gotoHydrated(page, `/assets?q=PC-A-${stamp}`);
 		await page.getByRole('link', { name: `PC-A-${stamp}` }).click();
 		await expect(page.getByTestId('asset-sync')).toContainText(`rmm: a-${stamp}`);
 		await expect(page.getByLabel('Details')).toContainText('rmm');
@@ -327,7 +327,7 @@ test.describe('assets', () => {
 		await api.dispose();
 
 		await signIn(page);
-		await page.goto('/settings/asset-sync');
+		await gotoHydrated(page, '/settings/asset-sync');
 		await expect(async () => {
 			await page.getByRole('button', { name: 'New Mapping' }).click();
 			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
@@ -352,7 +352,7 @@ test.describe('assets', () => {
 		await expect(page.getByText('Synced: 2 rows: 1 new').first()).toBeVisible();
 		await expect(mappings).toContainText(`no organization has ${variable} = nobody`);
 		// The asset is the client's.
-		await page.goto(`/assets?q=MATCHED-${stamp}`);
+		await gotoHydrated(page, `/assets?q=MATCHED-${stamp}`);
 		await expect(page.getByRole('link', { name: `MATCHED-${stamp}` })).toBeVisible();
 		await expect(page.getByRole('row').filter({ hasText: `MATCHED-${stamp}` })).toContainText(
 			`Assets ${stamp}`
@@ -364,7 +364,7 @@ test.describe('assets', () => {
 		const client = await setUp(stamp);
 		const soon = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
 		await signIn(page);
-		await page.goto(`/assets/new?org=${client}`);
+		await gotoHydrated(page, `/assets/new?org=${client}`);
 		await page.getByLabel('Name', { exact: true }).fill(`Laptop ${stamp}`);
 		await page.getByLabel('Purchased on').fill('2025-03-01');
 		await page.getByRole('button', { name: 'Add Asset' }).click();
@@ -382,8 +382,7 @@ test.describe('assets', () => {
 
 		// The list's search and filters, as on the engine's lists: typing
 		// searches, and a filter applies as it's picked.
-		await page.goto('/assets');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/assets');
 		await page.getByLabel('Search assets').fill(`Laptop ${stamp}`);
 		await expect(page).toHaveURL(/[?&]q=Laptop/);
 		await page.getByRole('button', { name: 'Warranty', exact: true }).click();
@@ -398,7 +397,7 @@ test.describe('assets', () => {
 		await page.getByRole('button', { name: 'Clear Filters' }).click();
 		await expect(page).not.toHaveURL(/warranty=/);
 		await expect(page.getByLabel('Search assets')).toHaveValue('');
-		await page.goto(`/assets?q=Laptop%20${stamp}&warranty=30`);
+		await gotoHydrated(page, `/assets?q=Laptop%20${stamp}&warranty=30`);
 		await page.getByRole('link', { name: `Laptop ${stamp}` }).click();
 		await page.getByRole('button', { name: `Remove the warranty ending ${soon}` }).click();
 		await expect(page.getByText('None recorded.')).toBeVisible();

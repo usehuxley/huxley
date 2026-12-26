@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // Runs only where the crm module is on (the e2e job's service-desk preset).
@@ -47,7 +47,7 @@ test.describe('account teams', () => {
 		const stamp = Date.now().toString(36);
 
 		// The seeded roles, and one more.
-		await page.goto('/settings/account-team-roles');
+		await gotoHydrated(page, '/settings/account-team-roles');
 		const roles = page.getByRole('list', { name: 'Account team roles' });
 		for (const role of [
 			'Account Manager',
@@ -65,7 +65,7 @@ test.describe('account teams', () => {
 
 		// On a client's Overview: one person in two roles.
 		const id = await newClient(`Team Client ${stamp}`);
-		await page.goto(`/clients/${id}`);
+		await gotoHydrated(page, `/clients/${id}`);
 		await expect(page.getByText("No one is on this client's account team yet.")).toBeVisible();
 		for (const role of ['Account Manager', 'vCIO']) {
 			await page.getByLabel('Person').selectOption({ label: 'E2E User' });

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { apiAs, signInPage } from '@usehuxley/e2e';
+import { apiAs, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
@@ -34,7 +34,7 @@ test.describe('organization tree', () => {
 		await api.dispose();
 
 		await signInPage(page);
-		await page.goto('/settings/organizations');
+		await gotoHydrated(page, '/settings/organizations');
 		const tree = page.getByRole('tree', { name: 'Organizations' });
 		const row = (name: string) => tree.getByRole('treeitem', { name, exact: true });
 		await expect(row(provider)).toBeVisible();
@@ -73,7 +73,7 @@ test.describe('organization tree', () => {
 		await expect(row(provider)).toBeFocused();
 
 		// What is open is remembered.
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(row(provider)).toHaveAttribute('aria-expanded', 'true');
 		await expect(row(client)).toHaveAttribute('aria-expanded', 'false');
 
@@ -98,7 +98,7 @@ test.describe('organization tree', () => {
 		await expect(page.getByRole('heading', { name: 'Organization Settings' })).toBeVisible();
 
 		// And so does Open in the row's ⋮ menu.
-		await page.goto('/settings/organizations');
+		await gotoHydrated(page, '/settings/organizations');
 		await page.getByRole('button', { name: `Actions for ${provider}` }).click();
 		await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`/settings/organizations/${providerId}$`));
@@ -117,7 +117,7 @@ test.describe('organization tree', () => {
 		await api.dispose();
 
 		await signInPage(page);
-		await page.goto('/settings/organizations');
+		await gotoHydrated(page, '/settings/organizations');
 		await page.getByRole('button', { name: `Actions for ${parent}` }).click();
 		await page.getByRole('menuitem', { name: 'Add Sub-Organization…' }).click();
 		await page.getByLabel('Name').fill(child);

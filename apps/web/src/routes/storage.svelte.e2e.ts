@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { openNewWorkflow } from '#lib/testing/lists.ts';
 
 // Full-stack: needs the API and a bootstrapped owner (ADR-142). Adding
@@ -28,8 +28,7 @@ test.describe('Storage', () => {
 		const name = `Backups ${suffix}`;
 		const key = `backups-${suffix}`;
 
-		await page.goto('/integrations');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/integrations');
 		await page.getByRole('button', { name: 'Add Integration' }).click();
 		await page.getByRole('button', { name: 'Add Storage' }).click();
 		const adding = page.getByRole('dialog', { name: 'Add Storage' });
@@ -55,11 +54,11 @@ test.describe('Storage', () => {
 		await expect(page.getByText('AWS access key (Signature Version 4)').first()).toBeVisible();
 		await expect(page.getByText('Shared').first()).toBeVisible();
 
-		await page.goto('/integrations');
+		await gotoHydrated(page, '/integrations');
 		await expect(page.getByRole('row').filter({ hasText: name })).toContainText('Storage');
 
 		// A workflow step puts an object there.
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);
 		await page.getByLabel('Name').fill(`Storage ${suffix}`);
 		await page.getByLabel('Key', { exact: true }).fill(`storage-${suffix}`);

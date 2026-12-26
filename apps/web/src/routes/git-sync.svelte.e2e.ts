@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import { signInPage } from '@usehuxley/e2e';
+import { signInPage, gotoHydrated } from '@usehuxley/e2e';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -44,7 +44,7 @@ test.describe('git sync', () => {
 	test('a repository is connected, checked and disconnected', async ({ page }) => {
 		const api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		await signIn(page);
-		await page.goto('/settings/git-sync');
+		await gotoHydrated(page, '/settings/git-sync');
 		await expect(page.getByRole('heading', { name: 'Git Sync' })).toBeVisible();
 		// Left from an earlier run against the same database.
 		const disconnect = page.getByRole('button', { name: 'Disconnect' });

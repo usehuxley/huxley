@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-055): an incident is linked to its problem, the problem
 // becomes a known error, and its workaround is drafted into the knowledge
@@ -46,7 +46,7 @@ test.describe('problems', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
-		await page.goto(`/tickets/${problem.id}`);
+		await gotoHydrated(page, `/tickets/${problem.id}`);
 		await page.getByLabel('Ticket to link').fill(incident.reference);
 		await page.getByLabel('Link as').selectOption('incident');
 		await page.getByRole('button', { name: 'Link', exact: true }).click();
@@ -67,7 +67,7 @@ test.describe('problems', () => {
 		await expect(page.getByRole('link', { name: 'The known-error article' })).toBeVisible();
 
 		// The incident shows its problem.
-		await page.goto(`/tickets/${incident.id}`);
+		await gotoHydrated(page, `/tickets/${incident.id}`);
 		await expect(
 			page
 				.getByRole('listitem')

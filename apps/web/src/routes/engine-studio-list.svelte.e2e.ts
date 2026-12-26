@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: the Studio list's "+ Tag" and ⋮ menu on a project's row.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -35,8 +35,7 @@ test.describe('studio list', () => {
 		const { id } = (await made.json()) as { id: string };
 
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/engine/studio');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/engine/studio');
 		const table = page.getByRole('table', { name: 'Projects' });
 		const row = table.getByRole('row').filter({ hasText: `row-${stamp}` });
 		await expect(row).toContainText(project);
@@ -130,8 +129,7 @@ test.describe('studio list', () => {
 		await api.dispose();
 
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/engine/studio');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/engine/studio');
 		const row = page
 			.getByRole('table', { name: 'Projects' })
 			.getByRole('row')

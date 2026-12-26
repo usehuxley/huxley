@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { switchOnTriggers } from '#lib/testing/workflows.ts';
 
 // Full-stack email to ticket and back: needs the API (with a worker, so the
@@ -100,7 +100,7 @@ test.describe('mailboxes', () => {
 
 		// A forwarded mailbox, added in Settings.
 		await signIn(page);
-		await page.goto('/settings/mailboxes');
+		await gotoHydrated(page, '/settings/mailboxes');
 		await page.getByRole('button', { name: 'New Mailbox' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name', { exact: true }).fill('Help desk');
@@ -125,7 +125,7 @@ test.describe('mailboxes', () => {
 
 		// The pack's workflow opens a ticket; the mailbox page shows it.
 		await expect(async () => {
-			await page.reload();
+			await reloadHydrated(page);
 			await expect(page.getByText('Ticket opened')).toBeVisible({ timeout: 1000 });
 		}).toPass({ timeout: 30_000 });
 		await page
@@ -141,7 +141,7 @@ test.describe('mailboxes', () => {
 		await expect(page.getByText('Reply added.')).toBeVisible();
 		await expectEmail(requester, `Engine won't start ${stamp} [HX#`);
 		await expect(async () => {
-			await page.reload();
+			await reloadHydrated(page);
 			await expect(page.getByText(`Emailed to ${requester}`)).toBeVisible({ timeout: 1000 });
 		}).toPass({ timeout: 20_000 });
 	});
@@ -150,7 +150,7 @@ test.describe('mailboxes', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const address = `help-${stamp}@contoso.example`;
 		await signIn(page);
-		await page.goto('/settings/mailboxes');
+		await gotoHydrated(page, '/settings/mailboxes');
 		await page.getByRole('button', { name: 'New Mailbox' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name', { exact: true }).fill(`M365 ${stamp}`);
@@ -171,7 +171,7 @@ test.describe('mailboxes', () => {
 		await page.getByLabel('SMTP security').selectOption('start_tls');
 		await page.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Mailbox saved.')).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByLabel('SMTP server', { exact: true })).toHaveValue(
 			'smtp.contoso.example'
 		);
