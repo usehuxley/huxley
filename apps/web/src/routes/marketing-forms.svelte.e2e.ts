@@ -100,7 +100,7 @@ test.describe('marketing sign-up forms', () => {
 		// eslint-disable-next-line huxley/goto-hydrated -- the API serves this page; it never hydrates.
 		await visitor.goto(publicUrl);
 		await expect(visitor.getByRole('heading', { level: 1 })).toHaveText(heading);
-		await visitor.getByLabel('Email').fill(bot);
+		await visitor.getByRole('textbox', { name: 'Email' }).fill(bot);
 		await visitor.getByRole('checkbox').check();
 		await visitor.locator('input[name="website"]').fill('https://spam.example', { force: true });
 		await visitor.getByRole('button', { name: 'Sign Up' }).click();
@@ -109,7 +109,7 @@ test.describe('marketing sign-up forms', () => {
 		// A person signs up and is asked to confirm by email.
 		// eslint-disable-next-line huxley/goto-hydrated -- the API serves this page; it never hydrates.
 		await visitor.goto(publicUrl);
-		await visitor.getByLabel('Email').fill(human);
+		await visitor.getByRole('textbox', { name: 'Email' }).fill(human);
 		await visitor.getByLabel('First Name').fill('Ada');
 		await visitor.getByRole('checkbox').check();
 		await visitor.getByRole('button', { name: 'Sign Up' }).click();
@@ -120,7 +120,7 @@ test.describe('marketing sign-up forms', () => {
 		// eslint-disable-next-line huxley/goto-hydrated -- the API serves this page; it never hydrates.
 		await visitor.goto(confirm);
 		await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Confirm Sign-Up');
-		await expect(visitor.getByText(human)).toBeVisible();
+		await expect(visitor.getByText(`a•••@example.com signs up on "${heading}"`)).toBeVisible();
 		await reloadHydrated(page);
 		const signups = page.getByRole('table', { name: 'Sign-ups' });
 		const row = signups.getByRole('row').filter({ hasText: human });

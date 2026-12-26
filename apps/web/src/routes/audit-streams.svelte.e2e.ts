@@ -47,7 +47,7 @@ test.describe('audit streaming', () => {
 		page
 	}) => {
 		test.setTimeout(120_000);
-		const stamp = Date.now().toString(36);
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const port = (server.address() as AddressInfo).port;
 		await signIn(page);
 		await gotoHydrated(page, '/settings/audit-streams');
