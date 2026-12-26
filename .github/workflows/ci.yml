@@ -101,6 +101,27 @@ jobs:
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
           --health-interval 2s --health-timeout 10s --health-retries 30
+      # SQL Server 2022 for the SQL step tests (ADR-143). Its own
+      # self-signed certificate, so the test uses tls: require.
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: HxCi-Passw0rd
+          MSSQL_PID: Developer
+        ports: ["11433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P HxCi-Passw0rd -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 5s --health-timeout 10s --health-retries 40
+      # The Cosmos DB (NoSQL API) Linux emulator, "vnext": HTTP on 8081
+      # by default and the emulator's well-known key. Pinned to a dated,
+      # non-preview tag.
+      cosmos:
+        image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-EN20261123
+        env:
+          PROTOCOL: http
+          ENABLE_EXPLORER: "false"
+        ports: ["8081:8081"]
     env:
       HUXLEY_TEST_DATABASE_URL: postgres://huxley:huxley@localhost:5432/huxley
       HUXLEY_TEST_MYSQL_URL: mysql://hx:hxpw@127.0.0.1:13306/shop
@@ -108,6 +129,8 @@ jobs:
       HUXLEY_TEST_DYNAMODB_URL: http://127.0.0.1:18000
       HUXLEY_TEST_AZURITE_URL: http://127.0.0.1:10102/devstoreaccount1
       HUXLEY_TEST_MONGODB_URL: mongodb://hx:hxpw@127.0.0.1:27018/shop?authSource=admin
+      HUXLEY_TEST_MSSQL_URL: mssql://sa:HxCi-Passw0rd@127.0.0.1:11433/master
+      HUXLEY_TEST_COSMOS_URL: http://127.0.0.1:8081
       HUXLEY_TEST_IMAP: localhost:3143:3025
       HUXLEY_REQUIRE_IMAP_TESTS: "1"
       # Fail rather than skip if the database tests can't find Postgres.
