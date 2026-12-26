@@ -151,3 +151,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [146](0146-marketing-campaigns.md) | Marketing: campaigns, audiences, consent and campaign email | Accepted |
 | [147](0147-storefront.md) | A portal storefront whose requests become opportunities | Accepted |
 | [148](0148-secret-links.md) | Secret links: one-time links for passwords, encrypted in the browser | Accepted |
+| [151](0151-database-steps-through-agents.md) | Database steps through a Huxley Agent: signed TCP tunnels, drivers stay in the engine | Proposed |
