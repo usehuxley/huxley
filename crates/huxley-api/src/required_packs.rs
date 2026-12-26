@@ -9,8 +9,11 @@
 //! someone removes it later, it stays removed, and the module's pages say
 //! it isn't set up, with an Install button for people who may install packs.
 //!
-//! A newer Huxley's newer version of an installed pack isn't installed
-//! over it: it's offered as an upgrade to review, like any pack.
+//! When a newer Huxley brings a newer version of one, it's upgraded on its
+//! own, as long as nothing the pack installed was changed here
+//! ([`upgrade_in`]). If something was (a workflow edited, a trigger
+//! switched off, a workflow archived…), it isn't: Settings → Packs shows
+//! the update as available, to review with its diff, like any pack.
 
 use huxley_core::{RequestContext, Via};
 use huxley_db::{OrgScope, begin_scoped};
@@ -43,6 +46,8 @@ pub const PACKS: &[(&str, &str)] = &[
     ("billing", "huxley/billing-credit-hold"),
     ("inventory", "huxley/inventory-stock-alerts"),
     ("knowledge", "huxley/knowledge-reviews"),
+    // sc-347: the decline notice the client health docs promise.
+    ("cx", "huxley/client-health"),
 ];
 
 /// Whether `key` is one of them.
@@ -192,6 +197,112 @@ pub async fn ensure_in(
     Ok(installed)
 }
 
+/// Upgrades each required pack of a module that's on to the version this
+/// Huxley ships, where the installed one (at the top organization) is
+/// older and nothing it installed was changed here
+/// ([`crate::packs::untouched`]), none of its workflows archived. The rest
+/// are left for someone to review: Settings → Packs offers the update. A
+/// pack that was removed stays removed. Returns the keys upgraded.
+pub async fn upgrade_in(
+    conn: &mut PgConnection,
+    expr: &huxley_expr::Engine,
+) -> Result<Vec<&'static str>, InstallError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('huxley_required_packs'))")
+        .execute(&mut *conn)
+        .await?;
+    let ctx = RequestContext::system(Via::System);
+    let enabled = huxley_modules::enabled_set(&mut *conn)
+        .await
+        .map_err(|e| InstallError::Db(sqlx::Error::Protocol(e.to_string())))?;
+    let org_id = root(&mut *conn).await?;
+    let mut upgraded = Vec::new();
+    for &(module, key) in PACKS {
+        if !enabled.contains(module) || upgraded.contains(&key) {
+            continue;
+        }
+        let Some(bytes) = huxley_packs::builtin::bytes(key) else {
+            continue;
+        };
+        let installed: Option<String> = sqlx::query_scalar(
+            "SELECT version FROM pack_installs WHERE org_id = $1 AND pack_key = $2",
+        )
+        .bind(org_id)
+        .bind(key)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some(installed) = installed else {
+            continue;
+        };
+        let pack = Pack::read(bytes).map_err(|e| InstallError::Content(e.to_string()))?;
+        if crate::packs::compare_versions(&pack.manifest.version, &installed)
+            != std::cmp::Ordering::Greater
+        {
+            continue;
+        }
+        let archived: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pack_installs p \
+               CROSS JOIN LATERAL jsonb_each_text(p.items->'workflows') AS i(key, id) \
+               JOIN workflows w ON w.id = i.id::uuid \
+              WHERE p.org_id = $1 AND p.pack_key = $2 AND w.status = 'archived')",
+        )
+        .bind(org_id)
+        .bind(key)
+        .fetch_one(&mut *conn)
+        .await?;
+        if archived {
+            continue;
+        }
+        // Each in a savepoint: one that can't be upgraded (it's logged)
+        // doesn't hold up the others.
+        let mut sp = sqlx::Connection::begin(&mut *conn).await?;
+        match upgrade_one(&mut sp, &ctx, expr, &pack, org_id, key).await {
+            Ok(false) => {
+                sp.rollback().await?;
+                continue;
+            }
+            Ok(true) => sp.commit().await?,
+            Err(e) => {
+                sp.rollback().await?;
+                tracing::warn!(pack = key, error = %e, "couldn't upgrade a required pack");
+                continue;
+            }
+        }
+        huxley_db::audit::record(
+            &mut *conn,
+            &ctx,
+            huxley_db::audit::AuditRecord::new("pack.auto_upgraded")
+                .org(org_id)
+                .details(json!({
+                    "pack": key,
+                    "module": module,
+                    "from": installed,
+                    "to": pack.manifest.version,
+                })),
+        )
+        .await
+        .map_err(|e| InstallError::Db(sqlx::Error::Protocol(e.to_string())))?;
+        upgraded.push(key);
+    }
+    Ok(upgraded)
+}
+
+/// Upgrades `pack` if it's [`crate::packs::untouched`] here.
+async fn upgrade_one(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    expr: &huxley_expr::Engine,
+    pack: &Pack,
+    org_id: Uuid,
+    key: &str,
+) -> Result<bool, InstallError> {
+    let review = crate::packs::review(&mut *conn, expr, Uuid::nil(), pack, org_id, &[]).await?;
+    if !crate::packs::untouched(&review) {
+        return Ok(false);
+    }
+    install_at_root(&mut *conn, ctx, expr, key).await?;
+    Ok(true)
+}
+
 /// [`ensure_in`] in a transaction of its own; failures are logged, never
 /// fatal (startup and module changes go ahead).
 pub async fn ensure(db: &PgPool) {
@@ -201,15 +312,20 @@ pub async fn ensure(db: &PgPool) {
             .await
             .map_err(|e| InstallError::Db(sqlx::Error::Protocol(e.to_string())))?;
         let installed = ensure_in(&mut tx, &expr).await?;
+        let upgraded = upgrade_in(&mut tx, &expr).await?;
         tx.commit().await?;
-        Ok::<_, InstallError>(installed)
+        Ok::<_, InstallError>((installed, upgraded))
     }
     .await;
     match result {
-        Ok(installed) if !installed.is_empty() => {
-            tracing::info!(packs = ?installed, "installed the built-in packs modules rely on");
+        Ok((installed, upgraded)) => {
+            if !installed.is_empty() {
+                tracing::info!(packs = ?installed, "installed the built-in packs modules rely on");
+            }
+            if !upgraded.is_empty() {
+                tracing::info!(packs = ?upgraded, "upgraded the built-in packs modules rely on");
+            }
         }
-        Ok(_) => {}
         Err(e) => tracing::warn!(error = %e, "couldn't install the built-in packs modules rely on"),
     }
 }

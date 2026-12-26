@@ -658,6 +658,28 @@ pub fn check_inputs(document: &Json, inputs: &Json) -> WorkflowResult<()> {
     }
 }
 
+/// `inputs` with the default of each top-level input the workflow declares
+/// (`spec.inputs.properties.*.default`) that they don't give, for runs that
+/// start on their own (schedules), as a run started by hand gets them.
+pub fn with_input_defaults(document: &Json, inputs: Json) -> Json {
+    let Some(properties) = document["spec"]["inputs"]["properties"].as_object() else {
+        return inputs;
+    };
+    let mut inputs = match inputs {
+        Json::Object(map) => map,
+        Json::Null => serde_json::Map::new(),
+        other => return other,
+    };
+    for (name, property) in properties {
+        if let Some(default) = property.get("default")
+            && !inputs.contains_key(name)
+        {
+            inputs.insert(name.clone(), default.clone());
+        }
+    }
+    Json::Object(inputs)
+}
+
 /// Sets (or clears) the service account that triggered runs act as. The
 /// caller checks the actor may hand out that identity.
 pub async fn set_run_as(
@@ -722,4 +744,31 @@ pub async fn trigger_actor(
             "the workflow's run-as service account {account} is disabled"
         )),
     })
+}
+
+#[cfg(test)]
+mod input_default_tests {
+    use super::with_input_defaults;
+    use serde_json::json;
+
+    #[test]
+    fn defaults_fill_what_isnt_given() {
+        let document = json!({ "spec": { "inputs": { "type": "object", "properties": {
+            "days": { "type": "integer", "default": 30 },
+            "team": { "type": "string" },
+            "kind": { "type": "string", "default": "all" },
+        } } } });
+        assert_eq!(
+            with_input_defaults(&document, json!({ "kind": "some" })),
+            json!({ "days": 30, "kind": "some" })
+        );
+        assert_eq!(
+            with_input_defaults(&document, json!(null)),
+            json!({ "days": 30, "kind": "all" })
+        );
+        assert_eq!(
+            with_input_defaults(&json!({ "spec": {} }), json!({ "a": 1 })),
+            json!({ "a": 1 })
+        );
+    }
 }

@@ -5,17 +5,27 @@ metadata:
   name: Remind people about expiring certifications
   description: >-
     Every morning at 8:00, finds certifications that expire within the next
-    30 days (once each; renewing one re-arms it) and tells the person who
-    holds it and their team leads.
+    30 days (the Days ahead input; once each, and renewing one re-arms it)
+    and tells the person who holds it and their team leads.
 spec:
   triggers:
     - type: schedule
       cron: "0 8 * * *"
+  inputs:
+    type: object
+    properties:
+      days:
+        type: integer
+        title: Days ahead
+        description: How many days before a certification expires to remind.
+        minimum: 0
+        maximum: 365
+        default: 30
   steps:
     - id: find
       type: core.workforce.expiring_certifications
       with:
-        days: 30
+        days: "{{ inputs.days }}"
     - id: remind
       type: foreach
       items: "{{ steps.find.output.certifications }}"
