@@ -55,6 +55,7 @@ huxley-forms = { path = "crates/huxley-forms" }
 huxley-integrations = { path = "crates/huxley-integrations" }
 huxley-crm = { path = "crates/huxley-crm" }
 huxley-servicedesk = { path = "crates/huxley-servicedesk" }
+huxley-secret-links = { path = "crates/huxley-secret-links" }
 huxley-sign = { path = "crates/huxley-sign" }
 huxley-mail = { path = "crates/huxley-mail" }
 huxley-workforce = { path = "crates/huxley-workforce" }

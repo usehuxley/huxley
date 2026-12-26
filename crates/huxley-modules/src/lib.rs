@@ -86,6 +86,14 @@ pub const REGISTRY: &[Module] = &[
         released: true,
     },
     Module {
+        key: "secret_links",
+        name: "Secret Links",
+        description: "One-time links for sending a password or a small file, encrypted in the browser, that expire after a view or a time.",
+        requires: &[],
+        phase: 15,
+        released: true,
+    },
+    Module {
         key: "contracts",
         name: "Contracts",
         description: "Agreements (coverage, rates, recurring lines, and how time falls under them) and the product catalog.",
@@ -216,6 +224,7 @@ impl Preset {
                 "cmdb",
                 "knowledge",
                 "portal",
+                "secret_links",
             ],
             Self::FullPsa => REGISTRY.iter().map(|m| m.key).collect(),
         }
