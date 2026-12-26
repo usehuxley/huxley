@@ -127,7 +127,7 @@ You can't do these to yourself: change your own details from your profile. Only 
 
 ### Impersonate someone
 
-To see Huxley as a staff member sees it (to check why they can't see a queue, say), click **Impersonate** on their page. You need `user:impersonate` (owners have it; give it to others with a custom role). Enter a reason (it goes in the audit log), click **Continue With Passkey**, and confirm with your passkey: a password or code doesn't do. Huxley then works as them, with their access, until you click **End** on the banner at the bottom of the screen, sign out, or 30 minutes pass (by default). You're then back in your own session.
+To see Huxley as a staff member sees it (to check why they can't see a queue, say), click **Impersonate** on their page, or find them under **Settings → Impersonation**. You need `user:impersonate` (owners have it; give it to others with a custom role). **Settings → Impersonation** needs only that: it lists just the people you may impersonate, so an administrator without `user:read` (who can't open **Settings → Users**) can still use it. Enter a reason (it goes in the audit log), click **Continue With Passkey**, and confirm with your passkey: a password or code doesn't do. Huxley then works as them, with their access, until you click **End** on the banner at the bottom of the screen, sign out, or 30 minutes pass (by default). You're then back in your own session.
 
 You can only impersonate someone when:
 
@@ -136,9 +136,13 @@ You can only impersonate someone when:
 
 Owners, service accounts, disabled people and yourself can't be impersonated. If their roles change so that you no longer could, the impersonation ends.
 
-While impersonating, you can't change their password, passkeys, sessions, email or API tokens, manage people, roles or security settings, use the credential vault, see or change other secrets and tokens (such as webhook secrets and runner enrollment tokens), make approvals, decisions or signatures for them, use the Huxley Agent, or start another impersonation.
+While impersonating, you can't change their password, passkeys, sessions, email or API tokens, manage people, roles or security settings, use the credential vault, see or change other secrets and tokens (such as webhook secrets and runner enrollment tokens), make approvals, decisions or signatures for them, use the Huxley Agent, or start another impersonation. Pages that would show secrets say so instead: a client's **Passwords** tab, **Settings → Development**'s git sources, and a connection's event **Setup** show "not available while impersonating".
 
-Everything you do is in the audit log as **yours, on their behalf**: the start (with your reason), each change you make, and the end. They get a security notice (in Huxley and by email) that you signed in as them.
+Everything you do is in the audit log as **yours, on their behalf**: the start (with your reason), each change you make, and the end. They get a security notice (in Huxley and by email) that you signed in as them. In **Settings → Audit Log**, such events carry an **Impersonating** badge and whom it was for: click the badge to see everything from that impersonation, or the name to see everything done on their behalf. Tick **While impersonating** to see only what was done while impersonating anyone.
+
+#### See and end impersonations
+
+**Settings → Impersonation** lists the impersonations going on now: who started it, whom they're viewing as, the reason, and when it ends. You see your own (from any tab or browser) and can **End** them. With `impersonation:manage` (owners have it) you see everyone's and can **Force End** any of them: it stops at once, the administrator's next page takes them back to their own session, and a portal session it opened stops working. The audit log records it as `impersonation.ended` with the reason `forced`, by you.
 
 To see the client portal as one of a client's contacts, use **Open Portal As Them** on the contact's page (see [the portal's docs](portal.md#see-the-portal-as-a-contact)).
 
@@ -383,6 +387,7 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `user:update` | Edit users and enable or disable them | Whole instance |
 | `user:impersonate` | Sign in as a staff member to see what they see, with your passkey and a reason (recorded in the audit log). Only people whose roles are all where you hold this, and who hold nothing you don't | Per organization |
 | `portal:impersonate` | Open the client portal as one of a client's contacts, read-only, with your passkey and a reason (recorded in the audit log) | Per organization |
+| `impersonation:manage` | See everyone's active impersonations and force them to end | Whole instance |
 | `role:read` | View roles | Whole instance |
 | `role:manage` | Create, edit, and delete custom roles | Whole instance |
 | `role_assignment:manage` | Grant and remove roles at an organization | Per organization |

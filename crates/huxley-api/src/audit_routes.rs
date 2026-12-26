@@ -41,6 +41,10 @@ pub struct AuditEventView {
     pub target_id: Option<Uuid>,
     #[schema(value_type = Object)]
     pub details: serde_json::Value,
+    /// Done while impersonating (ADR-144): the name of whom the actor acted
+    /// for, from `details.impersonation.onBehalfOf` (a staff member or a
+    /// portal contact).
+    pub on_behalf_of_name: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -59,6 +63,16 @@ pub struct AuditParams {
     pub action: Option<String>,
     /// Only events about this entity.
     pub target_id: Option<Uuid>,
+    /// Only what was done while impersonating someone (ADR-144): events
+    /// whose details name an impersonation.
+    pub impersonated: Option<bool>,
+    /// Only one impersonation's events: what was done under it, and its
+    /// start and end.
+    pub impersonation_id: Option<Uuid>,
+    /// Only what was done on behalf of this person (a staff member's user
+    /// id, or a portal account's id) while impersonating them, and the
+    /// starts and ends of their impersonations.
+    pub on_behalf_of: Option<Uuid>,
 }
 
 /// Whose events the caller may read: `None`, every event (`audit:read` at
@@ -119,10 +133,18 @@ pub async fn list(
     let mut q = sqlx::QueryBuilder::<sqlx::Postgres>::new(
         "SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, u.display_name AS actor_name, \
                 e.via, host(e.ip) AS ip, e.action, e.org_id, o.name AS org_name, \
-                e.target_type, e.target_id, e.details \
+                e.target_type, e.target_id, e.details, \
+                coalesce(b.display_name, \
+                         NULLIF(btrim(bc.first_name || ' ' || bc.last_name), '')) AS on_behalf_of_name \
            FROM audit_events e \
            LEFT JOIN users u ON u.id = e.actor_id \
            LEFT JOIN organizations o ON o.id = e.org_id \
+           LEFT JOIN users b ON e.details->'impersonation'->'onBehalfOf'->>'type' = 'user' \
+                AND b.id = (e.details->'impersonation'->'onBehalfOf'->>'id')::uuid \
+           LEFT JOIN portal_accounts ba \
+                  ON e.details->'impersonation'->'onBehalfOf'->>'type' = 'portal_account' \
+                 AND ba.id = (e.details->'impersonation'->'onBehalfOf'->>'id')::uuid \
+           LEFT JOIN crm_contacts bc ON bc.id = ba.contact_id \
           WHERE e.seq IS NOT NULL",
     );
     if let Some(before) = before {
@@ -134,6 +156,24 @@ pub async fn list(
     }
     if let Some(target) = params.target_id {
         q.push(" AND e.target_id = ").push_bind(target);
+    }
+    if params.impersonated == Some(true) {
+        q.push(" AND e.details ? 'impersonation'");
+    }
+    if let Some(id) = params.impersonation_id {
+        let id = id.to_string();
+        q.push(" AND (e.details->'impersonation'->>'id' = ")
+            .push_bind(id.clone())
+            .push(" OR (e.action LIKE 'impersonation.%' AND e.details->>'impersonationId' = ")
+            .push_bind(id)
+            .push("))");
+    }
+    if let Some(person) = params.on_behalf_of {
+        q.push(" AND (e.details->'impersonation'->'onBehalfOf'->>'id' = ")
+            .push_bind(person.to_string())
+            .push(" OR (e.action LIKE 'impersonation.%' AND e.target_id = ")
+            .push_bind(person)
+            .push("))");
     }
     if let Some(orgs) = &orgs {
         q.push(" AND e.org_id = ANY(")

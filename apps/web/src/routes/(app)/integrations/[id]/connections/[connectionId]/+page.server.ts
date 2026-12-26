@@ -23,11 +23,17 @@ export const load: PageServerLoad = async (event) => {
 	const status = (STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : undefined;
 	const before = search.get('before') ?? undefined;
 	const opened = search.get('event');
+	// The event endpoint's URL carries the hook token: closed while
+	// impersonating (ADR-144), so the setup panel says so.
+	const { user } = await event.parent();
+	const endpointBlocked = Boolean(user.impersonation);
 
 	const [connection, integration, endpoint, events, detail, orgs] = await Promise.all([
 		client.GET('/api/v1/connections/{id}', { params: { path: { id } } }),
 		client.GET('/api/v1/integrations/{id}', { params: { path: { id: event.params.id } } }),
-		client.GET('/api/v1/connections/{id}/event-endpoint', { params: { path: { id } } }),
+		endpointBlocked
+			? null
+			: client.GET('/api/v1/connections/{id}/event-endpoint', { params: { path: { id } } }),
 		client.GET('/api/v1/connections/{id}/events', {
 			params: { path: { id }, query: { type, status, before, limit: PAGE } }
 		}),
@@ -39,7 +45,7 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/orgs')
 	]);
 	if (connection.response.status === 404) error(404, 'Connection not found.');
-	if (!connection.data || !integration.data || !endpoint.data) {
+	if (!connection.data || !integration.data || (!endpointBlocked && !endpoint?.data)) {
 		error(503, 'Could not load the connection.');
 	}
 	if (connection.data.integrationId !== event.params.id) error(404, 'Connection not found.');
@@ -47,7 +53,7 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		connection: connection.data,
 		integration: integration.data,
-		endpoint: endpoint.data,
+		endpoint: endpoint?.data ?? null,
 		events: list,
 		more: list.length === PAGE ? list[list.length - 1].id : null,
 		opened: detail?.data ?? null,

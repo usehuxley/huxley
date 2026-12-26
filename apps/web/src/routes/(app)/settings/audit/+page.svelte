@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { ShieldCheck } from '@lucide/svelte';
+	import { ShieldCheck, VenetianMask, X } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { Badge, Button, Input, Select } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
@@ -23,6 +23,30 @@
 		if (e.actorType === 'system') return 'Huxley';
 		if (e.actorType === 'anonymous') return 'Anonymous';
 		return 'Deleted user';
+	}
+
+	type Impersonation = { id: string; onBehalfOf?: { type: string; id: string } };
+
+	/** What was done while impersonating names the impersonation (ADR-144). */
+	function impersonation(details: Record<string, unknown>): Impersonation | null {
+		const value = details.impersonation as Impersonation | undefined;
+		return value && typeof value.id === 'string' ? value : null;
+	}
+
+	/** This page's query with `changes` applied (and no cursor), for `?…` links. */
+	const here = resolve('/(app)/settings/audit');
+
+	function filtered(changes: Record<string, string | null>): string {
+		const current: Record<string, string | null> = {
+			action: data.action || null,
+			impersonated: data.impersonated ? '1' : null,
+			impersonationId: data.impersonationId,
+			onBehalfOf: data.onBehalfOf
+		};
+		return Object.entries({ ...current, ...changes })
+			.filter((entry): entry is [string, string] => Boolean(entry[1]))
+			.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+			.join('&');
 	}
 
 	function summary(details: Record<string, unknown>): string {
@@ -51,6 +75,20 @@
 				placeholder="Filter, e.g. auth."
 				class="w-48"
 			/>
+			<label class="flex items-center gap-1.5 text-sm text-fg-muted">
+				<input
+					type="checkbox"
+					name="impersonated"
+					value="1"
+					checked={data.impersonated}
+					class="accent-accent"
+				/>
+				While impersonating
+			</label>
+			{#if data.impersonationId}
+				<input type="hidden" name="impersonationId" value={data.impersonationId} />
+			{/if}
+			{#if data.onBehalfOf}<input type="hidden" name="onBehalfOf" value={data.onBehalfOf} />{/if}
 			<Button type="submit" size="md">Filter</Button>
 		</form>
 		<form
@@ -74,6 +112,32 @@
 		</form>
 	</header>
 
+	{#if data.impersonationId || data.onBehalfOf}
+		<div
+			class="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2 text-sm text-fg-muted"
+		>
+			{#if data.impersonationId}
+				<a
+					href="{here}?{filtered({ impersonationId: null })}"
+					class="inline-flex items-center gap-1 rounded-full bg-surface-sunken px-2 py-0.5 text-fg hover:underline"
+					aria-label="Clear the impersonation filter"
+				>
+					One impersonation: <span class="font-mono text-xs">{data.impersonationId.slice(-8)}</span>
+					<X size={12} />
+				</a>
+			{/if}
+			{#if data.onBehalfOf}
+				<a
+					href="{here}?{filtered({ onBehalfOf: null })}"
+					class="inline-flex items-center gap-1 rounded-full bg-surface-sunken px-2 py-0.5 text-fg hover:underline"
+					aria-label="Clear the on-behalf-of filter"
+				>
+					On behalf of one person <X size={12} />
+				</a>
+			{/if}
+		</div>
+	{/if}
+
 	<div class="overflow-x-auto">
 		<table class="w-full text-left text-sm">
 			<thead
@@ -96,6 +160,29 @@
 						<td class="px-4 py-2.5">
 							<span class="text-fg">{actor(e)}</span>
 							<span class="block text-xs text-fg-subtle">{e.via}{e.ip ? ` · ${e.ip}` : ''}</span>
+							{#if impersonation(e.details)}
+								{@const imp = impersonation(e.details)!}
+								<span class="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-muted">
+									<a
+										href="{here}?{filtered({ impersonationId: imp.id })}"
+										title="Done while impersonating: show everything from this impersonation"
+									>
+										<Badge tone="warning">
+											<VenetianMask size={12} /> Impersonating
+										</Badge>
+									</a>
+									{#if imp.onBehalfOf}
+										<a
+											href="{here}?{filtered({ onBehalfOf: imp.onBehalfOf.id })}"
+											class="hover:underline"
+											title="Show what was done on their behalf"
+										>
+											for {e.onBehalfOfName ??
+												(imp.onBehalfOf.type === 'portal_account' ? 'a portal contact' : 'someone')}
+										</a>
+									{/if}
+								</span>
+							{/if}
 						</td>
 						<td class="px-4 py-2.5"><Badge tone={tone(e.action)}>{e.action}</Badge></td>
 						<td class="px-4 py-2.5 text-fg-muted">{e.orgName ?? '—'}</td>
@@ -119,9 +206,7 @@
 		<footer class="border-t border-border px-5 py-3 text-right">
 			<Button
 				size="sm"
-				href="?cursor={encodeURIComponent(data.page.nextCursor)}{data.action
-					? `&action=${encodeURIComponent(data.action)}`
-					: ''}"
+				href="{here}?{filtered({})}&cursor={encodeURIComponent(data.page.nextCursor)}"
 			>
 				Older Events
 			</Button>

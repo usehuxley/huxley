@@ -46,6 +46,7 @@ permissions! {
     USER_UPDATE = "user:update", Instance, "Edit users and enable or disable them";
     USER_IMPERSONATE = "user:impersonate", Org, "Sign in as a staff member to see what they see, with your passkey and a reason (recorded in the audit log). Only people whose roles are all where you hold this, and who hold nothing you don't";
     PORTAL_IMPERSONATE = "portal:impersonate", Org, "Open the client portal as one of a client's contacts, read-only, with your passkey and a reason (recorded in the audit log)";
+    IMPERSONATION_MANAGE = "impersonation:manage", Instance, "See everyone's active impersonations and force them to end";
     ROLE_READ = "role:read", Instance, "View roles";
     ROLE_MANAGE = "role:manage", Instance, "Create, edit, and delete custom roles";
     ROLE_ASSIGN = "role_assignment:manage", Org, "Grant and remove roles at an organization";
