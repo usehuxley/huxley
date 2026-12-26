@@ -18,6 +18,7 @@ path = "src/main.rs"
 fido2 = ["dep:ctap-hid-fido2"]
 
 [dependencies]
+age.workspace = true
 ctap-hid-fido2 = { version = "3.6", optional = true }
 huxley-agent-crypto.workspace = true
 huxley-agent-proto.workspace = true
@@ -45,6 +46,7 @@ huxley-servicedesk.workspace = true
 huxley-workforce.workspace = true
 huxley-cmdb.workspace = true
 huxley-contracts.workspace = true
+huxley-marketing.workspace = true
 huxley-secret-links.workspace = true
 huxley-notify.workspace = true
 huxley-storage.workspace = true

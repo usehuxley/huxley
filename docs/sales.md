@@ -28,7 +28,7 @@ The **Sales** space is where you follow a deal from first contact to signed orde
 **Add a lead**
 
 1. Go to **Sales → Leads** and click **New Lead**.
-2. Fill in the **Company**, the person's **First name**, **Last name**, **Email** and **Phone**, and where they came from (**Source**).
+2. Fill in the **Company**, the person's **First name**, **Last name**, **Email** and **Phone**, and where they came from (**Source**). With the [Marketing](marketing.md) module on, also pick the **Campaign** it came from; converting the lead keeps it on the opportunity.
 3. Click **Add Lead**.
 
 Use **Search leads** (company, person or email) and the **Status** filter (**New**, **Working**, **Disqualified**, **Converted**) to find them.
@@ -36,7 +36,7 @@ Use **Search leads** (company, person or email) and the **Status** filter (**New
 **Convert a lead into a deal**
 
 1. Open the lead and click **Convert**.
-2. Under **Client**, choose an existing client, or leave it on **New:** and the company name to make a new client (with the relationship *prospect*).
+2. Under **Client**, choose an existing client, or leave it on **New:** and the company name to make a new client (with the relationship _prospect_).
 3. Click **Convert**. Huxley creates the client if needed, a contact from the lead's person, and an opportunity, and opens the opportunity.
 
 **Disqualify a lead**
@@ -56,7 +56,7 @@ Click **Disqualify**, say **Why** (for example "No budget"), and click **Disqual
 **Create an opportunity**
 
 1. Click **New Opportunity** on **Sales → Pipeline**.
-2. Choose the **Client** and the **Stage**, then give it a **Name**, the **One-time value**, the **Monthly recurring** value and the **Expected close** date. Optionally set the **Owner**, **Contact**, **Source** and **Description**.
+2. Choose the **Client** and the **Stage**, then give it a **Name**, the **One-time value**, the **Monthly recurring** value and the **Expected close** date. Optionally set the **Owner**, **Contact**, **Source**, **Campaign** (with [Marketing](marketing.md) on) and **Description**.
 3. Click **Create Opportunity**.
 
 **The opportunity page**
@@ -87,6 +87,7 @@ Scoping writes down what the work is, before you price it. On an opportunity, cl
    - approved scopes of past won work of the same kind, for structure only.
 
    It cites what it drew on and never invents facts. Anything it can't find out becomes an **open question**.
+
 4. **Open questions:** type the client's **Answer** to each, or add your own under **Ask the client…**. Answers inform the next draft.
 5. **Edit** any section and click **Save**. A section you've edited is yours: the AI leaves it alone from then on.
 6. Click **Approve** to keep the scope as a numbered version under **Approved Versions**.
@@ -99,7 +100,7 @@ A quote can carry an approved version: the client then sees the scope in the por
 
 Below the scope, the **Estimate** card turns it into effort and things to buy.
 
-- **Work breakdown:** phases and tasks. Each task has a **Role** (a catalog service priced per hour, such as *Engineer*), **Low**, **Likely** and **High** hours, and the **Deliverable** it serves. Expected hours are (low + 4 × likely + high) ÷ 6. Click **Save the Work Breakdown**.
+- **Work breakdown:** phases and tasks. Each task has a **Role** (a catalog service priced per hour, such as _Engineer_), **Low**, **Likely** and **High** hours, and the **Deliverable** it serves. Expected hours are (low + 4 × likely + high) ÷ 6. Click **Save the Work Breakdown**.
 - **Bill of materials:** catalog **Products** with a **Quantity** and the **Basis** for it (for example "one per user, 30 users"). Tick **An alternate** to offer it as an option on the quote. Click **Save the Materials**.
 - **Risk** (low, medium or high) adds 10, 20 or 35% contingency to the hours.
 - **Estimate with AI** drafts both. The work comes from the scope, your project templates and the hours actually logged on past projects. Materials are sized from the client's environment and matched to your catalog. Rows you've edited are kept.
@@ -150,6 +151,38 @@ With [document signing](signing.md#quotes) on and **Require a signature to accep
 ### Send a quote for signature
 
 With [document signing](signing.md) on, a sent quote has **Send for Signature**: it opens a draft envelope with the quote's PDF and a signature page, for the quote's contact to sign. When everyone has signed, the quote is accepted. See [Quotes](signing.md#quotes).
+
+## Offer a storefront in the portal {#storefront}
+
+The **storefront** lets clients ask you to quote things from the [client portal](portal.md#ask-for-a-quote-from-the-storefront): catalog products, or generic items such as "New starter laptop" or "Office move", grouped in categories and subcategories, with or without estimated prices. Each request opens an **opportunity** for the client.
+
+Turn on the **Storefront** module under **Settings → Modules** (it needs **Sales and quoting** and **Client portal**), then go to **Sales → Storefront**. You need **configure sales** (`sales:configure`) to set it up; anyone with **view sales** can see its items and requests.
+
+**Settings** tab:
+
+- **Offered To:** **Every client**, or **Only these clients** (and their sub-organizations). Other clients don't see a storefront in their portal.
+- **Show estimated prices:** whether prices show, for items that follow this setting.
+- **Client users can request:** untick so only client approvers and admins can send requests. Everyone at the client can still browse.
+- **Clients can ask for something that isn't listed:** adds a free-text box to the request.
+- **Currency:** for generic items and the opportunities made.
+- **Default owner:** owns requests from clients without an **Account Manager** on their [account team](crm.md). **Also tell:** a team notified about every request.
+- **Intro:** shown at the top of the storefront.
+
+**Categories:** **New Category** adds a top-level category; **Add Subcategory** adds one under it (two levels). A category with items or subcategories can't be deleted.
+
+**Items:** **New Item** adds one:
+
+- **A catalog product** takes its name, description, unit, billing and price from the [catalog](catalog.md) unless you fill them in. **A generic item** needs a **Name**.
+- **Estimated price** (and **Up to**, for a range like $500–$1,500), **Currency**, **Billing** and **Unit**.
+- **Price shown:** **As the storefront setting**, **Always show it** or **Never show it**. Costs are never shown to clients.
+- **Image:** PNG, JPEG, WebP or GIF, up to 5 MB.
+- **Shown To:** every client offered the storefront, or only some. **Offered** off hides it. An item whose product is retired doesn't show.
+
+**Requests** tab: what clients asked for, newest first, with who asked, the estimate and the status: **Requested**, **Quoted** (a quote for its opportunity was sent), **Accepted** (a quote was accepted or the opportunity won) or **Closed** (the opportunity was lost or deleted).
+
+When a request comes in, Huxley opens an opportunity for the client at the first open stage, with **Source** `Storefront`, the requester as **Contact**, the estimate as its value (lines in another currency left out), and the items and notes in its description. The client's account manager (or the default owner) owns it and gets a notification (**A client asked for a quote from the storefront**, which they can switch off in their notification settings).
+
+**Draft Quote** (on the request, or **Draft Quote From It** on the opportunity) makes a draft quote with the request's lines: catalog products at their catalog price, generic items at their estimate, and anything unlisted as a line to price. Review and send it as usual: the client sees it on the request in the portal.
 
 ## Get a quote reviewed {#internal-review}
 
@@ -215,7 +248,7 @@ For charts, open **Home → Reports & Dashboards** and the built-in **Sales** da
 
 ## Deliver an order
 
-Accepting a quote, in Huxley or in the portal, creates a **sales order** (SO-*n*) with the lines agreed to: the options taken, not the rest. **Sales → Orders** lists them (filter by **Status** and **Client**), and the quote links to its order.
+Accepting a quote, in Huxley or in the portal, creates a **sales order** (SO-_n_) with the lines agreed to: the options taken, not the rest. **Sales → Orders** lists them (filter by **Status** and **Client**), and the quote links to its order.
 
 The order page shows each line: how much is **Set aside**, **On order** and **Delivered**, and its **State**. From there:
 
@@ -251,13 +284,13 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 
 **Permissions**
 
-| Permission | What it allows |
-| --- | --- |
-| `sales:read` | See leads, opportunities, the pipeline, quotes, orders and the forecast. Read-only users have it. |
-| `sales:write` | Capture and work leads, convert them, and create, change and move opportunities, quotes and orders. |
-| `sales:configure` | Keep stages, win and loss reasons, review rules and quotas. |
-| `sales:review:override` | Send a quote that needs review without an approved review. It's recorded. |
-| `cost:read` | See costs and margins on quotes, orders and estimates. Without it, saving a quote keeps each line's cost as it was, and a new catalog line takes the catalog cost. |
+| Permission              | What it allows                                                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sales:read`            | See leads, opportunities, the pipeline, quotes, orders and the forecast. Read-only users have it.                                                                  |
+| `sales:write`           | Capture and work leads, convert them, and create, change and move opportunities, quotes and orders.                                                                |
+| `sales:configure`       | Keep stages, win and loss reasons, review rules and quotas, and set up the storefront.                                                                             |
+| `sales:review:override` | Send a quote that needs review without an approved review. It's recorded.                                                                                          |
+| `cost:read`             | See costs and margins on quotes, orders and estimates. Without it, saving a quote keeps each line's cost as it was, and a new catalog line takes the catalog cost. |
 
 ## Technical details
 
@@ -267,6 +300,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 - Opportunities: `/api/v1/opportunities`, with `POST /{id}/move` and `GET /{id}/history`.
 - Quotes: `/api/v1/quotes`, with `/{id}/send`, `/{id}/decision`, `/{id}/revisions`, `/{id}/pdf`, `/{id}/signature`, `/{id}/review` and `/{id}/comments`.
 - Sales orders: `/api/v1/sales-orders`, with `/{id}/allocate`, `/{id}/purchase`, `/{id}/fulfil`, `/{id}/agreement`, `/{id}/project`, `/{id}/close` and `/{id}/cancel`.
+- Storefront: `/api/v1/storefront/settings`, `/api/v1/storefront/categories`, `/api/v1/storefront/items` (with `/{id}/image`) and `/api/v1/storefront/requests` (with `POST /{id}/quote`). The portal's side is under `/api/portal/v1/storefront`.
 - Pipeline settings: `/api/v1/sales/stages`, `/api/v1/sales/reasons`, `/api/v1/sales/review-rules`, `/api/v1/sales/forecast` and `/api/v1/sales/quotas`. Sources: `/api/v1/picklists/sales-sources`.
 
 **Events** for [workflows](workflows.md), for example to tell the account manager when a deal is won or start onboarding:
@@ -274,6 +308,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 - Leads and opportunities: `sales.lead.created`, `sales.lead.converted`, `sales.opportunity.created`, `sales.opportunity.updated`, `sales.opportunity.stage_changed`, `sales.opportunity.won`, `sales.opportunity.lost`, `sales.activity.created`.
 - Meetings (for calendars): `sales.meeting.booked`, `sales.meeting.moved` and `sales.meeting.cancelled`, each with `activityId`, `subject`, `userId`, `previousUserId`, `opportunityId`, `leadId`, `startsAt` and `endsAt`.
 - Quotes: `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`.
+- Storefront: `sales.storefront.requested`, with `requestId`, `number`, `orgId`, `orgName`, `contactId`, `requesterName`, `opportunityId`, `ownerId`, `lines` (`itemId`, `productId`, `name`, `quantity`, `note`), `customRequest`, `note`, `currency`, `amount` and `recurring`.
 - Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected`.
 - Orders: `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed`, `sales_order.cancelled`.
 

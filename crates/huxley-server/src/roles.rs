@@ -95,6 +95,32 @@ fn spawn_dispatchers(
     });
 }
 
+/// System backups (ADR-145), which read every table as the database's
+/// owner.
+fn spawn_backups(
+    tasks: &mut Tasks,
+    config: &Config,
+    engine: &huxley_engine::Engine,
+    storage: &huxley_storage::Storage,
+    shutdown: &CancellationToken,
+) {
+    let owner = match config
+        .database()
+        .and_then(|d| huxley_db::connect_owner(d).map_err(Into::into))
+    {
+        Ok(owner) => owner,
+        Err(e) => {
+            tracing::error!(error = %e, "system backups are off: no owner connection");
+            return;
+        }
+    };
+    let (engine, storage, shutdown) = (engine.clone(), storage.clone(), shutdown.clone());
+    tasks.spawn(async move {
+        huxley_engine::backup::run_scheduler(engine, owner, storage, shutdown).await;
+        Ok(())
+    });
+}
+
 fn spawn_scheduler(
     tasks: &mut Tasks,
     config: &Config,
@@ -150,6 +176,7 @@ fn spawn_scheduler(
         huxley_engine::run_geocoder(geo_engine, geo_stop).await;
         Ok(())
     });
+    spawn_backups(tasks, config, &engine, storage, shutdown);
     let (retention_engine, retention_stop) = (engine.clone(), shutdown.clone());
     tasks.spawn(async move {
         huxley_engine::retention::run_sweeper(retention_engine, retention_stop).await;
@@ -426,6 +453,37 @@ fn require_public_url(config: &Config, roles: &BTreeSet<Role>) -> anyhow::Result
     Ok(())
 }
 
+/// The worker's mail jobs: document signing's sweeper and campaign email.
+fn spawn_mail_jobs(
+    tasks: &mut Tasks,
+    config: &Config,
+    db: &huxley_db::sqlx::PgPool,
+    crypto: &huxley_crypto::Crypto,
+    storage: &huxley_storage::Storage,
+    mailer: &huxley_email::Mailer,
+    shutdown: &CancellationToken,
+) {
+    spawn_sign_sweeper(tasks, config, db, crypto, storage, mailer, shutdown);
+    spawn_campaign_email(tasks, config, db, mailer, shutdown);
+}
+
+/// Campaign email (ADR-146), at the configured rate. Several workers may
+/// run: rows are claimed with SKIP LOCKED.
+fn spawn_campaign_email(
+    tasks: &mut Tasks,
+    config: &Config,
+    db: &huxley_db::sqlx::PgPool,
+    mailer: &huxley_email::Mailer,
+    shutdown: &CancellationToken,
+) {
+    let (db, mailer, stop) = (db.clone(), mailer.clone(), shutdown.clone());
+    let public_url = config.auth.public_url.clone();
+    tasks.spawn(async move {
+        huxley_marketing::email::run_dispatcher(db, mailer, public_url, stop).await;
+        Ok(())
+    });
+}
+
 /// The instance's email, as saved in Settings (ADR-121): loaded now, then
 /// kept up to date when it's changed in this or another process.
 /// Document signing: expiry, reminders and sealing retries. Safe with
@@ -542,7 +600,7 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
                     .await;
                     Ok(())
                 });
-                spawn_sign_sweeper(
+                spawn_mail_jobs(
                     &mut tasks, &config, &db, &crypto, &storage, &mailer, &shutdown,
                 );
                 // Workflow runs: any number of worker processes share the queue.

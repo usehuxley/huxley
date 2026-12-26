@@ -1,6 +1,6 @@
 # Backup and restore
 
-This page explains what to back up so you can rebuild a Huxley instance after a failure, how to restore it, and how to check the restore worked.
+This page explains what to back up so you can rebuild a Huxley instance after a failure, how to restore it, and how to check the restore worked. Huxley can make encrypted backups itself ([Built-in backups](#built-in-backups)); you can also back up the database and files with your own tools.
 
 **Who this is for:** people running the Huxley server.
 
@@ -17,7 +17,95 @@ A Huxley instance is four things. Back up all of them, and keep the key apart fr
 
 Keep the key-encryption key somewhere other than the database backups, for example a password manager or your key service's own backup. Someone who steals a backup shouldn't get the key with it, but losing the key loses the encrypted data.
 
-## Back up Huxley
+## Built-in backups
+
+Huxley can back itself up on a schedule: the database and file storage, **encrypted on the server** to public keys you hold, then uploaded to an S3 (or S3-compatible) bucket or an Azure blob container. Restoring needs the matching private key, which Huxley never sees.
+
+Built-in backups are a full, off-site copy any instance can have from the UI. They don't replace point-in-time recovery: with managed PostgreSQL, keep its automated backups on too.
+
+### Set it up
+
+1. **Make a key pair** on your own computer, not the server. With Huxley's CLI:
+
+   ```sh
+   huxley backup keygen --out huxley-backup-key.txt
+   ```
+
+   Or with [age](https://age-encryption.org) 1.3 or later: `age-keygen -pq -o huxley-backup-key.txt`. Both print the **public key** (`age1pq1…`). Keep the private key file offline (a password manager, a safe, a second copy somewhere else). If you lose it, the backups can't be read.
+
+   For age tools older than 1.3, make a classic key with `huxley backup keygen --classic` (`age1…`). A list of keys must be all post-quantum or all classic.
+
+2. **Add a storage integration** for the bucket, with a connection, to the root organization, if you haven't: **Integrations → Add Storage** (see [Integrations](integrations.md)). A bucket on your own network (MinIO, Azurite) needs `engine.egress.allow_private` or `private_hosts`, as for workflows.
+
+   Give the connection's key only what backups need: write, read, list and delete under the folder. Better still, use a bucket of its own with versioning or object lock, so a stolen key can't erase old backups.
+
+3. Go to **Settings → Backups** and fill in:
+   - **Storage** and **Connection**: the integration and connection.
+   - **Bucket**: empty for the integration's default.
+   - **Folder**: the key prefix, `huxley-backups/` unless you change it.
+   - **Public Keys**: one a line. Any one of the matching private keys can restore, so you can add a second key kept somewhere else.
+   - **Include Stored Files**: attachments, receipts, inbound email, signed documents and large workflow data. Turn it off when file storage is a bucket with its own versioning or replication.
+   - **Schedule**: **Daily** or **Weekly** at a time, or **Custom (Cron)**, in the **Time Zone** (default 02:00 UTC every day).
+   - **Keep Backups**: how many to keep (default 14). **Delete After (Days)**: also delete backups older than this. The newest is always kept.
+4. Tick **Back Up on Schedule**, click **Save**, then **Back Up Now** to check it works. The backup starts within a minute; **Status** and **History** show how it went.
+
+You need the **`platform:backup:manage`** permission (owners have it).
+
+### What's in a backup
+
+One file per backup, `huxley-backups/huxley-backup-20261224T020000Z.tar.gz.age`: a tar archive, gzipped, encrypted with age. With the private key you can look inside:
+
+```sh
+age -d -i huxley-backup-key.txt huxley-backup-20261224T020000Z.tar.gz.age | tar tz
+```
+
+| Included | Not included: keep these yourself |
+|---|---|
+| Every table, from one consistent snapshot | The **key-encryption key** (`crypto.kek`, `secrets/kek`, or your key service) |
+| Dataset tables and their rows | `huxley.toml`, the environment, `.env`, Kubernetes Secrets |
+| Stored files (unless turned off) | PostgreSQL logins: the datasets console's and the agent gateway's |
+| | The backups' private keys |
+
+Without the key-encryption key, connection credentials, vault entries and other encrypted fields restore but can't be read, ever. Keep it apart from the backups.
+
+### When a backup fails
+
+- People with `platform:backup:manage` get a notification, **A system backup failed**, in the app and by email, with the reason.
+- The audit log records `backup.failed` (and `backup.succeeded`).
+- The events `backup.failed` and `backup.succeeded` can start a workflow, for example to post to Teams or open a ticket.
+- With metrics on, `huxley_backup_failures` and `huxley_backup_last_success_seconds` feed the alert rules `HuxleyBackupFailing` and `HuxleyBackupStale` (no successful backup for two days). See [Observability](observability.md).
+
+A backup that was running when its server stopped is marked failed (**interrupted**) within a few minutes; the next scheduled one runs as usual.
+
+### Restore a built-in backup
+
+Use the same Huxley version the backup came from, or a newer one. On the machine you restore from, Huxley's configuration points at the **new, empty database** and the file storage to restore into, with the **same key-encryption key**.
+
+1. **New PostgreSQL server only:** create Huxley's roles with `huxley admin prepare-restore`.
+2. **Restore** from the bucket (credentials from the usual environment variables: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_ENDPOINT` for S3; `AZURE_STORAGE_ACCOUNT_NAME` and `AZURE_STORAGE_ACCOUNT_KEY` for Azure), or from a file you downloaded:
+
+   ```sh
+   huxley backup restore s3://acme-backups/huxley-backups/huxley-backup-20261224T020000Z.tar.gz.age \
+     --identity huxley-backup-key.txt
+   huxley backup restore ./huxley-backup-20261224T020000Z.tar.gz.age --identity huxley-backup-key.txt
+   ```
+
+   It migrates the database to the backup's version, loads every table in one transaction (checking every foreign key at the end), and writes the files. If anything fails, the rows are rolled back: fix the problem and run it again. `--no-files` restores only the database; `--replace` restores over a database that already has Huxley's tables (they're emptied first).
+3. If this Huxley is newer than the backup, run `huxley migrate`.
+4. **Check it** with `huxley admin verify-restore`, recreate logins that live outside the database (step 7 of [Restore from a backup](#restore-from-a-backup)), and start Huxley.
+
+With Docker Compose, run the commands in the `huxley` service with `--no-deps` (so Compose doesn't migrate first), passing the key file in:
+
+```sh
+docker compose run --rm --no-deps -v "$PWD/huxley-backup-key.txt:/key.txt:ro" \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+  huxley backup restore s3://acme-backups/huxley-backups/huxley-backup-20261224T020000Z.tar.gz.age \
+  --identity /key.txt
+```
+
+`huxley backup now` makes a backup from the command line with the saved settings, and waits for it.
+
+## Back up Huxley yourself
 
 ### The database
 

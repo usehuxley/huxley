@@ -5,6 +5,7 @@ import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors, opportunityBody } from '#lib/sales/server.ts';
 import { picklist } from '#lib/picklists/server.ts';
 import { assignees } from '#lib/tickets/server.ts';
+import { campaignOptions } from '#lib/marketing/server.ts';
 import {
 	addActivity,
 	completeActivity,
@@ -16,27 +17,34 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const id = event.params.id;
-	const [found, history, stages, reasons, people, quotes, activities, sources] = await Promise.all([
-		client.GET('/api/v1/opportunities/{id}', { params: { path: { id } } }),
-		client.GET('/api/v1/opportunities/{id}/history', { params: { path: { id } } }),
-		client.GET('/api/v1/sales/stages'),
-		client.GET('/api/v1/sales/reasons'),
-		assignees(event),
-		client.GET('/api/v1/quotes', { params: { query: { opportunityId: id } } }),
-		client.GET('/api/v1/activities', { params: { query: { opportunityId: id } } }),
-		picklist(event, 'sales-sources')
-	]);
+	const { user } = await event.parent();
+	const [found, history, stages, reasons, people, quotes, activities, sources, requests] =
+		await Promise.all([
+			client.GET('/api/v1/opportunities/{id}', { params: { path: { id } } }),
+			client.GET('/api/v1/opportunities/{id}/history', { params: { path: { id } } }),
+			client.GET('/api/v1/sales/stages'),
+			client.GET('/api/v1/sales/reasons'),
+			assignees(event),
+			client.GET('/api/v1/quotes', { params: { query: { opportunityId: id } } }),
+			client.GET('/api/v1/activities', { params: { query: { opportunityId: id } } }),
+			picklist(event, 'sales-sources'),
+			// What the client asked for, when it came from the storefront.
+			user.activeModules.includes('storefront')
+				? client.GET('/api/v1/storefront/requests', { params: { query: { opportunityId: id } } })
+				: null
+		]);
 	if (found.response.status === 404) error(404, 'Opportunity not found.');
 	if (!found.data) error(503, 'Could not load the opportunity.');
 	const contacts = await client.GET('/api/v1/orgs/{id}/contacts', {
 		params: { path: { id: found.data.orgId }, query: { limit: 200 } }
 	});
-	const { user } = await event.parent();
 	return {
 		opportunity: found.data,
+		campaigns: await campaignOptions(event, user),
 		history: history.data ?? [],
 		activities: activities.data ?? [],
 		sources,
+		storefrontRequests: requests?.data ?? [],
 		quotes: (quotes.data ?? []).map((q) => ({
 			id: q.id,
 			number: q.number,

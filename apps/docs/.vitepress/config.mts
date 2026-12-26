@@ -87,6 +87,7 @@ export default defineConfig({
 				text: 'Business',
 				items: [
 					{ text: 'Sales and quoting', link: '/sales' },
+					{ text: 'Marketing', link: '/marketing' },
 					{ text: 'Product catalog', link: '/catalog' },
 					{ text: 'Inventory', link: '/inventory' },
 					{ text: 'Purchasing', link: '/purchasing' },

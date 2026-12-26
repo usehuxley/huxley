@@ -49,6 +49,7 @@ fn upload_routes(state: &AppState) -> Router<AppState> {
 fn business_routes() -> Router<AppState> {
     crate::agreement_routes::routes()
         .merge(crate::sales_routes::routes())
+        .nest("/storefront", crate::storefront_routes::routes())
         .merge(crate::inventory_routes::routes())
         .merge(crate::purchasing_routes::routes())
         .merge(crate::vendor_routes::routes())
@@ -86,6 +87,7 @@ fn platform_routes() -> Router<AppState> {
                 .merge(crate::agent_task_routes::update_routes()),
         )
         .merge(crate::retention_routes::routes())
+        .merge(crate::backup_routes::routes())
         .merge(crate::email_routes::routes())
         .merge(crate::update_routes::routes())
         .merge(crate::audit_stream_routes::routes())
@@ -103,6 +105,8 @@ fn organizing_routes() -> Router<AppState> {
         .merge(crate::dev_routes::routes())
         .merge(crate::dev_collab_routes::routes())
         .merge(crate::dev_git_routes::routes())
+        .merge(crate::marketing_routes::routes())
+        .merge(crate::marketing_email_routes::routes())
 }
 
 #[allow(clippy::too_many_lines)] // every route group
@@ -248,6 +252,7 @@ fn portal_api(state: &AppState) -> Router<AppState> {
         .merge(crate::placement_routes::portal_routes())
         .merge(crate::portal_project_routes::routes())
         .merge(crate::portal_quote_routes::routes())
+        .merge(crate::portal_storefront_routes::routes())
         .merge(crate::portal_invoice_routes::routes())
         .merge(crate::portal_compliance_routes::routes())
         .merge(crate::portal_advisory_routes::routes())
@@ -294,6 +299,8 @@ fn hook_routes() -> Router<AppState> {
             axum::routing::post(crate::portal_email_routes::one_click)
                 .get(crate::portal_email_routes::one_click_page),
         )
+        // Campaign email's unsubscribe page and tracking (ADR-146).
+        .merge(crate::marketing_email_routes::hook_routes())
         // Forms filled in through public links.
         .route(
             "/public/forms/{token}",

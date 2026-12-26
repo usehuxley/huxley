@@ -51,6 +51,12 @@ export const SETTINGS_SECTIONS = [
 		group: 'Security'
 	},
 	{
+		key: 'backups',
+		label: 'Backups',
+		permission: 'platform:backup:manage',
+		group: 'Security'
+	},
+	{
 		key: 'account-team-roles',
 		label: 'Account Team Roles',
 		permission: 'crm:configure',
@@ -153,6 +159,13 @@ export const SETTINGS_SECTIONS = [
 		label: 'Sales Pipeline',
 		permission: 'sales:configure',
 		module: 'sales',
+		group: 'Business'
+	},
+	{
+		key: 'marketing',
+		label: 'Marketing',
+		permission: 'marketing:configure',
+		module: 'marketing',
 		group: 'Business'
 	},
 	{

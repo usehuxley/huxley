@@ -251,7 +251,7 @@ pub struct PortalMe {
     pub branding: Option<huxley_portal::branding::Branding>,
     /// The portal's parts that are on for their company: `servicedesk`
     /// (tickets), `knowledge` (help articles), `cmdb` (devices), `projects`,
-    /// `sales` (quotes).
+    /// `sales` (quotes), `storefront`.
     pub modules: Vec<&'static str>,
     /// Whether they have quotes to see: any sent to them, or for approvers
     /// and admins any sent to their company. Shows the portal's Quotes
@@ -271,6 +271,7 @@ const PORTAL_MODULES: &[&str] = &[
     huxley_advisory::MODULE,
     huxley_sign::MODULE,
     huxley_crm::MODULE,
+    huxley_sales::storefront::MODULE,
 ];
 
 impl From<PortalPrincipal> for PortalMe {
@@ -919,6 +920,14 @@ pub async fn me(State(state): State<AppState>, authed: PortalAuthed) -> ApiResul
             )
             .await
             .map_err(|e| ApiError::internal(&e))?);
+    // The storefront shows to the clients it's offered to.
+    if modules.contains(&huxley_sales::storefront::MODULE)
+        && !huxley_sales::storefront::offered_to(&mut tx, authed.principal.org_id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+    {
+        modules.retain(|m| *m != huxley_sales::storefront::MODULE);
+    }
     tx.commit().await.map_err(db_err)?;
     // Not a module: on for the whole instance or not at all.
     if state.agents.is_some() {

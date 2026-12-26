@@ -150,6 +150,7 @@
 							people={data.people}
 							sources={data.sources}
 							contacts={data.contacts}
+							campaigns={data.campaigns}
 							errors={saveErrors}
 							{stageProbability}
 						/>
@@ -194,6 +195,32 @@
 					Open Scoping
 				</Button>
 			</Card>
+			{#each data.storefrontRequests as r (r.id)}
+				<Card title="Storefront Request {r.number}">
+					<p class="text-xs text-fg-muted">
+						From {r.requesterName} · {new Date(r.createdAt).toLocaleDateString()}
+					</p>
+					<ul class="mt-2 flex flex-col gap-1 text-sm" aria-label="Requested items">
+						{#each r.lines as l (l.id)}
+							<li>
+								{l.quantity} × {l.name}{#if l.note}<span class="text-fg-muted">
+										— {l.note}
+									</span>{/if}
+							</li>
+						{/each}
+						{#if r.customRequest}
+							<li><span class="text-fg-muted">Not listed:</span> {r.customRequest}</li>
+						{/if}
+						{#if r.note}<li><span class="text-fg-muted">Note:</span> {r.note}</li>{/if}
+					</ul>
+					{#if data.canWrite}
+						<form method="POST" action="/sales/storefront?/quote" class="mt-3" use:enhance>
+							<input type="hidden" name="id" value={r.id} />
+							<Button type="submit" size="sm">Draft Quote From It</Button>
+						</form>
+					{/if}
+				</Card>
+			{/each}
 			<Card title="Quotes">
 				{#snippet actions()}
 					{#if data.canWrite}

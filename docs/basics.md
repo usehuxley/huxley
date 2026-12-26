@@ -59,7 +59,7 @@ You only see the spaces, pages and settings your roles allow and your organizati
 | **Home** | Your Home page, **My Work**, **My Time**, **Links**, **Reports & Dashboards**, **Approvals**, **Notifications** and the **Assistant** | This page, [Links](links.md), [Reports](reports.md), [The assistant](assistant.md) |
 | **Clients** | **Clients**, **Providers**, **Assets** and **Knowledge** | [Clients and contacts](crm.md), [Assets](assets.md), [Knowledge base](knowledge.md) |
 | **Desk** | **Tickets**, **Dispatch**, **Changes**, **Projects** and **Development** | [Service desk](servicedesk.md), [Changes and problems](changes.md), [Projects](projects.md), [Development](development.md) |
-| **Sales** | **Pipeline**, **Forecast**, **Leads**, **Quotes**, **Orders**, **Activities** and the **Catalog** | [Sales and quoting](sales.md), [Product catalog](catalog.md) |
+| **Sales** | **Pipeline**, **Forecast**, **Leads**, **Quotes**, **Orders**, **Activities**, the **Storefront** and the **Catalog** | [Sales and quoting](sales.md), [Product catalog](catalog.md) |
 | **Advisory** | Advisory (business reviews, standards) and Compliance (programs, risks, policies, controls) | [Advisory](advisory.md), [Compliance](compliance.md) |
 | **Business** | **Billing**, **Expenses**, **Vendors**, **Purchasing**, **Inventory**, **People**, **Skills**, **Certifications** and **Timesheets** | [Invoicing](billing.md), [Expenses](expenses.md), [Vendors](vendors.md), [Purchasing](purchasing.md), [Inventory](inventory.md), [Workforce](workforce.md) |
 | **Engine** | Automation: **Workflows**, **Forms**, **Scripts**, **Runs**, **Integrations** and more | [Workflows](workflows.md) and the **Automation** section of this site |

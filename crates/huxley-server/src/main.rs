@@ -6,6 +6,7 @@
 mod admin;
 mod agent_approve_cli;
 mod agent_gateway;
+mod backup_cli;
 mod codegen;
 mod config;
 mod mcp_cli;
@@ -64,6 +65,11 @@ enum Command {
     Admin {
         #[command(subcommand)]
         command: admin::AdminCommand,
+    },
+    /// Built-in system backups: make a key pair, back up now, restore.
+    Backup {
+        #[command(subcommand)]
+        command: backup_cli::BackupCommand,
     },
     /// Make signing keys, build packs, and look inside them.
     Pack {
@@ -144,6 +150,13 @@ async fn main() -> anyhow::Result<()> {
             let config = Config::load(cli.config.as_deref())?;
             let telemetry = huxley_telemetry::init(&config.telemetry, "admin")?;
             let result = admin::run(&config, command).await;
+            telemetry.shutdown();
+            result
+        }
+        Command::Backup { command } => {
+            let config = Config::load(cli.config.as_deref())?;
+            let telemetry = huxley_telemetry::init(&config.telemetry, "backup")?;
+            let result = backup_cli::run(&config, command).await;
             telemetry.shutdown();
             result
         }

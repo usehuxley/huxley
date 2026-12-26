@@ -3522,6 +3522,164 @@
 				]
 			}
 		},
+		"/api/portal/v1/storefront": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "What the company can ask to have quoted.",
+				"operationId": "portal_storefront",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalStorefront"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/storefront/items/{id}/image": {
+			"get": {
+				"tags": ["portal"],
+				"operationId": "portal_storefront_image",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The image"
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/storefront/requests": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Your requests (the company's, for approvers and admins), newest first.",
+				"operationId": "portal_storefront_requests",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorefrontRequest"
+									}
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			},
+			"post": {
+				"tags": ["portal"],
+				"summary": "Asks for a quote: opens an opportunity for the company.",
+				"operationId": "portal_storefront_request",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontRequestInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
+		"/api/portal/v1/storefront/requests/{id}": {
+			"get": {
+				"tags": ["portal"],
+				"operationId": "portal_storefront_request_get",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/surveys/{token}": {
 			"get": {
 				"tags": ["portal"],
@@ -14182,6 +14340,83 @@
 						}
 					},
 					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/contacts/{id}/marketing": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "A contact's consent (and its history), and the campaigns they're in.",
+				"operationId": "get_contact_marketing",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ContactMarketing"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/contacts/{id}/marketing/consent": {
+			"put": {
+				"tags": ["marketing"],
+				"summary": "Records a contact's marketing consent.",
+				"operationId": "set_contact_consent",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingConsentInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingConsent"
+								}
+							}
+						}
+					},
+					"409": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -27662,6 +27897,16 @@
 						"schema": {
 							"type": "string"
 						}
+					},
+					{
+						"name": "campaignId",
+						"in": "query",
+						"description": "From this marketing campaign.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
 					}
 				],
 				"responses": {
@@ -28422,6 +28667,1176 @@
 				}
 			}
 		},
+		"/api/v1/marketing/audience": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "How many contacts a dynamic list's filter matches, and some of them.",
+				"operationId": "preview_marketing_audience",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AudiencePreviewRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AudiencePreview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaign-options": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Campaigns to pick as a lead's or opportunity's source.",
+				"operationId": "campaign_options",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CampaignOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Campaigns you can see.",
+				"operationId": "list_campaigns",
+				"parameters": [
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/CampaignStatus"
+						}
+					},
+					{
+						"name": "kind",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/CampaignKind"
+						}
+					},
+					{
+						"name": "ownerId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the name, or the number.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/Campaign"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "create_campaign",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewCampaign"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Campaign"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_campaign",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Campaign"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"operationId": "update_campaign",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Campaign"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["marketing"],
+				"operationId": "delete_campaign",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/emails": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "A campaign's emails, newest first.",
+				"operationId": "list_campaign_emails",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CampaignEmail"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"summary": "A new draft.",
+				"operationId": "create_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignEmailInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/members": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "list_campaign_members",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/MemberStatus"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the name, the email or the company.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 500, at most 50000).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CampaignMember"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Adds contacts, or everyone on a list now, to a campaign.",
+				"operationId": "add_campaign_members",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AddCampaignMembers"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AddedCampaignMembers"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/members/remove": {
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "remove_campaign_members",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingContactIds"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingChanged"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/members/status": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Sets members' status (responded, registered, attended…).",
+				"operationId": "set_campaign_member_status",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetCampaignMemberStatus"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingChanged"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/campaigns/{id}/results": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Members by status and, with the sales module and `sales:read`, the\nleads, opportunities, value won and ROI.",
+				"operationId": "campaign_results",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignResults"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/contacts": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Contacts to add to a campaign or list.",
+				"operationId": "search_marketing_contacts",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "Contacts of this organization and those below it.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the name, the email or the company.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 50).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/MarketingContact"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"summary": "Changes a draft.",
+				"operationId": "update_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignEmailInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["marketing"],
+				"summary": "Deletes a draft or a cancelled email.",
+				"operationId": "delete_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/cancel": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Stops it; recipients not yet sent to are skipped.",
+				"operationId": "cancel_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/preview": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "preview_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmailPreview"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/recipients": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Who it went (or goes) to, and why any were skipped.",
+				"operationId": "list_campaign_email_recipients",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CampaignEmailRecipient"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/schedule": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Sends it now or at a time. Recipients are worked out when it starts.",
+				"operationId": "schedule_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignEmailSchedule"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/emails/{id}/test": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Sends it once to one address, marked [Test], with sample merge fields.\nUnsubscribing from a test changes nothing.",
+				"operationId": "test_campaign_email",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CampaignEmailTest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CampaignEmailTestSent"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/lists": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "list_marketing_lists",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/MarketingList"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "create_marketing_list",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewMarketingList"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingList"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/lists/{id}": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_marketing_list",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingList"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"operationId": "update_marketing_list",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingListInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingList"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["marketing"],
+				"operationId": "delete_marketing_list",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/marketing/lists/{id}/contacts": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Who's on a list now (a dynamic list's filter, resolved).",
+				"operationId": "list_marketing_list_contacts",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the name, the email or the company.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 500, at most 50000).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/MarketingContact"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "add_marketing_list_contacts",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingContactIds"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingChanged"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/lists/{id}/contacts/remove": {
+			"post": {
+				"tags": ["marketing"],
+				"operationId": "remove_marketing_list_contacts",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingContactIds"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingChanged"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/settings": {
+			"get": {
+				"tags": ["marketing"],
+				"operationId": "get_marketing_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingSettings"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"operationId": "update_marketing_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingSettingsInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingSettings"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/me/ui-preferences/{key}": {
 			"get": {
 				"tags": ["auth"],
@@ -28976,6 +30391,16 @@
 						"schema": {
 							"type": "integer",
 							"format": "int64"
+						}
+					},
+					{
+						"name": "campaignId",
+						"in": "query",
+						"description": "From this marketing campaign.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
 						}
 					}
 				],
@@ -31634,6 +33059,125 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/StreamTest"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/platform/backup": {
+			"get": {
+				"tags": ["system"],
+				"operationId": "get_backup",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BackupState"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["system"],
+				"operationId": "put_backup",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/BackupSettings"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BackupState"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/platform/backup/run": {
+			"post": {
+				"tags": ["system"],
+				"summary": "Queues a backup now; a scheduler process starts it within seconds.",
+				"operationId": "run_backup",
+				"responses": {
+					"202": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BackupRun"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/platform/backup/runs": {
+			"get": {
+				"tags": ["system"],
+				"operationId": "list_backup_runs",
+				"parameters": [
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 50).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/BackupRun"
+									}
 								}
 							}
 						}
@@ -41763,6 +43307,553 @@
 				}
 			}
 		},
+		"/api/v1/storefront/categories": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "Categories and subcategories (build the tree from `parentId`).",
+				"operationId": "list_storefront_categories",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorefrontCategory"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["sales"],
+				"operationId": "create_storefront_category",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontCategoryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontCategory"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/categories/{id}": {
+			"put": {
+				"tags": ["sales"],
+				"operationId": "update_storefront_category",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontCategoryInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontCategory"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["sales"],
+				"summary": "Deletes an empty category.",
+				"operationId": "delete_storefront_category",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/items": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "Every item, in category order.",
+				"operationId": "list_storefront_items",
+				"parameters": [
+					{
+						"name": "categoryId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "In the item's or its product's name or SKU.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorefrontItem"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["sales"],
+				"operationId": "create_storefront_item",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontItemInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/items/{id}": {
+			"get": {
+				"tags": ["sales"],
+				"operationId": "get_storefront_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["sales"],
+				"operationId": "update_storefront_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontItemInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["sales"],
+				"summary": "Deletes an item (requests keep their lines).",
+				"operationId": "delete_storefront_item",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/storefront/items/{id}/image": {
+			"get": {
+				"tags": ["sales"],
+				"operationId": "get_storefront_item_image",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The image"
+					}
+				}
+			},
+			"put": {
+				"tags": ["sales"],
+				"summary": "Sets the item's image (multipart field `file`: PNG, JPEG, WebP or GIF, at most 5 MB).",
+				"operationId": "put_storefront_item_image",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"description": "A `file` part",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["sales"],
+				"operationId": "delete_storefront_item_image",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontItem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/requests": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "Requests you can see, newest first.",
+				"operationId": "list_storefront_requests",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "One client's.",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "opportunityId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"$ref": "#/components/schemas/StorefrontRequestStatus"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 200).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/StorefrontRequest"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/requests/{id}": {
+			"get": {
+				"tags": ["sales"],
+				"operationId": "get_storefront_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontRequest"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/requests/{id}/quote": {
+			"post": {
+				"tags": ["sales"],
+				"summary": "Drafts a quote from the request: its lines, at catalog prices for\nproducts and the estimate for the rest.",
+				"operationId": "quote_storefront_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Quote"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/storefront/settings": {
+			"get": {
+				"tags": ["sales"],
+				"summary": "The storefront's settings.",
+				"operationId": "get_storefront_settings",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontSettings"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["sales"],
+				"operationId": "update_storefront_settings",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StorefrontSettingsInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/StorefrontSettings"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/tags": {
 			"get": {
 				"tags": ["fields"],
@@ -50014,6 +52105,25 @@
 					}
 				}
 			},
+			"AddCampaignMembers": {
+				"type": "object",
+				"description": "Contacts to add: by id, or everyone on a list.",
+				"properties": {
+					"contactIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"listId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Everyone on this list now."
+					}
+				},
+				"additionalProperties": false
+			},
 			"AddSample": {
 				"allOf": [
 					{
@@ -50050,6 +52160,24 @@
 					"added": {
 						"type": "integer",
 						"format": "int64",
+						"minimum": 0
+					}
+				}
+			},
+			"AddedCampaignMembers": {
+				"type": "object",
+				"required": ["added", "already"],
+				"properties": {
+					"added": {
+						"type": "integer",
+						"format": "int64",
+						"description": "New members.",
+						"minimum": 0
+					},
+					"already": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Already in the campaign.",
 						"minimum": 0
 					}
 				}
@@ -54730,6 +56858,39 @@
 					}
 				}
 			},
+			"AudiencePreview": {
+				"type": "object",
+				"required": ["count", "sample"],
+				"properties": {
+					"count": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many contacts match."
+					},
+					"sample": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MarketingContact"
+						},
+						"description": "The first 50 of them."
+					}
+				}
+			},
+			"AudiencePreviewRequest": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"filter": {
+						"$ref": "#/components/schemas/MarketingAudience"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization whose contacts (and those below) it reaches."
+					}
+				},
+				"additionalProperties": false
+			},
 			"Audiences": {
 				"type": "object",
 				"description": "What a dashboard can be published to.",
@@ -55362,6 +57523,231 @@
 				},
 				"propertyNames": {
 					"type": "string"
+				}
+			},
+			"BackupDestination": {
+				"type": "object",
+				"description": "A storage integration backups can go to.",
+				"required": ["integrationId", "name", "provider", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/BackupDestinationConnection"
+						}
+					},
+					"defaultBucket": {
+						"type": ["string", "null"]
+					},
+					"integrationId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"provider": {
+						"type": "string",
+						"description": "`s3` or `azure_blob`."
+					}
+				}
+			},
+			"BackupDestinationConnection": {
+				"type": "object",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"BackupRun": {
+				"type": "object",
+				"description": "A backup, queued, running or finished.",
+				"required": ["id", "trigger", "status", "queuedAt"],
+				"properties": {
+					"bucket": {
+						"type": ["string", "null"]
+					},
+					"error": {
+						"type": ["string", "null"]
+					},
+					"fileBytes": {
+						"type": ["integer", "null"],
+						"format": "int64"
+					},
+					"files": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"finishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"objectKey": {
+						"type": ["string", "null"]
+					},
+					"pruned": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Old backups deleted after this one."
+					},
+					"queuedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"requestedBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"rows": {
+						"type": ["integer", "null"],
+						"format": "int64"
+					},
+					"sizeBytes": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Bytes uploaded (compressed and encrypted)."
+					},
+					"startedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"type": "string",
+						"description": "`queued`, `running`, `succeeded` or `failed`."
+					},
+					"tables": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"trigger": {
+						"type": "string",
+						"description": "`schedule` or `manual`."
+					}
+				}
+			},
+			"BackupSettings": {
+				"type": "object",
+				"description": "Backup settings (Settings → Backups).",
+				"required": ["enabled", "includeFiles", "schedule", "timezone", "keepCount"],
+				"properties": {
+					"bucket": {
+						"type": ["string", "null"],
+						"description": "The bucket or container; none: the integration's default."
+					},
+					"connectionId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its connection: the root organization's own."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Back up on the schedule."
+					},
+					"includeFiles": {
+						"type": "boolean",
+						"description": "Back up stored files (attachments, receipts, inbound email, large\nworkflow data) too."
+					},
+					"integrationId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The storage integration (ADR-142) backups go to, at the root\norganization."
+					},
+					"keepCount": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Keep this many backups."
+					},
+					"keepDays": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "And none older than this many days (none: no age limit)."
+					},
+					"prefix": {
+						"type": "string",
+						"description": "Key prefix, such as `huxley-backups/`."
+					},
+					"recipients": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "age public keys (`age1pq1…` post-quantum, or `age1…`): anyone with\none of the matching private keys can restore. Huxley never has them."
+					},
+					"schedule": {
+						"type": "string",
+						"description": "Five-field cron, such as `0 2 * * *` (02:00 every day)."
+					},
+					"timezone": {
+						"type": "string",
+						"description": "IANA time zone the schedule is in."
+					}
+				}
+			},
+			"BackupState": {
+				"type": "object",
+				"description": "Settings and where backups stand.",
+				"required": ["settings", "updatedAt", "destinations"],
+				"properties": {
+					"active": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/BackupRun",
+								"description": "The backup queued or running, if any."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"destinations": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/BackupDestination"
+						},
+						"description": "Where backups can go: the root organization's storage integrations\nand their connections."
+					},
+					"lastFailure": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/BackupRun"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"lastSuccess": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/BackupRun"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"nextRunAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When the schedule next backs up (none: off)."
+					},
+					"settings": {
+						"$ref": "#/components/schemas/BackupSettings"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					}
 				}
 			},
 			"BedrockCredentials": {
@@ -56361,6 +58747,568 @@
 						"format": "uuid"
 					}
 				}
+			},
+			"Campaign": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"number",
+					"name",
+					"kind",
+					"status",
+					"description",
+					"budget",
+					"actualCost",
+					"expectedRevenue",
+					"currency",
+					"members",
+					"responded",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"actualCost": {
+						"type": "string"
+					},
+					"budget": {
+						"type": "string"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"description": {
+						"type": "string"
+					},
+					"endsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"expectedRevenue": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/CampaignKind"
+					},
+					"members": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many contacts are in it."
+					},
+					"name": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64",
+						"description": "`CMP-` and this number."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization running it."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"responded": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many of them responded (responded, registered, attended or converted)."
+					},
+					"startsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignStatus"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"CampaignEmail": {
+				"type": "object",
+				"required": [
+					"id",
+					"campaignId",
+					"subject",
+					"body",
+					"statuses",
+					"status",
+					"trackOpens",
+					"trackClicks",
+					"recipients",
+					"sent",
+					"pending",
+					"failed",
+					"skipped",
+					"bounced",
+					"opened",
+					"clicked",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"body": {
+						"type": "string",
+						"description": "Markdown, with merge fields such as `{{contact.firstName}}`."
+					},
+					"bounced": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"campaignId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"clicked": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdByName": {
+						"type": ["string", "null"]
+					},
+					"failed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"finishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"opened": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"pending": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"recipients": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"scheduledAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"sent": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"skipped": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"startedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignEmailStatus"
+					},
+					"statuses": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Members with these statuses get it; empty: every member who hasn't\nunsubscribed or bounced."
+					},
+					"subject": {
+						"type": "string"
+					},
+					"trackClicks": {
+						"type": "boolean"
+					},
+					"trackOpens": {
+						"type": "boolean"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"CampaignEmailInput": {
+				"type": "object",
+				"required": ["subject"],
+				"properties": {
+					"body": {
+						"type": "string"
+					},
+					"statuses": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MemberStatus"
+						}
+					},
+					"subject": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"CampaignEmailPreview": {
+				"type": "object",
+				"required": ["subject", "html"],
+				"properties": {
+					"html": {
+						"type": "string",
+						"description": "The email as HTML, for the first member (or blank merge fields)."
+					},
+					"subject": {
+						"type": "string"
+					}
+				}
+			},
+			"CampaignEmailRecipient": {
+				"type": "object",
+				"description": "One recipient of an email.",
+				"required": ["contactId", "name", "orgName", "status"],
+				"properties": {
+					"address": {
+						"type": ["string", "null"]
+					},
+					"clickedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"error": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"openedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"sentAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"skipReason": {
+						"type": ["string", "null"],
+						"description": "Why it wasn't sent: `no_address`, `suppressed`, `opted_out`,\n`not_opted_in` or `cancelled`."
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignEmailSendStatus"
+					}
+				}
+			},
+			"CampaignEmailSchedule": {
+				"type": "object",
+				"properties": {
+					"at": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When to send it; now if left out."
+					}
+				},
+				"additionalProperties": false
+			},
+			"CampaignEmailSendStatus": {
+				"type": "string",
+				"enum": ["pending", "sent", "failed", "skipped", "bounced"]
+			},
+			"CampaignEmailStatus": {
+				"type": "string",
+				"enum": ["draft", "scheduled", "sending", "sent", "cancelled"]
+			},
+			"CampaignEmailTest": {
+				"type": "object",
+				"properties": {
+					"to": {
+						"type": ["string", "null"],
+						"description": "Where to send it; your own address if left out."
+					}
+				},
+				"additionalProperties": false
+			},
+			"CampaignEmailTestSent": {
+				"type": "object",
+				"required": ["to"],
+				"properties": {
+					"to": {
+						"type": "string"
+					}
+				}
+			},
+			"CampaignInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"actualCost": {
+						"type": ["string", "null"]
+					},
+					"budget": {
+						"type": ["string", "null"]
+					},
+					"currency": {
+						"type": "string"
+					},
+					"description": {
+						"type": "string"
+					},
+					"endsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"expectedRevenue": {
+						"type": ["string", "null"]
+					},
+					"kind": {
+						"$ref": "#/components/schemas/CampaignKind"
+					},
+					"name": {
+						"type": "string"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"startsOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignStatus"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"CampaignKind": {
+				"type": "string",
+				"enum": ["email", "event", "webinar", "advertising", "content", "other"]
+			},
+			"CampaignMember": {
+				"type": "object",
+				"required": ["contactId", "name", "orgId", "orgName", "status", "addedAt", "updatedAt"],
+				"properties": {
+					"addedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"consent": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"email": {
+						"type": ["string", "null"]
+					},
+					"jobTitle": {
+						"type": ["string", "null"]
+					},
+					"listId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"listName": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"respondedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"$ref": "#/components/schemas/MemberStatus"
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					}
+				}
+			},
+			"CampaignOption": {
+				"type": "object",
+				"description": "A campaign as a choice (for an opportunity's or lead's source campaign).",
+				"required": ["id", "number", "name", "status"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"status": {
+						"$ref": "#/components/schemas/CampaignStatus"
+					}
+				}
+			},
+			"CampaignResults": {
+				"type": "object",
+				"description": "How a campaign did: its members by status, and (for those who see\nsales) what it brought in.",
+				"required": ["members"],
+				"properties": {
+					"members": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StatusCount"
+						}
+					},
+					"sales": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/CampaignSalesResults",
+								"description": "Null without the sales module or `sales:read`."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"CampaignSalesResults": {
+				"type": "object",
+				"description": "What a campaign brought in: its leads and opportunities, the value won,\nand the return on what it cost.",
+				"required": [
+					"leads",
+					"opportunities",
+					"open",
+					"won",
+					"lost",
+					"wonValue",
+					"pipelineValue",
+					"actualCost",
+					"currency",
+					"otherCurrency"
+				],
+				"properties": {
+					"actualCost": {
+						"type": "string"
+					},
+					"costPerLead": {
+						"type": ["string", "null"],
+						"description": "Actual cost over leads, when there are leads."
+					},
+					"currency": {
+						"type": "string"
+					},
+					"leads": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"lost": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"open": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"opportunities": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"otherCurrency": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Opportunities in another currency than the campaign's, left out of the values."
+					},
+					"pipelineValue": {
+						"type": "string",
+						"description": "Open first-year value."
+					},
+					"roiPercent": {
+						"type": ["string", "null"],
+						"description": "(Won value − actual cost) ÷ actual cost, as a percentage, when there's a cost."
+					},
+					"won": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"wonValue": {
+						"type": "string",
+						"description": "Won first-year value: one-time plus twelve months of recurring."
+					}
+				}
+			},
+			"CampaignStatus": {
+				"type": "string",
+				"enum": ["planned", "active", "completed", "cancelled"]
 			},
 			"CancelRunResponse": {
 				"type": "object",
@@ -58672,6 +61620,20 @@
 					}
 				}
 			},
+			"ConsentMode": {
+				"type": "string",
+				"description": "Who campaign email may go to.",
+				"enum": ["opt_out", "opt_in"]
+			},
+			"ConsentSource": {
+				"type": "string",
+				"description": "Where a consent change came from.",
+				"enum": ["manual", "import", "form", "api", "workflow", "email_link", "one_click"]
+			},
+			"ConsentStatus": {
+				"type": "string",
+				"enum": ["opted_in", "opted_out"]
+			},
 			"Contact": {
 				"type": "object",
 				"required": [
@@ -58762,6 +61724,34 @@
 					}
 				}
 			},
+			"ContactCampaign": {
+				"type": "object",
+				"description": "A campaign a contact is in.",
+				"required": ["campaignId", "number", "name", "campaignStatus", "status", "addedAt"],
+				"properties": {
+					"addedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"campaignId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"campaignStatus": {
+						"$ref": "#/components/schemas/CampaignStatus"
+					},
+					"name": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"status": {
+						"$ref": "#/components/schemas/MemberStatus"
+					}
+				}
+			},
 			"ContactCompaniesInput": {
 				"type": "object",
 				"description": "A contact's companies.",
@@ -58846,6 +61836,31 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"ContactMarketing": {
+				"type": "object",
+				"required": ["consent", "history", "campaigns", "canManage"],
+				"properties": {
+					"campaigns": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ContactCampaign"
+						}
+					},
+					"canManage": {
+						"type": "boolean",
+						"description": "Whether the caller may record the contact's consent."
+					},
+					"consent": {
+						"$ref": "#/components/schemas/MarketingConsent"
+					},
+					"history": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MarketingConsentChange"
+						}
+					}
+				}
 			},
 			"ContactPage": {
 				"type": "object",
@@ -69766,6 +72781,14 @@
 					"updatedAt"
 				],
 				"properties": {
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing campaign it came from (ADR-146)."
+					},
+					"campaignName": {
+						"type": ["string", "null"]
+					},
 					"companyName": {
 						"type": "string"
 					},
@@ -69843,6 +72866,11 @@
 				"type": "object",
 				"required": ["companyName"],
 				"properties": {
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing campaign it came from (ADR-146)."
+					},
 					"companyName": {
 						"type": "string"
 					},
@@ -70762,6 +73790,386 @@
 				},
 				"additionalProperties": false
 			},
+			"MarketingAudience": {
+				"type": "object",
+				"description": "Who a dynamic list holds: contacts matching every part that's set.",
+				"properties": {
+					"companyStatuses": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The company's status: active, inactive, onboarding or offboarding."
+					},
+					"companyTagIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The company has one of these tags."
+					},
+					"contactTagIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The contact has one of these tags."
+					},
+					"jobTitle": {
+						"type": ["string", "null"],
+						"description": "The contact's job title contains this."
+					},
+					"optedInOnly": {
+						"type": "boolean",
+						"description": "Only contacts who opted in to marketing."
+					},
+					"orgIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Contacts of these companies, or of the organizations below them."
+					},
+					"relationships": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The company's relationship: client, prospect, partner or vendor."
+					},
+					"withEmail": {
+						"type": "boolean",
+						"description": "Only contacts with an email address."
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingChanged": {
+				"type": "object",
+				"required": ["changed"],
+				"properties": {
+					"changed": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many changed.",
+						"minimum": 0
+					}
+				}
+			},
+			"MarketingConsent": {
+				"type": "object",
+				"description": "A contact's consent, and whether their address is suppressed.",
+				"required": ["contactId"],
+				"properties": {
+					"changedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"changedByName": {
+						"type": ["string", "null"]
+					},
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"source": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentSource"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus",
+								"description": "Null: not recorded."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"suppressed": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SuppressionReason",
+								"description": "Why the contact's address gets no campaign email, if it doesn't."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"MarketingConsentChange": {
+				"type": "object",
+				"required": ["source", "changedAt"],
+				"properties": {
+					"changedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"changedByName": {
+						"type": ["string", "null"]
+					},
+					"note": {
+						"type": ["string", "null"]
+					},
+					"source": {
+						"type": "string"
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"MarketingConsentInput": {
+				"type": "object",
+				"properties": {
+					"note": {
+						"type": ["string", "null"],
+						"description": "How it was given, e.g. \"Asked at the QBR\"."
+					},
+					"source": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentSource",
+								"description": "Where it came from (default `manual`)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus",
+								"description": "Null clears it (not recorded)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingContact": {
+				"type": "object",
+				"description": "A contact, as lists and campaigns show them.",
+				"required": ["contactId", "name", "orgId", "orgName"],
+				"properties": {
+					"consent": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ConsentStatus",
+								"description": "Their marketing consent, when it's recorded."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"contactId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"email": {
+						"type": ["string", "null"]
+					},
+					"jobTitle": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The contact's company."
+					},
+					"orgName": {
+						"type": "string"
+					}
+				}
+			},
+			"MarketingContactIds": {
+				"type": "object",
+				"required": ["contactIds"],
+				"properties": {
+					"contactIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingList": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"description",
+					"kind",
+					"filter",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"description": {
+						"type": "string"
+					},
+					"filter": {
+						"$ref": "#/components/schemas/MarketingAudience"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/MarketingListKind"
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"size": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Static lists: how many contacts are on it. Dynamic lists: null\n(resolved when it's used)."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"MarketingListInput": {
+				"type": "object",
+				"required": ["name", "kind"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"filter": {
+						"$ref": "#/components/schemas/MarketingAudience",
+						"description": "Dynamic lists only."
+					},
+					"kind": {
+						"$ref": "#/components/schemas/MarketingListKind",
+						"description": "Fixed once it's made."
+					},
+					"name": {
+						"type": "string"
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingListKind": {
+				"type": "string",
+				"enum": ["static", "dynamic"]
+			},
+			"MarketingSettings": {
+				"type": "object",
+				"required": ["consentMode", "sendRate", "trackOpens", "trackClicks", "footer", "version"],
+				"properties": {
+					"consentMode": {
+						"$ref": "#/components/schemas/ConsentMode"
+					},
+					"footer": {
+						"type": "string",
+						"description": "Shown at the end of every campaign email, e.g. a postal address."
+					},
+					"sendRate": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Campaign emails sent per minute, at most."
+					},
+					"trackClicks": {
+						"type": "boolean",
+						"description": "Count clicks by sending links through Huxley."
+					},
+					"trackOpens": {
+						"type": "boolean",
+						"description": "Count opens with a tracking image."
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"MarketingSettingsInput": {
+				"type": "object",
+				"required": ["consentMode", "sendRate", "version"],
+				"properties": {
+					"consentMode": {
+						"$ref": "#/components/schemas/ConsentMode"
+					},
+					"footer": {
+						"type": "string"
+					},
+					"sendRate": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"trackClicks": {
+						"type": "boolean"
+					},
+					"trackOpens": {
+						"type": "boolean"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
 			"MatrixCell": {
 				"type": "object",
 				"description": "One cell of the priority matrix.",
@@ -71250,6 +74658,20 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"MemberStatus": {
+				"type": "string",
+				"enum": [
+					"targeted",
+					"sent",
+					"responded",
+					"registered",
+					"attended",
+					"no_show",
+					"converted",
+					"unsubscribed",
+					"bounced"
+				]
 			},
 			"MergeInto": {
 				"type": "object",
@@ -71815,6 +75237,21 @@
 				],
 				"description": "A new link, with its token (shown only now)."
 			},
+			"NewCampaign": {
+				"type": "object",
+				"required": ["orgId", "campaign"],
+				"properties": {
+					"campaign": {
+						"$ref": "#/components/schemas/CampaignInput"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization running it."
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewDevEpic": {
 				"type": "object",
 				"required": ["orgId", "epic"],
@@ -71946,6 +75383,21 @@
 					"reference": {
 						"type": ["string", "null"],
 						"description": "…or by reference (e.g. `T-1042`, or just its number)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"NewMarketingList": {
+				"type": "object",
+				"required": ["orgId", "list"],
+				"properties": {
+					"list": {
+						"$ref": "#/components/schemas/MarketingListInput"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The provider organization it belongs to."
 					}
 				},
 				"additionalProperties": false
@@ -72698,6 +76150,14 @@
 						"type": "string",
 						"description": "Expected one-time value."
 					},
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing campaign it came from (ADR-146)."
+					},
+					"campaignName": {
+						"type": ["string", "null"]
+					},
 					"closeDate": {
 						"type": ["string", "null"],
 						"format": "date"
@@ -72817,6 +76277,11 @@
 				"properties": {
 					"amount": {
 						"type": ["string", "null"]
+					},
+					"campaignId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing campaign it came from (ADR-146)."
 					},
 					"closeDate": {
 						"type": ["string", "null"],
@@ -75560,7 +79025,7 @@
 								"items": {
 									"type": "string"
 								},
-								"description": "The portal's parts that are on for their company: `servicedesk`\n(tickets), `knowledge` (help articles), `cmdb` (devices), `projects`,\n`sales` (quotes)."
+								"description": "The portal's parts that are on for their company: `servicedesk`\n(tickets), `knowledge` (help articles), `cmdb` (devices), `projects`,\n`sales` (quotes), `storefront`."
 							},
 							"permissions": {
 								"type": "array",
@@ -76658,6 +80123,99 @@
 					"url": {
 						"type": "string",
 						"description": "Where to send the browser."
+					}
+				}
+			},
+			"PortalStorefront": {
+				"type": "object",
+				"required": ["intro", "canRequest", "allowCustom", "categories", "items"],
+				"properties": {
+					"allowCustom": {
+						"type": "boolean",
+						"description": "Whether they may describe something that isn't listed."
+					},
+					"canRequest": {
+						"type": "boolean",
+						"description": "Whether they may send a request."
+					},
+					"categories": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalStorefrontCategory"
+						},
+						"description": "Categories with something to show, top-level first."
+					},
+					"intro": {
+						"type": "string"
+					},
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalStorefrontItem"
+						}
+					}
+				}
+			},
+			"PortalStorefrontCategory": {
+				"type": "object",
+				"required": ["id", "name", "description"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				}
+			},
+			"PortalStorefrontItem": {
+				"type": "object",
+				"required": ["id", "name", "description", "unit", "billing", "currency", "hasImage"],
+				"properties": {
+					"billing": {
+						"$ref": "#/components/schemas/QuoteBilling"
+					},
+					"categoryId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"description": {
+						"type": "string"
+					},
+					"hasImage": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"price": {
+						"type": ["string", "null"],
+						"description": "The estimate, when shown."
+					},
+					"priceMax": {
+						"type": ["string", "null"]
+					},
+					"sku": {
+						"type": ["string", "null"],
+						"description": "The catalog SKU, for products."
+					},
+					"unit": {
+						"type": "string"
 					}
 				}
 			},
@@ -85559,6 +89117,27 @@
 				},
 				"additionalProperties": false
 			},
+			"SetCampaignMemberStatus": {
+				"type": "object",
+				"required": ["contactIds", "status"],
+				"properties": {
+					"contactIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"note": {
+						"type": ["string", "null"],
+						"description": "Replaces the members' note when given."
+					},
+					"status": {
+						"$ref": "#/components/schemas/MemberStatus"
+					}
+				},
+				"additionalProperties": false
+			},
 			"SetCurrentRequest": {
 				"type": "object",
 				"required": ["version"],
@@ -88329,6 +91908,20 @@
 				},
 				"additionalProperties": false
 			},
+			"StatusCount": {
+				"type": "object",
+				"description": "How many members a campaign has in each status.",
+				"required": ["status", "count"],
+				"properties": {
+					"count": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"status": {
+						"type": "string"
+					}
+				}
+			},
 			"StatusReport": {
 				"type": "object",
 				"required": [
@@ -88672,6 +92265,601 @@
 					}
 				],
 				"description": "A new storage integration: its document and, optionally, its first\nconnection's credentials."
+			},
+			"StorefrontCategory": {
+				"type": "object",
+				"required": ["id", "name", "description", "position"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"items": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Items directly in it."
+					},
+					"name": {
+						"type": "string"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The category it's a subcategory of."
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"StorefrontCategoryInput": {
+				"type": "object",
+				"required": ["name"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"parentId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Makes it a subcategory of a top-level category."
+					},
+					"position": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Where it goes among its siblings (default: last)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontClient": {
+				"type": "object",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontDisplay": {
+				"type": "object",
+				"description": "What the client sees of an item: its own values, else its product's.",
+				"required": ["name", "description", "unit", "billing", "currency", "priceShown"],
+				"properties": {
+					"billing": {
+						"$ref": "#/components/schemas/QuoteBilling"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"description": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"price": {
+						"type": ["string", "null"],
+						"description": "The estimate (the low end of a range), when there is one."
+					},
+					"priceMax": {
+						"type": ["string", "null"],
+						"description": "The high end of a range."
+					},
+					"priceShown": {
+						"type": "boolean",
+						"description": "Whether the client sees the price."
+					},
+					"unit": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontItem": {
+				"type": "object",
+				"required": [
+					"id",
+					"description",
+					"showPrice",
+					"hasImage",
+					"active",
+					"position",
+					"orgIds",
+					"display",
+					"version",
+					"createdAt",
+					"updatedAt"
+				],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"billing": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/QuoteBilling"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"categoryId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"currency": {
+						"type": ["string", "null"]
+					},
+					"description": {
+						"type": "string"
+					},
+					"display": {
+						"$ref": "#/components/schemas/StorefrontDisplay",
+						"description": "As the client sees it."
+					},
+					"hasImage": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": ["string", "null"],
+						"description": "The item's own values (none: the product's)."
+					},
+					"orgIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Shown only to these clients (and their sub-organizations); empty\nfor everyone."
+					},
+					"position": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"price": {
+						"type": ["string", "null"]
+					},
+					"priceMax": {
+						"type": ["string", "null"]
+					},
+					"product": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/StorefrontProduct"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"showPrice": {
+						"$ref": "#/components/schemas/StorefrontShowPrice"
+					},
+					"unit": {
+						"type": ["string", "null"]
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"StorefrontItemInput": {
+				"type": "object",
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"billing": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/QuoteBilling"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"categoryId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"currency": {
+						"type": ["string", "null"],
+						"description": "Defaults to the storefront's."
+					},
+					"description": {
+						"type": "string"
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"orgIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Only these clients see it (empty: everyone)."
+					},
+					"position": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"price": {
+						"type": ["string", "null"],
+						"description": "The estimate, or the low end of a range."
+					},
+					"priceMax": {
+						"type": ["string", "null"]
+					},
+					"productId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "A catalog product; leave out for a generic item (which needs a name)."
+					},
+					"showPrice": {
+						"$ref": "#/components/schemas/StorefrontShowPrice"
+					},
+					"unit": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (updates only)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontProduct": {
+				"type": "object",
+				"description": "The catalog product an item is.",
+				"required": ["id", "sku", "name", "active"],
+				"properties": {
+					"active": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"sku": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontRequest": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"number",
+					"requesterName",
+					"status",
+					"customRequest",
+					"note",
+					"currency",
+					"createdAt",
+					"lines",
+					"quotes"
+				],
+				"properties": {
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"customRequest": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lines": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorefrontRequestLine"
+						}
+					},
+					"note": {
+						"type": "string"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"opportunityId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"opportunityNumber": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Staff only."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The client."
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"quotes": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorefrontRequestQuote"
+						},
+						"description": "Quotes made for it (in the portal: those sent that the viewer may see)."
+					},
+					"requesterName": {
+						"type": "string"
+					},
+					"status": {
+						"$ref": "#/components/schemas/StorefrontRequestStatus"
+					}
+				}
+			},
+			"StorefrontRequestInput": {
+				"type": "object",
+				"properties": {
+					"customRequest": {
+						"type": "string",
+						"description": "Something that isn't listed, in their words."
+					},
+					"lines": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorefrontRequestLineInput"
+						}
+					},
+					"note": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontRequestLine": {
+				"type": "object",
+				"required": ["id", "name", "quantity", "unit", "billing", "note", "priceShown"],
+				"properties": {
+					"billing": {
+						"$ref": "#/components/schemas/QuoteBilling"
+					},
+					"currency": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"itemId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
+					},
+					"note": {
+						"type": "string"
+					},
+					"price": {
+						"type": ["string", "null"],
+						"description": "The estimate per unit when asked (in the portal: only if it was shown)."
+					},
+					"priceMax": {
+						"type": ["string", "null"]
+					},
+					"priceShown": {
+						"type": "boolean",
+						"description": "Whether the client saw the estimate."
+					},
+					"productId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"quantity": {
+						"type": "string"
+					},
+					"unit": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontRequestLineInput": {
+				"type": "object",
+				"required": ["itemId", "quantity"],
+				"properties": {
+					"itemId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"note": {
+						"type": "string"
+					},
+					"quantity": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontRequestQuote": {
+				"type": "object",
+				"description": "A quote made for a request.",
+				"required": ["id", "number", "title", "status"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"number": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"status": {
+						"$ref": "#/components/schemas/QuoteStatus"
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
+			"StorefrontRequestStatus": {
+				"type": "string",
+				"enum": ["requested", "quoted", "accepted", "closed"]
+			},
+			"StorefrontSettings": {
+				"type": "object",
+				"required": [
+					"showPrices",
+					"currency",
+					"allClients",
+					"clients",
+					"everyoneRequests",
+					"allowCustom",
+					"intro",
+					"version"
+				],
+				"properties": {
+					"allClients": {
+						"type": "boolean",
+						"description": "Offered to every client; else only to `client_ids`."
+					},
+					"allowCustom": {
+						"type": "boolean",
+						"description": "Clients may describe something that isn't listed."
+					},
+					"clients": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/StorefrontClient"
+						},
+						"description": "The clients it's offered to (and their sub-organizations) when not all are."
+					},
+					"currency": {
+						"type": "string",
+						"description": "Generic items' prices and the opportunities' currency."
+					},
+					"defaultOwnerId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Owns the opportunity when the client has no account manager."
+					},
+					"defaultOwnerName": {
+						"type": ["string", "null"]
+					},
+					"everyoneRequests": {
+						"type": "boolean",
+						"description": "Client users may request too (approvers and admins always may)."
+					},
+					"intro": {
+						"type": "string",
+						"description": "Shown at the top of the portal's storefront."
+					},
+					"notifyTeamId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Told about every request."
+					},
+					"notifyTeamName": {
+						"type": ["string", "null"]
+					},
+					"showPrices": {
+						"type": "boolean",
+						"description": "Estimated prices show unless an item says otherwise."
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"StorefrontSettingsInput": {
+				"type": "object",
+				"required": ["showPrices", "currency", "everyoneRequests", "allowCustom", "version"],
+				"properties": {
+					"allClients": {
+						"type": "boolean"
+					},
+					"allowCustom": {
+						"type": "boolean"
+					},
+					"clientIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Used when not offered to all clients."
+					},
+					"currency": {
+						"type": "string"
+					},
+					"defaultOwnerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"everyoneRequests": {
+						"type": "boolean"
+					},
+					"intro": {
+						"type": "string"
+					},
+					"notifyTeamId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"showPrices": {
+						"type": "boolean"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The version you read."
+					}
+				},
+				"additionalProperties": false
+			},
+			"StorefrontShowPrice": {
+				"type": "string",
+				"description": "Whether an item's estimated price shows.",
+				"enum": ["inherit", "show", "hide"]
 			},
 			"StoryType": {
 				"type": "string",
@@ -89045,6 +93233,11 @@
 						"type": ["string", "null"]
 					}
 				}
+			},
+			"SuppressionReason": {
+				"type": "string",
+				"description": "Why an address is suppressed.",
+				"enum": ["unsubscribed", "bounced", "complaint", "manual"]
 			},
 			"Swept": {
 				"type": "object",
@@ -93288,6 +97481,10 @@
 		{
 			"name": "catalog",
 			"description": "The product catalog: products, services and bundles (the contracts module)"
+		},
+		{
+			"name": "marketing",
+			"description": "Marketing (ADR-146): campaigns, members and responses, lists, consent and settings"
 		},
 		{
 			"name": "sales",
