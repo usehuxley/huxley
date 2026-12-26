@@ -359,6 +359,10 @@ const SOURCES: &[Source] = &[
                 "workflows/vendor-reviews.yaml",
                 include_str!("../builtin/compliance-evidence/workflows/vendor-reviews.yaml"),
             ),
+            (
+                "workflows/control-failed.yaml",
+                include_str!("../builtin/compliance-evidence/workflows/control-failed.yaml"),
+            ),
         ],
     },
     Source {
@@ -379,6 +383,93 @@ const SOURCES: &[Source] = &[
                 include_str!(
                     "../builtin/timesheet-reminders/workflows/timesheet-missing-notes.yaml"
                 ),
+            ),
+        ],
+    },
+    Source {
+        manifest: include_str!("../builtin/certification-reminders/pack.yaml"),
+        files: &[
+            (
+                "workflows/certification-expiring.yaml",
+                include_str!(
+                    "../builtin/certification-reminders/workflows/certification-expiring.yaml"
+                ),
+            ),
+            (
+                "workflows/certification-expired.yaml",
+                include_str!(
+                    "../builtin/certification-reminders/workflows/certification-expired.yaml"
+                ),
+            ),
+        ],
+    },
+    Source {
+        manifest: include_str!("../builtin/contract-renewals/pack.yaml"),
+        files: &[
+            (
+                "workflows/renewal-due.yaml",
+                include_str!("../builtin/contract-renewals/workflows/renewal-due.yaml"),
+            ),
+            (
+                "workflows/agreement-renewed.yaml",
+                include_str!("../builtin/contract-renewals/workflows/agreement-renewed.yaml"),
+            ),
+        ],
+    },
+    Source {
+        manifest: include_str!("../builtin/asset-warranties/pack.yaml"),
+        files: &[
+            (
+                "workflows/find-expiring-warranties.yaml",
+                include_str!("../builtin/asset-warranties/workflows/find-expiring-warranties.yaml"),
+            ),
+            (
+                "workflows/warranty-expiring.yaml",
+                include_str!("../builtin/asset-warranties/workflows/warranty-expiring.yaml"),
+            ),
+            (
+                "workflows/warranty-expired.yaml",
+                include_str!("../builtin/asset-warranties/workflows/warranty-expired.yaml"),
+            ),
+        ],
+    },
+    Source {
+        manifest: include_str!("../builtin/project-budget-alerts/pack.yaml"),
+        files: &[
+            (
+                "workflows/budget-threshold.yaml",
+                include_str!("../builtin/project-budget-alerts/workflows/budget-threshold.yaml"),
+            ),
+            (
+                "workflows/milestone-reached.yaml",
+                include_str!("../builtin/project-budget-alerts/workflows/milestone-reached.yaml"),
+            ),
+        ],
+    },
+    Source {
+        manifest: include_str!("../builtin/billing-credit-hold/pack.yaml"),
+        files: &[(
+            "workflows/credit-hold.yaml",
+            include_str!("../builtin/billing-credit-hold/workflows/credit-hold.yaml"),
+        )],
+    },
+    Source {
+        manifest: include_str!("../builtin/inventory-stock-alerts/pack.yaml"),
+        files: &[(
+            "workflows/notify-low-stock.yaml",
+            include_str!("../builtin/inventory-stock-alerts/workflows/notify-low-stock.yaml"),
+        )],
+    },
+    Source {
+        manifest: include_str!("../builtin/knowledge-reviews/pack.yaml"),
+        files: &[
+            (
+                "workflows/review-requested.yaml",
+                include_str!("../builtin/knowledge-reviews/workflows/review-requested.yaml"),
+            ),
+            (
+                "workflows/review-rejected.yaml",
+                include_str!("../builtin/knowledge-reviews/workflows/review-rejected.yaml"),
             ),
         ],
     },

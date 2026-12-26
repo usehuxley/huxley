@@ -108,7 +108,7 @@ Huxley keeps the five most recent versions installed in each organization. Under
 
 These ship inside Huxley, so they're always trusted and marked **Built in**. The setup wizard offers to install them.
 
-Some are **required packs**: a module relies on them for its automations, such as sending reviews and telling people the outcome, so Huxley installs them for you at the top organization with their triggers on: **Invoice review** when **Invoicing** is turned on, **Expense approval** and **Receipt reading** when **Expenses** is turned on, **Quote review** and **Sales notifications** when **Sales** is turned on, **Storefront** when **Storefront** is turned on, **Service desk escalations** with the service desk, **Secret links** with secret links, and **Signing** with signing (for instances where the module was already on, when Huxley next starts). They're ordinary workflows: open them to see what they do, and copy or change them. Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the module's page (Billing, Expenses, Sales → Quotes or Sales → Storefront) shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-In Packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
+Some are **required packs**: a module relies on them for its automations, such as sending reviews and telling people the outcome, so Huxley installs them for you at the top organization with their triggers on: **Invoice review** and **Credit hold notices** when **Invoicing** is turned on, **Expense approval** and **Receipt reading** when **Expenses** is turned on, **Quote review** and **Sales notifications** when **Sales** is turned on, **Storefront** when **Storefront** is turned on, **Service desk escalations** with the service desk, **Secret links** with secret links, **Signing** with signing, **Certification reminders** with **Workforce**, **Agreement renewals** with **Contracts**, **Warranty reminders** with **Assets and CMDB**, **Project budget alerts** with **Projects**, **Low stock alerts** with **Inventory and procurement**, and **Knowledge base reviews** with **Knowledge base** (for instances where the module was already on, when Huxley next starts). They're ordinary workflows: open them to see what they do, and copy or change them. Huxley does this once per pack and records it in the audit log as `pack.auto_installed`. If you archive one of their workflows or switch its trigger off, it isn't installed again: the module's page (Billing, Expenses, Sales → Quotes or Sales → Storefront) shows that it isn't set up, with an **Install** button for people who can install packs. To install one later, go to **Settings → Packs**, click **Review** beside it under **Built-In Packs**, then **Install**. When a newer Huxley ships a newer version, it arrives as an upgrade for you to review.
 
 | Pack | What it does |
 |---|---|
@@ -125,7 +125,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | AI sentiment (`huxley/ai-sentiment`) | Judges the tone of client messages for client health |
 | Satisfaction surveys (`huxley/csat`) | Asks requesters how it went when their ticket is resolved |
 | Net promoter surveys (`huxley/nps`) | Asks contacts the net promoter question every quarter |
-| Client health (`huxley/client-health`) | Scores each client's health every morning |
+| Client health (`huxley/client-health`) | Scores each client's health every morning, and tells account managers when a client starts declining |
 | Change approvals (`huxley/change-approvals`) | Routes submitted changes to the change advisory board and client approvers |
 | Project scope approvals (`huxley/project-scope-approvals`) | Sends project scope changes to the client's approvers |
 | AI project status reports (`huxley/project-status-reports`) | Drafts a weekly status report for each active project |
@@ -145,7 +145,14 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Dashboard publishing (`huxley/dashboard-publishing`) | Tells people when a dashboard is submitted, approved or sent back |
 | Business review cadence (`huxley/advisory-reviews`) | Prepares the next QBR, EBR or security review when one is due |
 | MSP standards library (`huxley/advisory-standards`) | A starting library of standards to review clients against |
-| Compliance reminders (`huxley/compliance-evidence`) | Reminds owners about expiring evidence and reviews that are due |
+| Compliance reminders (`huxley/compliance-evidence`) | Reminds owners about expiring evidence and reviews that are due; optionally opens a ticket when a control test fails |
+| Certification reminders (`huxley/certification-reminders`) | Tells people and their team leads when a certification is about to expire (30 days ahead) and when it has |
+| Agreement renewals (`huxley/contract-renewals`) | Tells account managers when an agreement's renewal is due and when it renews |
+| Warranty reminders (`huxley/asset-warranties`) | Finds warranties ending within 60 days and tells account managers, and again when they've ended |
+| Project budget alerts (`huxley/project-budget-alerts`) | Tells a project's manager when its burn reaches a budget threshold or a milestone is reached |
+| Credit hold notices (`huxley/billing-credit-hold`) | Tells account managers and billing when a client goes on, or comes off, credit hold |
+| Low stock alerts (`huxley/inventory-stock-alerts`) | Tells the people who buy stock when an item falls to its reorder point |
+| Knowledge base reviews (`huxley/knowledge-reviews`) | Tells publishers when an article is submitted for review, and its author when it's sent back |
 
 ## Integration packs
 

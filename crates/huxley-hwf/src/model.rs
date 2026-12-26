@@ -793,6 +793,18 @@ pub enum Step {
     /// Record a warranty a lookup found (the `cmdb` module).
     #[serde(rename = "core.asset.set_warranty")]
     AssetWarranty(AssetWarrantyStep),
+    /// Announce asset warranties about to end (the `cmdb` module).
+    #[serde(rename = "core.asset.expiring_warranties")]
+    AssetExpiringWarranties(AssetExpiringWarrantiesStep),
+    /// Announce certifications about to expire (the `workforce` module).
+    #[serde(rename = "core.workforce.expiring_certifications")]
+    WorkforceExpiringCertifications(WorkforceExpiringCertificationsStep),
+    /// Renew an agreement whose term has ended (the `contracts` module).
+    #[serde(rename = "core.contract.renew")]
+    ContractRenew(ContractRenewStep),
+    /// Change an agreement's status and terms (the `contracts` module).
+    #[serde(rename = "core.contract.update")]
+    ContractUpdate(ContractUpdateStep),
     /// Run an approved script on Huxley Agent devices.
     #[serde(rename = "core.agent.run_script")]
     AgentRunScript(AgentRunScriptStep),
@@ -1605,6 +1617,26 @@ step!(AssetWarrantyStep {
     pub warranty: AssetWarranty,
 });
 
+step!(AssetExpiringWarrantiesStep {
+    #[serde(default, rename = "with")]
+    pub expiring: AssetExpiringWarranties,
+});
+
+step!(WorkforceExpiringCertificationsStep {
+    #[serde(default, rename = "with")]
+    pub expiring: WorkforceExpiringCertifications,
+});
+
+step!(ContractRenewStep {
+    #[serde(rename = "with")]
+    pub renew: ContractRenew,
+});
+
+step!(ContractUpdateStep {
+    #[serde(rename = "with")]
+    pub update: ContractUpdate,
+});
+
 step!(AgentRunScriptStep {
     #[serde(rename = "with")]
     pub run: AgentRunScript,
@@ -1858,6 +1890,10 @@ impl Step {
             ProjectReport,
             AssetSync,
             AssetWarranty,
+            AssetExpiringWarranties,
+            WorkforceExpiringCertifications,
+            ContractRenew,
+            ContractUpdate,
             AgentRunScript,
             AgentGetTask,
             AgentListDevices,
@@ -1980,6 +2016,10 @@ impl Step {
             Self::ProjectReport(_) => "core.project.report",
             Self::AssetSync(_) => "core.asset.sync",
             Self::AssetWarranty(_) => "core.asset.set_warranty",
+            Self::AssetExpiringWarranties(_) => "core.asset.expiring_warranties",
+            Self::WorkforceExpiringCertifications(_) => "core.workforce.expiring_certifications",
+            Self::ContractRenew(_) => "core.contract.renew",
+            Self::ContractUpdate(_) => "core.contract.update",
             Self::AgentRunScript(_) => "core.agent.run_script",
             Self::AgentGetTask(_) => "core.agent.get_task",
             Self::AgentListDevices(_) => "core.agent.list_devices",
@@ -3591,6 +3631,71 @@ pub struct AssetWarranty {
     pub notes: Option<Value>,
 }
 
+/// Asset warranties about to end (`core.asset.expiring_warranties`), in
+/// the run's organization and below: warranties of assets in use (not
+/// retired or disposed) ending within `days` (default 60, at most 365).
+/// Each is announced once (`asset.warranty_expiring`, at the asset's
+/// organization); a new end date re-arms it. Output: `{ warranties:
+/// [{ warrantyId, assetId, orgId, orgName, name, kind, provider,
+/// reference, endsOn, daysLeft, link }] }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssetExpiringWarranties {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Value>,
+}
+
+/// Certifications about to expire (`core.workforce.expiring_certifications`):
+/// certifications people hold that expire within `days` (default 30, at
+/// most 365). Each is announced once (`certification.expiring`); renewing
+/// it re-arms it. Output: `{ certifications: [{ held_id, user_id, person,
+/// vendor, certification, expires_on, days_left, leads: [user ids],
+/// recipient, lead_recipients }] }`, where `recipient` (the person) and
+/// `lead_recipients` (their team leads) are ready for `core.notify`'s `to`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkforceExpiringCertifications {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Value>,
+}
+
+/// An agreement to renew (`core.contract.renew`), at the run's
+/// organization or below: an active one whose term has ended rolls on to
+/// a new term, as an automatic renewal does. The new term starts the day
+/// after the last one ended and is as long, or ends on `ends_on`
+/// (`YYYY-MM-DD`). A term still running can't be renewed early (change
+/// its end date with `core.contract.update`). Raises `contract.renewed`.
+/// Output: the agreement.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractRenew {
+    pub agreement_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_on: Option<Value>,
+}
+
+/// Changes to an agreement (`core.contract.update`), at the run's
+/// organization or below; what's left out stays as it is. `status` is
+/// `draft`, `active` or `cancelled` (e.g. active once it's signed);
+/// `ends_on` (`YYYY-MM-DD`) moves the end of its term and re-arms the
+/// renewal notice; `auto_renew` (true or false); `renewal_notice_days`
+/// (0 to 365); `notes`. Output: the agreement.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractUpdate {
+    pub agreement_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_renew: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renewal_notice_days: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+}
+
 /// Contacts to find (`core.contact.find`): by `email`, by `external_id`
 /// (e.g. `{ entra: "<object id>" }`), or both. Among the run's organization
 /// and those below it, or `org_id` and those below it. Output:
@@ -3874,7 +3979,9 @@ pub struct Announcement {
 #[serde(deny_unknown_fields)]
 pub struct Notification {
     /// Who: `user:<id>`, `team:<id>`, `role:<key>`, `account_team:<role
-    /// name>` (the client's account team in that role), or a list of those.
+    /// name>` (the client's account team in that role), `permission:<key>`
+    /// (the active people who hold that permission at the run's
+    /// organization), or a list of those.
     pub to: Value,
     /// Who to notify instead when `to` finds no one, e.g. `role:admin` for
     /// a client without an account manager. The same forms as `to`.

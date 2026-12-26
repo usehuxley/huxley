@@ -159,10 +159,10 @@ async fn staff_audience(
                     }
                     audience.roles.extend(ids);
                 }
-                Target::AccountTeam(_) => {
+                Target::AccountTeam(_) | Target::Permission(_) => {
                     return Ok(Err(error(
                         "definition",
-                        "staff: account_team isn't supported here; use user:, team: or role:",
+                        "staff: account_team and permission aren't supported here; use user:, team: or role:",
                     )));
                 }
             }

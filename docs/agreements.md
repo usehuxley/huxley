@@ -119,8 +119,15 @@ See [Service desk](servicedesk.md) for SLAs themselves.
 
 ## Renewals
 
-- **Renewal notice:** once per term, when an active agreement comes within its **Renewal notice (days)** of its end date (30 by default), Huxley sends the `contract.renewal_due` event. A workflow can use it to remind the account manager or open a renewal.
-- **Renews automatically:** the agreement rolls on to a new term of the same length the day after it ends, and its allowances start again. Huxley sends `contract.renewed` and records the renewal in the audit log.
+- **Renewal notice:** once per term, when an active agreement comes within its **Renewal notice (days)** of its end date (30 by default), Huxley sends the `contract.renewal_due` event (`agreement_id`, `name`, `kind`, `ends_on`, `days_left`, `auto_renew`). A new end date re-arms it.
+- **Renews automatically:** the agreement rolls on to a new term of the same length the day after it ends, and its allowances start again. Huxley sends `contract.renewed` (`agreement_id`, `name`, `starts_on`, `ends_on`, `automatic`) and records the renewal in the audit log.
+
+With the built-in **Agreement renewals** pack (installed for you when the module is turned on), the client's account managers are told when a renewal is due and when an agreement renews (without an account manager, the people who manage agreements there). Copy its **Remind account managers about a renewal** workflow to do more, such as open a renewal opportunity or ask for an approval. See [Packs](packs.md#built-in-packs).
+
+Workflows can also change agreements:
+
+- **Update an agreement** (`core.contract.update`) changes its status, end date, automatic renewal, renewal notice or notes, for example to mark it active once it's signed.
+- **Renew an agreement** (`core.contract.renew`) renews one whose term has ended, the same way automatic renewal does. To extend a term that's still running, change its end date instead.
 
 ## For administrators
 

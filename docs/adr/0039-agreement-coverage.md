@@ -69,3 +69,7 @@ The cost is reading a month's or a term's entries for an allowance. That's index
 - Agreements, coverage, rates and lines are new tables in the `contracts` module, with `agreement:read` and `agreement:manage` at the agreement's organization.
 - The evaluation reads `sd_time_entries`, `sd_work_types` and ticket asset links (`cmdb_asset_tickets`). With Assets off, asset-type coverage can't be met, so the API refuses asset types then.
 - Binding an SLA policy to an agreement, renewal events (`contract.renewal_due`), and billing previews are follow-ups.
+
+## Amendment (2026-12-26): renewals from workflows
+
+Automatic renewal keeps rolling the term in code: it's what "renews automatically" means. Workflows get `core.contract.update` (status, end date, automatic renewal, renewal notice, notes) and `core.contract.renew` (renew an agreement whose term has ended, as automatic renewal does). A term still running isn't rolled early, because its coverage would stop until the new start; moving its end date extends it instead. The built-in **Agreement renewals** pack tells account managers on `contract.renewal_due` and `contract.renewed` (which now says whether it was `automatic`).

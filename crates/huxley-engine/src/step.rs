@@ -377,6 +377,14 @@ impl Engine {
             Step::ProjectReport(_) => self.project_report(org_id, input).await.into(),
             Step::AssetSync(_) => self.sync_assets(org_id, input).await.into(),
             Step::AssetWarranty(_) => self.set_warranty(org_id, input).await.into(),
+            Step::AssetExpiringWarranties(_) => {
+                self.expiring_warranties(org_id, input).await.into()
+            }
+            Step::WorkforceExpiringCertifications(_) => {
+                self.expiring_certifications(input).await.into()
+            }
+            Step::ContractRenew(_) => self.contract_renew(org_id, input).await.into(),
+            Step::ContractUpdate(_) => self.contract_update(org_id, input).await.into(),
             Step::MailFetch(_)
             | Step::TicketEmbed(_)
             | Step::TicketFromEmail(_)

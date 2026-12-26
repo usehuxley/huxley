@@ -1,0 +1,26 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-low-stock
+  name: Tell buyers about low stock
+  description: >-
+    When what's available of an item at a location falls to its reorder
+    point (once per dip), tells the people who draft purchase orders there.
+    Without anyone who can, tells the people who keep reorder points.
+spec:
+  triggers:
+    - type: event
+      event: stock.low
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: permission:procurement:write
+        fallback: permission:inventory:configure
+        title: "{{ inputs.name }} is low at {{ inputs.location }}"
+        message: >-
+          {{ inputs.available }} available; the reorder point is {{ inputs.reorderPoint }}. Reorder Low Stock on
+          Purchasing orders {{ inputs.reorderQty }}.
+        url: "{{ inputs.link }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

@@ -1,0 +1,29 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: credit-hold
+  name: Tell people about a client's credit hold
+  description: >-
+    When a client goes on credit hold (an invoice too long overdue, or too
+    much overdue), and when it comes off, tells the client's account
+    managers and the people who run billing for it.
+spec:
+  triggers:
+    - id: hold
+      type: event
+      event: company.credit_hold
+    - id: released
+      type: event
+      event: company.credit_hold_released
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: [account_team:Account Manager, permission:billing:write]
+        title: >-
+          {{ inputs.name }} {{ 'is on credit hold' if trigger.type == 'company.credit_hold' else 'is off credit hold' }}
+        message: >-
+          {{ inputs.reason | capitalize }}. {{ inputs.overdue }} overdue of a {{ inputs.balance }} balance.
+        url: "/clients/{{ trigger.subject_id }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

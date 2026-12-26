@@ -747,6 +747,13 @@ pub async fn record_test(
     .await?;
     let link = format!("/compliance/programs/{}?tab=controls", t.program_id);
     if !result.passed {
+        let (program_name, owner, control_ref): (String, Option<Uuid>, String) = sqlx::query_as(
+            "SELECT p.name, p.owner_id, c.ref FROM grc_programs p JOIN grc_controls c ON c.id = $2 WHERE p.id = $1",
+        )
+        .bind(t.program_id)
+        .bind(t.control_id)
+        .fetch_one(&mut *conn)
+        .await?;
         outbox::emit(
             &mut *conn,
             DomainEvent {
@@ -755,7 +762,8 @@ pub async fn record_test(
                 subject_type: "grc_program",
                 subject_id: t.program_id,
                 payload: json!({
-                    "programId": t.program_id, "controlId": t.control_id, "testId": id, "test": t.name,
+                    "programId": t.program_id, "programName": program_name, "controlId": t.control_id,
+                    "controlRef": control_ref, "ownerId": owner, "testId": id, "test": t.name,
                     "summary": summary, "evidenceId": evidence_id, "link": link,
                 }),
             },

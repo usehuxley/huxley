@@ -15,7 +15,7 @@ Huxley gives each client company a health score from 0 to 100 every day, with th
 1. Go to **Settings → Packs** and install the built-in **Client health** pack.
 2. Switch on the triggers of its two workflows:
    - **Score client health** scores every client each morning at 06:00. You can also run it by hand.
-   - **Tell account managers about a declining client** notifies the client's account managers when its score drops 10 points or more in a week: the people in the **Account Manager** role on its [account team](crm.md#account-teams). If the client has none, it notifies your administrators instead.
+   - **Tell account managers about a declining client** notifies the client's account managers when its score drops 10 points or more in a week (once, when the decline starts, not each day it lasts): the people in the **Account Manager** role on its [account team](crm.md#account-teams). If the client has none, it notifies your administrators instead.
 
 Scores appear from the next run onward.
 
@@ -84,7 +84,7 @@ When a client's score drops, or their sentiment falls, Huxley raises an event. T
 
 ### Events
 
-- `client.health_declining` carries `name`, `score`, `previous` and `reasons`.
+- `client.health_declining` carries `name`, `score`, `previous` and `reasons`. It's raised once per decline: when a client's score first drops 10 points or more under the week before. It's raised again only after a day that isn't a decline.
 - `client.sentiment_declining` carries `recent`, `previous` and `explanations` (the most negative recent messages, as "T-123: reason").
 
 ### Workflow steps

@@ -1,4 +1,6 @@
-//! The `workforce` module's timesheet step (`core.timesheet.check`).
+//! The `workforce` module's reminder steps: timesheets
+//! (`core.timesheet.check`) and certifications about to expire
+//! (`core.workforce.expiring_certifications`).
 
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_workforce::timesheets;
@@ -52,5 +54,29 @@ impl Engine {
             })?;
         tx.commit().await.map_err(internal)?;
         Ok(json!({ "check": check, "people": people }))
+    }
+
+    /// `core.workforce.expiring_certifications`: announces certifications
+    /// expiring within `days`, once each, with the person and their leads to
+    /// tell.
+    pub(crate) async fn expiring_certifications(&self, input: &Json) -> Result<Json, Json> {
+        let days = crate::cmdb::days(input, 30)?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        if !huxley_modules::is_active(&mut tx, huxley_workforce::MODULE)
+            .await
+            .map_err(internal)?
+        {
+            return Err(error(
+                "module_disabled",
+                "The workforce module is turned off",
+            ));
+        }
+        let found = huxley_workforce::requirements::announce_expiring(&mut tx, days)
+            .await
+            .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!({ "certifications": found }))
     }
 }

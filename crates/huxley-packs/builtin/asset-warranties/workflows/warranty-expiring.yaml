@@ -1,0 +1,27 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: warranty-expiring
+  name: Tell account managers a warranty is ending
+  description: >-
+    When an asset's warranty is about to end, tells the client's account
+    managers (from its account team), so they can offer a renewal. Without
+    an account manager, tells everyone with the Administrator role there
+    (or above).
+spec:
+  triggers:
+    - type: event
+      event: asset.warranty_expiring
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: account_team:Account Manager
+        fallback: role:admin
+        title: "{{ inputs.name }}'s warranty ends {{ inputs.endsOn }}"
+        message: >-
+          {{ inputs.provider or 'The' }} {{ inputs.kind }} warranty{{ (' ' ~ inputs.reference) if inputs.reference }}
+          ends in {{ inputs.daysLeft }} day{{ '' if inputs.daysLeft == 1 else 's' }}.
+        url: "/assets/{{ trigger.subject_id }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

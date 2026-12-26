@@ -1,0 +1,20 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: find-expiring-warranties
+  name: Find warranties about to end
+  description: >-
+    Every morning at 7:00, finds warranties of assets in use that end within
+    the next 60 days, and announces each once (asset.warranty_expiring). A
+    new end date re-arms it.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 7 * * *"
+  steps:
+    - id: find
+      type: core.asset.expiring_warranties
+      with:
+        days: 60
+  outputs:
+    announced: "{{ steps.find.output.warranties | length }}"

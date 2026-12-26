@@ -152,4 +152,50 @@ impl Engine {
         tx.commit().await.map_err(internal)?;
         serde_json::to_value(w).map_err(internal)
     }
+
+    /// `core.asset.expiring_warranties`: announces warranties of assets in
+    /// use ending within `days`, once each, in the run's organization and
+    /// below.
+    pub(crate) async fn expiring_warranties(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let days = days(input, 60)?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let on = huxley_modules::is_active_at(&mut tx, huxley_cmdb::MODULE, org_id)
+            .await
+            .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        if !on {
+            return Err(error(
+                "module_disabled",
+                "Assets (the cmdb module) are turned off for this organization",
+            ));
+        }
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let found = huxley_cmdb::warranties::announce_expiring(&mut tx, days)
+            .await
+            .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(serde_json::json!({ "warranties": found }))
+    }
+}
+
+/// A finder's `days`: how far ahead, 0 to 365 (default `default`).
+pub(crate) fn days(input: &Json, default: i32) -> Result<i32, Json> {
+    match &input["days"] {
+        Json::Null => Ok(default),
+        v => v
+            .as_i64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+            .and_then(|d| i32::try_from(d).ok())
+            .filter(|d| (0..=365).contains(d))
+            .ok_or_else(|| error("input", "days is 0 to 365")),
+    }
 }

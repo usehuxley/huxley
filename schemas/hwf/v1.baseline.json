@@ -293,6 +293,14 @@
       ],
       "type": "object"
     },
+    "AssetExpiringWarranties": {
+      "additionalProperties": false,
+      "description": "Asset warranties about to end (`core.asset.expiring_warranties`), in\nthe run's organization and below: warranties of assets in use (not\nretired or disposed) ending within `days` (default 60, at most 365).\nEach is announced once (`asset.warranty_expiring`, at the asset's\norganization); a new end date re-arms it. Output: `{ warranties:\n[{ warrantyId, assetId, orgId, orgName, name, kind, provider,\nreference, endsOn, daysLeft, link }] }`.",
+      "properties": {
+        "days": true
+      },
+      "type": "object"
+    },
     "AssetSync": {
       "additionalProperties": false,
       "description": "Mapping rules to run (`core.asset.sync`): a dataset's rows become\nassets, matched, updated and created by the rule. Give `mapping_id` for\none rule, or `dataset` (a dataset's key) for every rule on it that's on.\nRun it after the step that fills the dataset. Output: `{ rows, created,\nupdated, unchanged, skipped, problems: [{ row, reason }] }`, summed over\nthe rules, plus `mappings` (how many ran) given `dataset`.",
@@ -525,6 +533,34 @@
         },
         "phone": true
       },
+      "type": "object"
+    },
+    "ContractRenew": {
+      "additionalProperties": false,
+      "description": "An agreement to renew (`core.contract.renew`), at the run's\norganization or below: an active one whose term has ended rolls on to\na new term, as an automatic renewal does. The new term starts the day\nafter the last one ended and is as long, or ends on `ends_on`\n(`YYYY-MM-DD`). A term still running can't be renewed early (change\nits end date with `core.contract.update`). Raises `contract.renewed`.\nOutput: the agreement.",
+      "properties": {
+        "agreement_id": true,
+        "ends_on": true
+      },
+      "required": [
+        "agreement_id"
+      ],
+      "type": "object"
+    },
+    "ContractUpdate": {
+      "additionalProperties": false,
+      "description": "Changes to an agreement (`core.contract.update`), at the run's\norganization or below; what's left out stays as it is. `status` is\n`draft`, `active` or `cancelled` (e.g. active once it's signed);\n`ends_on` (`YYYY-MM-DD`) moves the end of its term and re-arms the\nrenewal notice; `auto_renew` (true or false); `renewal_notice_days`\n(0 to 365); `notes`. Output: the agreement.",
+      "properties": {
+        "agreement_id": true,
+        "auto_renew": true,
+        "ends_on": true,
+        "notes": true,
+        "renewal_notice_days": true,
+        "status": true
+      },
+      "required": [
+        "agreement_id"
+      ],
       "type": "object"
     },
     "CsatSurvey": {
@@ -1145,7 +1181,7 @@
           "type": "string"
         },
         "to": {
-          "description": "Who: `user:<id>`, `team:<id>`, `role:<key>`, `account_team:<role\nname>` (the client's account team in that role), or a list of those."
+          "description": "Who: `user:<id>`, `team:<id>`, `role:<key>`, `account_team:<role\nname>` (the client's account team in that role), `permission:<key>`\n(the active people who hold that permission at the run's\norganization), or a list of those."
         },
         "url": {
           "description": "A link in the app.",
@@ -9028,6 +9064,274 @@
         },
         {
           "additionalProperties": false,
+          "description": "Announce asset warranties about to end (the `cmdb` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.asset.expiring_warranties",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AssetExpiringWarranties",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Announce certifications about to expire (the `workforce` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.workforce.expiring_certifications",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/WorkforceExpiringCertifications",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Renew an agreement whose term has ended (the `contracts` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.contract.renew",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/ContractRenew"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Change an agreement's status and terms (the `contracts` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.contract.update",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/ContractUpdate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Run an approved script on Huxley Agent devices.",
           "properties": {
             "continue_on_error": {
@@ -10443,6 +10747,14 @@
           "type": "string"
         }
       ]
+    },
+    "WorkforceExpiringCertifications": {
+      "additionalProperties": false,
+      "description": "Certifications about to expire (`core.workforce.expiring_certifications`):\ncertifications people hold that expire within `days` (default 30, at\nmost 365). Each is announced once (`certification.expiring`); renewing\nit re-arms it. Output: `{ certifications: [{ held_id, user_id, person,\nvendor, certification, expires_on, days_left, leads: [user ids],\nrecipient, lead_recipients }] }`, where `recipient` (the person) and\n`lead_recipients` (their team leads) are ready for `core.notify`'s `to`.",
+      "properties": {
+        "days": true
+      },
+      "type": "object"
     },
     "WorkforceInsights": {
       "additionalProperties": false,

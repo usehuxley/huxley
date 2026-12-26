@@ -32,3 +32,7 @@ Account managers want early warning that a client is unhappy (design doc §8.9):
 - Scores are explainable: every factor shows its number and its basis.
 - Sentiment (Phase 8's AI work) and overdue invoices (Phase 10) join as factors when they exist, with their own weights. The model is the factor list plus weights, so adding one doesn't change the others.
 - With no factors having data, a client has no score ("Not enough data") rather than a misleading one.
+
+## Amendment (2026-12-26): once per decline
+
+`client.health_declining` is raised once per decline, when a client's score first drops 10 points or more under the week before, not again each day the drop lasts. Each day's score records whether it was a decline (`cx_health.declining`); a day that isn't one ends the decline.
