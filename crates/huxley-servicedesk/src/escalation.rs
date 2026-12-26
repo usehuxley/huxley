@@ -21,7 +21,9 @@
 //! note. Approvers hear about requests (those in the next tier's team or
 //! queue, when any of them may approve; otherwise those who may whose role
 //! is granted at the ticket's provider or below it), and requesters about
-//! decisions, through notifications.
+//! decisions. The notices are the built-in Service desk escalations
+//! pack's workflows (sc-333, ADR-011): the events carry who to tell
+//! (`approverIds`, `requestedById`) and the names to say.
 //!
 //! A workflow's `core.ticket.escalate` step is keyed on the run's step
 //! ([`claim_step`]): run again, it returns what it did the first time
@@ -32,7 +34,6 @@
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
-use huxley_notify::{Notice, kinds};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -512,33 +513,6 @@ async fn name_of(conn: &mut PgConnection, user: Option<Uuid>) -> DeskResult<Stri
     Ok(name.unwrap_or_else(|| "A workflow".into()))
 }
 
-async fn tell(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    kind: &'static str,
-    title: &str,
-    body: &str,
-    ticket: Uuid,
-) -> DeskResult<()> {
-    let link = format!("/tickets/{ticket}");
-    huxley_notify::notify(
-        conn,
-        Notice {
-            user_id,
-            kind,
-            title,
-            body,
-            link: Some(&link),
-        },
-    )
-    .await
-    .map_err(|e| match e {
-        huxley_notify::NotifyError::Db(e) => DeskError::Sqlx(e),
-        other => DeskError::invalid("notification", other.to_string()),
-    })?;
-    Ok(())
-}
-
 fn closed_error(row: &Row) -> DeskResult<()> {
     if row.closed {
         Err(DeskError::invalid(
@@ -583,7 +557,15 @@ pub async fn escalate(
     .await?;
     crate::sla::sync(conn, ticket_id).await?;
     let after = tickets::get(conn, ticket_id).await?;
-    tickets::record(
+    // For the requester's notice (the Service desk escalations pack).
+    let decided = match &waiting {
+        Some(r) => json!({
+            "requestedById": r.requested_by,
+            "decidedByName": name_of(conn, ctx.actor.id()).await?,
+        }),
+        None => serde_json::Value::Null,
+    };
+    tickets::record_with(
         conn,
         ctx,
         &after,
@@ -600,6 +582,7 @@ pub async fn escalate(
             "request": waiting.as_ref().map(|r| r.id),
             "note": note,
         }),
+        decided,
     )
     .await?;
     if let Some(request) = waiting {
@@ -613,25 +596,6 @@ pub async fn escalate(
         .bind(&note)
         .execute(&mut *conn)
         .await?;
-        if let Some(requester) = request.requested_by
-            && Some(requester) != ctx.actor.id()
-        {
-            let by = name_of(conn, ctx.actor.id()).await?;
-            let title = format!("{} was escalated to {}", after.reference, to.name);
-            let body = match &note {
-                Some(n) => format!("{by} approved your request: {n}"),
-                None => format!("{by} approved your request."),
-            };
-            tell(
-                conn,
-                requester,
-                kinds::TICKET_ESCALATION_DECIDED,
-                &title,
-                &body,
-                ticket_id,
-            )
-            .await?;
-        }
     }
     Ok(after)
 }
@@ -768,20 +732,6 @@ pub async fn request(
         _ => DeskError::Sqlx(e),
     })?;
     let ticket = tickets::get(conn, ticket_id).await?;
-    tickets::record(
-        conn,
-        ctx,
-        &ticket,
-        "escalation_requested",
-        json!({ "request": id, "reason": reason, "to": to.name, "toTierId": to.id }),
-    )
-    .await?;
-    let by = name_of(conn, ctx.actor.id()).await?;
-    let title = format!("Escalation requested on {}", ticket.reference);
-    let body = format!(
-        "{by} asks to escalate “{}” to {}: {reason}",
-        ticket.title, to.name
-    );
     let others = |list: &[Uuid]| -> Vec<Uuid> {
         list.iter()
             .copied()
@@ -792,17 +742,18 @@ pub async fn request(
         all: others(&approvers.all),
         provider: others(&approvers.provider),
     };
-    for approver in closest(conn, &to, &approvers).await? {
-        tell(
-            conn,
-            approver,
-            kinds::TICKET_ESCALATION_REQUESTED,
-            &title,
-            &body,
-            ticket_id,
-        )
-        .await?;
-    }
+    // Who the Service desk escalations pack tells.
+    let tell = closest(conn, &to, &approvers).await?;
+    let by = name_of(conn, ctx.actor.id()).await?;
+    tickets::record_with(
+        conn,
+        ctx,
+        &ticket,
+        "escalation_requested",
+        json!({ "request": id, "reason": reason, "to": to.name, "toTierId": to.id }),
+        json!({ "requestedById": ctx.actor.id(), "requestedByName": by, "approverIds": tell }),
+    )
+    .await?;
     request_by_id(conn, id).await
 }
 
@@ -849,28 +800,16 @@ pub async fn decline(
     .execute(&mut *conn)
     .await?;
     let ticket = tickets::get(conn, ticket_id).await?;
-    tickets::record(
+    let by = name_of(conn, ctx.actor.id()).await?;
+    tickets::record_with(
         conn,
         ctx,
         &ticket,
         "escalation_declined",
         json!({ "request": request.id, "note": note }),
+        json!({ "closed": "declined", "requestedById": request.requested_by, "decidedByName": by }),
     )
     .await?;
-    if let Some(requester) = request.requested_by
-        && Some(requester) != ctx.actor.id()
-    {
-        let by = name_of(conn, ctx.actor.id()).await?;
-        tell(
-            conn,
-            requester,
-            kinds::TICKET_ESCALATION_DECIDED,
-            &format!("Escalation of {} declined", ticket.reference),
-            &format!("{by} declined your request: {note}"),
-            ticket_id,
-        )
-        .await?;
-    }
     request_by_id(conn, request.id).await
 }
 
@@ -896,12 +835,13 @@ pub async fn withdraw(
     .execute(&mut *conn)
     .await?;
     let ticket = tickets::get(conn, ticket_id).await?;
-    tickets::record(
+    tickets::record_with(
         conn,
         ctx,
         &ticket,
         "escalation_withdrawn",
         json!({ "request": request.id }),
+        json!({ "closed": "withdrawn", "requestedById": request.requested_by }),
     )
     .await?;
     request_by_id(conn, request.id).await

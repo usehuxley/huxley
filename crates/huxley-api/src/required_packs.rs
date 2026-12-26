@@ -32,6 +32,9 @@ pub const PACKS: &[(&str, &str)] = &[
     ("sales", "huxley/quote-review"),
     ("sales", "huxley/sales-notifications"),
     ("storefront", "huxley/storefront"),
+    ("servicedesk", "huxley/servicedesk-escalations"),
+    ("secret_links", "huxley/secret-links"),
+    ("signing", "huxley/signing"),
     // Default reactions to events the modules' docs promise (sc-333).
     ("workforce", "huxley/certification-reminders"),
     ("contracts", "huxley/contract-renewals"),

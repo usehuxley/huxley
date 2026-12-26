@@ -1,0 +1,39 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-envelope-finished
+  name: Tell senders how an envelope ended
+  description: >-
+    When an envelope is signed and sealed, declined or expires, tells its
+    owner: whoever sent it; for one sent without a person (a client accepting
+    a quote in the portal, or a workflow), the quote's owner, else the
+    sending workflow's owner (the event's ownerId). With none of them, the
+    client's Account Manager on its account team, else the organization's
+    administrators.
+spec:
+  triggers:
+    - id: completed
+      type: event
+      event: envelope.completed
+    - id: declined
+      type: event
+      event: envelope.declined
+    - id: expired
+      type: event
+      event: envelope.expired
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "{{ ('user:' ~ inputs.ownerId) if inputs.ownerId else 'account_team:Account Manager' }}"
+        fallback: "role:admin"
+        kind: envelope.finished
+        title: >-
+          {{ {'envelope.completed': 'Signed copy ready: ', 'envelope.declined': 'Declined: ',
+              'envelope.expired': 'Expired: '}[trigger.type] ~ inputs.title }}
+        message: >-
+          {{ 'The signed copy is sealed and ready to download.' if trigger.type == 'envelope.completed'
+             else (inputs.recipient.name ~ ' declined to sign “' ~ inputs.title ~ '”: ' ~ inputs.reason)
+             if trigger.type == 'envelope.declined'
+             else 'It expired before everyone signed it. Make a copy to send it again.' }}
+        url: "{{ inputs.link }}"

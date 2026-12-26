@@ -8,16 +8,21 @@ use huxley_api::{ApiConfig, AppState, router};
 use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
-use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::testing::{IsolatedDb, TestPools, ensure_root, isolated, unique};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_secret_links::{Plain, open_payload, seal_payload};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+mod support;
+
 const PASSWORD: &str = "secret links api passphrase";
+const ANSWERED: &str =
+    include_str!("../../huxley-packs/builtin/secret-links/workflows/notify-secret-answered.yaml");
 
 struct Setup {
+    _db: IsolatedDb,
     pools: TestPools,
     app: axum::Router,
     provider: Uuid,
@@ -36,7 +41,8 @@ async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: 
 }
 
 async fn setup() -> Option<Setup> {
-    let pools = pools().await?;
+    let db = isolated("secret_links").await?;
+    let pools = db.pools.clone();
     let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
     let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
     let config = ApiConfig {
@@ -63,6 +69,7 @@ async fn setup() -> Option<Setup> {
     )
     .await;
     Some(Setup {
+        _db: db,
         pools,
         app,
         provider,
@@ -470,14 +477,38 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "someone else's request");
-    let told: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM notifications WHERE kind = 'secret_request.answered' AND link = $1",
+    // The event says it came, never what came; the Secret links pack's
+    // workflow tells the asker.
+    let request_id: Uuid = id.parse().unwrap();
+    let event: Value = sqlx::query_scalar(
+        "SELECT payload FROM events_outbox WHERE event_type = 'secret_request.answered' \
+          AND subject_id = $1",
     )
-    .bind(format!("/secret-links/requests/{id}"))
+    .bind(request_id)
     .fetch_one(&s.pools.owner)
     .await
     .unwrap();
-    assert_eq!(told, 1);
+    assert_eq!(event["label"], "Front office Wi-Fi");
+    assert_eq!(event["hasFile"], false);
+    assert!(!event.to_string().contains("n3w-w1fi"), "{event}");
+    let (engine, _) = support::engine(&s.pools);
+    assert!(
+        support::on_latest_event(&engine, &s.pools.owner, s.client, ANSWERED, request_id).await
+    );
+    let told: Vec<(String, String)> = sqlx::query_as(
+        "SELECT title, body FROM notifications WHERE kind = 'secret_request.answered' AND link = $1",
+    )
+    .bind(format!("/secret-links/requests/{id}"))
+    .fetch_all(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        told,
+        [(
+            "A client sent “Front office Wi-Fi”".to_owned(),
+            "Reveal it, or save it to the vault, from the request.".to_owned()
+        )]
+    );
 
     // Revealed (audited), then saved to the vault item, which ends it.
     let (status, headers, revealed) = s

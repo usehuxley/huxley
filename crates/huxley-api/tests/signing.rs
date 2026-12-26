@@ -19,6 +19,11 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+mod support;
+
+const FINISHED: &str =
+    include_str!("../../huxley-packs/builtin/signing/workflows/notify-envelope-finished.yaml");
+
 const PASSWORD: &str = "signing api passphrase";
 /// A 1×1 PNG.
 const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -1276,8 +1281,23 @@ impl Setup {
     }
 
     /// Opens quote `id` for signing as the portal contact `cookie` and
-    /// declines; returns the envelope's link to the signing page.
+    /// declines; the Signing pack's workflow tells whoever it tells.
     async fn open_and_decline(&self, cookie: &str, id: &str) {
+        Box::pin(self.decline_quote(cookie, id)).await;
+        let (envelope, org): (Uuid, Uuid) = sqlx::query_as(
+            "SELECT id, org_id FROM sign_envelopes WHERE source_id = $1 ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(id.parse::<Uuid>().unwrap())
+        .fetch_one(&self.pools.owner)
+        .await
+        .unwrap();
+        let (engine, _) = support::engine(&self.pools);
+        assert!(
+            support::on_latest_event(&engine, &self.pools.owner, org, FINISHED, envelope).await
+        );
+    }
+
+    async fn decline_quote(&self, cookie: &str, id: &str) {
         let open = self
             .ok(
                 Some(cookie),

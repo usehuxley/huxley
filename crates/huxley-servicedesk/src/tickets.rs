@@ -565,6 +565,19 @@ pub(crate) async fn record(
     kind: &str,
     details: Json,
 ) -> DeskResult<()> {
+    record_with(conn, ctx, ticket, kind, details, Json::Null).await
+}
+
+/// [`record`], with `extra` fields for the event only (not the activity
+/// or the audit log), such as who a workflow should tell.
+pub(crate) async fn record_with(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    ticket: &Ticket,
+    kind: &str,
+    details: Json,
+    extra: Json,
+) -> DeskResult<()> {
     sqlx::query(
         "INSERT INTO sd_ticket_activity (id, ticket_id, org_id, actor_id, kind, details) \
          VALUES ($1, $2, $3, $4, $5, $6)",
@@ -603,20 +616,26 @@ pub(crate) async fn record(
             org_id: Some(ticket.org_id),
             subject_type: "ticket",
             subject_id: ticket.id,
-            payload: json!({
-                "reference": ticket.reference,
-                "title": ticket.title,
-                "status": ticket.status_key,
-                "category": ticket.status_category,
-                "priority": ticket.priority,
-                "queueId": ticket.queue_id,
-                "assigneeUserId": ticket.assignee_user_id,
-                "assigneeTeamId": ticket.assignee_team_id,
-                "projectId": ticket.project_id,
-                // Who made the change (none: the system or a requester).
-                "actorId": ctx.actor.id(),
-                "change": details,
-            }),
+            payload: {
+                let mut payload = json!({
+                    "reference": ticket.reference,
+                    "title": ticket.title,
+                    "status": ticket.status_key,
+                    "category": ticket.status_category,
+                    "priority": ticket.priority,
+                    "queueId": ticket.queue_id,
+                    "assigneeUserId": ticket.assignee_user_id,
+                    "assigneeTeamId": ticket.assignee_team_id,
+                    "projectId": ticket.project_id,
+                    // Who made the change (none: the system or a requester).
+                    "actorId": ctx.actor.id(),
+                    "change": details,
+                });
+                if let (Json::Object(p), Json::Object(extra)) = (&mut payload, extra) {
+                    p.extend(extra);
+                }
+                payload
+            },
         },
     )
     .await?;

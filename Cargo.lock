@@ -4111,7 +4111,6 @@ dependencies = [
  "huxley-db",
  "huxley-mail",
  "huxley-modules",
- "huxley-notify",
  "huxley-orgs",
  "jiff 0.2.46",
  "serde",

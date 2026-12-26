@@ -99,4 +99,8 @@ The format is the same in Rust (`huxley_secret_links::requests::seal_for_request
 
 ### Who may do what
 
-The same as links: `secret_link:create` to make requests and see, reveal, close and delete your own; `secret_link:manage` for everyone's. Naming a vault item needs `vault:read`; saving an answer to the vault needs `vault:manage` (and the `vault` module). While impersonating, requests can be listed and viewed but not made, revealed, saved, closed or deleted, and a portal session viewing as a contact can't answer one. The asker is notified (`secret_request.answered`).
+The same as links: `secret_link:create` to make requests and see, reveal, close and delete your own; `secret_link:manage` for everyone's. Naming a vault item needs `vault:read`; saving an answer to the vault needs `vault:manage` (and the `vault` module). While impersonating, requests can be listed and viewed but not made, revealed, saved, closed or deleted, and a portal session viewing as a contact can't answer one. The asker is notified (`secret_request.answered`). *(sc-333: by the Secret links pack; see the amendment.)*
+
+## Amendment (2026-12-26, sc-333): the answered notice is a pack's
+
+Under ADR-011's required packs, answering a request raises a `secret_request.answered` domain event and the built-in **Secret links** pack (`huxley/secret-links`, required by `secret_links`) tells the asker with `core.notify`. The event is metadata only (`requestId`, `label`, `createdById`, `contactId`, `ticketId`, `hasFile`, `portalAccountId`, `link`): never the answer, its key or anything derived from it. There's still no step that reveals an answer or saves it to the vault; those stay with a person, audited.

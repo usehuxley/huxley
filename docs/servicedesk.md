@@ -295,6 +295,8 @@ Requests reach the people who can escalate who are in the next tier's team or qu
 
 Whoever asked is notified either way. Escalating a ticket directly also approves a request waiting on it.
 
+These notifications come from the built-in **Service desk escalations** pack, which Huxley installs at the top organization when the service desk is turned on (see [Packs](packs.md#built-in-packs)). Its **Tell people about escalation requests** workflow is yours to open, copy or change, for example to also post requests to a chat channel. Approving and declining stay on the ticket.
+
 <Video title="Escalating a ticket" summary="45–60s: a technician opens a ticket, clicks Request Escalation and gives a reason; the banner appears; a service desk lead opens the Escalation Requests view, opens the ticket and clicks Approve; the Tier line under Details changes to Tier 2 and the ticket is unassigned in the Tier 2 queue" />
 
 Nothing escalates on its own. Your administrators can build a [workflow](workflows.md) that escalates tickets, for example when an SLA is missed; see [Escalating from workflows](#escalating-from-workflows).
@@ -642,7 +644,7 @@ Ticket changes emit events that [workflows](workflows.md) can be triggered by:
 
 - `ticket.created`, `ticket.updated`, `ticket.status_changed`, `ticket.assigned`, `ticket.note_added`
 - `ticket.sla_warning` and `ticket.sla_breached`, with `clock` set to `response` or `resolution`
-- `ticket.escalated`, `ticket.escalation_requested`, and `ticket.escalation_closed` (declined or withdrawn)
+- `ticket.escalated`, `ticket.escalation_requested`, and `ticket.escalation_closed` (`closed` says `declined` or `withdrawn`). `ticket.escalation_requested` has `requestedById`, `requestedByName` and `approverIds` (who should hear of it: the approvers closest to the next tier, as above). Once a request is decided, `ticket.escalated` and `ticket.escalation_closed` have `requestedById` and `decidedByName`. The reason, tier and note are under `change`.
 - `ticket.insight_requested` (from **Refresh** on the Insight card)
 - `email.received` in a mailbox's organization, for each email kept
 
