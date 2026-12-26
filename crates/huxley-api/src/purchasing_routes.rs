@@ -244,7 +244,10 @@ pub async fn delete_order(
 }
 
 /// Takes an order a step along: submit, approve, reject, order, cancel or
-/// close. Approving and rejecting take `procurement:approve`.
+/// close. Approving and rejecting take `procurement:approve`; while the
+/// Purchase approvals workflow asks for an approval of the order, they
+/// decide that approval (for its approvers) and the workflow applies it,
+/// so the order is returned still submitted.
 #[utoipa::path(post, path = "/api/v1/purchase-orders/{id}/step", operation_id = "step_purchase_order",
     tag = "purchasing", params(("id" = Uuid, Path)), request_body = StepInput,
     responses((status = 200, body = Order), (status = 409, body = ApiError, content_type = "application/problem+json")))]
@@ -262,6 +265,20 @@ pub async fn step_order(
         orders::org_of(tx, id).await
     })
     .await?;
+    if matches!(body.step, Step::Approve | Step::Reject)
+        && crate::approval_routes::through_open_approval(
+            &state,
+            &authed,
+            "purchaseOrderId",
+            id,
+            body.step == Step::Approve,
+            body.comment.as_deref(),
+        )
+        .await?
+    {
+        let out = scoped(&state, &scope, async |tx| orders::get(tx, id).await).await?;
+        return costed_purchase(&state, &authed, &out).await;
+    }
     let ctx = authed.user.ctx.clone();
     let out = scoped(&state, &scope, async |tx| {
         orders::step(tx, &ctx, id, &body).await

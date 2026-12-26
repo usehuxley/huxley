@@ -669,11 +669,26 @@ pub async fn decide_time_off(
     Json(body): Json<TimeOffDecision>,
 ) -> ApiResult<Json<TimeOff>> {
     manager(&state, &authed).await?;
+    // An approval workflow asking about it decides it (sc-333).
+    if crate::approval_routes::through_open_approval(
+        &state,
+        &authed,
+        "time_off_id",
+        id,
+        body.approve,
+        body.note.as_deref(),
+    )
+    .await?
+    {
+        return Ok(Json(
+            system(&state, async |tx| availability::time_off_one(tx, id).await).await?,
+        ));
+    }
     let me = authed.user.auth.user.id;
     let ctx = authed.user.ctx.clone();
     Ok(Json(
         system(&state, async |tx| {
-            availability::decide(tx, &ctx, id, body.approve, me, body.note.as_deref()).await
+            availability::decide(tx, &ctx, id, body.approve, Some(me), body.note.as_deref()).await
         })
         .await?,
     ))

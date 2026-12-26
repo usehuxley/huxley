@@ -179,6 +179,7 @@ pub async fn submit(
     )
     .await
     .map_err(audit_err)?;
+    let approvers = approvers(&mut *conn, org_id, user).await?;
     outbox::emit(
         &mut *conn,
         DomainEvent {
@@ -186,12 +187,44 @@ pub async fn submit(
             org_id: Some(org_id),
             subject_type: "dashboard",
             subject_id: dashboard_id,
-            payload: json!({ "submission_id": id, "name": snapshot.name, "submitted_by": user, "portal": input.portal }),
+            payload: json!({
+                "submission_id": id, "name": snapshot.name, "submitted_by": user, "portal": input.portal,
+                "approvers": approvers,
+            }),
         },
     )
     .await
     .map_err(audit_err)?;
     one(conn, id).await
+}
+
+/// Who may decide a submission at `org_id` by `author`, as approval step
+/// targets (`user:<id>`): the active people who hold `dashboard:manage`
+/// there, but not its author. Read unscoped: their grants are often above
+/// the author's view.
+pub async fn approvers(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    author: Uuid,
+) -> AnalyticsResult<Vec<String>> {
+    let prev = huxley_db::widen_scope(&mut *conn)
+        .await
+        .map_err(audit_err)?;
+    let found = huxley_authz::holders(
+        &mut *conn,
+        huxley_authz::permissions::DASHBOARD_MANAGE,
+        org_id,
+    )
+    .await;
+    huxley_db::restore_scope(&mut *conn, &prev)
+        .await
+        .map_err(audit_err)?;
+    Ok(found
+        .map_err(audit_err)?
+        .into_iter()
+        .filter(|u| *u != author)
+        .map(|u| format!("user:{u}"))
+        .collect())
 }
 
 /// The teams and roles must exist.

@@ -342,6 +342,25 @@ impl Engine {
             Step::ExpenseReadReceipt(_) => self.read_receipt(org_id, run_id, input).await.into(),
             Step::ExpenseReportDecide(_) => self.expense_report_decide(org_id, input).await.into(),
             Step::ExpenseSyncResult(_) => self.expense_sync_result(org_id, input).await.into(),
+            Step::PurchaseOrderDecide(_) => self
+                .purchase_order_decide(org_id, (run_id, &record.step_key), input)
+                .await
+                .into(),
+            Step::PurchaseOrderReorder(_) => {
+                self.purchase_order_reorder(org_id, input).await.into()
+            }
+            Step::DashboardDecide(_) => self
+                .dashboard_decide(org_id, (run_id, &record.step_key), input)
+                .await
+                .into(),
+            Step::TimesheetDecide(_) => self
+                .timesheet_decide((run_id, &record.step_key), input)
+                .await
+                .into(),
+            Step::TimeOffDecide(_) => self
+                .time_off_decide((run_id, &record.step_key), input)
+                .await
+                .into(),
             Step::GrcRecordTest(_) => self.grc_record_test(org_id, run_id, input).await.into(),
             Step::GrcExpiringEvidence(_) => self.grc_expiring_evidence(org_id, input).await.into(),
             Step::GrcRiskReviews(_) => self.grc_risk_reviews(org_id, input).await.into(),

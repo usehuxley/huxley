@@ -721,6 +721,21 @@ pub enum Step {
     /// Record how sending an expense report to accounting went (the `billing` module).
     #[serde(rename = "core.expense.sync_result")]
     ExpenseSyncResult(ExpenseSyncResultStep),
+    /// Approve or send back a submitted purchase order (the `inventory` module).
+    #[serde(rename = "core.purchase_order.decide")]
+    PurchaseOrderDecide(PurchaseOrderDecideStep),
+    /// Draft purchase orders for low stock (the `inventory` module).
+    #[serde(rename = "core.purchase_order.reorder")]
+    PurchaseOrderReorder(PurchaseOrderReorderStep),
+    /// Publish a submitted dashboard or send it back.
+    #[serde(rename = "core.dashboard.decide")]
+    DashboardDecide(DashboardDecideStep),
+    /// Approve or reject a submitted timesheet (the `workforce` module).
+    #[serde(rename = "core.timesheet.decide")]
+    TimesheetDecide(TimesheetDecideStep),
+    /// Approve or decline requested time off (the `workforce` module).
+    #[serde(rename = "core.time_off.decide")]
+    TimeOffDecide(TimeOffDecideStep),
     /// Record what a compliance control test found (the `grc` module).
     #[serde(rename = "core.grc.record_test")]
     GrcRecordTest(GrcRecordTestStep),
@@ -1497,6 +1512,31 @@ step!(ExpenseSyncResultStep {
     pub result: ExpenseSyncResult,
 });
 
+step!(PurchaseOrderDecideStep {
+    #[serde(rename = "with")]
+    pub decide: PurchaseOrderDecide,
+});
+
+step!(PurchaseOrderReorderStep {
+    #[serde(default, rename = "with")]
+    pub reorder: PurchaseOrderReorder,
+});
+
+step!(DashboardDecideStep {
+    #[serde(rename = "with")]
+    pub decide: DashboardDecide,
+});
+
+step!(TimesheetDecideStep {
+    #[serde(rename = "with")]
+    pub decide: TimesheetDecide,
+});
+
+step!(TimeOffDecideStep {
+    #[serde(rename = "with")]
+    pub decide: TimeOffDecide,
+});
+
 step!(GrcRecordTestStep {
     #[serde(rename = "with")]
     pub record: GrcRecordTest,
@@ -1866,6 +1906,11 @@ impl Step {
             ExpenseReadReceipt,
             ExpenseReportDecide,
             ExpenseSyncResult,
+            PurchaseOrderDecide,
+            PurchaseOrderReorder,
+            DashboardDecide,
+            TimesheetDecide,
+            TimeOffDecide,
             GrcRecordTest,
             GrcExpiringEvidence,
             GrcRiskReviews,
@@ -1992,6 +2037,11 @@ impl Step {
             Self::ExpenseReadReceipt(_) => "core.expense.read_receipt",
             Self::ExpenseReportDecide(_) => "core.expense.report_decide",
             Self::ExpenseSyncResult(_) => "core.expense.sync_result",
+            Self::PurchaseOrderDecide(_) => "core.purchase_order.decide",
+            Self::PurchaseOrderReorder(_) => "core.purchase_order.reorder",
+            Self::DashboardDecide(_) => "core.dashboard.decide",
+            Self::TimesheetDecide(_) => "core.timesheet.decide",
+            Self::TimeOffDecide(_) => "core.time_off.decide",
             Self::GrcRecordTest(_) => "core.grc.record_test",
             Self::GrcExpiringEvidence(_) => "core.grc.expiring_evidence",
             Self::GrcRiskReviews(_) => "core.grc.risk_reviews",
@@ -3151,6 +3201,103 @@ pub struct ExpenseSyncResult {
     pub remote_url: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Value>,
+}
+
+// ---- approvals that go through the approval step (sc-333 slice 4) ----
+
+/// A submitted purchase order's decision (`core.purchase_order.decide`),
+/// in the run's organization or below: `purchase_order_id` (from
+/// `purchase_order.submitted`), then either `approval`, the id of an
+/// approval step earlier in the run, whose decision, approver and comment
+/// it takes, or `decision` (`approved` or `rejected`, or a boolean) made
+/// by the workflow, with an optional `comment`. An approver must hold
+/// `procurement:approve` at the order's organization and, where
+/// submitters may not approve their own orders, not have submitted it.
+/// Approved, the order can be sent; otherwise it goes back to draft with
+/// the comment. Raises `purchase_order.approved` or `.rejected`. Output:
+/// the order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PurchaseOrderDecide {
+    pub purchase_order_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<Value>,
+}
+
+/// Purchase orders for low stock (`core.purchase_order.reorder`): drafts
+/// one per vendor for what's at or under its reorder point at `org_id`'s
+/// locations (the run's organization or one below it; default the run's),
+/// as Reorder Low Stock does. Output: `{ orders, noVendor }`, the drafts
+/// and what couldn't be ordered and why.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PurchaseOrderReorder {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+}
+
+/// A dashboard submission's decision (`core.dashboard.decide`), in the
+/// run's organization or below: `submission_id` (from
+/// `dashboard.submitted`), then either `approval` (an approval step's id,
+/// whose decision, approver and comment it takes) or `decision`
+/// (`approved` or `rejected`, or a boolean) with an optional `comment`.
+/// An approver must hold `dashboard:manage` at the submission's
+/// organization and not be its author. Approved, the dashboard is
+/// published to the audience asked for; otherwise it goes back to its
+/// author. Raises `dashboard.published` or `dashboard.rejected`. Output:
+/// the submission.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardDecide {
+    pub submission_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<Value>,
+}
+
+/// A submitted timesheet's decision (`core.timesheet.decide`):
+/// `timesheet_id` (from `timesheet.submitted`), then either `approval` (an
+/// approval step's id, whose decision, approver and comment it takes) or
+/// `decision` (`approved` or `rejected`, or a boolean) with an optional
+/// `comment`. An approver must be able to review the person's timesheets
+/// in the app: lead a team they're in (with `timesheet:approve`), or hold
+/// `workforce:manage` when they have no lead; never their own. Raises
+/// `timesheet.approved` or `.rejected`. Output: the timesheet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TimesheetDecide {
+    pub timesheet_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<Value>,
+}
+
+/// Requested time off's decision (`core.time_off.decide`): `time_off_id`
+/// (from `time_off.requested`), then either `approval` (an approval step's
+/// id, whose decision, approver and comment it takes) or `decision`
+/// (`approved` or `declined`, or a boolean) with an optional `comment`. An
+/// approver must hold `workforce:manage`, and not be the person asking.
+/// Raises `time_off.approved` or `.declined`. Output: the time off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TimeOffDecide {
+    pub time_off_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<Value>,
 }
 
 /// What a compliance control test found (`core.grc.record_test`):

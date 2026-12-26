@@ -1,0 +1,35 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-purchase-order-decided
+  name: Tell people how their purchase order went
+  description: >-
+    When a submitted purchase order is approved or sent back, tells whoever
+    submitted it, with the approver's comment. Orders under the approval
+    threshold, approved as they're submitted, don't send a notice.
+spec:
+  triggers:
+    - id: approved
+      type: event
+      event: purchase_order.approved
+      filter: >-
+        {{ event.payload.submittedBy is not none
+           and event.payload.approvedBy != event.payload.submittedBy }}
+    - id: rejected
+      type: event
+      event: purchase_order.rejected
+      filter: "{{ event.payload.submittedBy is not none }}"
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.submittedBy }}"
+        title: >-
+          {{ inputs.reference ~ ' to ' ~ inputs.vendor ~ (' was approved' if trigger.type == 'purchase_order.approved'
+             else ' was sent back') }}
+        message: >-
+          {{ inputs.comment if inputs.comment
+             else ('It can be sent to the vendor.' if trigger.type == 'purchase_order.approved' else 'No comment.') }}
+        url: "{{ inputs.link }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

@@ -13551,7 +13551,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Takes an order a step along: submit, approve, reject, order, cancel or
-		 *     close. Approving and rejecting take `procurement:approve`.
+		 *     close. Approving and rejecting take `procurement:approve`; while the
+		 *     Purchase approvals workflow asks for an approval of the order, they
+		 *     decide that approval (for its approvers) and the workflow applies it,
+		 *     so the order is returned still submitted.
 		 */
 		post: operations['step_purchase_order'];
 		delete?: never;

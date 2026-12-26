@@ -37,6 +37,8 @@ async function decide(event: Parameters<Actions[string]>[0], how: 'approve' | 'r
 		: await api(event).POST('/api/v1/dashboard-submissions/{id}/reject', path);
 	if (!data)
 		return fail(response.status, { message: problemMessage(problem, 'Could not save that.') });
+	// Still pending: an approval workflow applies the decision.
+	if (data.status === 'pending') return { decided: true, viaWorkflow: true };
 	if (how === 'approve') redirect(303, `/dashboards/${data.dashboardId}`);
 	return { decided: true };
 }

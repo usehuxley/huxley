@@ -576,6 +576,20 @@
       ],
       "type": "object"
     },
+    "DashboardDecide": {
+      "additionalProperties": false,
+      "description": "A dashboard submission's decision (`core.dashboard.decide`), in the\nrun's organization or below: `submission_id` (from\n`dashboard.submitted`), then either `approval` (an approval step's id,\nwhose decision, approver and comment it takes) or `decision`\n(`approved` or `rejected`, or a boolean) with an optional `comment`.\nAn approver must hold `dashboard:manage` at the submission's\norganization and not be its author. Approved, the dashboard is\npublished to the audience asked for; otherwise it goes back to its\nauthor. Raises `dashboard.published` or `dashboard.rejected`. Output:\nthe submission.",
+      "properties": {
+        "approval": true,
+        "comment": true,
+        "decision": true,
+        "submission_id": true
+      },
+      "required": [
+        "submission_id"
+      ],
+      "type": "object"
+    },
     "DatasetQuery": {
       "additionalProperties": false,
       "description": "Rows to read (`dataset.query`). Output: `{ rows, total }`.",
@@ -1393,6 +1407,28 @@
       "properties": {
         "days": true,
         "project_id": true
+      },
+      "type": "object"
+    },
+    "PurchaseOrderDecide": {
+      "additionalProperties": false,
+      "description": "A submitted purchase order's decision (`core.purchase_order.decide`),\nin the run's organization or below: `purchase_order_id` (from\n`purchase_order.submitted`), then either `approval`, the id of an\napproval step earlier in the run, whose decision, approver and comment\nit takes, or `decision` (`approved` or `rejected`, or a boolean) made\nby the workflow, with an optional `comment`. An approver must hold\n`procurement:approve` at the order's organization and, where\nsubmitters may not approve their own orders, not have submitted it.\nApproved, the order can be sent; otherwise it goes back to draft with\nthe comment. Raises `purchase_order.approved` or `.rejected`. Output:\nthe order.",
+      "properties": {
+        "approval": true,
+        "comment": true,
+        "decision": true,
+        "purchase_order_id": true
+      },
+      "required": [
+        "purchase_order_id"
+      ],
+      "type": "object"
+    },
+    "PurchaseOrderReorder": {
+      "additionalProperties": false,
+      "description": "Purchase orders for low stock (`core.purchase_order.reorder`): drafts\none per vendor for what's at or under its reorder point at `org_id`'s\nlocations (the run's organization or one below it; default the run's),\nas Reorder Low Stock does. Output: `{ orders, noVendor }`, the drafts\nand what couldn't be ordered and why.",
+      "properties": {
+        "org_id": true
       },
       "type": "object"
     },
@@ -7444,6 +7480,341 @@
         },
         {
           "additionalProperties": false,
+          "description": "Approve or send back a submitted purchase order (the `inventory` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.purchase_order.decide",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/PurchaseOrderDecide"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Draft purchase orders for low stock (the `inventory` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.purchase_order.reorder",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/PurchaseOrderReorder",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Publish a submitted dashboard or send it back.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.dashboard.decide",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/DashboardDecide"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Approve or reject a submitted timesheet (the `workforce` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.timesheet.decide",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/TimesheetDecide"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Approve or decline requested time off (the `workforce` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.time_off.decide",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/TimeOffDecide"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Record what a compliance control test found (the `grc` module).",
           "properties": {
             "continue_on_error": {
@@ -10238,6 +10609,20 @@
       ],
       "type": "object"
     },
+    "TimeOffDecide": {
+      "additionalProperties": false,
+      "description": "Requested time off's decision (`core.time_off.decide`): `time_off_id`\n(from `time_off.requested`), then either `approval` (an approval step's\nid, whose decision, approver and comment it takes) or `decision`\n(`approved` or `declined`, or a boolean) with an optional `comment`. An\napprover must hold `workforce:manage`, and not be the person asking.\nRaises `time_off.approved` or `.declined`. Output: the time off.",
+      "properties": {
+        "approval": true,
+        "comment": true,
+        "decision": true,
+        "time_off_id": true
+      },
+      "required": [
+        "time_off_id"
+      ],
+      "type": "object"
+    },
     "TimeSuggest": {
       "additionalProperties": false,
       "description": "A time entry to suggest (`core.time.suggest`): `minutes` on `ticket_id`\nfor `user_id` (default the ticket's assignee) with `notes`, unless they\nlogged time on it already or a suggestion is waiting. They accept it\n(a real entry) or dismiss it from My time. Output: `{ suggestion }`\n(null: skipped).",
@@ -10263,6 +10648,20 @@
       },
       "required": [
         "check"
+      ],
+      "type": "object"
+    },
+    "TimesheetDecide": {
+      "additionalProperties": false,
+      "description": "A submitted timesheet's decision (`core.timesheet.decide`):\n`timesheet_id` (from `timesheet.submitted`), then either `approval` (an\napproval step's id, whose decision, approver and comment it takes) or\n`decision` (`approved` or `rejected`, or a boolean) with an optional\n`comment`. An approver must be able to review the person's timesheets\nin the app: lead a team they're in (with `timesheet:approve`), or hold\n`workforce:manage` when they have no lead; never their own. Raises\n`timesheet.approved` or `.rejected`. Output: the timesheet.",
+      "properties": {
+        "approval": true,
+        "comment": true,
+        "decision": true,
+        "timesheet_id": true
+      },
+      "required": [
+        "timesheet_id"
       ],
       "type": "object"
     },

@@ -36202,7 +36202,7 @@
 		"/api/v1/purchase-orders/{id}/step": {
 			"post": {
 				"tags": ["purchasing"],
-				"summary": "Takes an order a step along: submit, approve, reject, order, cancel or\nclose. Approving and rejecting take `procurement:approve`.",
+				"summary": "Takes an order a step along: submit, approve, reject, order, cancel or\nclose. Approving and rejecting take `procurement:approve`; while the\nPurchase approvals workflow asks for an approval of the order, they\ndecide that approval (for its approvers) and the workflow applies it,\nso the order is returned still submitted.",
 				"operationId": "step_purchase_order",
 				"parameters": [
 					{

@@ -705,3 +705,173 @@ pub async fn for_approver(
     .fetch_all(conn)
     .await
 }
+
+// ---- decisions a domain `decide` step applies (sc-333) ----
+
+/// A decision for a domain's `decide` step (`core.purchase_order.decide`
+/// and the like): taken from an approval step of the same run, or given
+/// outright (an automatic decision, made by the workflow).
+#[derive(Debug, Clone)]
+pub(crate) struct StepDecision {
+    /// `approved`, `rejected` or `changes_requested`.
+    pub verdict: &'static str,
+    /// The staff user who decided the approval.
+    pub user: Option<Uuid>,
+    /// The client contact's portal account that decided it.
+    pub portal: Option<Uuid>,
+    /// Who decided, as people see it.
+    pub name: Option<String>,
+    pub comment: Option<String>,
+}
+
+impl StepDecision {
+    pub(crate) fn approved(&self) -> bool {
+        self.verdict == "approved"
+    }
+
+    /// Made by the workflow itself, not by a person deciding an approval.
+    pub(crate) fn automatic(&self) -> bool {
+        self.user.is_none() && self.portal.is_none()
+    }
+}
+
+/// An approval's decision: its status, the staff user or portal account
+/// that decided, and the comment.
+type Decided = (ApprovalStatus, Option<Uuid>, Option<Uuid>, Option<String>);
+
+/// The decision a `decide` step's input names: `approval`, the id of an
+/// approval step earlier in this run (in the same loop iteration, if any),
+/// whose decision, decider and comment are taken from the approval itself,
+/// so a step can't claim someone decided who didn't; or `decision`
+/// (`approved`, `rejected`, `changes_requested` or a boolean) with an
+/// optional `comment`, made by the workflow. The domain then re-checks that
+/// whoever decided may.
+pub(crate) async fn step_decision(
+    conn: &mut sqlx::PgConnection,
+    run: (Uuid, &str),
+    input: &Json,
+) -> Result<StepDecision, Json> {
+    let comment = input["comment"]
+        .as_str()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(str::to_owned);
+    let approval = input["approval"]
+        .as_str()
+        .map(str::trim)
+        .filter(|a| !a.is_empty());
+    let Some(approval) = approval else {
+        let verdict = match &input["decision"] {
+            Json::Bool(true) => "approved",
+            Json::Bool(false) => "rejected",
+            Json::String(s) if s == "approved" => "approved",
+            Json::String(s) if s == "rejected" => "rejected",
+            Json::String(s) if s == "changes_requested" => "changes_requested",
+            _ => {
+                return Err(error(
+                    "input",
+                    "give approval (an approval step's id) or decision (approved, rejected or changes_requested)",
+                ));
+            }
+        };
+        return Ok(StepDecision {
+            verdict,
+            user: None,
+            portal: None,
+            name: None,
+            comment,
+        });
+    };
+    if !input["decision"].is_null() {
+        return Err(error(
+            "input",
+            "give approval or decision, not both: an approval's decision is its own",
+        ));
+    }
+    // The approval step in the same loop iteration as this step.
+    let indices = run.1.find('[').map_or("", |i| &run.1[i..]);
+    let key = format!("{approval}{indices}");
+    let row: Option<Decided> = sqlx::query_as(
+        "SELECT status, decided_by, decided_by_portal, comment FROM approvals \
+              WHERE run_id = $1 AND step_key = $2 ORDER BY attempt DESC LIMIT 1",
+    )
+    .bind(run.0)
+    .bind(&key)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| error("internal", e.to_string()))?;
+    let Some((status, user, portal, said)) = row else {
+        return Err(error(
+            "input",
+            format!("there's no approval {approval:?} in this run"),
+        ));
+    };
+    let verdict = match status {
+        ApprovalStatus::Approved => "approved",
+        ApprovalStatus::Rejected => "rejected",
+        ApprovalStatus::ChangesRequested => "changes_requested",
+        ApprovalStatus::Pending | ApprovalStatus::Expired => {
+            return Err(error(
+                "input",
+                format!("approval {approval:?} wasn't decided"),
+            ));
+        }
+    };
+    let by = match (user, portal) {
+        (Some(u), _) => Decider::User(u),
+        (None, Some(p)) => Decider::Portal(p),
+        (None, None) => {
+            return Err(error(
+                "input",
+                format!("approval {approval:?} has no decider"),
+            ));
+        }
+    };
+    let described = by
+        .describe(conn)
+        .await
+        .map_err(|e| error("internal", e.to_string()))?;
+    Ok(StepDecision {
+        verdict,
+        user,
+        portal,
+        name: described["name"].as_str().map(str::to_owned),
+        comment: said.or(comment),
+    })
+}
+
+/// The latest approval of a workflow run still going for a record (the
+/// run's inputs name it: `key` is the payload field holding its id). For
+/// in-app buttons, which decide through it while the workflow manages the
+/// record.
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub struct OpenApproval {
+    pub id: Uuid,
+    /// It waits for a decision. When not, the run is applying one (or
+    /// going on to its next step): the buttons wait for it too.
+    pub pending: bool,
+    /// The caller is one of its approvers.
+    pub mine: bool,
+}
+
+/// The [`OpenApproval`] for a record, with whether staff user `user` is
+/// one of its approvers.
+pub async fn open_for(
+    conn: &mut sqlx::PgConnection,
+    key: &str,
+    id: Uuid,
+    user: Uuid,
+) -> sqlx::Result<Option<OpenApproval>> {
+    sqlx::query_as(
+        "SELECT a.id, a.status = 'pending' AND a.expires_at > now() AS pending, \
+                $3 = ANY(a.approvers) AS mine \
+           FROM approvals a JOIN runs r ON r.id = a.run_id \
+          WHERE r.status IN ('queued', 'running') AND r.inputs->>$1 = $2::text \
+          ORDER BY a.created_at DESC LIMIT 1",
+    )
+    .bind(key)
+    .bind(id)
+    .bind(user)
+    .fetch_optional(conn)
+    .await
+}
