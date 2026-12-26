@@ -1,0 +1,22 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: move-on-merge
+  name: Finish stories when their pull request merges
+  description: >-
+    When a pull request that mentions a story (dev-42) is merged, moves the
+    story to the first done state, unless it's done already. Switch the
+    trigger off to keep stories where they are, or pick another state.
+spec:
+  triggers:
+    - type: event
+      event: story.git_link_changed
+      filter: "{{ event.payload.kind == 'pull_request' and event.payload.state == 'merged' and event.payload.stateCategory != 'done' }}"
+  steps:
+    - id: move
+      type: core.story.move
+      with:
+        story_id: "{{ trigger.subject_id }}"
+        category: done
+  outputs:
+    state: "{{ steps.move.output.stateName }}"

@@ -3,20 +3,23 @@
 //! merging as asset sync: the device's id first, then serial number, then
 //! hostname, within the device's organization; values someone set by hand
 //! are kept; new devices become new assets (Server or Workstation).
+//!
+//! It isn't a fixed rule in the upkeep loop: the built-in Agent inventory
+//! pack runs `core.agent.sync_inventory` on `agent.inventory_changed`
+//! (ADR-011, sc-333), so an MSP can change or switch it off.
 
 use huxley_agent_proto::inventory::Inventory;
 use huxley_cmdb::mappings::{self, FieldMap, MatchKey, RecordOutcome, SourceRule};
-use huxley_core::{RequestContext, Via};
-use huxley_db::{OrgScope, begin_scoped};
+use huxley_core::RequestContext;
+use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
-use sqlx::PgPool;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::registry::RegistryError;
 
 /// Where agent ids and field sources are kept on assets.
 pub const SOURCE: &str = "huxley_agent";
-const BATCH: i64 = 50;
 
 /// The row a device's inventory becomes, in a mapping's terms.
 pub fn row(device: Uuid, inventory: &Inventory) -> Map<String, Json> {
@@ -74,74 +77,122 @@ pub fn rule(type_id: Uuid, type_attributes: &[String]) -> SourceRule {
     }
 }
 
+/// How a device's inventory is merged into the CMDB
+/// (`core.agent.sync_inventory`).
+#[derive(Debug, Clone)]
+pub struct SyncOptions {
+    /// Make an asset for a device that matches none.
+    pub create_missing: bool,
+    /// `manual_wins` (values someone set by hand are kept) or
+    /// `source_wins`.
+    pub conflict: String,
+}
+
+impl Default for SyncOptions {
+    fn default() -> Self {
+        Self {
+            create_missing: true,
+            conflict: "manual_wins".into(),
+        }
+    }
+}
+
+/// What syncing a device did.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Synced {
+    pub device_id: Uuid,
+    /// The asset it's kept on, if any.
+    pub asset_id: Option<Uuid>,
+    /// `created`, `updated`, `unchanged`, `not_found` (it matched no asset
+    /// and `create_missing` is off) or `skipped` (see `problem`).
+    pub outcome: &'static str,
+    pub problem: Option<String>,
+}
+
 #[derive(sqlx::FromRow)]
 struct Pending {
-    device_id: Uuid,
     org_id: Uuid,
     data: sqlx::types::Json<Inventory>,
 }
 
-/// Turns new and changed inventories into assets. Returns how many it
-/// looked at. Safe to run in several processes (SKIP LOCKED).
-pub async fn sync_inventory(db: &PgPool) -> Result<usize, RegistryError> {
-    let mut tx = begin_scoped(db, &OrgScope::System)
-        .await
-        .map_err(|e| RegistryError::Invalid(e.to_string()))?;
-    let pending: Vec<Pending> = sqlx::query_as(
-        "SELECT device_id, org_id, data FROM agent_inventory \
-          WHERE synced_at IS NULL OR synced_at < received_at \
-          ORDER BY received_at LIMIT $1 FOR UPDATE SKIP LOCKED",
-    )
-    .bind(BATCH)
-    .fetch_all(&mut *tx)
-    .await?;
-    let ctx = RequestContext::system(Via::System);
-    for p in &pending {
-        let types: Vec<(Uuid, String, sqlx::types::Json<Vec<Json>>)> = sqlx::query_as(
-            "SELECT id, key, fields FROM cmdb_asset_types WHERE key = $1 AND archived_at IS NULL",
-        )
-        .bind(&p.data.role)
-        .fetch_all(&mut *tx)
-        .await?;
-        let problem = match types.first() {
-            None => Some(format!("there's no {} asset type", p.data.role)),
-            Some((type_id, _, fields)) => {
-                let keys: Vec<String> = fields
-                    .iter()
-                    .filter_map(|f| f.get("key").and_then(Json::as_str).map(str::to_owned))
-                    .collect();
-                let outcome = mappings::sync_record(
-                    &mut tx,
-                    &ctx,
-                    &rule(*type_id, &keys),
-                    p.org_id,
-                    &row(p.device_id, &p.data),
-                )
-                .await
-                .map_err(|e| RegistryError::Invalid(e.to_string()))?;
-                if let Some(asset) = outcome.asset_id() {
-                    sqlx::query("UPDATE agent_devices SET asset_id = $2 WHERE id = $1")
-                        .bind(p.device_id)
-                        .bind(asset)
-                        .execute(&mut *tx)
-                        .await?;
-                }
-                match outcome {
-                    RecordOutcome::Skipped(why) => Some(why),
-                    _ => None,
-                }
-            }
-        };
-        sqlx::query(
-            "UPDATE agent_inventory SET synced_at = now(), sync_problem = $2 WHERE device_id = $1",
-        )
-        .bind(p.device_id)
-        .bind(&problem)
-        .execute(&mut *tx)
-        .await?;
+/// Turns a device's latest inventory into its asset (§6.10.4.7), in the
+/// caller's transaction (system scope: the caller checks the device is
+/// one it may sync). Records when it was synced and any problem on the
+/// inventory. `None`: the device has sent no inventory.
+pub async fn sync_device(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    device_id: Uuid,
+    options: &SyncOptions,
+) -> Result<Option<Synced>, RegistryError> {
+    if !matches!(options.conflict.as_str(), "manual_wins" | "source_wins") {
+        return Err(RegistryError::Invalid(
+            "conflict is manual_wins or source_wins".into(),
+        ));
     }
-    tx.commit().await?;
-    Ok(pending.len())
+    let pending: Option<Pending> =
+        sqlx::query_as("SELECT org_id, data FROM agent_inventory WHERE device_id = $1 FOR UPDATE")
+            .bind(device_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some(p) = pending else {
+        return Ok(None);
+    };
+    let types: Vec<(Uuid, String, sqlx::types::Json<Vec<Json>>)> = sqlx::query_as(
+        "SELECT id, key, fields FROM cmdb_asset_types WHERE key = $1 AND archived_at IS NULL",
+    )
+    .bind(&p.data.role)
+    .fetch_all(&mut *conn)
+    .await?;
+    let (outcome, asset_id, problem) = match types.first() {
+        None => (
+            "skipped",
+            None,
+            Some(format!("there's no {} asset type", p.data.role)),
+        ),
+        Some((type_id, _, fields)) => {
+            let keys: Vec<String> = fields
+                .iter()
+                .filter_map(|f| f.get("key").and_then(Json::as_str).map(str::to_owned))
+                .collect();
+            let mut rule = rule(*type_id, &keys);
+            rule.create_missing = options.create_missing;
+            rule.conflict.clone_from(&options.conflict);
+            let outcome =
+                mappings::sync_record(&mut *conn, ctx, &rule, p.org_id, &row(device_id, &p.data))
+                    .await
+                    .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+            if let Some(asset) = outcome.asset_id() {
+                sqlx::query("UPDATE agent_devices SET asset_id = $2 WHERE id = $1")
+                    .bind(device_id)
+                    .bind(asset)
+                    .execute(&mut *conn)
+                    .await?;
+            }
+            let asset = outcome.asset_id();
+            match outcome {
+                RecordOutcome::Created(_) => ("created", asset, None),
+                RecordOutcome::Updated(_) => ("updated", asset, None),
+                RecordOutcome::Unchanged(_) => ("unchanged", asset, None),
+                RecordOutcome::NotFound => ("not_found", None, None),
+                RecordOutcome::Skipped(why) => ("skipped", None, Some(why)),
+            }
+        }
+    };
+    sqlx::query(
+        "UPDATE agent_inventory SET synced_at = now(), sync_problem = $2 WHERE device_id = $1",
+    )
+    .bind(device_id)
+    .bind(&problem)
+    .execute(&mut *conn)
+    .await?;
+    Ok(Some(Synced {
+        device_id,
+        asset_id,
+        outcome,
+        problem,
+    }))
 }
 
 #[cfg(test)]

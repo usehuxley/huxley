@@ -301,11 +301,25 @@ async fn enrol_approve_check_in_renew_revoke() {
             .filter(|n| *n == 1)
     })
     .await;
-    while huxley_agent_gateway::cmdb_sync::sync_inventory(&pools.app)
-        .await
-        .unwrap()
-        > 0
-    {}
+    // What the Agent inventory pack's workflow does on agent.inventory_changed.
+    let sync = |pools: &TestPools| {
+        let app = pools.app.clone();
+        async move {
+            let mut tx = begin_scoped(&app, &OrgScope::System).await.unwrap();
+            let synced = huxley_agent_gateway::cmdb_sync::sync_device(
+                &mut tx,
+                &RequestContext::system(Via::System),
+                device,
+                &huxley_agent_gateway::cmdb_sync::SyncOptions::default(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            tx.commit().await.unwrap();
+            synced.outcome
+        }
+    };
+    assert_eq!(sync(&pools).await, "created");
     let (asset, name, sn, external, os, memory): (
         Uuid,
         String,
@@ -328,12 +342,7 @@ async fn enrol_approve_check_in_renew_revoke() {
     assert_eq!(os.as_deref(), Some("Test Linux 1.0"));
     assert_eq!(memory, Some(serde_json::json!(16)));
     // Nothing changed: the next sync leaves it alone.
-    assert_eq!(
-        huxley_agent_gateway::cmdb_sync::sync_inventory(&pools.app)
-            .await
-            .unwrap(),
-        0
-    );
+    assert_eq!(sync(&pools).await, "unchanged");
     let kind: String = sqlx::query_scalar(
         "SELECT t.key FROM assets a JOIN cmdb_asset_types t ON t.id = a.type_id WHERE a.id = $1",
     )

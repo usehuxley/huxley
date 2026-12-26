@@ -227,6 +227,9 @@ impl Engine {
             Step::AgentGetTask(_) => self.agent_get_task(org_id, input).await.into(),
             Step::AgentListDevices(_) => self.agent_list_devices(org_id, input).await.into(),
             Step::AgentGetInventory(_) => self.agent_get_inventory(org_id, input).await.into(),
+            Step::AgentSyncInventory(_) => self.agent_sync_inventory(org_id, input).await.into(),
+            Step::StoryMove(_) => self.story_move(org_id, input).await.into(),
+            Step::StoryUpdate(_) => self.story_update(org_id, input).await.into(),
             Step::AgentGetEvidence(_) => self.agent_get_evidence(org_id, input).await.into(),
             Step::HttpRequest(_) => crate::pages::request_step(&self.egress, input, false)
                 .await

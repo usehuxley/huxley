@@ -362,6 +362,72 @@ impl Engine {
         Ok(serde_json::to_value(inventory).unwrap_or(Json::Null))
     }
 
+    /// `core.agent.sync_inventory`: a device at the run's organization or
+    /// below, merged into the CMDB in system scope once it's known to be
+    /// one the run may sync (as the upkeep loop did before, sc-333).
+    pub(crate) async fn agent_sync_inventory(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let device =
+            id(input, "device_id")?.ok_or_else(|| error("input", "device_id is required"))?;
+        let create_missing = match &input["create_missing"] {
+            Json::Null => true,
+            Json::Bool(b) => *b,
+            Json::String(s) if s == "true" || s == "false" => s == "true",
+            _ => return Err(error("input", "create_missing is true or false")),
+        };
+        let conflict = match &input["conflict"] {
+            Json::Null => "manual_wins".to_owned(),
+            Json::String(s) if s == "manual_wins" || s == "source_wins" => s.clone(),
+            _ => return Err(error("input", "conflict is manual_wins or source_wins")),
+        };
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let device_org: Option<Uuid> =
+            sqlx::query_scalar("SELECT org_id FROM agent_devices WHERE id = $1")
+                .bind(device)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        let device_org =
+            device_org.ok_or_else(|| error("not_found", "there's no such device here"))?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let on = huxley_modules::is_active_at(&mut tx, huxley_cmdb::MODULE, device_org)
+            .await
+            .map_err(internal)?;
+        if !on {
+            return Err(error("module_disabled", "Assets and CMDB is turned off"));
+        }
+        let ctx = RequestContext::system(Via::Workflow);
+        let synced = huxley_agent_gateway::cmdb_sync::sync_device(
+            &mut tx,
+            &ctx,
+            device,
+            &huxley_agent_gateway::cmdb_sync::SyncOptions {
+                create_missing,
+                conflict,
+            },
+        )
+        .await
+        .map_err(agent_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(match synced {
+            Some(synced) => {
+                let mut out = serde_json::to_value(synced).map_err(internal)?;
+                out["synced"] = json!(true);
+                out
+            }
+            None => json!({ "deviceId": device, "synced": false, "outcome": "no_inventory" }),
+        })
+    }
+
     /// `core.agent.get_evidence`: for the run's organization, or one below
     /// it. Read in system scope once the organization is known to be in
     /// the run's subtree: the provider's root, policy and approvers live

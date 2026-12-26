@@ -84,8 +84,7 @@ export const actions: Actions = {
 		const id = formString(form, 'id');
 		const body = {
 			name: formString(form, 'name'),
-			provider: (formString(form, 'provider') || 'github') as 'github' | 'gitlab',
-			moveOnMerge: form.get('moveOnMerge') === 'on'
+			provider: (formString(form, 'provider') || 'github') as 'github' | 'gitlab'
 		};
 		const client = api(event);
 		if (id) {

@@ -1,0 +1,23 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: start-on-pull-request
+  name: Start stories when a pull request opens
+  description: >-
+    When a pull request that mentions a story (dev-42) opens, moves a story
+    that hasn't started to the first started state. Its trigger is off:
+    switch it on to use it, or point it at your review state.
+spec:
+  triggers:
+    - type: event
+      event: story.git_link_changed
+      filter: "{{ event.payload.kind == 'pull_request' and event.payload.state == 'open' and event.payload.stateCategory == 'unstarted' }}"
+      disabled: true
+  steps:
+    - id: move
+      type: core.story.move
+      with:
+        story_id: "{{ trigger.subject_id }}"
+        category: started
+  outputs:
+    state: "{{ steps.move.output.stateName }}"

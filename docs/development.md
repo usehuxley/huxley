@@ -92,7 +92,7 @@ Huxley links branches, pull requests (merge requests in GitLab) and commits to t
 - a pull request's title, description or branch;
 - a commit message, such as `Fix the loop [DEV-42]`.
 
-The story's **Git** section lists them, with each pull request's state (open, merged or closed). With **Merging moves the story to done** on, a merged pull request that mentions a story moves it to the first done state.
+The story's **Git** section lists them, with each pull request's state (open, merged or closed). When a pull request that mentions a story is merged, the built-in **Development Git** pack's workflow, *Finish stories when their pull request merges*, moves the story to the first done state. Huxley installs the pack when the module is turned on. To stop it, switch that workflow's trigger off; to use another state, change its step. Its other workflow, *Start stories when a pull request opens*, is off until you switch it on. See [Packs](packs.md#built-in-packs).
 
 ### Connect a Git host
 
@@ -137,6 +137,7 @@ Stories raise events that workflows can start on, as tickets do:
 | `story.updated` | A story is changed or moved |
 | `story.state_changed` | A story moves to another state; `change.from` has the old state |
 | `story.git_linked` | A branch, pull request or commit is first linked; the payload has `kind`, `repository`, `ref` and `url` |
+| `story.git_link_changed` | A branch, pull request or commit is linked, or a linked pull request's state changes; the payload has `kind`, `repository`, `ref`, `url`, `linkTitle`, `author`, `new` (first linked), `from` and `state` (`open`, `merged` or `closed`), and the story's `stateId`, `stateName` and `stateCategory` |
 | `story.commented` | Someone comments; the payload has `commentId`, `body` and `mentions` |
 
 The payload has `reference`, `title`, `storyType`, `stateId`, `state`, `category`, `epicId`, `iterationId`, `ownerIds`, `estimate`, `billable`, `actorId` and `change`. A mention also sends the `dev.mentioned` notification, in Huxley and by email unless the person has turned it off.
@@ -166,7 +167,7 @@ Each source's webhook URL is `https://<your Huxley>/hooks/dev/<token>`. Huxley c
 | `GET, POST /api/v1/dev/stories/{id}/links`, `DELETE …/links/{linkId}` | Links: `{ verb: blocks \| relates_to \| duplicates, story }`, `story` being an id or a reference |
 | `GET, POST /api/v1/dev/stories/{id}/time`, `DELETE …/time/{entryId}` | Time: `{ workTypeId, minutes, workedOn?, notes?, billable? }` |
 | `GET /api/v1/dev/stories/{id}/git` | The story's branches, pull requests and commits |
-| `GET, POST /api/v1/dev/git-sources`, `PUT, DELETE …/{id}`, `POST …/{id}/secret` | Git sources (`dev:configure`): `{ name, provider: github \| gitlab, moveOnMerge? }`. Creating one, or `…/secret`, returns its `secret` |
+| `GET, POST /api/v1/dev/git-sources`, `PUT, DELETE …/{id}`, `POST …/{id}/secret` | Git sources (`dev:configure`): `{ name, provider: github \| gitlab }`. Creating one, or `…/secret`, returns its `secret` |
 | `POST /hooks/dev/{token}` | Where the Git host delivers (no session: the secret is the credential) |
 | `GET /api/v1/dev/work-types` | The work types time on stories can have |
 | `/api/v1/entities/dev_story/{id}/attachments` | Files, as for other records |

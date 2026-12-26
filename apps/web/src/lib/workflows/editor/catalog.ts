@@ -740,6 +740,86 @@ export const STEPS: StepSpec[] = [
 			}
 		]
 	},
+	// sc-333 slice 5: automations that were hidden in code.
+	{
+		type: 'core.agent.sync_inventory',
+		label: 'Sync a device to its asset',
+		description:
+			'Match a Huxley Agent device’s latest inventory to an asset (its id, serial number, then hostname) and update it, or make one.',
+		group: 'Actions',
+		module: 'cmdb',
+		template: { with: { device_id: '{{ trigger.subject_id }}' } },
+		fields: [
+			{ path: 'with.device_id', label: 'Device', kind: 'expression', hint: 'The device’s id' },
+			{
+				path: 'with.create_missing',
+				label: 'Make an asset for a new device',
+				kind: 'expression',
+				hint: 'true or false (default true)'
+			},
+			{
+				path: 'with.conflict',
+				label: 'Values set by hand',
+				kind: 'select',
+				options: [
+					{ value: 'manual_wins', label: 'Keep them' },
+					{ value: 'source_wins', label: 'Replace them' }
+				]
+			}
+		]
+	},
+	{
+		type: 'core.story.move',
+		label: 'Move a story',
+		description: 'Move a Development story to a state, or to the first state of a category.',
+		group: 'Actions',
+		module: 'development',
+		template: { with: { story_id: '{{ trigger.subject_id }}', category: 'done' } },
+		fields: [
+			{ path: 'with.story_id', label: 'Story', kind: 'expression', hint: 'The story’s id' },
+			{
+				path: 'with.category',
+				label: 'Category',
+				kind: 'select',
+				options: [
+					{ value: 'unstarted', label: 'Not started' },
+					{ value: 'started', label: 'Started' },
+					{ value: 'done', label: 'Done' }
+				]
+			},
+			{
+				path: 'with.state_id',
+				label: 'State',
+				kind: 'expression',
+				hint: 'A state’s id, instead of a category'
+			}
+		]
+	},
+	{
+		type: 'core.story.update',
+		label: 'Update a story',
+		description:
+			'Change a Development story’s title, description, type, owners, labels, estimate or deadline.',
+		group: 'Actions',
+		module: 'development',
+		template: { with: { story_id: '{{ trigger.subject_id }}' } },
+		fields: [
+			{ path: 'with.story_id', label: 'Story', kind: 'expression', hint: 'The story’s id' },
+			{ path: 'with.title', label: 'Title', kind: 'expression' },
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 4 },
+			{
+				path: 'with.story_type',
+				label: 'Type',
+				kind: 'expression',
+				hint: 'feature, bug or chore'
+			},
+			{ path: 'with.owner_ids', label: 'Owners', kind: 'json', hint: 'A list of people’s ids' },
+			{ path: 'with.label_ids', label: 'Labels', kind: 'json', hint: 'A list of label ids' },
+			{ path: 'with.estimate', label: 'Estimate', kind: 'expression', hint: 'Points' },
+			{ path: 'with.deadline', label: 'Deadline', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.archived', label: 'Archived', kind: 'expression', hint: 'true or false' }
+		]
+	},
 	{
 		type: 'core.asset.set_warranty',
 		label: 'Record a warranty',

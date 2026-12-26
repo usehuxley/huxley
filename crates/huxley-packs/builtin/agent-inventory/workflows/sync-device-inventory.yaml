@@ -1,0 +1,24 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: sync-device-inventory
+  name: Keep agent devices' assets up to date
+  description: >-
+    When a Huxley Agent device reports a changed inventory, matches it to an
+    asset of the device's organization (its id, then serial number, then
+    hostname) and updates it, keeping values someone set by hand. A device
+    that matches no asset gets a new one (Server or Workstation).
+spec:
+  triggers:
+    - type: event
+      event: agent.inventory_changed
+  steps:
+    - id: sync
+      type: core.agent.sync_inventory
+      with:
+        device_id: "{{ trigger.subject_id }}"
+        create_missing: true
+        conflict: manual_wins
+  outputs:
+    outcome: "{{ steps.sync.output.outcome }}"
+    asset_id: "{{ steps.sync.output.assetId }}"

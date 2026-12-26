@@ -29,6 +29,7 @@ mod database;
 mod dataset;
 mod decisions;
 mod desk;
+mod dev;
 mod dispatch;
 mod egress;
 mod email;

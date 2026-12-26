@@ -21,7 +21,7 @@ MSPs that build software (their own tools, or custom work for clients) track it 
 
 **Comments** (`dev_story_comments`) follow the quote and invoice comments: threads, `mentions`, a `dev.mentioned` notification. **Story links** relate two stories: blocks, relates to, duplicates.
 
-**Events**: `story.created`, `story.updated`, `story.state_changed`, `story.commented` and `story.git_linked` go through the outbox, so workflows can react with an `event` trigger as they do for tickets.
+**Events**: `story.created`, `story.updated`, `story.state_changed`, `story.commented`, `story.git_linked` and `story.git_link_changed` go through the outbox, so workflows can react with an `event` trigger as they do for tickets.
 
 **Time and billing.** `sd_time_entries` gets a `story_id` beside `ticket_id` (an entry is on at most one). A story has `billable` (default: true for a client's story, false for internal work). Billing picks up billable time on a client's stories in the period the same way as ticket time: the client's agreement decides rate and coverage, and each line names the story (`DEV-123 Title`). Time on internal stories is never billed.
 
@@ -30,7 +30,7 @@ MSPs that build software (their own tools, or custom work for clients) track it 
 - branches created and pushed, and commits (`push`);
 - pull and merge requests opened, edited, closed, merged or reopened (`pull_request`, `Merge Request Hook`).
 
-Any branch name, title, body or commit message that mentions `dev-<n>` (any case, e.g. `dev-42/fix-login`, `[DEV-42]`) links it to that story (`dev_git_links`: kind, repository, name or number, title, URL, state, author). A story shows its branches, pull requests and commits. Each story suggests its branch name, `dev-<n>/<slug of title>`. When a source has **move on merge** on and a linked pull request is merged, the story moves to the first done state (unless it's already done), recorded as done by the Git source. Deliveries are rate-limited per source and kept briefly for troubleshooting; unknown events are acknowledged and ignored.
+Any branch name, title, body or commit message that mentions `dev-<n>` (any case, e.g. `dev-42/fix-login`, `[DEV-42]`) links it to that story (`dev_git_links`: kind, repository, name or number, title, URL, state, author). A story shows its branches, pull requests and commits. Each story suggests its branch name, `dev-<n>/<slug of title>`. When a linked pull request is merged, the built-in Development Git pack's workflow moves the story to the first done state (unless it's already done), from the `story.git_link_changed` event (amended by sc-333: it was a per-source **move on merge** setting). Deliveries are rate-limited per source and kept briefly for troubleshooting; unknown events are acknowledged and ignored.
 
 ## Consequences
 

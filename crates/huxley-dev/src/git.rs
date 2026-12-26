@@ -16,8 +16,8 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::config::{StateCategory, audit};
-use crate::stories::{self, Move};
+use crate::config::audit;
+use crate::stories;
 use crate::{DevError, DevResult, name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
@@ -51,7 +51,6 @@ pub struct Source {
     pub provider: Provider,
     /// In its webhook URL, `/hooks/dev/<token>`.
     pub token: String,
-    pub move_on_merge: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_delivery_at: Option<OffsetDateTime>,
     pub last_error: Option<String>,
@@ -64,16 +63,9 @@ pub struct Source {
 pub struct SourceInput {
     pub name: String,
     pub provider: Provider,
-    #[serde(default = "yes")]
-    pub move_on_merge: bool,
 }
 
-const fn yes() -> bool {
-    true
-}
-
-const SOURCE: &str =
-    "id, name, provider, token, move_on_merge, last_delivery_at, last_error, version";
+const SOURCE: &str = "id, name, provider, token, last_delivery_at, last_error, version";
 
 pub async fn sources(conn: &mut PgConnection) -> DevResult<Vec<Source>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -120,15 +112,14 @@ pub async fn create_source(
 ) -> DevResult<Source> {
     let n = name("name", &input.name, 100)?;
     sqlx::query(
-        "INSERT INTO dev_git_sources (id, name, provider, token, secret_sealed, move_on_merge, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO dev_git_sources (id, name, provider, token, secret_sealed, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(n)
     .bind(input.provider)
     .bind(token)
     .bind(secret_sealed)
-    .bind(input.move_on_merge)
     .bind(ctx.actor.id())
     .execute(&mut *conn)
     .await?;
@@ -143,7 +134,7 @@ pub async fn create_source(
     source(conn, id).await
 }
 
-/// Renames a source or changes whether merges move stories.
+/// Renames a source.
 pub async fn update_source(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -151,14 +142,12 @@ pub async fn update_source(
     input: &SourceInput,
 ) -> DevResult<Source> {
     let n = name("name", &input.name, 100)?;
-    let done = sqlx::query(
-        "UPDATE dev_git_sources SET name = $2, move_on_merge = $3, version = version + 1 WHERE id = $1",
-    )
-    .bind(id)
-    .bind(n)
-    .bind(input.move_on_merge)
-    .execute(&mut *conn)
-    .await?;
+    let done =
+        sqlx::query("UPDATE dev_git_sources SET name = $2, version = version + 1 WHERE id = $1")
+            .bind(id)
+            .bind(n)
+            .execute(&mut *conn)
+            .await?;
     if done.rows_affected() == 0 {
         return Err(DevError::NotFound);
     }
@@ -167,7 +156,7 @@ pub async fn update_source(
         ctx,
         AuditRecord::new("dev.git_source.updated")
             .target("dev_git_source", id)
-            .details(json!({ "name": n, "moveOnMerge": input.move_on_merge })),
+            .details(json!({ "name": n })),
     )
     .await?;
     source(conn, id).await
@@ -501,16 +490,15 @@ pub async fn links(conn: &mut PgConnection, story: Uuid) -> DevResult<Vec<GitLin
 pub struct Delivered {
     /// Links made or brought up to date.
     pub linked: usize,
-    /// Stories moved to done by a merge.
-    pub moved: usize,
 }
 
 /// Records what a delivery says (in system scope): links each item to the
-/// stories it mentions, and moves stories to done on a merge if the source
-/// says so.
+/// stories it mentions. A new link, or one whose state changed (a pull
+/// request opened, merged or closed), raises `story.git_link_changed`;
+/// what follows (the built-in Development Git pack moves the story to done
+/// on a merge) is up to workflows (ADR-011, sc-333).
 pub async fn record(
     conn: &mut PgConnection,
-    ctx: &RequestContext,
     source: &Source,
     items: &[Item],
 ) -> DevResult<Delivered> {
@@ -521,7 +509,17 @@ pub async fn record(
                 continue;
             };
             let s = stories::get(conn, story).await?;
-            let (fresh,): (bool,) = sqlx::query_as(
+            let before: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT state FROM dev_git_links \
+                  WHERE story_id = $1 AND kind = $2 AND repository = $3 AND ref = $4",
+            )
+            .bind(story)
+            .bind(item.kind)
+            .bind(&item.repository)
+            .bind(&item.reference)
+            .fetch_optional(&mut *conn)
+            .await?;
+            let (fresh, state): (bool, Option<String>) = sqlx::query_as(
                 "INSERT INTO dev_git_links (id, org_id, story_id, source_id, kind, repository, ref, title, url, state, author) \
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
                  ON CONFLICT (story_id, kind, repository, ref) DO UPDATE SET \
@@ -530,7 +528,7 @@ pub async fn record(
                     state = coalesce(EXCLUDED.state, dev_git_links.state), \
                     author = coalesce(EXCLUDED.author, dev_git_links.author), \
                     source_id = EXCLUDED.source_id, updated_at = now() \
-                 RETURNING xmax = 0",
+                 RETURNING xmax = 0, state",
             )
             .bind(Uuid::now_v7())
             .bind(s.org_id)
@@ -561,25 +559,25 @@ pub async fn record(
                 )
                 .await?;
             }
-            let merged = item.kind == Kind::PullRequest && item.state.as_deref() == Some("merged");
-            if merged && source.move_on_merge && s.state_category != StateCategory::Done {
-                let done: Uuid = sqlx::query_scalar(
-                    "SELECT id FROM dev_states WHERE category = 'done' ORDER BY position LIMIT 1",
-                )
-                .fetch_one(&mut *conn)
-                .await?;
-                stories::move_to(
+            let from = before.flatten();
+            if fresh || from != state {
+                outbox::emit(
                     conn,
-                    ctx,
-                    story,
-                    &Move {
-                        state_id: done,
-                        after_id: None,
-                        before_id: None,
+                    DomainEvent {
+                        event_type: "story.git_link_changed",
+                        org_id: Some(s.org_id),
+                        subject_type: "dev_story",
+                        subject_id: story,
+                        payload: json!({ "reference": s.reference, "title": s.title,
+                                         "stateId": s.state_id, "stateName": s.state_name,
+                                         "stateCategory": s.state_category,
+                                         "kind": item.kind, "repository": item.repository,
+                                         "ref": item.reference, "linkTitle": item.title,
+                                         "url": item.url, "author": item.author,
+                                         "new": fresh, "from": from, "state": state }),
                     },
                 )
                 .await?;
-                out.moved += 1;
             }
         }
     }

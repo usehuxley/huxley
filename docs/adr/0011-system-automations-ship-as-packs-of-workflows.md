@@ -45,3 +45,10 @@ Built-in packs are opt-in: the setup wizard offers them. A module whose automati
 - Required packs upgrade themselves when untouched (see **Upgrades** above). Edited ones are the org's to review: an automatic upgrade never replaces a change someone made.
 - A scheduled run gets the workflow's input defaults for the inputs its schedule doesn't give, as a run started by hand does. So a lead time is the workflow's `days` input (Certification reminders, Warranty reminders), changed in the workflow's inputs rather than on a step.
 - **Client health** is a required pack of Customer experience. **Compliance reminders** stays opt-in: opening a ticket on every failed control is too big a default.
+
+## Amendment (2026-12-26): hidden automations (sc-333 slice 5)
+
+Automations that were fixed rules in code are workflows in required packs:
+
+- **Development Git** (`huxley/dev-git`, with Development): a merged pull request moving its story to done. The Git webhook raises `story.git_link_changed` (new links and pull request state changes) and the pack's workflow calls `core.story.move`. The Git source's `move_on_merge` setting is gone: the workflow's trigger is the switch. `core.story.update` changes a story's fields.
+- **Agent inventory** (`huxley/agent-inventory`, with Assets and CMDB): a device's changed inventory merged into its asset, by `core.agent.sync_inventory` on `agent.inventory_changed`, instead of the agent upkeep loop.

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
 	import { Button, Card, Input, Select } from '@usehuxley/ui';
 	import { KeyRound, Plus, Trash2 } from '@lucide/svelte';
 	import { done } from './submit.ts';
@@ -9,7 +10,6 @@
 		name: string;
 		provider: 'github' | 'gitlab';
 		token: string;
-		moveOnMerge: boolean;
 		lastDeliveryAt?: string | null;
 		lastError?: string | null;
 	};
@@ -41,7 +41,10 @@
 			class="font-mono text-xs"
 		>
 			dev-42
-		</code>) are linked to it.
+		</code>) are linked to it. A merged pull request moves its story to done through the Development
+		Git pack's workflow in
+		<a class="text-accent hover:underline" href={resolve('/(app)/workflows')}>Workflows</a>: switch
+		its trigger off, or change it, to do something else.
 	</p>
 	{#if sources.length}
 		<ul class="flex flex-col gap-4" aria-label="Git sources">
@@ -67,10 +70,6 @@
 						<span class="text-xs text-fg-muted">
 							{source.provider === 'github' ? 'GitHub' : 'GitLab'}
 						</span>
-						<label class="flex items-center gap-1.5 text-sm text-fg">
-							<input type="checkbox" name="moveOnMerge" checked={source.moveOnMerge} />
-							Merging moves the story to done
-						</label>
 						<Button type="submit" size="sm">Save</Button>
 					</form>
 					<div class="flex flex-col gap-1 text-xs">
@@ -140,9 +139,6 @@
 				options={providers}
 			/>
 		</div>
-		<label class="flex items-center gap-1.5 text-sm text-fg">
-			<input type="checkbox" name="moveOnMerge" checked /> Merging moves the story to done
-		</label>
 		<Button type="submit" size="sm"><Plus size={15} /> Add Source</Button>
 	</form>
 </Card>

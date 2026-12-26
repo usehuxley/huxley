@@ -25276,7 +25276,6 @@ export interface components {
 			/** Format: date-time */
 			lastDeliveryAt?: string | null;
 			lastError?: string | null;
-			moveOnMerge: boolean;
 			name: string;
 			provider: components['schemas']['DevGitProvider'];
 			/** @description In its webhook URL, `/hooks/dev/<token>`. */
@@ -25285,7 +25284,6 @@ export interface components {
 			version: number;
 		};
 		DevGitSourceInput: {
-			moveOnMerge?: boolean;
 			name: string;
 			provider: components['schemas']['DevGitProvider'];
 		};

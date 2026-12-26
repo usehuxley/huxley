@@ -3434,6 +3434,7 @@ dependencies = [
  "huxley-cx",
  "huxley-datasets",
  "huxley-db",
+ "huxley-dev",
  "huxley-email",
  "huxley-entity",
  "huxley-expenses",

@@ -51,6 +51,9 @@ pub const PACKS: &[(&str, &str)] = &[
     ("knowledge", "huxley/knowledge-reviews"),
     // sc-347: the decline notice the client health docs promise.
     ("cx", "huxley/client-health"),
+    // sc-333 slice 5: automations that were hidden in code.
+    ("development", "huxley/dev-git"),
+    ("cmdb", "huxley/agent-inventory"),
 ];
 
 /// Whether `key` is one of them.
