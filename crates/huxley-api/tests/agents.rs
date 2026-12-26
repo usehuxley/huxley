@@ -4068,6 +4068,92 @@ async fn tunnels_are_listed_switched_off_and_allowlists_drafted_with_agent_manag
     .unwrap();
     assert_eq!(n, 1);
 
+    // Routing a connection through the device also needs agent:read at
+    // the device's organization: connection:manage at the shared
+    // organization isn't enough.
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let doc = json!({ "database": { "engine": "postgres", "url": "postgres://db.lan:5432/x", "tls": "verify" } });
+    let integration = huxley_integrations::store::create(
+        &mut tx,
+        &ctx,
+        site,
+        Some(&unique("erp").to_lowercase().replace(' ', "-")),
+        &doc.to_string(),
+    )
+    .await
+    .unwrap()
+    .summary
+    .id;
+    tx.commit().await.unwrap();
+    let role_key = format!("conn_{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let site_admin = user(&pools, "technician", Some(site)).await;
+    sqlx::query(
+        "WITH r AS (INSERT INTO roles (id, key, name, permissions) \
+                    VALUES ($1, $2, $2, ARRAY['connection:manage', 'connection:read', \
+                                              'integration:read', 'org:read', 'agent:read']) \
+                    RETURNING id) \
+         INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+         SELECT $3, u.id, r.id, $4 FROM r, users u WHERE u.email = $5",
+    )
+    .bind(Uuid::now_v7())
+    .bind(&role_key)
+    .bind(Uuid::now_v7())
+    .bind(site)
+    .bind(&site_admin)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let site_admin = huxley_testkit::sign_in(&app, &site_admin, PASSWORD).await;
+    let routed = |org: Uuid| {
+        json!({
+            "orgId": org,
+            "integrationId": integration,
+            "connection": {
+                "name": unique("routed"),
+                "settings": { "via": format!("agent:{device}") },
+            }
+        })
+    };
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &site_admin,
+        Some(routed(site)),
+    )
+    .await;
+    // Acme is outside their scope, so they don't even learn it's there.
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status} {body}"
+    );
+    // With agent:read at Acme as well, they may.
+    sqlx::query(
+        "WITH r AS (INSERT INTO roles (id, key, name, permissions) \
+                    VALUES ($1, $2, $2, ARRAY['agent:read']) RETURNING id) \
+         INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+         SELECT $3, a.user_id, r.id, $4 FROM r, role_assignments a \
+          JOIN roles x ON x.id = a.role_id WHERE x.key = $5",
+    )
+    .bind(Uuid::now_v7())
+    .bind(format!("{role_key}_r"))
+    .bind(Uuid::now_v7())
+    .bind(acme)
+    .bind(&role_key)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &site_admin,
+        Some(routed(site)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
     // A pushed allowlist: drafted with agent:manage at the provider (a
     // client's technician can't), checked, never live until signed by the
     // root.
