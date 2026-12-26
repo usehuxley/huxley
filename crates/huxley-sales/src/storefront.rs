@@ -1581,6 +1581,8 @@ pub async fn submit(
             owner_id: owner,
             contact_id: contact_here.then_some(who.contact_id),
             source: Some(SOURCE.into()),
+            // Storefront requests aren't attributed to a campaign.
+            campaign_id: None,
             version: None,
         },
         None,
