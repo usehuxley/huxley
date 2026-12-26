@@ -154,7 +154,7 @@ A new rate takes over from its day; earlier mileage keeps the rate that applied 
 
 ### Approval and receipt reading
 
-Expense approval and receipt reading run through built-in packs. Huxley installs both at the top organization, with their triggers on, when **Expenses** is turned on. If one has been taken away since, the **Expenses** page says it isn't set up (for example **Expense approval isn't set up**), and people who can install packs click **Install** there to put it back. Receipt reading uses your organization's AI provider (see [AI](ai.md)). See [Packs](packs.md#built-in-packs).
+Expense approval and receipt reading run through built-in packs. The **Expense approval** pack's **Approve expense reports** workflow asks for the decision, and **Tell people how their expense report went** tells the person; change either in the workflow editor. Huxley installs both at the top organization, with their triggers on, when **Expenses** is turned on. If one has been taken away since, the **Expenses** page says it isn't set up (for example **Expense approval isn't set up**), and people who can install packs click **Install** there to put it back. Receipt reading uses your organization's AI provider (see [AI](ai.md)). See [Packs](packs.md#built-in-packs).
 
 To make someone an approver, make them a lead of the person's team (see [Workforce](workforce.md)).
 
@@ -172,7 +172,7 @@ To make someone an approver, make them a lead of the person's team (see [Workfor
 ### Events and steps
 
 - Receipts: `expense.receipt_added` starts the reading; the `core.expense.read_receipt` step reads it.
-- Approval: `expense_report.submitted`, `expense_report.approved`, `expense_report.changes_requested`, `expense_report.rejected`. The `core.expense.report_decide` step records a decision.
+- Approval: `expense_report.submitted`, `expense_report.approved`, `expense_report.changes_requested`, `expense_report.rejected` (the decisions have the report's `reference`, `title`, `userId`, the approver as `by` and their `comment`). The `core.expense.report_decide` step records a decision.
 - Paying back: `expense_report.sync_requested` (for the sync packs), `expense_report.synced`, `expense_report.sync_failed`, `expense_report.reimbursed`. Sync packs report back with `core.expense.sync_result`.
 - Card charges: `card_transactions.imported` carries how many were imported and matched.
 

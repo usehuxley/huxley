@@ -803,7 +803,7 @@ pub async fn submit(
                 "edited": i.lines.iter().filter(|l| l.edited).count(),
                 "reasons": current.reasons.iter().map(|r| format!("{}: {}", r.name, r.detail)).collect::<Vec<_>>(),
                 "reviewers": reviewers,
-                "submittedBy": submitter,
+                "submittedBy": submitter, "submittedById": ctx.actor.id(),
                 "changes": current.changes.as_ref().map(Changes::summary),
                 "link": format!("/billing/invoices/{id}"),
             }),
@@ -929,6 +929,7 @@ pub async fn decide(
             payload: json!({
                 "invoiceId": id, "reviewId": review, "reference": format!("INV-{}", i.number),
                 "client": i.org_name, "orgId": i.org_id, "by": by, "comment": comment,
+                "submittedById": submitter, "link": format!("/billing/invoices/{id}"),
             }),
         },
     )
@@ -936,27 +937,8 @@ pub async fn decide(
     if decision == Decision::Approved && i.status == Status::Draft && !i.on_hold {
         invoices::finish_approval(&mut *conn, ctx, &i).await?;
     }
-    if let Some(user) = submitter {
-        let title = match decision {
-            Decision::Approved => format!("INV-{} for {} was approved", i.number, i.org_name),
-            Decision::ChangesRequested => {
-                format!("Changes requested on INV-{} for {}", i.number, i.org_name)
-            }
-            Decision::Rejected => format!("INV-{} for {} was rejected", i.number, i.org_name),
-        };
-        let body = comment
-            .clone()
-            .map_or_else(|| format!("By {by}."), |c| format!("{by}: {c}"));
-        tell(
-            &mut *conn,
-            user,
-            kinds::INVOICE_REVIEWED,
-            &title,
-            &body,
-            &format!("/billing/invoices/{id}"),
-        )
-        .await?;
-    }
+    // Who hears about it is the Invoice review pack's
+    // `notify-invoice-reviewed` workflow (sc-333).
     state(conn, id).await
 }
 

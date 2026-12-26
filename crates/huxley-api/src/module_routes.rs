@@ -167,9 +167,9 @@ pub async fn set(
     .map_err(map_set)?;
     let modules = huxley_modules::states(&mut tx).await.map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    // Billing and Expenses rely on built-in packs: installed now (sc-197).
+    // Modules rely on built-in packs: installed now (sc-197, sc-333).
     if body.enabled {
-        crate::finance_packs::ensure(&state.db).await;
+        crate::required_packs::ensure(&state.db).await;
     }
     Ok(Json(SetModuleResponse { changed, modules }))
 }

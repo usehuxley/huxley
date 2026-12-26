@@ -208,6 +208,8 @@ Your administrator can set review rules, such as "margin below 20%" or "any line
 
 When a quote is reviewed again, **Changed since** shows only the lines and totals that changed, so reviewers don't start over.
 
+Reviews run through the built-in **Quote review** pack: its **Review quotes before they're sent** workflow asks the reviewers, and **Tell the owner how a quote review went** tells the quote's owner. Change either in the workflow editor, for example to add a second approval above a total. Huxley installs the pack at the top organization, with its triggers on, when **Sales** is turned on. If it's been taken away since, **Sales → Quotes** says **Quote review isn't set up**, and people who can install packs click **Install** there to put it back. See [Packs](packs.md#built-in-packs).
+
 **Send Without Approval** lets someone with **override quote review** (`sales:review:override`) send it anyway, after confirming **Send Anyway**. The quote and the audit log record it.
 
 **Comments:** use the **Comments** card to comment on the whole quote or a line. **Mention someone…** to notify them, **Reply** in a thread, and **Resolve** it when it's settled. Commenting needs `sales:write`, or being a reviewer of the quote's open review.
@@ -324,7 +326,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 - Meetings (for calendars): `sales.meeting.booked`, `sales.meeting.moved` and `sales.meeting.cancelled`, each with `activityId`, `subject`, `userId`, `previousUserId`, `opportunityId`, `leadId`, `startsAt` and `endsAt`.
 - Quotes: `sales.quote.created`, `sales.quote.sent`, `sales.quote.accepted`, `sales.quote.declined`.
 - Storefront: `sales.storefront.requested` (it reached sales), with `requestId`, `number`, `orgId`, `orgName`, `contactId`, `requesterName`, `opportunityId`, `ownerId`, `status`, `lines` (`itemId`, `productId`, `name`, `quantity`, `note`), `customRequest`, `note`, `currency`, `amount` and `recurring`. The same fields come with `sales.storefront.approval_requested` (it waits for a client approver), `sales.storefront.approval_decided` (plus `decision`, `decidedByContactId`, `decidedByName`, `decisionNote`), `sales.storefront.request_changed` (plus `changedBy`) and `sales.storefront.request_cancelled` (plus `cancelledBy`).
-- Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected`.
+- Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected` (the decisions have the quote's `reference`, `title`, `ownerId`, the reviewer as `by` and their `comment`).
 - Orders: `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed`, `sales_order.cancelled`.
 
 **Reporting data:** the `opportunities`, `quotes` and `sales_activities` sources are available for your own reports and dashboards. See [Reporting data](analytics.md).

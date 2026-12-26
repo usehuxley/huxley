@@ -124,7 +124,7 @@ pub struct InstallChoices {
     pub connections: BTreeMap<String, Uuid>,
     /// Keep the workflows' triggers as the pack has them, instead of
     /// switching them off: for built-in packs Huxley installs itself
-    /// ([`crate::finance_packs`]), which must work as soon as they're in.
+    /// ([`crate::required_packs`]), which must work as soon as they're in.
     pub triggers_on: bool,
 }
 

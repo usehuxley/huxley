@@ -2032,7 +2032,7 @@ use crate::workforce_routes;
         crate::pack_routes::InstalledPack,
         crate::pack_routes::SetPackConnection,
         crate::pack_routes::ModulePacks,
-        crate::finance_packs::FinancePack,
+        crate::required_packs::RequiredPack,
         crate::pack_connections::InstallConnections,
         crate::pack_connections::PackConnection,
         crate::pack_connections::ConnectionOption,

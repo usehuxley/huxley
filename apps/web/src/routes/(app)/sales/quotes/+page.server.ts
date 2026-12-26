@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
-import type { PageServerLoad } from './$types';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
@@ -27,6 +28,9 @@ export const load: PageServerLoad = async (event) => {
 		clients: (orgs.data ?? [])
 			.filter((o) => o.kind === 'client')
 			.map((o) => ({ value: o.id, label: o.name })),
-		canWrite: user.grantedPermissions.includes('sales:write')
+		canWrite: user.grantedPermissions.includes('sales:write'),
+		setup: await modulePacks(event, 'sales')
 	};
 };
+
+export const actions: Actions = { installModulePack };

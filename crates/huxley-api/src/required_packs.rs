@@ -1,12 +1,16 @@
-//! The built-in packs Billing and Expenses rely on (sc-197): invoice
-//! review, expense approval and receipt reading. Without them, invoices
-//! submitted for review and expense reports wait for a workflow that
-//! isn't there. Huxley installs each one itself at the top organization,
+//! Required packs: the built-in packs a module relies on (sc-197, sc-333,
+//! ADR-011). A module's automations (review routing, the notices it
+//! sends) are system workflows in built-in packs, so people can see,
+//! copy and change them; without its packs, a module would quietly stop
+//! doing them. Huxley installs each one itself at the top organization,
 //! with its triggers on, the first time its module is on: when the
 //! module is turned on, and at startup for instances where it already was.
 //! Each is installed this way once (`builtin_pack_auto_installs`): if
 //! someone removes it later, it stays removed, and the module's pages say
 //! it isn't set up, with an Install button for people who may install packs.
+//!
+//! A newer Huxley's newer version of an installed pack isn't installed
+//! over it: it's offered as an upgrade to review, like any pack.
 
 use huxley_core::{RequestContext, Via};
 use huxley_db::{OrgScope, begin_scoped};
@@ -19,15 +23,17 @@ use uuid::Uuid;
 
 use crate::packs::{InstallChoices, InstallError};
 
-/// Each built-in pack a module relies on: (module, pack key).
-pub const PACKS: [(&str, &str); 3] = [
+/// Each built-in pack a module relies on: (module, pack key), installed
+/// in this order.
+pub const PACKS: &[(&str, &str)] = &[
     ("billing", "huxley/invoice-review"),
     ("expenses", "huxley/expense-approval"),
     ("expenses", "huxley/receipt-reading"),
+    ("sales", "huxley/quote-review"),
 ];
 
 /// Whether `key` is one of them.
-pub fn is_finance_pack(key: &str) -> bool {
+pub fn is_required(key: &str) -> bool {
     PACKS.iter().any(|(_, k)| *k == key)
 }
 
@@ -118,7 +124,7 @@ pub async fn ensure_in(
 ) -> Result<Vec<&'static str>, InstallError> {
     // One at a time: startup on several API processes, or a module turned
     // on twice at once, installs each pack once.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('huxley_finance_packs'))")
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('huxley_required_packs'))")
         .execute(&mut *conn)
         .await?;
     let ctx = RequestContext::system(Via::System);
@@ -126,7 +132,7 @@ pub async fn ensure_in(
         .await
         .map_err(|e| InstallError::Db(sqlx::Error::Protocol(e.to_string())))?;
     let mut installed = Vec::new();
-    for (module, key) in PACKS {
+    for &(module, key) in PACKS {
         if !enabled.contains(module) {
             continue;
         }
@@ -188,17 +194,17 @@ pub async fn ensure(db: &PgPool) {
     .await;
     match result {
         Ok(installed) if !installed.is_empty() => {
-            tracing::info!(packs = ?installed, "installed the built-in finance packs");
+            tracing::info!(packs = ?installed, "installed the built-in packs modules rely on");
         }
         Ok(_) => {}
-        Err(e) => tracing::warn!(error = %e, "couldn't install the built-in finance packs"),
+        Err(e) => tracing::warn!(error = %e, "couldn't install the built-in packs modules rely on"),
     }
 }
 
 /// Whether a module's built-in pack is doing its job.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct FinancePack {
+pub struct RequiredPack {
     pub key: String,
     pub name: String,
     pub module: String,
@@ -208,7 +214,7 @@ pub struct FinancePack {
 }
 
 /// The state of each pack `module` relies on.
-pub async fn status(conn: &mut PgConnection, module: &str) -> sqlx::Result<Vec<FinancePack>> {
+pub async fn status(conn: &mut PgConnection, module: &str) -> sqlx::Result<Vec<RequiredPack>> {
     let org_id = root(&mut *conn).await?;
     let mut out = Vec::new();
     for (m, key) in PACKS.iter().filter(|(m, _)| *m == module) {
@@ -234,7 +240,7 @@ pub async fn status(conn: &mut PgConnection, module: &str) -> sqlx::Result<Vec<F
                     .collect()
             });
         let active = !ids.is_empty() && live_with_trigger(&mut *conn, &ids).await?;
-        out.push(FinancePack {
+        out.push(RequiredPack {
             key: (*key).to_owned(),
             name: pack.manifest.name,
             module: (*m).to_owned(),

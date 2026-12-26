@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { Building2, CircleDot, Plus } from '@lucide/svelte';
 	import { Badge, Button, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
@@ -7,7 +8,7 @@
 	import { QUOTE_STATUSES, label, money, quoteRef, quoteTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	// Search and filters are in the address: the server filters.
 	// svelte-ignore state_referenced_locally
 	let query = $state(data.q);
@@ -23,6 +24,12 @@
 <PageTitle title="Quotes · Sales" />
 
 <div class="flex flex-col gap-5">
+	<ModulePacksBanner
+		module="sales"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Quotes</h1>

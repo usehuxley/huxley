@@ -3,8 +3,8 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 
-/** Whether the built-in packs a module relies on are set up (sc-197). */
-export async function modulePacks(event: RequestEvent, module: 'billing' | 'expenses') {
+/** Whether the built-in packs a module relies on are set up (sc-197, sc-333). */
+export async function modulePacks(event: RequestEvent, module: string) {
 	const { data } = await api(event).GET('/api/v1/packs/module-packs/{module}', {
 		params: { path: { module } }
 	});

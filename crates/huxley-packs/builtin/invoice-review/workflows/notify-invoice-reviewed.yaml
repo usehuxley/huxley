@@ -1,0 +1,39 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-invoice-reviewed
+  name: Tell the submitter how an invoice review went
+  description: >-
+    When an invoice review is decided, tells whoever submitted the invoice
+    for review whether it was approved, sent back for changes or rejected,
+    with the reviewer's comment. Change who hears, or add a step that
+    tells the client's account manager.
+spec:
+  triggers:
+    - id: approved
+      type: event
+      event: invoice.review_approved
+      filter: "{{ event.payload.submittedById is not none }}"
+    - id: changes
+      type: event
+      event: invoice.changes_requested
+      filter: "{{ event.payload.submittedById is not none }}"
+    - id: rejected
+      type: event
+      event: invoice.rejected
+      filter: "{{ event.payload.submittedById is not none }}"
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.submittedById }}"
+        kind: invoice.reviewed
+        title: >-
+          {{ 'Changes requested on ' ~ inputs.reference ~ ' for ' ~ inputs.client
+             if trigger.type == 'invoice.changes_requested'
+             else inputs.reference ~ ' for ' ~ inputs.client ~ ' was '
+               ~ ('rejected' if trigger.type == 'invoice.rejected' else 'approved') }}
+        message: "{{ inputs.by ~ ': ' ~ inputs.comment if inputs.comment else 'By ' ~ inputs.by ~ '.' }}"
+        url: "/billing/invoices/{{ inputs.invoiceId }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

@@ -1,0 +1,35 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-expenses-decided
+  name: Tell people how their expense report went
+  description: >-
+    When an expense report is decided, tells the person whose report it is
+    whether it was approved, sent back for changes or rejected, with the
+    approver's comment. Change who hears, or add a step that tells finance.
+spec:
+  triggers:
+    - id: approved
+      type: event
+      event: expense_report.approved
+    - id: changes
+      type: event
+      event: expense_report.changes_requested
+    - id: rejected
+      type: event
+      event: expense_report.rejected
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "user:{{ inputs.userId }}"
+        kind: expense.reviewed
+        title: >-
+          {{ 'Changes asked for on ' ~ inputs.reference ~ ' ' ~ inputs.title
+             if trigger.type == 'expense_report.changes_requested'
+             else inputs.reference ~ ' ' ~ inputs.title ~ ' was '
+               ~ ('rejected' if trigger.type == 'expense_report.rejected' else 'approved') }}
+        message: "{{ inputs.by ~ ': ' ~ inputs.comment if inputs.comment else 'By ' ~ inputs.by ~ '.' }}"
+        url: "/expenses/reports/{{ inputs.reportId }}"
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

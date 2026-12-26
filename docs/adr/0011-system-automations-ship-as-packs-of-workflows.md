@@ -14,3 +14,13 @@ Module automations are system workflows shipped in built-in packs. They can be v
 ## Consequences
 
 MSPs change platform behavior without forking. The engine must be capable enough for every module's needs.
+
+## Amendment: required packs (2026-12-26, sc-333)
+
+Built-in packs are opt-in: the setup wizard offers them. A module whose automation is a pack would quietly stop doing it on an instance that didn't install it, which pushed newer modules towards hard-coding their notices instead (a review's outcome, a task's owner, a storefront request).
+
+- **Required packs.** Each module lists the built-in packs it relies on (`crates/huxley-api/src/required_packs.rs`, `PACKS`). Huxley installs each one at the top organization with its triggers on, the first time its module is on: when it's turned on (including in the setup wizard), and at startup for modules already on. It's recorded once in `builtin_pack_auto_installs` and audited as `pack.auto_installed`.
+- **Removed stays removed.** A required pack is installed this way once. If someone archives its workflows or switches a trigger off, it isn't put back; the module's page says it isn't set up, with an **Install** button for people who may install packs (`GET /api/v1/packs/module-packs/{module}`).
+- **No hidden notices.** A module's code raises domain events with the fields a notice needs (who to tell, a reference, a link) and doesn't notify people about outcomes itself; the required pack's workflow does, with `core.notify`. Security and access notices (a password changed, a role granted, being impersonated), @mentions and the signing protocol's own messages stay in code: they aren't business automations.
+- **Upgrades** of a required pack aren't installed automatically: a newer version arrives as an upgrade to review, like any pack's. An instance that keeps an older version keeps its older behaviour.
+- **Exceptions** stay in code where the module's own state depends on them, for example a storefront request opening its opportunity, or a quote's acceptance winning its opportunity.
