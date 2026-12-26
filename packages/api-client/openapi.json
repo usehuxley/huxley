@@ -3150,6 +3150,111 @@
 				"security": []
 			}
 		},
+		"/api/portal/v1/secret-requests/{token}": {
+			"get": {
+				"tags": ["secret-links"],
+				"summary": "What a request's page shows: who's asking and for what, and the key\nto encrypt the answer to.",
+				"operationId": "view_secret_request",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SecretRequestPublic"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			},
+			"post": {
+				"tags": ["secret-links"],
+				"summary": "Answers a request, once: the answer must already be encrypted by the\nbrowser to the request's key. 401 `sign-in-required` and 403\n`wrong-contact` when it's for a particular contact.",
+				"operationId": "answer_secret_request",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SecretRequestAnswer"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {
+						"description": "Received"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": []
+			}
+		},
 		"/api/portal/v1/sign/mine": {
 			"get": {
 				"tags": ["portal"],
@@ -41097,6 +41202,295 @@
 				}
 			}
 		},
+		"/api/v1/secret-requests": {
+			"get": {
+				"tags": ["secret-links"],
+				"summary": "Your requests, and everyone's where you hold `secret_link:manage`,\nnewest first (at most 500). Never what was sent.",
+				"operationId": "list_secret_requests",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "Only this organization's requests.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "ticketId",
+						"in": "query",
+						"description": "Only requests made for this ticket.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "vaultItemId",
+						"in": "query",
+						"description": "Only requests made for this vault item.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "mine",
+						"in": "query",
+						"description": "Only your own (even if you may see everyone's).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/SecretRequest"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["secret-links"],
+				"summary": "Makes a request (`secret_link:create` at its organization; naming a\nvault item also takes `vault:read` there).",
+				"operationId": "create_secret_request",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewSecretRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CreatedSecretRequest"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/secret-requests/{id}": {
+			"get": {
+				"tags": ["secret-links"],
+				"summary": "A request (never what was sent).",
+				"operationId": "get_secret_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SecretRequestDetail"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["secret-links"],
+				"summary": "Deletes a request and anything sent; the audit log keeps what\nhappened.",
+				"operationId": "delete_secret_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/secret-requests/{id}/close": {
+			"post": {
+				"tags": ["secret-links"],
+				"summary": "Closes a request now: its link stops working and anything sent is\ndeleted.",
+				"operationId": "close_secret_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SecretRequest"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/secret-requests/{id}/reveal": {
+			"post": {
+				"tags": ["secret-links"],
+				"summary": "Reveals what the client sent (audited as `secret_request.revealed`).\nIt stays until it's saved to the vault, the request is closed or\ndeleted, or 30 days pass.",
+				"operationId": "reveal_secret_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RevealedSecretRequest"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not yours, or nothing to reveal",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/secret-requests/{id}/save": {
+			"post": {
+				"tags": ["secret-links"],
+				"summary": "Saves the text the client sent to the vault, then deletes it from the\nrequest (which ends). A request made for a vault item replaces that\nitem's secret; any other makes a new item at the request's\norganization. Takes `vault:manage` there. Files can't go to the vault:\nreveal and download them instead.",
+				"operationId": "save_secret_request",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SaveSecretRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SavedSecretRequest"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "No text to save",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/security/mfa-policy": {
 			"get": {
 				"tags": ["security"],
@@ -63781,6 +64175,20 @@
 					}
 				}
 			},
+			"CreatedSecretRequest": {
+				"type": "object",
+				"description": "A new request: send the client `url`.",
+				"required": ["request", "url"],
+				"properties": {
+					"request": {
+						"$ref": "#/components/schemas/SecretRequest"
+					},
+					"url": {
+						"type": "string",
+						"description": "The link to the request's page. Shown once: only its hash is kept."
+					}
+				}
+			},
 			"CreatedTokenView": {
 				"allOf": [
 					{
@@ -76730,6 +77138,51 @@
 				},
 				"additionalProperties": false
 			},
+			"NewSecretRequest": {
+				"type": "object",
+				"description": "A new request.",
+				"required": ["orgId"],
+				"properties": {
+					"allowFile": {
+						"type": "boolean",
+						"description": "Whether they may send a file (when the settings allow files)."
+					},
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Only this contact, signed in to the portal, may answer."
+					},
+					"expiresInHours": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Hours it waits for an answer. Default: the settings' for links."
+					},
+					"label": {
+						"type": ["string", "null"],
+						"description": "For staff: what it's for. Never shown on the request's page."
+					},
+					"message": {
+						"type": ["string", "null"],
+						"description": "Shown to the client: what to send, e.g. \"The Wi-Fi password for the\nfront office\". At most 1,000 characters."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization it's for (a client, or the provider itself)."
+					},
+					"ticketId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The ticket it's for."
+					},
+					"vaultItemId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The vault item it's for: saving the answer replaces its secret."
+					}
+				},
+				"additionalProperties": false
+			},
 			"NewSnippet": {
 				"type": "object",
 				"description": "A new snippet.",
@@ -85984,12 +86437,48 @@
 				},
 				"additionalProperties": false
 			},
+			"RevealedFile": {
+				"type": "object",
+				"description": "A file in an answer.",
+				"required": ["name", "type", "data"],
+				"properties": {
+					"data": {
+						"type": "string",
+						"description": "Base64."
+					},
+					"name": {
+						"type": "string"
+					},
+					"type": {
+						"type": "string"
+					}
+				}
+			},
 			"RevealedSecret": {
 				"type": "object",
 				"required": ["secret"],
 				"properties": {
 					"secret": {
 						"type": "string"
+					}
+				}
+			},
+			"RevealedSecretRequest": {
+				"type": "object",
+				"description": "What the client sent.",
+				"properties": {
+					"file": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/RevealedFile"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"text": {
+						"type": ["string", "null"]
 					}
 				}
 			},
@@ -88386,6 +88875,21 @@
 					}
 				}
 			},
+			"SaveSecretRequest": {
+				"type": "object",
+				"description": "Where to save an answer.",
+				"properties": {
+					"kind": {
+						"type": ["string", "null"],
+						"description": "A new item's kind (`login`, `api_key`, `wifi`, `note`, `other`).\nDefault `other`."
+					},
+					"name": {
+						"type": ["string", "null"],
+						"description": "A new item's name (a request not made for a vault item). Default:\nthe request's label."
+					}
+				},
+				"additionalProperties": false
+			},
 			"SaveTemplateInput": {
 				"type": "object",
 				"required": ["name"],
@@ -88412,6 +88916,20 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"SavedSecretRequest": {
+				"type": "object",
+				"description": "The vault item an answer was saved to.",
+				"required": ["vaultItemId", "request"],
+				"properties": {
+					"request": {
+						"$ref": "#/components/schemas/SecretRequest"
+					},
+					"vaultItemId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
 			},
 			"SayRequest": {
 				"type": "object",
@@ -90032,6 +90550,203 @@
 					},
 					"userAgent": {
 						"type": ["string", "null"]
+					}
+				}
+			},
+			"SecretRequest": {
+				"type": "object",
+				"description": "A request, as staff see it (never what was sent).",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"label",
+					"message",
+					"allowFile",
+					"state",
+					"hasFile",
+					"expiresAt",
+					"createdAt"
+				],
+				"properties": {
+					"allowFile": {
+						"type": "boolean"
+					},
+					"closedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"closedReason": {
+						"type": ["string", "null"],
+						"description": "Closed: `time` (no answer in time), `manual`, `saved` (to the\nvault) or `purged` (kept too long after it came)."
+					},
+					"contactId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"contactName": {
+						"type": ["string", "null"]
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"createdByName": {
+						"type": ["string", "null"]
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"hasFile": {
+						"type": "boolean",
+						"description": "The answer has a file."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"label": {
+						"type": "string"
+					},
+					"message": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"receivedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"receivedIp": {
+						"type": ["string", "null"]
+					},
+					"receivedPortalAccountId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The portal account that answered, if signed in."
+					},
+					"savedVaultItemId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The vault item the answer was saved to."
+					},
+					"state": {
+						"type": "string",
+						"description": "`open` (waiting for an answer), `received` (an answer is waiting\nfor you) or `closed`."
+					},
+					"ticketId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"vaultItemId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"vaultItemName": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"SecretRequestAnswer": {
+				"type": "object",
+				"description": "An answer, as the browser encrypted it.",
+				"required": ["ephemeralKey", "payload"],
+				"properties": {
+					"ephemeralKey": {
+						"type": "string",
+						"description": "The browser's ephemeral P-256 public key (uncompressed, base64)."
+					},
+					"hasFile": {
+						"type": "boolean",
+						"description": "Whether it has a file."
+					},
+					"payload": {
+						"type": "string",
+						"description": "Base64: the 12-byte nonce, then the AES-256-GCM ciphertext and tag."
+					}
+				},
+				"additionalProperties": false
+			},
+			"SecretRequestDetail": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/SecretRequest"
+					},
+					{
+						"type": "object",
+						"required": ["canManage", "canSave"],
+						"properties": {
+							"canManage": {
+								"type": "boolean",
+								"description": "Whether you hold `secret_link:manage` there."
+							},
+							"canSave": {
+								"type": "boolean",
+								"description": "Whether you may save the answer to the vault (`vault:manage` there,\nthe `vault` module on)."
+							}
+						}
+					}
+				],
+				"description": "A request, with what you may do with it."
+			},
+			"SecretRequestPublic": {
+				"type": "object",
+				"description": "What the request's page shows.",
+				"required": [
+					"from",
+					"message",
+					"allowFile",
+					"maxFileKb",
+					"contactOnly",
+					"signedIn",
+					"signedInAsContact",
+					"expiresAt",
+					"publicKey"
+				],
+				"properties": {
+					"allowFile": {
+						"type": "boolean",
+						"description": "A file may be sent, up to `maxFileKb`."
+					},
+					"contactOnly": {
+						"type": "boolean",
+						"description": "Only a particular contact may answer, signed in to the portal."
+					},
+					"expiresAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"from": {
+						"type": "string",
+						"description": "Who's asking: the provider above the request's organization."
+					},
+					"maxFileKb": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"message": {
+						"type": "string",
+						"description": "What they're asking for."
+					},
+					"publicKey": {
+						"type": "string",
+						"description": "The request's P-256 public key (uncompressed, base64url): encrypt\nthe answer to it."
+					},
+					"signedIn": {
+						"type": "boolean"
+					},
+					"signedInAsContact": {
+						"type": "boolean"
 					}
 				}
 			},
@@ -98834,7 +99549,7 @@
 		},
 		{
 			"name": "secret-links",
-			"description": "One-time links for a password or a small file, encrypted in the browser (the secret_links module)"
+			"description": "One-time links for a password or a small file, and requests for one from a client, encrypted in the browser (the secret_links module)"
 		},
 		{
 			"name": "vault",

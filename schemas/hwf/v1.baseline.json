@@ -1485,10 +1485,11 @@
     },
     "SecretLinkCreate": {
       "additionalProperties": false,
-      "description": "A one-time secret link (`core.secret_link.create`, ADR-148) for `text`\n(a password, say), at the run's organization or `org_id` below it.\nThe text is encrypted with a new key that's only in the link; the step's\ninput and output are sealed in the run's history, and steps that use the\noutput (`url`) are too. Optional: `label` (for staff), `views` and\n`expires_in` (e.g. `24h`; defaults and limits from Settings → Secret\nLinks), `passphrase`, `contact_id` (only that contact, signed in to the\nportal, may open it), `retrieval_step` (ask for a click first; default\nfrom the settings), `ticket_id`. Output: `{ id, url, expires_at, views }`.",
+      "description": "A one-time secret link (`core.secret_link.create`, ADR-148) for `text`\n(a password, say) or a `file`, or both, at the run's organization or\n`org_id` below it. A `file` is an object with its content as `base64`\n(or `content` with `encoding` `base64` or `text`, so a `storage.get`\nstep's output can be passed as it is), and optional `name` (default:\nthe last part of its `key`) and `content_type`; files must be allowed in\nSettings → Secret Links, and fit their size limit. The secret is\nencrypted with a new key that's only in the link; the step's input and\noutput are sealed in the run's history, and steps that use the output\n(`url`) are too. Optional: `label` (for staff), `views` and\n`expires_in` (e.g. `24h`; defaults and limits from Settings → Secret\nLinks), `passphrase`, `contact_id` (only that contact, signed in to the\nportal, may open it), `retrieval_step` (ask for a click first; default\nfrom the settings), `ticket_id`. Output: `{ id, url, expires_at, views }`.",
       "properties": {
         "contact_id": true,
         "expires_in": true,
+        "file": true,
         "label": true,
         "org_id": true,
         "passphrase": true,
@@ -1497,9 +1498,6 @@
         "ticket_id": true,
         "views": true
       },
-      "required": [
-        "text"
-      ],
       "type": "object"
     },
     "SentimentRecord": {

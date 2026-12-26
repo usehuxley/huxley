@@ -1036,6 +1036,18 @@ mod tests {
             "/api/v1/secret-links/settings",
             "defaults and limits",
         ),
+        // Secret requests (sc-325): a request's state, never what was
+        // sent (only a reveal, a blocked POST, returns that).
+        (
+            "get",
+            "/api/v1/secret-requests",
+            "request states only, never what was sent",
+        ),
+        (
+            "get",
+            "/api/v1/secret-requests/{id}",
+            "a request's state, never what was sent",
+        ),
         ("get", "/api/portal/v1/me/mfa", "whether MFA is on"),
         (
             "get",
@@ -1116,6 +1128,17 @@ mod tests {
             assert!(blocked(&method, path).is_some(), "{method} {path}");
         }
         assert_eq!(blocked(&Method::GET, "/api/v1/secret-links/x"), None);
+        // Requests: reading their state, yes; revealing or saving, no.
+        for path in [
+            "/api/v1/secret-requests",
+            "/api/v1/secret-requests/x/reveal",
+            "/api/v1/secret-requests/x/save",
+            "/api/v1/secret-requests/x/close",
+        ] {
+            assert!(blocked(&Method::POST, path).is_some(), "{path}");
+        }
+        assert_eq!(blocked(&Method::GET, "/api/v1/secret-requests/x"), None);
+        assert!(portal_blocked(&Method::POST, "/api/portal/v1/secret-requests/x").is_some());
         // Opening a link uses up a view on the contact's behalf.
         assert!(portal_blocked(&Method::POST, "/api/portal/v1/secret-links/x/open").is_some());
         assert_eq!(

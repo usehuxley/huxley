@@ -49,10 +49,7 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
 	return fromBase64(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
 }
 
-/** Encrypts a payload with a new key: `{ payload, key }`, key for the #fragment. */
-export async function encryptSecret(
-	secret: SecretPayload
-): Promise<{ payload: string; key: string }> {
+function payloadJson(secret: SecretPayload): Uint8Array<ArrayBuffer> {
 	const json: PayloadJson = { v: 1 };
 	if (secret.text !== undefined) json.text = secret.text;
 	if (secret.file)
@@ -61,20 +58,73 @@ export async function encryptSecret(
 			type: secret.file.type,
 			data: toBase64(secret.file.data)
 		};
+	return new TextEncoder().encode(JSON.stringify(json));
+}
+
+/** Encrypts a payload with a new key: `{ payload, key }`, key for the #fragment. */
+export async function encryptSecret(
+	secret: SecretPayload
+): Promise<{ payload: string; key: string }> {
 	const raw = crypto.getRandomValues(new Uint8Array(32));
 	const nonce = crypto.getRandomValues(new Uint8Array(12));
 	const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
 	const sealed = new Uint8Array(
-		await crypto.subtle.encrypt(
-			{ name: 'AES-GCM', iv: nonce },
-			key,
-			new TextEncoder().encode(JSON.stringify(json))
-		)
+		await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, payloadJson(secret))
 	);
 	const out = new Uint8Array(nonce.length + sealed.length);
 	out.set(nonce);
 	out.set(sealed, nonce.length);
 	return { payload: toBase64(out), key: toBase64Url(raw) };
+}
+
+/** HKDF's `info` for secret requests: the scheme and its version. */
+const REQUEST_INFO = new TextEncoder().encode('huxley secret request v1');
+
+/**
+ * Encrypts an answer to a secret request (sc-325, ADR-148 amendment) to the
+ * request's one-time P-256 public key (`publicKey`, base64url of the
+ * uncompressed point): a new ephemeral key pair, ECDH, HKDF-SHA256 (salt:
+ * the ephemeral public key, then the request's; info: "huxley secret
+ * request v1") to an AES-256-GCM key, and the same JSON as a link's. The
+ * same as `huxley_secret_links::requests::seal_for_request` in Rust.
+ * Returns `{ ephemeralKey, payload }`, both base64.
+ */
+export async function encryptForRequest(
+	publicKey: string,
+	secret: SecretPayload
+): Promise<{ ephemeralKey: string; payload: string }> {
+	const theirs = fromBase64Url(publicKey);
+	if (theirs.length !== 65 || theirs[0] !== 4) throw new Error('not a request key');
+	const curve = { name: 'ECDH', namedCurve: 'P-256' } as const;
+	const peer = await crypto.subtle.importKey('raw', theirs, curve, false, []);
+	const ephemeral = (await crypto.subtle.generateKey(curve, false, [
+		'deriveBits'
+	])) as CryptoKeyPair;
+	const mine = new Uint8Array(await crypto.subtle.exportKey('raw', ephemeral.publicKey));
+	const shared = await crypto.subtle.deriveBits(
+		{ name: 'ECDH', public: peer },
+		ephemeral.privateKey,
+		256
+	);
+	const salt = new Uint8Array(mine.length + theirs.length);
+	salt.set(mine);
+	salt.set(theirs, mine.length);
+	const ikm = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+	const key = await crypto.subtle.deriveKey(
+		{ name: 'HKDF', hash: 'SHA-256', salt, info: REQUEST_INFO },
+		ikm,
+		{ name: 'AES-GCM', length: 256 },
+		false,
+		['encrypt']
+	);
+	const nonce = crypto.getRandomValues(new Uint8Array(12));
+	const sealed = new Uint8Array(
+		await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, payloadJson(secret))
+	);
+	const out = new Uint8Array(nonce.length + sealed.length);
+	out.set(nonce);
+	out.set(sealed, nonce.length);
+	return { ephemeralKey: toBase64(mine), payload: toBase64(out) };
 }
 
 /** Decrypts a payload with the key from the link. Throws if they don't fit. */

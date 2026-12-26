@@ -4,15 +4,17 @@
 	import type { SubmitFunction } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
+	import { LockKeyhole, Plus } from '@lucide/svelte';
 	import { Badge, Button, EmptyState, Switch, toast } from '@usehuxley/ui';
 	import { refilter } from '#lib/lists/query.ts';
 	import SecretLinkDialog from '#lib/secret-links/SecretLinkDialog.svelte';
-	import { linkState } from '#lib/secret-links/options.ts';
+	import SecretRequestDialog from '#lib/secret-links/SecretRequestDialog.svelte';
+	import { linkState, requestState } from '#lib/secret-links/options.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let creating = $state(false);
+	let requesting = $state(false);
 	const when = (s: string) => new Date(s).toLocaleString();
 
 	const said: SubmitFunction =
@@ -39,7 +41,10 @@
 			</p>
 		</div>
 		{#if data.canCreate}
-			<div class="ml-auto">
+			<div class="ml-auto flex gap-2">
+				<Button onclick={() => (requesting = true)}>
+					<LockKeyhole size={16} /> Request a Secret
+				</Button>
 				<Button variant="primary" onclick={() => (creating = true)}>
 					<Plus size={16} /> New Secret Link
 				</Button>
@@ -124,6 +129,58 @@
 		</section>
 	{/if}
 </div>
+
+{#if data.requests.length > 0}
+	<section class="mt-6 flex flex-col gap-3">
+		<h2 class="text-base font-bold text-fg">Requests</h2>
+		<div class="overflow-x-auto rounded-card border border-border bg-surface">
+			<table class="w-full text-left text-sm" aria-label="Secret requests">
+				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+					<tr>
+						<th scope="col" class="px-4 py-2.5">Request</th>
+						<th scope="col" class="px-4 py-2.5">For</th>
+						<th scope="col" class="px-4 py-2.5">State</th>
+						<th scope="col" class="px-4 py-2.5">Expires</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each data.requests as r (r.id)}
+						{@const state = requestState(r)}
+						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
+							<td class="px-4 py-2.5">
+								<a
+									href={resolve('/(app)/secret-links/requests/[id]', { id: r.id })}
+									class="font-semibold text-fg hover:text-accent"
+								>
+									{r.label || r.message || 'Secret request'}
+								</a>
+								<span class="block text-xs text-fg-subtle">
+									{r.createdByName ?? 'Someone'} · {when(r.createdAt)}
+								</span>
+							</td>
+							<td class="px-4 py-2.5 text-fg-muted">
+								{r.orgName}{r.contactName ? ` · ${r.contactName}` : ''}{r.vaultItemName
+									? ` · ${r.vaultItemName}`
+									: ''}
+							</td>
+							<td class="px-4 py-2.5"><Badge tone={state.tone}>{state.label}</Badge></td>
+							<td class="px-4 py-2.5 whitespace-nowrap text-fg-muted">
+								{r.closedAt ? when(r.closedAt) : when(r.expiresAt)}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	</section>
+{/if}
+
+<SecretRequestDialog
+	bind:open={requesting}
+	settings={data.settings}
+	orgs={data.orgs}
+	onMade={() => invalidateAll()}
+/>
 
 <SecretLinkDialog
 	bind:open={creating}

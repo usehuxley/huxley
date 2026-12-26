@@ -72,6 +72,7 @@ pub mod kinds {
     pub const EXPENSE_REVIEWED: &str = "expense.reviewed";
     pub const SALES_TASK: &str = "sales.task";
     pub const STOREFRONT_REQUEST: &str = "sales.storefront_request";
+    pub const SECRET_REQUEST_ANSWERED: &str = "secret_request.answered";
     pub const DEV_MENTIONED: &str = "dev.mentioned";
     pub const UPDATE_AVAILABLE: &str = "system.update_available";
     pub const BACKUP_FAILED: &str = "system.backup_failed";
@@ -304,6 +305,14 @@ pub mod kinds {
             email: true,
             mandatory: false,
             module: Some("storefront"),
+        },
+        Kind {
+            key: SECRET_REQUEST_ANSWERED,
+            description: "A client sent a secret you asked for with a secret request",
+            in_app: true,
+            email: true,
+            mandatory: false,
+            module: Some("secret_links"),
         },
     ];
 

@@ -14,6 +14,7 @@
 		CirclePlus,
 		Headset,
 		KeyRound,
+		LockKeyhole,
 		Pencil,
 		UserRound,
 		Zap,
@@ -87,6 +88,7 @@
 	import { STATUSES as PROJECT_STATUSES, label as labelOf } from '#lib/projects/labels.ts';
 	import EscalateDialog from '#lib/tickets/EscalateDialog.svelte';
 	import SecretLinkDialog from '#lib/secret-links/SecretLinkDialog.svelte';
+	import SecretRequestDialog from '#lib/secret-links/SecretRequestDialog.svelte';
 	import { escalationMode } from '#lib/tickets/escalation.ts';
 	import { menuItem } from '#lib/lists/menu.ts';
 	import { DropdownMenu } from 'bits-ui';
@@ -157,6 +159,7 @@
 		noteBox.focus();
 	}
 	let secretOpen = $state(false);
+	let requestOpen = $state(false);
 	/** Puts a secret link in the reply, where the cursor is. */
 	function insertLink(url: string) {
 		if (!noteBox) return;
@@ -856,6 +859,9 @@
 			<div class="flex justify-end gap-2">
 				{#if data.secretLinks}
 					<Button onclick={() => (secretOpen = true)}><KeyRound size={16} /> Secret Link</Button>
+					<Button onclick={() => (requestOpen = true)}>
+						<LockKeyhole size={16} /> Request a Secret
+					</Button>
 				{/if}
 				<Button type="submit" variant="primary">
 					{#if noteKind === 'internal'}<Lock size={16} /> Add Note{:else}<MessageSquare size={16} /> Reply{/if}
@@ -868,6 +874,18 @@
 {#if data.secretLinks}
 	<SecretLinkDialog
 		bind:open={secretOpen}
+		settings={data.secretLinks}
+		orgId={ticket.orgId}
+		ticketId={ticket.id}
+		contact={ticket.requesterId
+			? { id: ticket.requesterId, name: ticket.requesterName ?? 'the requester' }
+			: undefined}
+		initialLabel={ticket.reference}
+		insertLabel="Insert Link"
+		onCreated={insertLink}
+	/>
+	<SecretRequestDialog
+		bind:open={requestOpen}
 		settings={data.secretLinks}
 		orgId={ticket.orgId}
 		ticketId={ticket.id}

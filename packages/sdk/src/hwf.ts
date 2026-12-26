@@ -5689,10 +5689,15 @@ export interface SignGet {
 }
 /**
  * A one-time secret link (`core.secret_link.create`, ADR-148) for `text`
- * (a password, say), at the run's organization or `org_id` below it.
- * The text is encrypted with a new key that's only in the link; the step's
- * input and output are sealed in the run's history, and steps that use the
- * output (`url`) are too. Optional: `label` (for staff), `views` and
+ * (a password, say) or a `file`, or both, at the run's organization or
+ * `org_id` below it. A `file` is an object with its content as `base64`
+ * (or `content` with `encoding` `base64` or `text`, so a `storage.get`
+ * step's output can be passed as it is), and optional `name` (default:
+ * the last part of its `key`) and `content_type`; files must be allowed in
+ * Settings → Secret Links, and fit their size limit. The secret is
+ * encrypted with a new key that's only in the link; the step's input and
+ * output are sealed in the run's history, and steps that use the output
+ * (`url`) are too. Optional: `label` (for staff), `views` and
  * `expires_in` (e.g. `24h`; defaults and limits from Settings → Secret
  * Links), `passphrase`, `contact_id` (only that contact, signed in to the
  * portal, may open it), `retrieval_step` (ask for a click first; default
@@ -5704,11 +5709,12 @@ export interface SignGet {
 export interface SecretLinkCreate {
 	contact_id?: unknown;
 	expires_in?: unknown;
+	file?: unknown;
 	label?: unknown;
 	org_id?: unknown;
 	passphrase?: unknown;
 	retrieval_step?: unknown;
-	text: unknown;
+	text?: unknown;
 	ticket_id?: unknown;
 	views?: unknown;
 }

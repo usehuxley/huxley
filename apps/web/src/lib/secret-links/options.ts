@@ -69,6 +69,25 @@ export function linkState(link: {
 	}
 }
 
+/** A secret request's state (sc-325), for a badge. */
+export function requestState(request: { state: string; closedReason?: string | null }): {
+	label: string;
+	tone: 'success' | 'neutral' | 'warning' | 'info';
+} {
+	if (request.state === 'open') return { label: 'Waiting', tone: 'info' };
+	if (request.state === 'received') return { label: 'Answered', tone: 'success' };
+	switch (request.closedReason) {
+		case 'saved':
+			return { label: 'Saved to the vault', tone: 'neutral' };
+		case 'manual':
+			return { label: 'Closed', tone: 'neutral' };
+		case 'purged':
+			return { label: 'Answer deleted', tone: 'warning' };
+		default:
+			return { label: 'Expired', tone: 'neutral' };
+	}
+}
+
 /** What an attempt at opening a link came to. */
 export const OUTCOMES: Record<string, string> = {
 	opened: 'Opened',

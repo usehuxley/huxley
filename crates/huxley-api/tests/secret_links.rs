@@ -333,3 +333,321 @@ async fn passphrases_and_limits_are_enforced() {
             .unwrap();
     assert_eq!(sealed, None);
 }
+
+/// A request's token, from its URL.
+fn request_token(url: &str) -> String {
+    url.rsplit_once("/r/").unwrap().1.to_owned()
+}
+
+/// Answers request `token` as the portal page does: encrypted to its key.
+async fn answer(s: &Setup, token: &str, plain: &Plain, has_file: bool) -> (StatusCode, Value) {
+    use base64::Engine as _;
+    let (status, _, page) = s
+        .call(
+            None,
+            "GET",
+            &format!("/api/portal/v1/secret-requests/{token}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let key = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(page["publicKey"].as_str().unwrap())
+        .unwrap();
+    let (ephemeral, payload) =
+        huxley_secret_links::requests::seal_for_request(&key, plain).unwrap();
+    let (status, _, body) = s
+        .call(
+            None,
+            "POST",
+            &format!("/api/portal/v1/secret-requests/{token}"),
+            Some(json!({ "ephemeralKey": ephemeral, "payload": payload, "hasFile": has_file })),
+        )
+        .await;
+    (status, body)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
+    let Some(s) = setup().await else { return };
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "vault", true, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let tech = s.user("technician", s.provider).await;
+    let reader = s.user("read_only", s.provider).await;
+
+    let (status, _, item) = s
+        .call(
+            Some(&tech),
+            "POST",
+            "/api/v1/vault/items",
+            Some(json!({ "orgId": s.client, "name": "Office Wi-Fi", "kind": "wifi", "secret": "old" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{item}");
+    let item_id = item["id"].as_str().unwrap().to_owned();
+
+    // A request for the vault item: the link goes to the portal's /r/ page.
+    let (status, headers, made) = s
+        .call(
+            Some(&tech),
+            "POST",
+            "/api/v1/secret-requests",
+            Some(json!({
+                "orgId": s.client, "label": "Front office Wi-Fi",
+                "message": "The new Wi-Fi password, please", "vaultItemId": item_id,
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(headers["cache-control"], "no-store, private");
+    let url = made["url"].as_str().unwrap();
+    assert!(
+        url.starts_with("https://portal.example.test/r/hxr_"),
+        "{url}"
+    );
+    let id = made["request"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(made["request"]["state"], "open");
+    assert_eq!(made["request"]["vaultItemName"], "Office Wi-Fi");
+    let token = request_token(url);
+
+    // The page shows the message and who's asking; nothing staff-only.
+    let (status, _, page) = s
+        .call(
+            None,
+            "GET",
+            &format!("/api/portal/v1/secret-requests/{token}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["message"], "The new Wi-Fi password, please");
+    assert_eq!(page["allowFile"], false);
+    assert!(page.get("label").is_none(), "{page}");
+
+    // A file where none was asked for is refused; the answer is taken once.
+    let wifi = Plain {
+        text: Some("n3w-w1fi-pass".into()),
+        file: None,
+    };
+    let (status, body) = answer(&s, &token, &wifi, true).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = answer(&s, &token, &wifi, false).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, _, _) = s
+        .call(
+            None,
+            "GET",
+            &format!("/api/portal/v1/secret-requests/{token}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "answered: the link is done");
+
+    // Kept encrypted, never in the request's view; the asker is told.
+    let (status, _, got) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/secret-requests/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["state"], "received");
+    assert_eq!(got["canSave"], true);
+    assert!(!got.to_string().contains("n3w-w1fi"), "{got}");
+    let (status, _, _) = s
+        .call(
+            Some(&reader),
+            "GET",
+            &format!("/api/v1/secret-requests/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "someone else's request");
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE kind = 'secret_request.answered' AND link = $1",
+    )
+    .bind(format!("/secret-links/requests/{id}"))
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(told, 1);
+
+    // Revealed (audited), then saved to the vault item, which ends it.
+    let (status, headers, revealed) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/reveal"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{revealed}");
+    assert_eq!(headers["cache-control"], "no-store, private");
+    assert_eq!(revealed["text"], "n3w-w1fi-pass");
+    let (status, _, saved) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/save"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["vaultItemId"], json!(item_id));
+    assert_eq!(saved["request"]["state"], "closed");
+    assert_eq!(saved["request"]["closedReason"], "saved");
+    let (_, _, secret) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/vault/items/{item_id}/reveal"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(secret["secret"], "n3w-w1fi-pass");
+    let (status, _, _) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/reveal"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "saved: nothing left here");
+    let left: (Option<Vec<u8>>, Option<Vec<u8>>) = sqlx::query_as(
+        "SELECT private_key_sealed, payload_sealed FROM secret_requests WHERE id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(left, (None, None));
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE target_id = $1::uuid ORDER BY occurred_at",
+    )
+    .bind(&id)
+    .fetch_all(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        [
+            "secret_request.created",
+            "secret_request.received",
+            "secret_request.revealed",
+            "secret_request.closed"
+        ]
+    );
+
+    // A file: revealed and downloaded, not saved to the vault.
+    let (_, _, made) = s
+        .call(
+            Some(&tech),
+            "POST",
+            "/api/v1/secret-requests",
+            Some(json!({ "orgId": s.client, "label": "Cert", "allowFile": true })),
+        )
+        .await;
+    let id = made["request"]["id"].as_str().unwrap().to_owned();
+    let cert = Plain {
+        text: None,
+        file: Some(huxley_secret_links::PlainFile {
+            name: "cert.pfx".into(),
+            content_type: "application/x-pkcs12".into(),
+            data: vec![1, 2, 3],
+        }),
+    };
+    let (status, body) = answer(
+        &s,
+        &request_token(made["url"].as_str().unwrap()),
+        &cert,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, _, revealed) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/reveal"),
+            None,
+        )
+        .await;
+    assert_eq!(revealed["file"]["name"], "cert.pfx");
+    assert_eq!(revealed["file"]["data"], "AQID");
+    let (status, _, _) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/save"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _, closed) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/close"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    assert_eq!(closed["closedReason"], "manual");
+
+    // Unanswered in time: the sweeper ends it, key and all.
+    let (_, _, made) = s
+        .call(
+            Some(&tech),
+            "POST",
+            "/api/v1/secret-requests",
+            Some(json!({ "orgId": s.client, "expiresInHours": 1 })),
+        )
+        .await;
+    let id = made["request"]["id"].as_str().unwrap().to_owned();
+    sqlx::query(
+        "UPDATE secret_requests SET expires_at = now() - interval '1 minute', \
+                created_at = now() - interval '2 hours' WHERE id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&s.pools.owner)
+    .await
+    .unwrap();
+    let mut tx = begin_scoped(&s.pools.app, &OrgScope::System).await.unwrap();
+    assert!(
+        huxley_secret_links::requests::sweep(&mut tx, 500)
+            .await
+            .unwrap()
+            >= 1
+    );
+    tx.commit().await.unwrap();
+    let (_, _, got) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/secret-requests/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (got["state"].as_str(), got["closedReason"].as_str()),
+        (Some("closed"), Some("time"))
+    );
+    let (status, _, listed) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/secret-requests?orgId={}", s.client),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert!(listed.as_array().unwrap().len() >= 3);
+}
