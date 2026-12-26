@@ -770,9 +770,11 @@ async fn through_a_real_squid_proxy() {
 /// environment: the client keytab and `HUXLEY_TEST_SQUID_KERBEROS`). A
 /// relay's only route is the proxy, which its network and relay processes
 /// authenticate to with their default Kerberos credentials; an agent
-/// behind the relay gets through too. Opt-in, and not in CI: it needs MIT
-/// Kerberos on the host.
+/// behind the relay gets through too. A configured username and password
+/// get a ticket of their own (sc-320). Opt-in: it needs MIT Kerberos on the
+/// host; CI runs it in the "Agent proxy interop" workflow.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(clippy::too_many_lines)] // one story: direct, as a relay, behind it
 async fn through_squid_with_kerberos() {
     let Ok(squid) = std::env::var("HUXLEY_TEST_SQUID_KERBEROS") else {
         eprintln!("HUXLEY_TEST_SQUID_KERBEROS not set: skipped");
@@ -801,11 +803,18 @@ async fn through_squid_with_kerberos() {
     // connection to the gateway through it.
     let auth: Arc<dyn huxley_agent_proto::proxy_auth::ProxyAuth> =
         Arc::new(huxley_agent::proxy_auth::SystemAuth::new(None));
-    if let Err(e) =
-        client::connect_via_with(&gateway_address, "localhost", tls, &[plain], Some(auth)).await
+    if let Err(e) = client::connect_via_with(
+        &gateway_address,
+        "localhost",
+        tls,
+        std::slice::from_ref(&plain),
+        Some(auth),
+    )
+    .await
     {
         panic!("through Squid with Kerberos: {e:?}");
     }
+    with_a_kerberos_password(&gateway_address, &ca_pem, &plain).await;
 
     // A relay whose only route is Squid: its network process and its
     // relay process both authenticate with Kerberos.
@@ -884,4 +893,52 @@ async fn through_squid_with_kerberos() {
     .await;
     assert_eq!(via, agent);
     stop.cancel();
+}
+
+/// Through Squid with Kerberos as the configured account (sc-320): a
+/// ticket from its password, where GSSAPI takes one. A wrong password is
+/// refused, though the default credentials (the keytab) would do. CI sets
+/// `HUXLEY_REQUIRE_KERBEROS_PASSWORD`, where MIT Kerberos can.
+async fn with_a_kerberos_password(gateway_address: &str, ca_pem: &str, plain: &Route) {
+    let tls = || huxley_agent_proto::tls::client_config(ca_pem, None).unwrap();
+    assert!(
+        huxley_agent_gss::password_supported()
+            || std::env::var_os("HUXLEY_REQUIRE_KERBEROS_PASSWORD").is_none(),
+        "this GSSAPI library can't take a password"
+    );
+    if huxley_agent_gss::password_supported() {
+        let as_alice = |password: &str| {
+            Arc::new(huxley_agent::proxy_auth::SystemAuth::new(Some(
+                huxley_agent::config::ProxyCredentials {
+                    username: "alice@test.local".into(),
+                    password: password.into(),
+                },
+            ))) as Arc<dyn huxley_agent_proto::proxy_auth::ProxyAuth>
+        };
+        let wrong = client::connect_via_with(
+            gateway_address,
+            "localhost",
+            tls(),
+            std::slice::from_ref(plain),
+            Some(as_alice("nope")),
+        )
+        .await
+        .map(drop)
+        .expect_err("a wrong password gets no ticket");
+        assert!(
+            format!("{wrong:?}").contains("Kerberos as alice@TEST.LOCAL"),
+            "{wrong:?}"
+        );
+        if let Err(e) = client::connect_via_with(
+            gateway_address,
+            "localhost",
+            tls(),
+            std::slice::from_ref(plain),
+            Some(as_alice("alice-s3cret")),
+        )
+        .await
+        {
+            panic!("through Squid with Kerberos and a password: {e:?}");
+        }
+    }
 }

@@ -1,0 +1,102 @@
+name: Agent proxy interop
+
+# The agent's proxy authentication against other implementations (sc-320):
+# its NTLMv2 against pyspnego's acceptor, and Kerberos (a keytab, and a
+# password) through Squid with a throwaway MIT KDC. These need packages
+# installed at CI time (pip, MIT Kerberos), so they run only when the
+# agent's proxy code changes, outside the main CI workflow.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/huxley-agent/**
+      - crates/huxley-agent-proto/**
+      - crates/huxley-agent-gss/**
+      - .github/workflows/agent-proxy-interop.yml
+  pull_request:
+    paths:
+      - crates/huxley-agent/**
+      - crates/huxley-agent-proto/**
+      - crates/huxley-agent-gss/**
+      - .github/workflows/agent-proxy-interop.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-proxy-interop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+  RUST_BACKTRACE: short
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  interop:
+    name: NTLM and Kerberos proxies
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.2-pg18
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+        env:
+          POSTGRES_USER: huxley
+          POSTGRES_PASSWORD: huxley
+          POSTGRES_DB: huxley
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U huxley -d huxley"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      HUXLEY_TEST_DATABASE_URL: postgres://huxley:huxley@localhost:5432/huxley
+      HUXLEY_REQUIRE_DB_TESTS: "1"
+      HUXLEY_TEST_NTLM_PROXY: 127.0.0.1:18931
+      HUXLEY_REQUIRE_KERBEROS_PASSWORD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.100"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Start the pyspnego NTLM proxy
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q --retries 5 pyspnego
+          NTLM_USER_FILE="$PWD/crates/huxley-agent/tests/proxies/ntlm_users" \
+            nohup "$RUNNER_TEMP/venv/bin/python" -I crates/huxley-agent/tests/proxies/ntlm_proxy.py 18931 \
+            > "$RUNNER_TEMP/ntlm-proxy.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            grep -q LISTENING "$RUNNER_TEMP/ntlm-proxy.log" && break
+            sleep 1
+          done
+          grep -q LISTENING "$RUNNER_TEMP/ntlm-proxy.log" || { cat "$RUNNER_TEMP/ntlm-proxy.log"; exit 1; }
+      - name: Install MIT Kerberos
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq krb5-kdc krb5-admin-server krb5-user
+      - name: Sign in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Start Squid with Kerberos and a KDC
+        run: |
+          out=$(crates/huxley-agent/tests/proxies/squid-kerberos.sh "$RUNNER_TEMP/krb" 3129 18896)
+          # "export A='x' B='y'" -> one A=x line each, for later steps.
+          echo "${out#export }" | tr ' ' '\n' | tr -d "'" >> "$GITHUB_ENV"
+      - name: NTLM against pyspnego
+        run: cargo test -p huxley-agent --locked --lib proxy_auth -- --nocapture
+      - name: Through Squid with Kerberos
+        run: cargo test -p huxley-agent --locked --test relay through_squid_with_kerberos -- --nocapture
+      - name: Proxy logs
+        if: failure()
+        run: |
+          cat "$RUNNER_TEMP/ntlm-proxy.log" || true
+          docker logs huxley-test-squid-krb || true

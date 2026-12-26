@@ -1,0 +1,122 @@
+# Huxley Agent: manual test plan
+
+Some agent behaviour can't be tested in CI. It needs a real Windows device with the services installed, an Active Directory domain, or a proxy joined to one. This page lists those tests, so they can be run by hand before a release and after changes to the code they cover. Record each run (date, agent commit, OS build, result) in the release checklist.
+
+What CI covers already:
+
+- **Windows pipes:** the `Agent (windows-2025)` job runs the pipe checks in `crates/huxley-agent/src/transport.rs`, with the server and the client in one process.
+- **Squid with Basic:** `through_a_real_squid_proxy` in the main Rust job.
+- **NTLM and Kerberos:** the **Agent proxy interop** workflow (`.github/workflows/agent-proxy-interop.yml`), which runs when the agent's crates change. It tests the agent's NTLMv2 against pyspnego's acceptor, and Kerberos through Squid with a throwaway MIT KDC, with a keytab and with a password.
+
+## 1. Windows pipe squatting (sc-288, sc-300)
+
+The network, exec and relay processes check who serves the pipe they connect to before they trust it ([threat model](agent-threat-model.md), "pipe squatting"). These tests check that on a real device.
+
+**Setup:** a Windows 11 or Windows Server 2022+ VM with the agent installed from the MSI and enrolled. You need two accounts: an administrator, and a standard user who can sign in at the same time (Remote Desktop, or Fast User Switching). Use Sysinternals Process Explorer, or `Get-CimInstance Win32_Process`, to see process IDs.
+
+A squatter, run as the **standard user** in their own session (PowerShell):
+
+```powershell
+# Usage: .\squat.ps1 huxley-agent-core   (or huxley-agent-exec, huxley-agent-relay)
+param([string]$Name)
+$pipe = New-Object System.IO.Pipes.NamedPipeServerStream($Name, 'InOut', 16, 'Byte', 'Asynchronous')
+"squatting \\.\pipe\$Name as $env:USERNAME (pid $PID); waiting"
+$pipe.WaitForConnection()
+"a client connected: the check FAILED if it then sends anything"
+$buf = New-Object byte[] 4096
+$n = $pipe.Read($buf, 0, $buf.Length)
+"read $n bytes"
+```
+
+### 1a. Core pipe, squatted from another session
+
+1. As the administrator, stop the agent: `Stop-Service HuxleyAgentNet, HuxleyAgentExec, HuxleyAgentRelay, HuxleyAgentCore`.
+2. As the standard user, in their session, run `.\squat.ps1 huxley-agent-core`.
+3. As the administrator, start only the network service: `Start-Service HuxleyAgentNet`.
+4. **Expect:** the network process refuses the pipe. Its log says `the pipe's server (process <pid>, owner <the user's SID>) isn't HuxleyAgentCore: not using it`. The squatter may print "a client connected" but reads **0 bytes**. The network process keeps retrying and never enrols or sends anything.
+5. Do the same for exec: run `.\squat.ps1 huxley-agent-exec`, then `Start-Service HuxleyAgentExec`. **Expect:** the same refusal, naming `HuxleyAgentCore`, and nothing is run.
+6. Stop the squatter, then start `HuxleyAgentCore` and the other services. **Expect:** everything connects normally, and `huxley-agent status` shows the device enrolled.
+
+### 1b. Relay pipe, squatted
+
+1. Give the device a `[relay]` section and restart the agent. Then stop `HuxleyAgentNet` and `HuxleyAgentRelay`.
+2. As the standard user, run `.\squat.ps1 huxley-agent-relay`.
+3. Start `HuxleyAgentRelay`.
+4. **Expect:** the relay refuses the pipe. It isn't `HuxleyAgentNet`'s process, and its owner isn't the network service's SID. The relay never listens on the LAN port (`Test-NetConnection -Port <port> localhost` fails).
+
+### 1c. Core started from a console as SYSTEM
+
+This is the case where the service manager doesn't have the core's process ID, so the pipe's owner decides.
+
+1. Stop all four services.
+2. Open a SYSTEM console: `psexec -s -i powershell` (Sysinternals PsExec).
+3. In it, run the core outside the service manager: `& "C:\Program Files\Huxley Agent\huxley-agent.exe" core --config C:\ProgramData\Huxley\Agent\agent.toml`.
+4. As the administrator, `Start-Service HuxleyAgentNet, HuxleyAgentExec`.
+5. **Expect:** both connect. The core's pipe is owned by SYSTEM, which a standard account can't set. The device checks in, and a test script runs.
+6. Repeat step 3 from an **elevated administrator** console (not SYSTEM). **Expect:** the pipe's owner is Administrators, which is also accepted.
+7. Repeat step 3 as the **standard user**. The core should refuse to start without SYSTEM. If it does start, the network and exec services must refuse its pipe because of its owner. Either result passes. Note which one happened.
+
+### 1d. Exec pipe access
+
+1. With the agent running, as the standard user, try to open the exec pipe: `[System.IO.Pipes.NamedPipeClientStream]::new('.', 'huxley-agent-exec', 'InOut').Connect(2000)`.
+2. **Expect:** access denied. Only SYSTEM is admitted.
+
+## 2. Active Directory and Windows-domain proxies
+
+The CI realm is MIT Kerberos with Squid. These tests check the agent against a real AD domain controller as the KDC, and against proxies that use it.
+
+**Setup:**
+
+- A Windows Server domain controller for `CORP.EXAMPLE.COM` (NetBIOS name `CORP`). It's also the DNS server for the test machines.
+- A proxy joined to the domain. Use one of:
+  - Squid on Ubuntu joined with `realm join` (sssd) or Samba winbind. Squid needs an `HTTP/proxy.corp.example.com` keytab (`net ads keytab add HTTP -U administrator`, or `msktutil`), and `auth_param negotiate program /usr/lib/squid/negotiate_kerberos_auth -s HTTP/proxy.corp.example.com@CORP.EXAMPLE.COM`.
+  - A Windows-integrated proxy (for example Microsoft's Web Application Proxy, or a commercial proxy with Integrated Windows Authentication).
+- A domain user, `proxyuser`, allowed through the proxy, and a group of computer accounts allowed through it.
+- Agents on: a domain-joined Windows device, a domain-joined Linux device (Ubuntu with sssd), a Linux device that isn't joined (with only `/etc/krb5.conf`), and a macOS device (joined or not).
+- On each device, `proxy = "proxy.corp.example.com:3128"`, `direct = false` and `system_proxy = false`, so the proxy is the only route.
+
+| # | Device | Config | Expect |
+| --- | --- | --- | --- |
+| 2a | Windows, joined | no username | Enrols as `CORP\DEVICE$`, using Kerberos. In the proxy's log, the user is the computer account. |
+| 2b | Windows, joined | `proxy_username = "CORP\\proxyuser"` and the password | The proxy's log shows `proxyuser`. |
+| 2c | Windows, joined | `proxy_username = "proxyuser@corp.example.com"` and the password | The same as 2b. |
+| 2d | Linux, joined | no username; `KRB5_CLIENT_KTNAME` set to a keytab for `DEVICE$` (sssd's `/etc/krb5.keytab` copy, readable by `huxley-agent`) | Enrols through the proxy as the computer account. |
+| 2e | Linux, not joined | `proxy_username = "proxyuser@corp.example.com"` and the password; no keytab or ccache | Enrols, using Kerberos with the password (sc-320). The proxy's log shows `proxyuser@CORP.EXAMPLE.COM`. `klist` as `huxley-agent` shows no ticket on disk. |
+| 2f | Linux, not joined | as 2e, with a wrong password | Refused. The agent's log says `Kerberos as proxyuser@CORP.EXAMPLE.COM: ... preauthentication failed`. On the domain controller, the account's `badPwdCount` goes up at most once a minute. Check it with `Get-ADUser proxyuser -Properties badPwdCount`. |
+| 2g | Linux, not joined | `proxy_username = "CORP\\proxyuser"` | Uses `proxyuser` in `default_realm`. It enrols if `krb5.conf` has `default_realm = CORP.EXAMPLE.COM`. |
+| 2h | macOS | as 2e | Record whether the GSS framework takes a password (`gss_acquire_cred_with_password`). If it doesn't, the agent falls back to the default credentials. Either result passes, but write it down, so the docs can say. |
+| 2i | Any, with a relay | the relay device as in 2a, 2d or 2e; another agent behind it with `relays = [...]` and `direct = false` | The agent behind the relay enrols through it. The relay's own connection to the proxy uses the relay's identity (see "Relays" in agents.md). |
+| 2j | Windows, joined | `proxy_negotiate = false` | Only Basic is sent. If the proxy has no Basic, the agent is refused, and its log names the schemes the proxy asked for. |
+
+Also check, for 2a–2e: the proxy's service name. Set `proxy` to the short name (`proxy:3128`). MIT Kerberos may then ask for `HTTP/proxy` instead of `HTTP/proxy.corp.example.com`. Record what happens, so the advice to use the full DNS name in agents.md stays right.
+
+## 3. A real NTLM proxy (Squid with Samba)
+
+CI tests the agent's own NTLMv2 against pyspnego. This test checks it against Samba's `ntlm_auth`, which asks the domain controller. That's how real NTLM proxies check passwords.
+
+**Setup:** the domain from section 2. Squid on Ubuntu joined with Samba winbind (`net ads join -U administrator`, `winbindd` running, and `wbinfo -t` succeeds). Add to `squid.conf`:
+
+```text
+auth_param ntlm program /usr/bin/ntlm_auth --helper-protocol=squid-2.5-ntlmssp
+auth_param ntlm children 10
+acl authed proxy_auth REQUIRED
+http_access allow authed
+```
+
+Squid's user needs access to winbind's privileged pipe: add `proxy` to the `winbindd_priv` group.
+
+| # | Device | Config | Expect |
+| --- | --- | --- | --- |
+| 3a | Linux | `proxy_username = "CORP\\proxyuser"` and the password | Enrols. Squid's `access.log` shows `CORP\proxyuser`. |
+| 3b | Linux | `proxy_username = "proxyuser@corp.example.com"` | Enrols. This checks the UPN form in the NTLM message. |
+| 3c | Linux | wrong password | Refused with `407`, and `badPwdCount` goes up. |
+| 3d | macOS | as 3a | Enrols. |
+| 3e | Windows | as 3a | Enrols, using SSPI's NTLM. |
+| 3f | Windows, joined | no username | Enrols as `CORP\DEVICE$`, using NTLM. |
+| 3g | Linux | as 3a, and the domain requires NTLMv2 only (Group Policy "LAN Manager authentication level" = "Send NTLMv2 response only. Refuse LM & NTLM") | Enrols. The agent sends NTLMv2 only. |
+
+Then offer both schemes: add `auth_param negotiate ...` from section 2, above the NTLM lines. Re-run 3a. **Expect:** with a username, the agent picks NTLM. Without one, it picks Negotiate, on a device that has a keytab.
+
+## Reporting
+
+For each failure, record the agent's log (`journalctl -u huxley-agent-net`, the Windows Event Log, or the macOS unified log), the proxy's log, and `huxley-agent status`. Then file a Shortcut story.
