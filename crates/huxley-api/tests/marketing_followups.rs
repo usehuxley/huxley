@@ -28,6 +28,9 @@ struct Setup {
     owner: String,
     /// What the API sent (test sends).
     sent: Arc<Mutex<Vec<Email>>>,
+    /// Runs workflows, with the API's storage (to read stored mail).
+    engine: huxley_engine::Engine,
+    crypto: Crypto,
 }
 
 async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: &str) -> Uuid {
@@ -50,7 +53,11 @@ async fn setup(pools: TestPools) -> Setup {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()
     };
-    let app = router(AppState::new(pools.app.clone(), auth, crypto(), config));
+    let state = AppState::new(pools.app.clone(), auth, crypto(), config);
+    let engine =
+        huxley_engine::Engine::new(pools.app.clone(), crypto()).with_storage(state.storage.clone());
+    let app = router(state);
+    let test_crypto = crypto();
     let root = ensure_root(&pools).await;
     let ctx = RequestContext::system(Via::System);
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
@@ -71,6 +78,8 @@ async fn setup(pools: TestPools) -> Setup {
         acme,
         owner,
         sent,
+        engine,
+        crypto: test_crypto,
     }
 }
 
@@ -270,7 +279,46 @@ Diagnostic-Code: smtp; 550 no such user\r\n\
 }
 
 impl Setup {
+    /// Installs the Marketing bounces pack at the top organization, as
+    /// turning Marketing on does.
+    async fn bounce_pack(&self) {
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        huxley_api::required_packs::install_at_root(
+            &mut tx,
+            &RequestContext::system(Via::System),
+            self.engine.expr(),
+            "huxley/marketing-bounces",
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Starts the workflows events call for and runs them, as the event
+    /// dispatcher and a worker would.
+    async fn run_workflows(&self) {
+        for _ in 0..50 {
+            let started = huxley_triggers::events::dispatch(&self.engine, &self.crypto)
+                .await
+                .unwrap();
+            let ran = self.engine.drain("mkt-test", 50).await.unwrap();
+            if started == 0 && ran == 0 {
+                return;
+            }
+        }
+    }
+
+    /// Posts a message to a mailbox, then runs what it starts (the bounce
+    /// pack's workflow, for the bounce mailbox).
     async fn post_message(&self, mailbox: &str, raw: String) -> StatusCode {
+        let status = self.post_raw_message(mailbox, raw).await;
+        self.run_workflows().await;
+        status
+    }
+
+    async fn post_raw_message(&self, mailbox: &str, raw: String) -> StatusCode {
         let req = Request::post(format!("/api/v1/mailboxes/{mailbox}/messages"))
             .header("x-requested-with", "huxley")
             .header("cookie", &self.owner)
@@ -324,7 +372,9 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
     assert_eq!(a.status, StatusCode::OK, "{}", a.body);
     assert_eq!(a.json()["fromAddress"], "news@other.example");
 
-    // A mailbox for bounce reports, set as the bounce mailbox.
+    // A mailbox for bounce reports, set as the bounce mailbox; the
+    // Marketing bounces pack reads what it receives.
+    s.bounce_pack().await;
     let address = format!("bounces.{tag}@msp.example");
     let mailbox = s
         .ok(
@@ -410,6 +460,14 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
             .await
             .unwrap();
     assert_eq!(outcomes, ["delayed", "unmatched", "bounced"]);
+    let announced: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM events_outbox WHERE event_type = 'marketing.email.bounced'",
+    )
+    .fetch_all(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(announced.len(), 1, "{announced:?}");
+    assert_eq!(announced[0]["contactIds"], json!([ada]));
     // None of them opened ticket work.
     let tickets: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT outcome FROM sd_inbound_emails WHERE mailbox_id = $1 AND outcome IS NOT NULL",

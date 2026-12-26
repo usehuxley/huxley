@@ -831,6 +831,13 @@ pub enum Step {
     /// Change a story's fields (the `development` module).
     #[serde(rename = "core.story.update")]
     StoryUpdate(StoryUpdateStep),
+    /// Make the sales order of an accepted quote (the `sales` module).
+    #[serde(rename = "core.sales_order.from_quote")]
+    SalesOrderFromQuote(SalesOrderFromQuoteStep),
+    /// Read a bounce report the marketing bounce mailbox received (the
+    /// `marketing` module).
+    #[serde(rename = "core.marketing.process_bounce")]
+    MarketingProcessBounce(MarketingProcessBounceStep),
     /// Email a public note to the ticket's requester (the `servicedesk`
     /// module).
     #[serde(rename = "core.ticket.email_reply")]
@@ -1689,6 +1696,16 @@ step!(StoryUpdateStep {
     pub story: StoryUpdate,
 });
 
+step!(SalesOrderFromQuoteStep {
+    #[serde(rename = "with")]
+    pub order: SalesOrderFromQuote,
+});
+
+step!(MarketingProcessBounceStep {
+    #[serde(rename = "with")]
+    pub bounce: MarketingProcessBounce,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -1929,6 +1946,8 @@ impl Step {
             AgentSyncInventory,
             StoryMove,
             StoryUpdate,
+            SalesOrderFromQuote,
+            MarketingProcessBounce,
             TicketEmailReply,
             TicketCreate,
             TicketGet,
@@ -2058,6 +2077,8 @@ impl Step {
             Self::AgentSyncInventory(_) => "core.agent.sync_inventory",
             Self::StoryMove(_) => "core.story.move",
             Self::StoryUpdate(_) => "core.story.update",
+            Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
+            Self::MarketingProcessBounce(_) => "core.marketing.process_bounce",
             Self::TicketCreate(_) => "core.ticket.create",
             Self::TicketGet(_) => "core.ticket.get",
             Self::TicketFind(_) => "core.ticket.find",
@@ -3686,6 +3707,31 @@ pub struct StoryUpdate {
     pub billable: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<Value>,
+}
+
+/// The sales order of an accepted quote (`core.sales_order.from_quote`),
+/// at the run's organization or below: made with the lines agreed to (the
+/// options taken), or the one it has already. A quote that isn't accepted
+/// fails with `conflict`. Raises `sales_order.created`. Output: the order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SalesOrderFromQuote {
+    pub quote_id: Value,
+}
+
+/// A message the marketing bounce mailbox received, read as a bounce
+/// report (`core.marketing.process_bounce`; `email_id` from
+/// `email.received`, at the run's organization or below). A permanent
+/// failure for an address a campaign email went to in the last 30 days
+/// suppresses it and marks those members bounced (raising
+/// `marketing.email.bounced`); anything else changes nothing, so a forged
+/// report can't suppress others. Each message is read once. Mail from
+/// another mailbox fails with `input`. Output: `{ outcome: bounced |
+/// delayed | unmatched | not_a_report, bounced: [addresses] }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingProcessBounce {
+    pub email_id: Value,
 }
 
 /// A Huxley Agent device's latest inventory (`core.agent.get_inventory`):

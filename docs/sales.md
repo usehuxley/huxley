@@ -138,7 +138,7 @@ Changing a sent quote and saving it starts the next revision. Send it again when
 
 **Record the client's answer**
 
-If the client answers outside the portal, click **Accepted** or **Declined** on a sent quote. Give the name of who **Accepted by** or **Declined by**, tick the **Options taken** (or say **Why** it was declined), and click **Save**. Accepting wins the opportunity and creates the [sales order](#deliver-an-order).
+If the client answers outside the portal, click **Accepted** or **Declined** on a sent quote. Give the name of who **Accepted by** or **Declined by**, tick the **Options taken** (or say **Why** it was declined), and click **Save**. Accepting wins the opportunity, and the built-in **Sales fulfilment** pack creates the [sales order](#deliver-an-order).
 
 ### The client accepts in the portal
 
@@ -271,7 +271,7 @@ For charts, open **Home → Reports & Dashboards** and the built-in **Sales** da
 
 ## Deliver an order
 
-Accepting a quote, in Huxley or in the portal, creates a **sales order** (SO-_n_) with the lines agreed to: the options taken, not the rest. **Sales → Orders** lists them (filter by **Status** and **Client**), and the quote links to its order.
+Accepting a quote, in Huxley, in the portal or by signing it, wins its opportunity. The built-in **Sales fulfilment** pack's workflow, *Make the sales order for an accepted quote*, then creates a **sales order** (SO-_n_) with the lines agreed to: the options taken, not the rest. Huxley installs the pack when **Sales** is turned on. To wait for a deposit or an approval first, or to start the project or agreement as well, change that workflow; switch its trigger off to make orders by hand (`POST /api/v1/sales-orders`). **Sales → Orders** lists them (filter by **Status** and **Client**), and the quote links to its order.
 
 The order page shows each line: how much is **Set aside**, **On order** and **Delivered**, and its **State**. From there:
 

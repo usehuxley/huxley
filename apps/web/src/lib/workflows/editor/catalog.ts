@@ -821,6 +821,28 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.sales_order.from_quote',
+		label: 'Make the sales order',
+		description:
+			'Make the sales order of an accepted quote, with the lines agreed to (or get the one it has).',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { quote_id: '{{ trigger.subject_id }}' } },
+		fields: [{ path: 'with.quote_id', label: 'Quote', kind: 'expression', hint: 'The quote’s id' }]
+	},
+	{
+		type: 'core.marketing.process_bounce',
+		label: 'Read a bounce report',
+		description:
+			'Read a message the bounce reports mailbox received; addresses a campaign emailed lately that bounced for good are suppressed.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { email_id: '{{ inputs.email_id }}' } },
+		fields: [
+			{ path: 'with.email_id', label: 'Email', kind: 'expression', hint: 'From email.received' }
+		]
+	},
+	{
 		type: 'core.asset.set_warranty',
 		label: 'Record a warranty',
 		description:

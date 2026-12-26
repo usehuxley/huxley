@@ -46,6 +46,8 @@ pub const PACKS: &[(&str, &str)] = &[
     // sc-333 slice 5: automations that were hidden in code.
     ("development", "huxley/dev-git"),
     ("cmdb", "huxley/agent-inventory"),
+    ("sales", "huxley/sales-fulfilment"),
+    ("marketing", "huxley/marketing-bounces"),
 ];
 
 /// Whether `key` is one of them.

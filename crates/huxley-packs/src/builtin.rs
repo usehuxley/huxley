@@ -541,6 +541,20 @@ const SOURCES: &[Source] = &[
             include_str!("../builtin/agent-inventory/workflows/sync-device-inventory.yaml"),
         )],
     },
+    Source {
+        manifest: include_str!("../builtin/sales-fulfilment/pack.yaml"),
+        files: &[(
+            "workflows/make-sales-order.yaml",
+            include_str!("../builtin/sales-fulfilment/workflows/make-sales-order.yaml"),
+        )],
+    },
+    Source {
+        manifest: include_str!("../builtin/marketing-bounces/pack.yaml"),
+        files: &[(
+            "workflows/read-bounce-report.yaml",
+            include_str!("../builtin/marketing-bounces/workflows/read-bounce-report.yaml"),
+        )],
+    },
 ];
 
 /// Each built-in pack, and its bytes.

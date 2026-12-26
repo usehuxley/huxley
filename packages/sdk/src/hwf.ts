@@ -4007,6 +4007,68 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.sales_order.from_quote';
+			with: SalesOrderFromQuote;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.marketing.process_bounce';
+			with: MarketingProcessBounce;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.ticket.email_reply';
 			with: TicketEmailReply;
 	  }
@@ -6306,6 +6368,35 @@ export interface StoryUpdate {
 	story_id: unknown;
 	story_type?: unknown;
 	title?: unknown;
+}
+/**
+ * The sales order of an accepted quote (`core.sales_order.from_quote`),
+ * at the run's organization or below: made with the lines agreed to (the
+ * options taken), or the one it has already. A quote that isn't accepted
+ * fails with `conflict`. Raises `sales_order.created`. Output: the order.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SalesOrderFromQuote".
+ */
+export interface SalesOrderFromQuote {
+	quote_id: unknown;
+}
+/**
+ * A message the marketing bounce mailbox received, read as a bounce
+ * report (`core.marketing.process_bounce`; `email_id` from
+ * `email.received`, at the run's organization or below). A permanent
+ * failure for an address a campaign email went to in the last 30 days
+ * suppresses it and marks those members bounced (raising
+ * `marketing.email.bounced`); anything else changes nothing, so a forged
+ * report can't suppress others. Each message is read once. Mail from
+ * another mailbox fails with `input`. Output: `{ outcome: bounced |
+ * delayed | unmatched | not_a_report, bounced: [addresses] }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "MarketingProcessBounce".
+ */
+export interface MarketingProcessBounce {
+	email_id: unknown;
 }
 /**
  * A public note to email to its ticket's requester
