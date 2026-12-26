@@ -138,7 +138,7 @@ Owners, service accounts, disabled people and yourself can't be impersonated. If
 
 While impersonating, you can't change their password, passkeys, sessions, email or API tokens, manage people, roles or security settings, use the credential vault, see or change other secrets and tokens (such as webhook secrets and runner enrollment tokens), make approvals, decisions or signatures for them, use the Huxley Agent, or start another impersonation. Pages that would show secrets say so instead: a client's **Passwords** tab, **Settings → Development**'s git sources, and a connection's event **Setup** show "not available while impersonating".
 
-Everything you do is in the audit log as **yours, on their behalf**: the start (with your reason), each change you make, and the end. They get a security notice (in Huxley and by email) that you signed in as them. In **Settings → Audit Log**, such events carry an **Impersonating** badge and whom it was for: click the badge to see everything from that impersonation, or the name to see everything done on their behalf. Tick **While impersonating** to see only what was done while impersonating anyone.
+Everything you do is in the audit log as **yours, on their behalf**: the start (with your reason), each change you make, and the end. They get a security notice (in Huxley and by email) that you signed in as them. In **Settings → Audit Log**, such events carry an **Impersonating** badge and whom it was for: click the badge to see everything from that impersonation, or the name to see everything done on their behalf. Tick **While impersonating** to see only what was done while impersonating anyone. **Export** then downloads just what the page shows.
 
 #### See and end impersonations
 

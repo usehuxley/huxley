@@ -47940,6 +47940,12 @@ export interface operations {
 				from?: string | null;
 				/** @description Events before this time (RFC 3339). */
 				to?: string | null;
+				/** @description Only what was done while impersonating someone, as on the list. */
+				impersonated?: boolean | null;
+				/** @description Only one impersonation's events, as on the list. */
+				impersonationId?: string | null;
+				/** @description Only what was done on behalf of this person, as on the list. */
+				onBehalfOf?: string | null;
 			};
 			header?: never;
 			path?: never;
