@@ -10,7 +10,10 @@
 		DATABASE_ENGINES,
 		TLS_MODES,
 		credentialsFor,
-		loginLabels
+		dbUserHint,
+		loginLabels,
+		needsDbUser,
+		takesRole
 	} from './databases.ts';
 
 	let {
@@ -133,10 +136,25 @@
 					<Input id="db-tenant" name="tenant" required autocomplete="off" />
 				</Field>
 			{/if}
+			{#if needsDbUser(engine, auth)}
+				<Field label="Database User" for="db-dbuser" hint={dbUserHint(engine, auth)}>
+					<Input id="db-dbuser" name="dbUser" required autocomplete="off" />
+				</Field>
+			{/if}
+			{#if takesRole(engine, auth)}
+				<Field label="Role ARN" for="db-role" hint="Optional; an IAM role to assume with the key">
+					<Input
+						id="db-role"
+						name="roleArn"
+						autocomplete="off"
+						placeholder="arn:aws:iam::123456789012:role/huxley"
+					/>
+				</Field>
+			{/if}
 			<Field
 				label={labels.username}
 				for="db-username"
-				hint={redis
+				hint={redis && auth !== 'entra'
 					? 'Optional; default for a password only'
 					: labels.usernameHint || 'Optional; or add connections later'}
 			>

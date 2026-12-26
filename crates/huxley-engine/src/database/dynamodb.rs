@@ -1,5 +1,7 @@
 //! Amazon `DynamoDB` through its JSON API (ADR-143), signed with an IAM
-//! access key (`SigV4`, by the `aws-sigv4` crate).
+//! access key (`SigV4`, by the `aws-sigv4` crate): the connection's, with
+//! a session token when it's temporary, or a role assumed with it (see
+//! [`super::aws`]).
 //!
 //! A step's `collection` is a table. Its key schema is read with
 //! `DescribeTable` (and kept five minutes), so that:
@@ -16,7 +18,6 @@
 
 use std::time::{Duration, SystemTime};
 
-use aws_credential_types::Credentials;
 use aws_sigv4::http_request::{SignableBody, SignableRequest, SigningSettings, sign as sigv4};
 use aws_sigv4::sign::v4;
 use aws_smithy_runtime_api::client::identity::Identity;
@@ -53,12 +54,6 @@ async fn call(ctx: &Ctx<'_>, action: &str, body: &Json) -> Result<Json, Json> {
     {
         return Err(error("connection", "DynamoDB signs in with an access key"));
     }
-    if ctx.target.username.trim().is_empty() || ctx.target.password.is_empty() {
-        return Err(error(
-            "connection",
-            "the connection needs an access key ID and a secret access key",
-        ));
-    }
     let mut url = reqwest::Url::parse(&ctx.target.url)
         .map_err(|_| error("connection", "the database's URL isn't a URL"))?;
     let region = db::region_of(&ctx.target.url)
@@ -71,14 +66,8 @@ async fn call(ctx: &Ctx<'_>, action: &str, body: &Json) -> Result<Json, Json> {
         ("content-type", "application/x-amz-json-1.0"),
         ("x-amz-target", target.as_str()),
     ];
-    let identity: Identity = Credentials::new(
-        ctx.target.username.trim(),
-        ctx.target.password.trim(),
-        None,
-        None,
-        "huxley-connection",
-    )
-    .into();
+    let keys = super::aws::keys(ctx.engine, ctx.target, &region).await?;
+    let identity: Identity = super::aws::identity(&keys);
     let fail = |e: &dyn std::fmt::Display| error("connection", format!("signing for AWS: {e}"));
     let params = v4::SigningParams::builder()
         .identity(&identity)

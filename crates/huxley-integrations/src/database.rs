@@ -41,13 +41,38 @@ pub const SCHEME_KEY: &str = "login";
 /// credentials: they override the document's TLS.
 pub const TLS_MODE_SETTING: &str = "tls_mode";
 pub const TLS_CA_SETTING: &str = "tls_ca";
-/// How a connection to a cloud store signs in ([`Credential`]).
+/// How a connection signs in ([`Credential`]): a cloud store's key by
+/// default, a SQL database's or Redis's password.
 pub const AUTH_SETTING: &str = "auth";
 /// The Microsoft Entra tenant (directory) ID, for `auth: entra`.
 pub const TENANT_SETTING: &str = "tenant";
 /// The Entra sign-in host for `auth: entra`, for national clouds.
 /// Default: `https://login.microsoftonline.com`.
 pub const AUTHORITY_SETTING: &str = "authority";
+/// The database user to sign in as with `auth: iam` or `auth: entra` on
+/// PostgreSQL, MySQL and Redis (the user name and password are then the
+/// cloud credentials).
+pub const DB_USER_SETTING: &str = "db_user";
+/// An IAM role to assume (STS `AssumeRole`) with the connection's access
+/// key, for `DynamoDB` and `auth: iam`, and the external ID its trust
+/// policy may ask for.
+pub const ROLE_ARN_SETTING: &str = "role_arn";
+pub const EXTERNAL_ID_SETTING: &str = "external_id";
+/// The AWS region RDS IAM tokens are signed for, when the host doesn't
+/// name it (`<name>.<id>.<region>.rds.amazonaws.com`).
+pub const REGION_SETTING: &str = "region";
+/// Every setting a database connection may have besides its login.
+pub const SETTINGS: [&str; 9] = [
+    TLS_MODE_SETTING,
+    TLS_CA_SETTING,
+    AUTH_SETTING,
+    TENANT_SETTING,
+    AUTHORITY_SETTING,
+    DB_USER_SETTING,
+    ROLE_ARN_SETTING,
+    EXTERNAL_ID_SETTING,
+    REGION_SETTING,
+];
 
 /// Default and largest row limits.
 pub const DEFAULT_MAX_ROWS: u32 = 1000;
@@ -212,7 +237,8 @@ impl TlsMode {
     }
 }
 
-/// How a connection to a cloud store signs in (its `auth` setting).
+/// How a connection signs in (its `auth` setting). Without one, a cloud
+/// store's connection uses its key and a server's its password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = DatabaseCredential)]
@@ -222,8 +248,13 @@ pub enum Credential {
     Key,
     /// A shared access signature as the password (Table Storage).
     Sas,
-    /// A Microsoft Entra app (client ID and secret, and the tenant).
+    /// A Microsoft Entra app (client ID and secret, and the tenant): Cosmos
+    /// DB, Table Storage, Azure SQL, Azure Database for PostgreSQL and
+    /// MySQL, and Azure Cache for Redis.
     Entra,
+    /// An IAM database authentication token for Amazon RDS and Aurora
+    /// (PostgreSQL, MySQL), signed with the connection's access key.
+    Iam,
 }
 
 impl Credential {
@@ -236,7 +267,38 @@ impl Credential {
         match self {
             Self::Key => engine.is_http(),
             Self::Sas => matches!(engine, Engine::AzureTables),
-            Self::Entra => matches!(engine, Engine::Cosmos | Engine::AzureTables),
+            Self::Entra => matches!(
+                engine,
+                Engine::Cosmos
+                    | Engine::AzureTables
+                    | Engine::Mssql
+                    | Engine::Postgres
+                    | Engine::Mysql
+                    | Engine::Redis
+            ),
+            Self::Iam => matches!(engine, Engine::Postgres | Engine::Mysql),
+        }
+    }
+
+    /// Whether signing in this way also needs the database user to sign
+    /// in as (`db_user`): the user name and password are the cloud's.
+    pub const fn needs_db_user(self, engine: Engine) -> bool {
+        match self {
+            Self::Iam => true,
+            Self::Entra => matches!(engine, Engine::Postgres | Engine::Mysql | Engine::Redis),
+            Self::Key | Self::Sas => false,
+        }
+    }
+
+    /// The `auth` values `engine` takes, for messages.
+    pub fn allowed(engine: Engine) -> &'static str {
+        match engine {
+            Engine::Cosmos => "key or entra",
+            Engine::AzureTables => "key, sas or entra",
+            Engine::Dynamodb => "key",
+            Engine::Postgres | Engine::Mysql => "iam or entra (or none, for a password)",
+            Engine::Mssql | Engine::Redis => "entra (or none, for a password)",
+            Engine::Mongodb => "none (a password)",
         }
     }
 }
@@ -1122,6 +1184,11 @@ mod tests {
         assert!(check_http_tls("http://localhost:8081/db", TlsMode::Disable).is_ok());
         assert!(Credential::Sas.fits(Engine::AzureTables) && !Credential::Sas.fits(Engine::Cosmos));
         assert!(!Credential::Entra.fits(Engine::Dynamodb));
+        assert!(Credential::Entra.fits(Engine::Mssql) && Credential::Entra.fits(Engine::Redis));
+        assert!(Credential::Iam.fits(Engine::Postgres) && !Credential::Iam.fits(Engine::Mssql));
+        assert!(!Credential::Key.fits(Engine::Postgres));
+        assert!(Credential::Entra.needs_db_user(Engine::Postgres));
+        assert!(!Credential::Entra.needs_db_user(Engine::Mssql));
         assert_eq!(Engine::Dynamodb.family(), DatabaseFamily::Nosql);
         let input: DocumentInput = serde_json::from_value(json!({
             "engine": "dynamodb", "host": "localhost", "port": 8000,

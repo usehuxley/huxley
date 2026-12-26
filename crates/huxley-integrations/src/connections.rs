@@ -276,25 +276,38 @@ fn check(
                         .is_some_and(|c| c.fits(profile.engine))
             })
         {
-            let allowed = match profile.engine {
-                crate::database::Engine::Cosmos => "key or entra",
-                crate::database::Engine::AzureTables => "key, sas or entra",
-                _ => "key",
-            };
+            let allowed = crate::database::Credential::allowed(profile.engine);
             return Err(invalid(
                 &format!("settings.{}", crate::database::AUTH_SETTING),
                 allowed,
             ));
         }
-        for field in [
-            crate::database::TENANT_SETTING,
-            crate::database::AUTHORITY_SETTING,
+        for (field, longest) in [
+            (crate::database::TENANT_SETTING, 200),
+            (crate::database::AUTHORITY_SETTING, 200),
+            (crate::database::DB_USER_SETTING, 200),
+            (crate::database::ROLE_ARN_SETTING, 2048),
+            (crate::database::EXTERNAL_ID_SETTING, 1224),
+            (crate::database::REGION_SETTING, 32),
         ] {
             if let Some(v) = input.settings.get(field)
-                && !(v.is_null() || v.as_str().is_some_and(|t| t.len() <= 200))
+                && !(v.is_null() || v.as_str().is_some_and(|t| t.len() <= longest))
             {
                 return Err(invalid(&format!("settings.{field}"), "text"));
             }
+        }
+        if let Some(arn) = input
+            .settings
+            .get(crate::database::ROLE_ARN_SETTING)
+            .and_then(Json::as_str)
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            && !(arn.starts_with("arn:aws") && arn.contains(":role/"))
+        {
+            return Err(invalid(
+                &format!("settings.{}", crate::database::ROLE_ARN_SETTING),
+                "an IAM role ARN, e.g. arn:aws:iam::123456789012:role/huxley",
+            ));
         }
         if let Some(authority) = input
             .settings
@@ -311,11 +324,9 @@ fn check(
         }
         let mut rest = input.clone();
         rest.base_url = None;
-        rest.settings.remove(crate::database::TLS_MODE_SETTING);
-        rest.settings.remove(crate::database::TLS_CA_SETTING);
-        rest.settings.remove(crate::database::AUTH_SETTING);
-        rest.settings.remove(crate::database::TENANT_SETTING);
-        rest.settings.remove(crate::database::AUTHORITY_SETTING);
+        for setting in crate::database::SETTINGS {
+            rest.settings.remove(setting);
+        }
         if definition.servers.is_empty() {
             rest.base_url = Some("https://placeholder.invalid".into());
         }

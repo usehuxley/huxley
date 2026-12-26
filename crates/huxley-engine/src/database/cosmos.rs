@@ -74,7 +74,13 @@ async fn request(
 ) -> Result<reqwest::RequestBuilder, Json> {
     let date = azure::http_date();
     let auth = if azure::credential(ctx)? == Credential::Entra {
-        let token = azure::entra_token(ctx, &format!("https://{}/.default", a.host)).await?;
+        let token = azure::entra_token(
+            ctx.engine,
+            ctx.target,
+            &format!("https://{}/.default", a.host),
+        )
+        .await?
+        .0;
         format!("type=aad&ver=1.0&sig={}", token.as_str())
     } else {
         let key = azure::account_key(ctx)?;

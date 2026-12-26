@@ -1,8 +1,9 @@
 //! What Cosmos DB and Table Storage share: HMAC request signing with an
-//! account key, the request date, and Microsoft Entra app tokens
-//! (client credentials) for `auth: entra`.
+//! account key and the request date. And Microsoft Entra app tokens
+//! (client credentials) for `auth: entra`, which Azure SQL, Azure
+//! Database for PostgreSQL and MySQL and Azure Cache for Redis use too.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -12,34 +13,56 @@ use serde_json::Value as Json;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
+use super::Target;
 use super::nosql::Ctx;
+use crate::Engine;
 use crate::walk::error;
 
-/// An Entra access token, kept until shortly before it expires.
+/// An Entra access token, kept until shortly before it expires (and when
+/// that is).
 #[derive(Clone)]
-pub(crate) struct Token(Zeroizing<String>);
+pub(crate) struct Token(Zeroizing<String>, Instant);
+
+/// Scopes for Entra tokens, by service.
+pub(crate) const SQL_SCOPE: &str = "https://database.windows.net/.default";
+/// Azure Database for PostgreSQL and MySQL.
+pub(crate) const OSS_RDBMS_SCOPE: &str = "https://ossrdbms-aad.database.windows.net/.default";
+pub(crate) const REDIS_SCOPE: &str = "https://redis.azure.com/.default";
+/// The most a token endpoint's answer may be.
+const MAX_TOKEN_ANSWER: usize = 64 * 1024;
 
 /// The Entra sign-in host by default.
 const AUTHORITY: &str = "https://login.microsoftonline.com";
 
-/// How the connection signs in: its `auth` setting, the key by default.
-pub(crate) fn credential(ctx: &Ctx<'_>) -> Result<Credential, Json> {
-    let engine = ctx.target.profile.engine;
-    let chosen = match ctx.target.settings[db::AUTH_SETTING].as_str() {
-        None | Some("") => Credential::Key,
+/// The connection's `auth` setting, if it has one that fits its engine.
+pub(crate) fn chosen(target: &Target) -> Result<Option<Credential>, Json> {
+    let engine = target.profile.engine;
+    let chosen = match target.settings[db::AUTH_SETTING].as_str().map(str::trim) {
+        None | Some("") => return Ok(None),
         Some(text) => Credential::parse(text).ok_or_else(|| {
             error(
                 "connection",
-                format!("the connection's auth {text:?} isn't key, sas or entra"),
+                format!("the connection's auth {text:?} isn't key, sas, entra or iam"),
             )
         })?,
     };
     if !chosen.fits(engine) {
         return Err(error(
             "connection",
-            format!("{} doesn't sign in with auth {chosen:?}", engine.label()),
+            format!(
+                "{} signs in with auth {}, not {chosen:?}",
+                engine.label(),
+                Credential::allowed(engine)
+            ),
         ));
     }
+    Ok(Some(chosen))
+}
+
+/// How a cloud store's connection signs in: its `auth` setting, the key
+/// by default.
+pub(crate) fn credential(ctx: &Ctx<'_>) -> Result<Credential, Json> {
+    let chosen = chosen(ctx.target)?.unwrap_or(Credential::Key);
     if ctx.target.password.is_empty() {
         return Err(error(
             "connection",
@@ -83,13 +106,25 @@ pub(crate) fn http_date() -> String {
 }
 
 /// An Entra access token for `scope`, from the connection's app (client
-/// ID as the user name, secret as the password, `tenant` setting).
-pub(crate) async fn entra_token(ctx: &Ctx<'_>, scope: &str) -> Result<Zeroizing<String>, Json> {
-    let key = ctx.target.pool_key();
-    if let Some(token) = ctx.engine.databases.tokens.get(&key, scope) {
-        return Ok(token.0);
+/// ID as the user name, secret as the password, `tenant` setting), and
+/// until when it's good. Asked for through the engine's egress-checked
+/// HTTP client (not the database's, whose CA may be its own).
+pub(crate) async fn entra_token(
+    engine: &Engine,
+    target: &Target,
+    scope: &str,
+) -> Result<(Zeroizing<String>, Instant), Json> {
+    let key = target.pool_key();
+    if let Some(token) = engine.databases.tokens.get(&key, scope) {
+        return Ok((token.0, token.1));
     }
-    let settings = &ctx.target.settings;
+    if target.password.is_empty() {
+        return Err(error(
+            "connection",
+            "auth entra needs the app's client secret as the password",
+        ));
+    }
+    let settings = &target.settings;
     let tenant = settings[db::TENANT_SETTING]
         .as_str()
         .map(str::trim)
@@ -110,7 +145,7 @@ pub(crate) async fn entra_token(ctx: &Ctx<'_>, scope: &str) -> Result<Zeroizing<
         .filter(|a| !a.is_empty())
         .unwrap_or(AUTHORITY)
         .trim_end_matches('/');
-    if ctx.target.username.trim().is_empty() {
+    if target.username.trim().is_empty() {
         return Err(error(
             "connection",
             "auth entra needs the app's client ID as the user name",
@@ -119,8 +154,8 @@ pub(crate) async fn entra_token(ctx: &Ctx<'_>, scope: &str) -> Result<Zeroizing<
     let url = format!("{authority}/{tenant}/oauth2/v2.0/token");
     let form = [
         ("grant_type", "client_credentials"),
-        ("client_id", ctx.target.username.trim()),
-        ("client_secret", ctx.target.password.as_str()),
+        ("client_id", target.username.trim()),
+        ("client_secret", target.password.as_str()),
         ("scope", scope),
     ];
     let encoded = Zeroizing::new(
@@ -129,12 +164,7 @@ pub(crate) async fn entra_token(ctx: &Ctx<'_>, scope: &str) -> Result<Zeroizing<
             .collect::<Vec<_>>()
             .join("&"),
     );
-    let req = ctx
-        .http
-        .post(&url)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(encoded.as_str().to_owned());
-    let (status, _, body) = ctx.send(req).await?;
+    let (status, body) = token_call(engine, &url, encoded.as_str()).await?;
     let answer: Json = serde_json::from_slice(&body).unwrap_or(Json::Null);
     if !status.is_success() {
         let said = answer["error_description"]
@@ -151,7 +181,7 @@ pub(crate) async fn entra_token(ctx: &Ctx<'_>, scope: &str) -> Result<Zeroizing<
             "auth",
             super::scrub(
                 &format!("Microsoft Entra refused the app's sign-in ({status}): {said}"),
-                ctx.target,
+                target,
             ),
         ));
     }
@@ -161,16 +191,71 @@ pub(crate) async fn entra_token(ctx: &Ctx<'_>, scope: &str) -> Result<Zeroizing<
         .ok_or_else(|| error("auth", "Microsoft Entra didn't give a token"))?;
     let token = Zeroizing::new(token.to_owned());
     let lifetime = answer["expires_in"].as_u64().unwrap_or(300);
+    let until = Instant::now() + Duration::from_secs(lifetime);
     // Kept until five minutes before it expires.
     if lifetime > 360 {
-        ctx.engine.databases.tokens.put(
+        engine.databases.tokens.put(
             &key,
             scope,
-            Token(token.clone()),
+            Token(token.clone(), until),
             Duration::from_secs(lifetime - 300),
         );
     }
-    Ok(token)
+    Ok((token, until))
+}
+
+/// Posts the token request (a form) under the egress policy, and reads
+/// the answer within a small limit.
+async fn token_call(
+    engine: &Engine,
+    url: &str,
+    form: &str,
+) -> Result<(reqwest::StatusCode, Vec<u8>), Json> {
+    let fail = |e: &reqwest::Error| {
+        let text = e.to_string();
+        if let Some(blocked) = crate::egress::blocked_reason(e) {
+            error("egress", blocked)
+        } else if e.is_timeout() {
+            error("timeout", "Microsoft Entra didn't answer in time")
+        } else {
+            error(
+                "connection",
+                format!(
+                    "can't reach Microsoft Entra: {}",
+                    text.chars().take(300).collect::<String>()
+                ),
+            )
+        }
+    };
+    let request = engine
+        .egress
+        .client
+        .post(url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .timeout(Duration::from_secs(30))
+        .body(form.to_owned())
+        .build()
+        .map_err(|e| fail(&e))?;
+    engine
+        .egress
+        .policy
+        .check_url(request.url())
+        .map_err(|blocked| error("egress", blocked.0))?;
+    let mut response = engine
+        .egress
+        .client
+        .execute(request)
+        .await
+        .map_err(|e| fail(&e))?;
+    let status = response.status();
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| fail(&e))? {
+        if body.len() + chunk.len() > MAX_TOKEN_ANSWER {
+            return Err(error("auth", "Microsoft Entra's answer is too large"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((status, body))
 }
 
 #[cfg(test)]

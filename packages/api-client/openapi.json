@@ -64243,8 +64243,8 @@
 			},
 			"DatabaseCredential": {
 				"type": "string",
-				"description": "How a connection to a cloud store signs in (its `auth` setting).",
-				"enum": ["key", "sas", "entra"]
+				"description": "How a connection signs in (its `auth` setting). Without one, a cloud\nstore's connection uses its key and a server's its password.",
+				"enum": ["key", "sas", "entra", "iam"]
 			},
 			"DatabaseDocument": {
 				"type": "object",
@@ -64422,7 +64422,7 @@
 								"oneOf": [
 									{
 										"$ref": "#/components/schemas/DatabaseCredential",
-										"description": "How the first connection signs in to a cloud store (default\n`key`): `sas` (Table Storage: the password is the token) or `entra`\n(Cosmos DB, Table Storage: the user name is the app's client ID,\nthe password its secret)."
+										"description": "How the first connection signs in (default: a cloud store's key, a\nserver's password): `sas` (Table Storage: the password is the\ntoken), `entra` (the user name is the app's client ID, the password\nits secret) or `iam` (RDS and Aurora: the user name is an access key\nID, the password its secret)."
 									},
 									{
 										"type": "null"
@@ -64440,6 +64440,10 @@
 									}
 								]
 							},
+							"dbUser": {
+								"type": ["string", "null"],
+								"description": "The database user to sign in as, for `auth: iam`, and `auth:\nentra` on PostgreSQL, MySQL and Redis."
+							},
 							"key": {
 								"type": ["string", "null"],
 								"description": "The integration's key. Default: one made from the title (or the\nhost)."
@@ -64450,6 +64454,10 @@
 							},
 							"password": {
 								"type": ["string", "null"]
+							},
+							"roleArn": {
+								"type": ["string", "null"],
+								"description": "An IAM role to assume with the access key (`DynamoDB`, `auth: iam`)."
 							},
 							"tenant": {
 								"type": ["string", "null"],

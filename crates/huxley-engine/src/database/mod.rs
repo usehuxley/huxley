@@ -15,6 +15,7 @@
 //!   [`Pool`].
 //! - **Logs** never carry credentials, parameters or rows.
 
+pub(crate) mod aws;
 pub(crate) mod azure;
 pub(crate) mod cosmos;
 pub(crate) mod dynamodb;

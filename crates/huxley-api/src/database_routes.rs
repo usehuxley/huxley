@@ -62,15 +62,23 @@ pub struct CreateRequest {
     pub username: Option<String>,
     #[serde(default)]
     pub password: Option<String>,
-    /// How the first connection signs in to a cloud store (default
-    /// `key`): `sas` (Table Storage: the password is the token) or `entra`
-    /// (Cosmos DB, Table Storage: the user name is the app's client ID,
-    /// the password its secret).
+    /// How the first connection signs in (default: a cloud store's key, a
+    /// server's password): `sas` (Table Storage: the password is the
+    /// token), `entra` (the user name is the app's client ID, the password
+    /// its secret) or `iam` (RDS and Aurora: the user name is an access key
+    /// ID, the password its secret).
     #[serde(default)]
     pub auth: Option<db::Credential>,
     /// The Entra tenant (directory) ID, for `auth: entra`.
     #[serde(default)]
     pub tenant: Option<String>,
+    /// The database user to sign in as, for `auth: iam`, and `auth:
+    /// entra` on PostgreSQL, MySQL and Redis.
+    #[serde(default)]
+    pub db_user: Option<String>,
+    /// An IAM role to assume with the access key (`DynamoDB`, `auth: iam`).
+    #[serde(default)]
+    pub role_arn: Option<String>,
     /// The first connection's settings (default: named after the database,
     /// shared).
     #[serde(default)]
@@ -128,15 +136,21 @@ pub async fn create(
             .await?;
         let engine = body.document.engine;
         let auth = body.auth.unwrap_or(db::Credential::Key);
-        if !engine.is_http() && body.auth.is_some() {
-            return Err(ApiError::validation()
-                .with_field_error("auth", "only for Cosmos DB, DynamoDB and Table Storage"));
-        }
         if body.auth.is_some() && !auth.fits(engine) {
             return Err(ApiError::validation().with_field_error(
                 "auth",
-                format!("{} doesn't sign in this way", engine.label()),
+                format!(
+                    "{} signs in with auth {}",
+                    engine.label(),
+                    db::Credential::allowed(engine)
+                ),
             ));
+        }
+        if body.auth.is_some_and(|a| a.needs_db_user(engine))
+            && trimmed(body.db_user.as_deref()).is_none()
+        {
+            return Err(ApiError::validation()
+                .with_field_error("dbUser", "the database user to sign in as"));
         }
         if auth == db::Credential::Entra && trimmed(body.tenant.as_deref()).is_none() {
             return Err(
@@ -147,9 +161,8 @@ pub async fn create(
         // (the `default` user). Cosmos DB and Table Storage keys and SAS
         // tokens need no user name (the account is the host's).
         let redis = engine == db::Engine::Redis;
-        let no_user = redis
-            || (matches!(engine, db::Engine::Cosmos | db::Engine::AzureTables)
-                && auth != db::Credential::Entra);
+        let no_user = auth != db::Credential::Entra
+            && (redis || matches!(engine, db::Engine::Cosmos | db::Engine::AzureTables));
         if username.is_none() && !no_user {
             return Err(ApiError::validation().with_field_error("username", "required"));
         }
@@ -243,8 +256,14 @@ pub async fn create(
         if let Some(auth) = body.auth.filter(|a| *a != db::Credential::Key) {
             settings.insert(db::AUTH_SETTING.into(), json!(auth));
         }
-        if let Some(tenant) = trimmed(body.tenant.as_deref()) {
-            settings.insert(db::TENANT_SETTING.into(), json!(tenant));
+        for (setting, value) in [
+            (db::TENANT_SETTING, &body.tenant),
+            (db::DB_USER_SETTING, &body.db_user),
+            (db::ROLE_ARN_SETTING, &body.role_arn),
+        ] {
+            if let Some(value) = trimmed(value.as_deref()) {
+                settings.insert(setting.into(), json!(value));
+            }
         }
         let name = first
             .and_then(|c| trimmed(c.name.as_deref()))

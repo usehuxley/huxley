@@ -15,6 +15,7 @@
 //! `HUXLEY_TEST_COSMOS_URL` (the Cosmos DB emulator over http,
 //! `http://host:port`).
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use huxley_core::{RequestContext, Via};
@@ -60,16 +61,23 @@ async fn org(pools: &TestPools, parent: Uuid, kind: &str) -> Uuid {
 }
 
 async fn harness_with(prefix: &str, egress: EgressConfig) -> Option<Harness> {
+    harness_config(
+        prefix,
+        EngineConfig {
+            egress,
+            ..EngineConfig::default()
+        },
+    )
+    .await
+}
+
+async fn harness_config(prefix: &str, config: EngineConfig) -> Option<Harness> {
     let db = isolated(prefix).await?;
     let pools = db.pools.clone();
     let root = ensure_root(&pools).await;
     let msp = org(&pools, root, "provider").await;
     let client = org(&pools, msp, "client").await;
     let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
-    let config = EngineConfig {
-        egress,
-        ..EngineConfig::default()
-    };
     let engine = Engine::with_config(pools.app.clone(), crypto.clone(), &config);
     Some(Harness {
         _db: db,
@@ -1378,6 +1386,189 @@ async fn dynamodb_steps_use_key_conditions_and_placeholders() {
 const AZURITE_ACCOUNT: &str = "devstoreaccount1";
 const AZURITE_KEY: &str =
     "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+
+/// A stand-in for AWS STS: answers every `AssumeRole` with credentials
+/// for the access key `hxtest` (`DynamoDB` Local keeps tables per key),
+/// and keeps the requests it got.
+async fn fake_sts() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let log = log.clone();
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            log.lock().unwrap().push(text);
+                            break;
+                        }
+                    }
+                }
+                let expires = (time::OffsetDateTime::now_utc() + time::Duration::hours(1))
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap();
+                let body = format!(
+                    "<AssumeRoleResponse><AssumeRoleResult><Credentials>\
+                     <AccessKeyId>hxtest</AccessKeyId><SecretAccessKey>assumed</SecretAccessKey>\
+                     <SessionToken>assumed-token</SessionToken><Expiration>{expires}</Expiration>\
+                     </Credentials></AssumeRoleResult></AssumeRoleResponse>"
+                );
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/xml\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    (url, seen)
+}
+
+#[tokio::test]
+async fn dynamodb_signs_with_session_tokens_and_assumed_roles() {
+    let Ok(url) = std::env::var("HUXLEY_TEST_DYNAMODB_URL") else {
+        eprintln!("skipping: HUXLEY_TEST_DYNAMODB_URL is not set");
+        return;
+    };
+    let (sts, seen) = fake_sts().await;
+    let mut config = EngineConfig {
+        egress: local(),
+        ..EngineConfig::default()
+    };
+    config.ai.aws.sts_endpoint = Some(sts);
+    let Some(h) = harness_config("dynamodb_roles", config).await else {
+        return;
+    };
+    let table = format!("roles{}", Uuid::now_v7().simple());
+    let created = dynamodb_call(
+        &url,
+        "CreateTable",
+        &json!({
+            "TableName": table,
+            "AttributeDefinitions": [{ "AttributeName": "id", "AttributeType": "S" }],
+            "KeySchema": [{ "AttributeName": "id", "KeyType": "HASH" }],
+            "BillingMode": "PAY_PER_REQUEST" }),
+    )
+    .await;
+    assert!(created["TableDescription"].is_object(), "{created}");
+    let endpoint = format!("{url}?region=us-east-1");
+    // Temporary credentials: the session token after the secret.
+    h.add_store(
+        "temp",
+        &store_doc("dynamodb", &endpoint, &json!({})),
+        "hxtest",
+        "secret:the-session-token",
+        &json!({}),
+    )
+    .await;
+    let out = h
+        .output(
+            h.client,
+            &nosql(
+                "nosql.insert",
+                "temp",
+                &table,
+                &json!({ "document": { "id": "a", "n": 1 } }),
+            ),
+        )
+        .await;
+    assert_eq!(out["inserted_id"], json!({ "id": "a" }), "{out}");
+    // A role assumed with the connection's key.
+    h.add_store(
+        "role",
+        &store_doc("dynamodb", &endpoint, &json!({})),
+        "AKIABASE",
+        "base-secret",
+        &json!({ "role_arn": "arn:aws:iam::123456789012:role/huxley", "external_id": "ext-1" }),
+    )
+    .await;
+    for _ in 0..2 {
+        let out = h
+            .output(
+                h.client,
+                &nosql("nosql.get", "role", &table, &json!({ "id": "a" })),
+            )
+            .await;
+        assert_eq!(out["document"]["n"], 1, "{out}");
+    }
+    let seen = seen.lock().unwrap().clone();
+    // Once: the assumed role's credentials are kept.
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let call = &seen[0];
+    assert!(call.contains("Action=AssumeRole"), "{call}");
+    assert!(
+        call.contains("RoleArn=arn%3Aaws%3Aiam%3A%3A123456789012%3Arole%2Fhuxley"),
+        "{call}"
+    );
+    assert!(call.contains("ExternalId=ext-1"), "{call}");
+    assert!(call.contains("Credential=AKIABASE/"), "{call}");
+    assert!(!call.contains("base-secret"), "{call}");
+}
+
+/// Live Microsoft Entra sign-in, only when a tenant and app are given:
+/// `HUXLEY_TEST_ENTRA_TENANT`, `_CLIENT_ID` and `_CLIENT_SECRET`, and any
+/// of `HUXLEY_TEST_ENTRA_COSMOS_URL` (`https://<account>.documents.azure.com/<db>`),
+/// `_TABLES_URL` (`https://<account>.table.core.windows.net`) and
+/// `_MSSQL_URL` (`mssql://<server>.database.windows.net/<db>`), each a
+/// store the app has a data role on. Each gets Test Connection.
+#[tokio::test]
+async fn entra_apps_sign_in_to_azure_stores() {
+    let var = |name: &str| std::env::var(format!("HUXLEY_TEST_ENTRA_{name}")).ok();
+    let (Some(tenant), Some(client_id), Some(secret)) =
+        (var("TENANT"), var("CLIENT_ID"), var("CLIENT_SECRET"))
+    else {
+        eprintln!("skipping: HUXLEY_TEST_ENTRA_TENANT, _CLIENT_ID or _CLIENT_SECRET is not set");
+        return;
+    };
+    let Some(h) = harness_with("entra_live", EgressConfig::default()).await else {
+        return;
+    };
+    let settings = json!({ "auth": "entra", "tenant": tenant });
+    let mut tried = 0;
+    for (name, engine) in [
+        ("COSMOS_URL", "cosmos"),
+        ("TABLES_URL", "azure_tables"),
+        ("MSSQL_URL", "mssql"),
+    ] {
+        let Some(url) = var(name) else { continue };
+        tried += 1;
+        let key = format!("entra-{}", engine.replace('_', "-"));
+        let doc = json!({ "database": { "engine": engine, "url": url, "tls": "verify" } });
+        h.add_store(&key, &doc, &client_id, &secret, &settings)
+            .await;
+        let tested = h
+            .engine
+            .test_database(h.client, &key, None)
+            .await
+            .unwrap()
+            .unwrap_or_else(|failure| panic!("{engine}: {failure}"));
+        eprintln!("{engine}: {tested}");
+    }
+    assert!(tried > 0, "set at least one HUXLEY_TEST_ENTRA_*_URL");
+}
 
 #[tokio::test]
 #[allow(clippy::too_many_lines)]

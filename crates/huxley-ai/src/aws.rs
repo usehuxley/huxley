@@ -188,6 +188,70 @@ pub(crate) async fn key(
     Ok(assumed.key())
 }
 
+/// AWS credentials another part of Huxley signs with (database steps:
+/// `DynamoDB`, RDS IAM tokens). `Debug` leaves the secrets out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Credentials {
+    pub id: String,
+    pub secret: String,
+    /// The session token of temporary credentials.
+    pub token: Option<String>,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `role` (an ARN, and the external ID its trust policy may ask for)
+/// assumed with `base` through STS (`config`'s endpoint, or the
+/// region's), for the connection `connection_id`. Cached like Bedrock's
+/// until shortly before they expire, under a hash of `base` and the role.
+/// `http` should be the caller's egress-checked client.
+pub async fn assume(
+    http: &reqwest::Client,
+    config: &AwsConfig,
+    connection_id: Uuid,
+    region: &str,
+    base: &Credentials,
+    role_arn: &str,
+    external_id: Option<&str>,
+) -> Result<Credentials, AiError> {
+    let role = Role {
+        arn: role_arn.to_owned(),
+        external_id: external_id.map(str::to_owned),
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    ("assume", &base.id, &base.secret, &base.token, &role.arn).hash(&mut hasher);
+    (&role.external_id, region).hash(&mut hasher);
+    let cache = (Some(connection_id), hasher.finish());
+    let found = CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.get(&cache).cloned())
+        .filter(fresh);
+    let assumed = if let Some(found) = found {
+        found
+    } else {
+        let signer = Base {
+            id: base.id.clone(),
+            secret: base.secret.clone(),
+            token: base.token.clone(),
+        };
+        let assumed = assume_role(http, config, region, &signer, &role, connection_id).await?;
+        store(cache, &assumed);
+        assumed
+    };
+    Ok(Credentials {
+        id: assumed.id,
+        secret: assumed.secret,
+        token: Some(assumed.token),
+    })
+}
+
 fn store(key: CacheKey, credentials: &Temporary) {
     if let Ok(mut cache) = CACHE.lock() {
         cache.retain(|_, c| fresh(c));
