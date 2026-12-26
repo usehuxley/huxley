@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
 // Runs only where the crm module is on (the e2e job's service-desk preset).
@@ -48,7 +48,7 @@ test.describe('providers', () => {
 		const id = await newProvider(name);
 
 		// Listed under Providers (with the root), not under Clients.
-		await page.goto('/providers');
+		await gotoHydrated(page, '/providers');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Providers');
 		const providers = page.getByRole('table', { name: 'Providers' });
 		await expect(providers).toContainText('E2E MSP');
@@ -86,12 +86,12 @@ test.describe('providers', () => {
 		await expect(page.getByText(`No one holds a role at ${name} itself.`)).toBeVisible();
 
 		// A client's address for it leads to its provider page.
-		await page.goto(`/clients/${id}`);
+		await gotoHydrated(page, `/clients/${id}`);
 		await expect(page).toHaveURL(new RegExp(`/providers/${id}$`));
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 
 		// And it isn't among the clients.
-		await page.goto(`/clients?q=${encodeURIComponent(name)}`);
+		await gotoHydrated(page, `/clients?q=${encodeURIComponent(name)}`);
 		await expect(page.getByText('No clients match')).toBeVisible();
 	});
 });

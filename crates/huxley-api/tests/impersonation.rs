@@ -112,6 +112,27 @@ impl Setup {
         }
     }
 
+    /// The actions in an audit export (JSON lines), oldest first.
+    async fn exported(&self, cookie: &str, query: &str) -> Vec<String> {
+        let req = Request::get(format!("/api/v1/audit/export?{query}"))
+            .header("cookie", cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        String::from_utf8(bytes.to_vec())
+            .unwrap()
+            .lines()
+            .map(|l| {
+                serde_json::from_str::<Value>(l).unwrap()["action"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    }
+
     /// A person with a custom role of `permissions` at `org`.
     async fn person(&self, name: &str, permissions: &[&str], org: Uuid, inherit: bool) -> Uuid {
         let email = format!(
@@ -996,4 +1017,42 @@ async fn picker_active_list_force_end_and_audit_filters() {
         )
         .await;
     assert_eq!(other.body["items"], json!([]));
+
+    // The export takes the same filters, so it matches the filtered view
+    // (sc-343). It lists oldest first; the export's own record (made before
+    // it streams) isn't an impersonation's, so it's left out.
+    let newest_first = |mut v: Vec<String>| {
+        v.reverse();
+        v
+    };
+    assert_eq!(
+        newest_first(
+            s.exported(&s.owner, &format!("impersonationId={imp_id}"))
+                .await
+        ),
+        found
+    );
+    assert_eq!(
+        newest_first(s.exported(&s.owner, &format!("onBehalfOf={peer}")).await),
+        found
+    );
+    assert_eq!(
+        newest_first(s.exported(&s.owner, "impersonated=true").await),
+        actions(&under.body)
+    );
+    assert_eq!(
+        s.exported(&s.owner, &format!("onBehalfOf={elsewhere}"))
+            .await,
+        Vec::<String>::new()
+    );
+    // Unfiltered, it has more than that.
+    assert!(s.exported(&s.owner, "").await.len() > found.len());
+    // And what was exported is recorded with the filters.
+    let recorded = s.audit("audit.exported").await;
+    assert!(
+        recorded
+            .iter()
+            .any(|(_, d)| d["impersonationId"] == json!(imp_id)),
+        "{recorded:?}"
+    );
 }

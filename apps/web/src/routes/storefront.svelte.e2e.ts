@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, reloadHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-147): staff set up the storefront: a category and a
@@ -107,7 +107,7 @@ test.describe('storefront', () => {
 		await api.post('/api/v1/orgs', {
 			data: { parentId: msp.id, kind: 'client', name: `Shopco ${stamp}` }
 		});
-		await page.reload();
+		await reloadHydrated(page);
 		await page.getByRole('tab', { name: 'Settings' }).click();
 		await page.getByLabel('Only these clients').check();
 		await page

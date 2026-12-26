@@ -3,8 +3,9 @@
 //!
 //! - `vault:read` at an organization: its items (never their secrets) and
 //!   who revealed them.
-//! - `vault:reveal`: reveal a secret. Each reveal is logged, audited and
-//!   raised as `vault.secret_revealed`; the response isn't cached.
+//! - `vault:reveal`: reveal a secret, or download an item's file (sc-344).
+//!   Each is logged, audited and raised as `vault.secret_revealed` or
+//!   `vault.file_revealed`; the response isn't cached.
 //! - `vault:manage`: add, change and delete items and their secrets.
 
 use axum::extract::{Path, Query, State};
@@ -33,6 +34,7 @@ pub fn routes() -> Router<AppState> {
                 .delete(delete_vault_item),
         )
         .route("/items/{id}/reveal", post(reveal_vault_secret))
+        .route("/items/{id}/file/reveal", post(reveal_vault_file))
         .route("/items/{id}/reveals", get(list_item_reveals))
         .route("/reveals", get(list_vault_reveals))
 }
@@ -47,6 +49,7 @@ pub(crate) fn map(e: VaultError) -> ApiError {
             "It was changed by someone else since you loaded it. Reload and try again.",
         ),
         VaultError::NoSecret => ApiError::conflict("This item has no secret to reveal."),
+        VaultError::NoFile => ApiError::conflict("This item has no file."),
         VaultError::Crypto(e) => ApiError::internal(&e),
         VaultError::Db(e) => ApiError::internal(&e),
         VaultError::Sqlx(e) => ApiError::internal(&e),
@@ -275,6 +278,50 @@ pub async fn reveal_vault_secret(
     .await?;
     let mut response = Json(RevealedSecret {
         secret: secret.to_string(),
+    })
+    .into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, private"),
+    );
+    Ok(response)
+}
+
+/// An item's file, revealed.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RevealedVaultFile {
+    pub name: String,
+    pub content_type: String,
+    /// The file, base64.
+    pub data: String,
+}
+
+/// Reveals an item's file to download (`vault:reveal`, sc-344). Logged with
+/// who, when and the reason like a secret's reveal, audited and raised as
+/// `vault.file_revealed`. The response isn't cached.
+#[utoipa::path(post, path = "/api/v1/vault/items/{id}/file/reveal", tag = "vault", params(("id" = Uuid, Path)),
+    request_body = RevealRequest,
+    responses((status = 200, body = RevealedVaultFile), (status = 409, body = ApiError, content_type = "application/problem+json")))]
+pub async fn reveal_vault_file(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    body: Option<Json<RevealRequest>>,
+) -> ApiResult<Response> {
+    use base64::Engine as _;
+    let scope = item_access(&state, &authed, id, permissions::VAULT_REVEAL).await?;
+    let ctx = authed.user.ctx.clone();
+    let crypto = state.crypto.clone();
+    let reason = body.and_then(|Json(b)| b.reason);
+    let file = scoped(&state, &scope, async |tx| {
+        huxley_vault::reveal_file(tx, &ctx, &crypto, id, reason.as_deref()).await
+    })
+    .await?;
+    let mut response = Json(RevealedVaultFile {
+        name: file.name,
+        content_type: file.content_type,
+        data: base64::engine::general_purpose::STANDARD.encode(file.data.as_slice()),
     })
     .into_response();
     response.headers_mut().insert(

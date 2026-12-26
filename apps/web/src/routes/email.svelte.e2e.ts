@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 
 // Full-stack with real SMTP: needs the instance's email set up to send to
 // Mailpit's SMTP (127.0.0.1:1025, by the setup wizard e2e in CI or
@@ -79,7 +79,7 @@ test.describe('email', () => {
 		const email = `forgetful-${Date.now().toString(36)}@example.com`;
 		await createUser({ email, displayName: 'Fran Forgetful', password: 'my original passphrase' });
 
-		await page.goto('/login');
+		await gotoHydrated(page, '/login');
 		await page.getByRole('link', { name: 'Forgot Password?' }).click();
 		await expect(page.getByRole('heading', { name: 'Reset Your Password' })).toBeVisible();
 		await page.getByLabel('Email').fill(email);
@@ -87,7 +87,7 @@ test.describe('email', () => {
 		await expect(page.getByText('a reset link is on its way')).toBeVisible();
 
 		const link = new URL(await linkIn(email, '/reset-password'));
-		await page.goto(link.pathname + link.search);
+		await gotoHydrated(page, link.pathname + link.search);
 		await page.getByLabel('New password').fill('my replacement passphrase');
 		await page.getByLabel('Confirm password').fill('my replacement passphrase');
 		await page.getByRole('button', { name: 'Set Password' }).click();
@@ -97,7 +97,7 @@ test.describe('email', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
-		await page.goto('/profile');
+		await gotoHydrated(page, '/profile');
 		await expect(page.getByText('Verified', { exact: true })).toBeVisible();
 
 		// The worker emails a security notice about the change.
@@ -108,7 +108,7 @@ test.describe('email', () => {
 		const email = `invited-${Date.now().toString(36)}@example.com`;
 		await createUser({ email, displayName: 'Indy Invited', invite: true });
 		const link = new URL(await linkIn(email, '/reset-password'));
-		await page.goto(link.pathname + link.search);
+		await gotoHydrated(page, link.pathname + link.search);
 		await page.getByLabel('New password').fill('a passphrase I chose');
 		await page.getByLabel('Confirm password').fill('a passphrase I chose');
 		await page.getByRole('button', { name: 'Set Password' }).click();
@@ -127,14 +127,14 @@ test.describe('email', () => {
 			password: 'a passphrase Rae forgot'
 		});
 		await signIn(page);
-		await page.goto(`/settings/users/${id}`);
+		await gotoHydrated(page, `/settings/users/${id}`);
 		page.once('dialog', (dialog) => dialog.accept());
 		await page.getByRole('button', { name: 'Send Password Reset' }).click();
 		await expect(page.getByText('Password reset email sent.')).toBeVisible();
 
 		const link = new URL(await linkIn(email, '/reset-password'));
 		await page.context().clearCookies();
-		await page.goto(link.pathname + link.search);
+		await gotoHydrated(page, link.pathname + link.search);
 		await page.getByLabel('New password').fill('a passphrase Rae chose');
 		await page.getByLabel('Confirm password').fill('a passphrase Rae chose');
 		await page.getByRole('button', { name: 'Set Password' }).click();
@@ -147,7 +147,7 @@ test.describe('email', () => {
 
 	test('Settings → Email sends a test message with the saved settings', async ({ page }) => {
 		await signIn(page);
-		await page.goto('/settings/email');
+		await gotoHydrated(page, '/settings/email');
 		await expect(page.locator('#email-host')).toHaveValue('127.0.0.1');
 		const to = `email-test-${Date.now().toString(36)}@example.com`;
 		await page.locator('#email-test-to').fill(to);
@@ -159,7 +159,7 @@ test.describe('email', () => {
 		await page.locator('#email-port').fill('1');
 		await page.getByRole('button', { name: 'Send Test Email' }).click();
 		await expect(page.locator('form [role=alert]')).toHaveText(/refused|connect/i);
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.locator('#email-port')).toHaveValue('1025');
 	});
 });

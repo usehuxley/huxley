@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Browser } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (design doc §8.12, the Phase 8 exit criterion): a technician
 // builds a dashboard and submits it for their team and the client portal;
@@ -94,7 +94,7 @@ test.describe('dashboard publishing', () => {
 		await authorApi.dispose();
 
 		const authorPage = await signIn(browser, author.email, PASSWORD);
-		await authorPage.goto(`/dashboards/${id}`);
+		await gotoHydrated(authorPage, `/dashboards/${id}`);
 		await authorPage.getByRole('button', { name: 'Submit for Sharing' }).click();
 		const dialog = authorPage.getByRole('dialog', { name: 'Submit for Publishing' });
 		await dialog.getByLabel(`Ops ${stamp}`).check();
@@ -104,7 +104,7 @@ test.describe('dashboard publishing', () => {
 
 		// The owner reviews it from the dashboards list and approves it.
 		const ownerPage = await signIn(browser, ownerEmail!, ownerPassword!);
-		await ownerPage.goto('/engine/dashboards');
+		await gotoHydrated(ownerPage, '/engine/dashboards');
 		await ownerPage
 			.getByRole('list', { name: 'Waiting for Your Approval' })
 			.getByRole('link', { name: `Ops board ${stamp}` })
@@ -117,7 +117,7 @@ test.describe('dashboard publishing', () => {
 
 		// The teammate sees it among the shared dashboards.
 		const matePage = await signIn(browser, mate.email, PASSWORD);
-		await matePage.goto('/analytics');
+		await gotoHydrated(matePage, '/analytics');
 		await expect(
 			matePage
 				.getByRole('table', { name: 'Reports & Dashboards' })

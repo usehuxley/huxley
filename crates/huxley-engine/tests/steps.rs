@@ -598,6 +598,7 @@ async fn child_org(h: &Harness, parent: Uuid, kind: &str) -> Uuid {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one case per form, disabled and not
 async fn notify_reaches_the_account_team_or_falls_back() {
     let Some(h) = harness(1 << 20).await else {
         return;
@@ -684,6 +685,73 @@ async fn notify_reaches_the_account_team_or_falls_back() {
         (json!(true), json!(1))
     );
     assert_eq!(users, [admin]);
+
+    // Disabled people don't count (sc-348): with the client's account
+    // manager disabled, the MSP's is the nearest active one...
+    let disable = async |user: Uuid| {
+        sqlx::query("UPDATE users SET status = 'disabled' WHERE id = $1")
+            .bind(user)
+            .execute(&h.pools.owner)
+            .await
+            .unwrap();
+    };
+    disable(ann).await;
+    let (run, status, _, error) = h.run_in(department, &tell(&role, "Third"), json!({})).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let (output, users) = told(run, "Third").await;
+    assert_eq!(output["fallback"], false);
+    assert_eq!(users, [msp_am]);
+
+    // ...and with both disabled, the fallback is told.
+    disable(msp_am).await;
+    let (run, status, _, error) = h
+        .run_in(department, &tell(&role, "Fourth"), json!({}))
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let (output, users) = told(run, "Fourth").await;
+    assert_eq!(
+        (output["fallback"].clone(), output["sent"].clone()),
+        (json!(true), json!(1))
+    );
+    assert_eq!(users, [admin]);
+
+    // `user:` and `role:` leave disabled people out too.
+    let role_key = format!("notify_{}", &Uuid::now_v7().simple().to_string()[24..]);
+    let role_row = Uuid::now_v7();
+    sqlx::query("INSERT INTO roles (id, key, name, permissions) VALUES ($1, $2, $2, '{}')")
+        .bind(role_row)
+        .bind(&role_key)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_assignments (id, user_id, role_id, org_id, inherit) VALUES ($1, $2, $3, $4, true)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ann)
+    .bind(role_row)
+    .bind(h.org)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    for (to, title) in [
+        (format!("user:{ann}"), "Fifth"),
+        (format!("role:{role_key}"), "Sixth"),
+    ] {
+        let (run, status, _, error) = h
+            .run_in(
+                client,
+                &format!(
+                    "  steps:\n    - id: tell\n      type: core.notify\n      with: {{ to: \"{to}\", fallback: \"user:{admin}\", title: {title} }}\n"
+                ),
+                json!({}),
+            )
+            .await;
+        assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+        let (output, users) = told(run, title).await;
+        assert_eq!(output["fallback"], true, "{to}");
+        assert_eq!(users, [admin], "{to}");
+    }
 
     // `account_team:` needs a role name.
     let (_, status, _, error) = h

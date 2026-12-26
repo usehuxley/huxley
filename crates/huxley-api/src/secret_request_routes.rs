@@ -340,7 +340,7 @@ pub struct RevealedSecretRequest {
 
 /// Reveals what the client sent (audited as `secret_request.revealed`).
 /// It stays until it's saved to the vault, the request is closed or
-/// deleted, or 30 days pass.
+/// deleted, or the settings' `keepReceivedDays` pass (30 by default).
 #[utoipa::path(post, path = "/api/v1/secret-requests/{id}/reveal", tag = "secret-links", params(("id" = Uuid, Path)),
     responses((status = 200, body = RevealedSecretRequest), (status = 404, description = "Not yours, or nothing to reveal", body = ApiError, content_type = "application/problem+json")))]
 pub async fn reveal_secret_request(
@@ -390,16 +390,17 @@ pub struct SavedSecretRequest {
     pub request: RequestView,
 }
 
-/// Saves the text the client sent to the vault, then deletes it from the
-/// request (which ends). A request made for a vault item replaces that
-/// item's secret; any other makes a new item at the request's
-/// organization. Takes `vault:manage` there. Files can't go to the vault:
-/// reveal and download them instead.
+/// Saves what the client sent to the vault, then deletes it from the
+/// request (which ends). Text becomes the item's secret; a file becomes
+/// the item's file (sc-344), sealed the same way. A request made for a
+/// vault item replaces what that item holds; any other makes a new item
+/// at the request's organization. Takes `vault:manage` there, and a
+/// person: workflows can't save answers.
 #[utoipa::path(post, path = "/api/v1/secret-requests/{id}/save", tag = "secret-links", params(("id" = Uuid, Path)),
     request_body = SaveSecretRequest,
     responses((status = 200, body = SavedSecretRequest),
               (status = 404, body = ApiError, content_type = "application/problem+json"),
-              (status = 422, description = "No text to save", body = ApiError, content_type = "application/problem+json")))]
+              (status = 422, description = "Nothing to save", body = ApiError, content_type = "application/problem+json")))]
 pub async fn save_secret_request(
     State(state): State<AppState>,
     authed: Authed,
@@ -419,29 +420,32 @@ pub async fn save_secret_request(
         .map_err(db_err)?;
     let request = requests::get(&mut tx, id).await.map_err(map)?;
     let plain = requests::take(&mut tx, &crypto, id).await.map_err(map)?;
-    let text = plain.text.filter(|t| !t.is_empty()).ok_or_else(|| {
-        ApiError::validation().with_field_error(
-            "/text",
-            "They sent a file, not text: reveal it and download it instead.",
-        )
-    })?;
+    let text = plain.text.filter(|t| !t.is_empty());
+    let file = plain.file;
+    if text.is_none() && file.is_none() {
+        return Err(
+            ApiError::validation().with_field_error("/text", "They didn't send anything to save.")
+        );
+    }
     let vault_err = crate::vault_routes::map;
     let item = if let Some(item) = request.vault_item_id {
         let current = huxley_vault::get(&mut tx, item).await.map_err(vault_err)?;
-        huxley_vault::update(
-            &mut tx,
-            &ctx,
-            &crypto,
-            item,
-            &huxley_vault::ItemChanges {
-                version: current.version,
-                secret: Some(text),
-                ..Default::default()
-            },
-        )
-        .await
-        .map_err(vault_err)?
-        .id
+        if text.is_some() {
+            huxley_vault::update(
+                &mut tx,
+                &ctx,
+                &crypto,
+                item,
+                &huxley_vault::ItemChanges {
+                    version: current.version,
+                    secret: text,
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(vault_err)?;
+        }
+        item
     } else {
         let name = body
             .name
@@ -464,7 +468,7 @@ pub async fn save_secret_request(
                         format!(": {}", request.message)
                     }
                 )),
-                secret: Some(text),
+                secret: text,
                 ..Default::default()
             },
         )
@@ -472,6 +476,21 @@ pub async fn save_secret_request(
         .map_err(vault_err)?
         .id
     };
+    if let Some(file) = &file {
+        huxley_vault::set_file(
+            &mut tx,
+            &ctx,
+            &crypto,
+            item,
+            huxley_vault::NewFile {
+                name: &file.name,
+                content_type: &file.content_type,
+                data: &file.data,
+            },
+        )
+        .await
+        .map_err(vault_err)?;
+    }
     requests::saved(&mut tx, &ctx, id, item)
         .await
         .map_err(map)?;

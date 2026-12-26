@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack (ADR-051): a workflow suggests time on your ticket; My time
 // shows it, and logging it makes a time entry.
@@ -74,7 +74,7 @@ test.describe('suggested time', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			/^Good (morning|afternoon|evening), /
 		);
-		await page.goto('/time');
+		await gotoHydrated(page, '/time');
 		const suggested = page
 			.getByRole('list', { name: 'Suggested time' })
 			.getByRole('listitem')

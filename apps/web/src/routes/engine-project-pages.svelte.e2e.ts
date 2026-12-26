@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -44,8 +44,7 @@ test.describe('engine project pages', () => {
 
 		const page = await (await browser.newContext()).newPage();
 		await signInPage(page, ownerEmail, ownerPassword);
-		await page.goto('/engine');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/engine');
 
 		// Engine → Studio.
 		await page
@@ -91,7 +90,7 @@ test.describe('engine project pages', () => {
 		await newScript.getByRole('button', { name: 'Create' }).click();
 		await expect(page).toHaveURL(/\/scripts\/[0-9a-f-]{36}$/);
 		// Back on the project: the script is in it.
-		await page.goto(projectUrl);
+		await gotoHydrated(page, projectUrl);
 		await expect(scripts.getByRole('link', { name: script })).toBeVisible();
 
 		// Remove from Project takes the workflow out.
@@ -116,7 +115,7 @@ test.describe('engine project pages', () => {
 		await expect(scripts.getByRole('button', { name: 'New Script' })).toBeDisabled();
 
 		// The list hides it until Status asks for archived ones.
-		await page.goto('/engine/studio');
+		await gotoHydrated(page, '/engine/studio');
 		const table = page.getByRole('table', { name: 'Projects' });
 		const row = table.getByRole('row').filter({ hasText: project });
 		await expect(row).toHaveCount(0);

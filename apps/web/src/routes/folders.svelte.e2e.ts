@@ -1,5 +1,5 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and a bootstrapped owner.
 const ownerEmail = process.env.E2E_EMAIL;
@@ -92,8 +92,7 @@ test.describe('folders', () => {
 			await api.dispose();
 
 			const page = await signIn(browser);
-			await page.goto(kind.page);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, kind.page);
 			const Plural = kind.plural.replace(/^./, (c) => c.toUpperCase());
 			const table = page.getByRole('table', { name: Plural });
 			const row = table.getByRole('row').filter({ hasText: name });
@@ -182,7 +181,7 @@ test.describe('folders', () => {
 			await expect(crumbs).toHaveCount(0);
 
 			// On the item's own page: the tag made above goes on and comes off.
-			await page.goto(kind.detail(id));
+			await gotoHydrated(page, kind.detail(id));
 			await page.getByRole('button', { name: 'Tags', exact: true }).click();
 			const box = drawer.getByRole('checkbox', { name: tagName });
 			await box.check();

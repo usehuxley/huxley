@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 
 // Full-stack: needs the API and the service-desk preset (crm, portal).
 const ownerEmail = process.env.E2E_EMAIL;
@@ -53,7 +53,7 @@ test.describe('portal access', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const { id: contact } = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/contacts/${contact}`);
+		await gotoHydrated(page, `/contacts/${contact}`);
 		await expect(page.getByText('No portal access yet.')).toBeVisible();
 		await page.getByLabel('Portal role').selectOption('client_admin');
 		await page.getByRole('button', { name: 'Invite to the Portal' }).click();
@@ -75,7 +75,7 @@ test.describe('portal access', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const { clientId } = await setUp(stamp);
 		await signIn(page);
-		await page.goto(`/clients/${clientId}?tab=portal`);
+		await gotoHydrated(page, `/clients/${clientId}?tab=portal`);
 		await expect(
 			page.getByText('None: contacts sign in with emailed links or passwords.')
 		).toBeVisible();

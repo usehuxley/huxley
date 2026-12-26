@@ -531,8 +531,11 @@ async fn workflow_envelopes_tell_the_workflow_owner_or_account_team() {
     let told: Vec<Uuid> = expire().await.into_iter().map(|t| t.0).collect();
     assert_eq!(told, vec![manager]);
 
-    // No account manager either: the provider's administrators.
-    sqlx::query("DELETE FROM crm_account_team")
+    // The only account manager disabled: the provider's administrators
+    // (sc-348; a disabled manager used to stop the fallback, so nobody was
+    // told). Then no account manager at all: the administrators too.
+    sqlx::query("UPDATE users SET status = 'disabled' WHERE id = $1")
+        .bind(manager)
         .execute(&h.pools.owner)
         .await
         .unwrap();
@@ -546,6 +549,12 @@ async fn workflow_envelopes_tell_the_workflow_owner_or_account_team() {
     .execute(&h.pools.owner)
     .await
     .unwrap();
+    let told: Vec<Uuid> = expire().await.into_iter().map(|t| t.0).collect();
+    assert_eq!(told, vec![admin]);
+    sqlx::query("DELETE FROM crm_account_team")
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
     let told: Vec<Uuid> = expire().await.into_iter().map(|t| t.0).collect();
     assert_eq!(told, vec![admin]);
 }

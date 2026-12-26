@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { expect, request, test } from '@playwright/test';
 
 // Full-stack: the API runs with agents.enabled and the scheduler making the
@@ -14,8 +14,7 @@ test.describe('Huxley Agent settings', () => {
 	test('a token comes with an install config only once a ceiling is chosen', async ({ page }) => {
 		const name = `Agent token ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await signInPage(page, email, password);
-		await page.goto('/settings/agents');
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, '/settings/agents');
 		await expect(page.getByRole('heading', { name: 'Huxley Agent', level: 2 })).toBeVisible();
 
 		// The scheduler makes the agent CA as the API starts, long before this.
@@ -36,7 +35,7 @@ test.describe('Huxley Agent settings', () => {
 		await expect(config).toContainText(':8444"');
 
 		// It's listed, and can be revoked.
-		await page.goto('/settings/agents');
+		await gotoHydrated(page, '/settings/agents');
 		const row = page
 			.getByRole('list', { name: 'Enrolment Tokens' })
 			.locator('li', { hasText: name });
@@ -50,7 +49,7 @@ test.describe('Huxley Agent settings', () => {
 		page
 	}) => {
 		await signInPage(page, email, password);
-		await page.goto('/settings/agents');
+		await gotoHydrated(page, '/settings/agents');
 		await page.getByRole('link', { name: 'Ad-Hoc Scripts' }).click();
 		await expect(page.getByRole('heading', { name: 'Ad-Hoc Scripts', level: 2 })).toBeVisible();
 		// No organization, no devices; and no device here is installed with
@@ -66,14 +65,14 @@ test.describe('Huxley Agent settings', () => {
 
 	test('Engine → Endpoints lists the devices, and a refresh keeps it', async ({ page }) => {
 		await signInPage(page, email, password);
-		await page.goto('/workflows');
+		await gotoHydrated(page, '/workflows');
 		await page.getByRole('link', { name: 'Endpoints', exact: true }).click();
 		await expect(page).toHaveURL(/\/endpoints$/);
 		await expect(page.getByRole('heading', { name: 'Endpoints', level: 1 })).toBeVisible();
 		// No gateway runs here, so no device has enrolled.
 		await expect(page.getByText('No devices yet')).toBeVisible();
 		// Server-rendered on its own, not only after client navigation.
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByRole('heading', { name: 'Endpoints', level: 1 })).toBeVisible();
 		await page.getByRole('link', { name: 'Enrolment and Approvers' }).click();
 		await expect(page.getByRole('heading', { name: 'Huxley Agent', level: 2 })).toBeVisible();
@@ -82,7 +81,7 @@ test.describe('Huxley Agent settings', () => {
 
 	test('the signing root, policy and update rollout are set from Settings', async ({ page }) => {
 		await signInPage(page, email, password);
-		await page.goto('/settings/agents');
+		await gotoHydrated(page, '/settings/agents');
 		// Fill nothing before the page's script has started: as it hydrates,
 		// Svelte sets each field's value again, which can land between a fill
 		// selecting the old value and typing the new one ("25" + "10" became
@@ -115,8 +114,7 @@ test.describe('Huxley Agent settings', () => {
 		await page.getByLabel('Pin to version').first().fill('1.2.3');
 		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
 		await expect(page.getByText('Saved the update settings.')).toBeVisible();
-		await page.reload();
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await reloadHydrated(page);
 		await expect(page.getByLabel('Canary devices (%)').first()).toHaveValue('25');
 		await expect(page.getByLabel('Delay for everyone else (hours)').first()).toHaveValue(delay);
 		await expect(page.getByLabel('Pin to version').first()).toHaveValue('1.2.3');
@@ -125,8 +123,7 @@ test.describe('Huxley Agent settings', () => {
 		await page.getByRole('button', { name: 'Save Update Settings' }).first().click();
 		await expect(page.getByText(/pin a version like 1\.2\.3/i)).toBeVisible();
 		// Back to the defaults for other tests.
-		await page.reload();
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await reloadHydrated(page);
 		await page.getByLabel('Canary devices (%)').first().fill('10');
 		await page.getByLabel('Delay for everyone else (hours)').first().fill('24');
 		await page.getByLabel('Pin to version').first().fill('');
@@ -136,7 +133,7 @@ test.describe('Huxley Agent settings', () => {
 
 	test("a device that isn't there is a 404", async ({ page }) => {
 		await signInPage(page, email, password);
-		const response = await page.goto('/endpoints/00000000-0000-4000-8000-000000000000');
+		const response = await gotoHydrated(page, '/endpoints/00000000-0000-4000-8000-000000000000');
 		expect(response?.status()).toBe(404);
 	});
 });
@@ -299,8 +296,7 @@ test.describe('Huxley Agent script secrets', () => {
 				        '\\x00', 'seeded', '\\x00', 'scripts')`);
 
 			await signInPage(page, email, password);
-			await page.goto(`/scripts/${s.script.id}`);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, `/scripts/${s.script.id}`);
 			const run = page.getByRole('region', { name: 'Run on devices' });
 			const picker = run.getByLabel('Vault item for api_key');
 			const options = picker.locator('option');
@@ -377,8 +373,7 @@ test.describe('Huxley Agent script secrets', () => {
 		const workflow = ((await made.json()) as { id: string }).id;
 
 		await signInPage(page, email, password);
-		await page.goto(`/workflows/${workflow}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/workflows/${workflow}`);
 		await page.getByRole('button', { name: 'Step backup, Run a script on devices' }).click();
 		const settings = page.getByLabel('Step settings');
 		const picker = settings.getByLabel('Vault item for api_key');
@@ -394,8 +389,7 @@ test.describe('Huxley Agent script secrets', () => {
 		};
 		expect(saved.draft.spec.steps[0].with.secrets).toEqual({ api_key: s.items.provider });
 		await api.dispose();
-		await page.reload();
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await reloadHydrated(page);
 		await page.getByRole('button', { name: 'Step backup, Run a script on devices' }).click();
 		await expect(settings.getByLabel('Vault item for api_key')).toHaveValue(s.items.provider);
 
@@ -413,8 +407,7 @@ test.describe('Huxley Agent script secrets', () => {
 		const { host, cleanup } = seedRun(s, stamp);
 		try {
 			await signInPage(page, email, password);
-			await page.goto(`/scripts/${s.script.id}`);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, `/scripts/${s.script.id}`);
 
 			// The approvals name the allowed item.
 			await expect(page.getByLabel('Allowed vault items')).toContainText(
@@ -450,8 +443,7 @@ test.describe('Huxley Agent script secrets', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const s = await secretsSetUp(stamp);
 		await signInPage(page, email, password);
-		await page.goto(`/scripts/${s.script.id}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/scripts/${s.script.id}`);
 		await page.getByRole('tab', { name: 'Secrets' }).click();
 		const allowed = page.getByRole('group', { name: 'Allowed items for secret 1' });
 		await expect(allowed).toContainText('Any vault item the run may use.');
@@ -469,8 +461,7 @@ test.describe('Huxley Agent script secrets', () => {
 		await expect(page.getByText(/^Draft saved/)).toBeVisible();
 
 		// Saved as the slot's allowed items, and shown again.
-		await page.reload();
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await reloadHydrated(page);
 		await page.getByRole('tab', { name: 'Secrets' }).click();
 		await expect(allowed.getByRole('listitem')).toHaveCount(2);
 		await expect(page.getByLabel('Secrets summary')).toContainText(`api_key only from`);
@@ -518,8 +509,7 @@ test.describe('Huxley Agent script secrets', () => {
 		expect(made.status(), await made.text()).toBe(201);
 		const workflow = ((await made.json()) as { id: string }).id;
 		await api.dispose();
-		await page.goto(`/workflows/${workflow}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/workflows/${workflow}`);
 		await page.getByRole('button', { name: 'Step backup, Run a script on devices' }).click();
 		const picker = page.getByLabel('Step settings').getByLabel('Vault item for api_key');
 		await expect(picker.locator('option', { hasText: `Backup token ${stamp}` })).toHaveCount(1);
@@ -534,8 +524,7 @@ test.describe('Huxley Agent script secrets', () => {
 		const { host, cleanup } = seedRun(s, stamp);
 		try {
 			await signInPage(page, email, password);
-			await page.goto(`/scripts/${s.script.id}`);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, `/scripts/${s.script.id}`);
 			await expect(page.getByLabel('Bound secrets')).toContainText('api_key');
 
 			// No item to choose: the device's client's binding fills it.
@@ -569,8 +558,7 @@ test.describe('Huxley Agent script secrets', () => {
 			await expect(listed).toContainText('0 of 1 approval');
 
 			// Listed under Settings too, for the provider and its clients.
-			await page.goto(`/settings/agents/bindings?orgId=${s.provider}`);
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, `/settings/agents/bindings?orgId=${s.provider}`);
 			await expect(page.getByRole('heading', { name: 'Secret Bindings', level: 2 })).toBeVisible();
 			const row = page
 				.getByRole('list', { name: 'Bindings' })
@@ -593,8 +581,7 @@ test.describe('Huxley Agent script secrets', () => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const s = await secretsSetUp(stamp);
 		await signInPage(page, email, password);
-		await page.goto(`/scripts/${s.script.id}`);
-		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await gotoHydrated(page, `/scripts/${s.script.id}`);
 		await page.getByRole('tab', { name: 'Secrets' }).click();
 		await page.getByLabel('Bind secret 1 per client').check();
 		await page.getByRole('button', { name: 'Save Draft' }).click();
@@ -651,8 +638,7 @@ test.describe('Huxley Agent relays', () => {
 				RETURNING id`);
 
 			await signInPage(page, email, password);
-			await page.goto('/settings/agents');
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, '/settings/agents');
 			const row = page.getByRole('list', { name: 'Relays' }).locator('li', { hasText: relayHost });
 			await expect(row).toContainText('Forwarding');
 			await expect(row).toContainText('0.0.0.0:8445');
@@ -668,11 +654,11 @@ test.describe('Huxley Agent relays', () => {
 
 			// Checking in, but its relay service isn't listening (sc-251).
 			sql(`UPDATE agent_relays SET listening = false WHERE device_id = ${literal(relay)}`);
-			await page.reload();
+			await reloadHydrated(page);
 			await expect(row).toContainText('Not Listening');
 
 			// The device behind it says how it connects.
-			await page.goto(`/endpoints/${agent}`);
+			await gotoHydrated(page, `/endpoints/${agent}`);
 			await expect(page.getByText('Connected via')).toBeVisible();
 			await expect(page.getByText(`The relay ${relayHost}`)).toBeVisible();
 		} finally {
@@ -689,8 +675,7 @@ test.describe('Huxley Agent relays', () => {
 		sql(`DELETE FROM agent_relay_lists WHERE org_id = ${literal(provider)}`);
 		try {
 			await signInPage(page, email, password);
-			await page.goto('/settings/agents');
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, '/settings/agents');
 			await page.locator('#relay-list-org').selectOption({ label: name });
 			await page.locator('#relay-list-new').fill(`10.0.0.5:8445, relay-${stamp}.lan:8445`);
 			await page.getByRole('button', { name: 'Add Relay List' }).click();
@@ -746,8 +731,7 @@ test.describe('Huxley Agent relays', () => {
 				SELECT gen_random_uuid(), ${literal(provider)}, 'active', ${literal(host)}, 'windows',
 				       '\\x00', 'seeded', '\\x00', 'inventory', now(), a.id FROM a`);
 			await signInPage(page, email, password);
-			await page.goto('/settings/agents');
-			await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+			await gotoHydrated(page, '/settings/agents');
 			await page
 				.locator('#relay-list-org')
 				.selectOption({ label: `${name} · ${siteName} (1 device)` });

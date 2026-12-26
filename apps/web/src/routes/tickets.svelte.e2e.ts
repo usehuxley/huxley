@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { signInApi, signInPage } from '@usehuxley/e2e';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
@@ -54,7 +54,7 @@ test.describe('service desk', () => {
 		await signIn(page);
 
 		// A queue to put it in.
-		await page.goto('/settings/queues');
+		await gotoHydrated(page, '/settings/queues');
 		await page.getByRole('button', { name: 'New Queue' }).click();
 		await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(queue);
 		await page.getByRole('button', { name: 'Create Queue' }).click();
@@ -141,7 +141,7 @@ test.describe('service desk', () => {
 		await signIn(page);
 
 		// A round-the-clock policy with P3 targets.
-		await page.goto('/settings/sla');
+		await gotoHydrated(page, '/settings/sla');
 		await page.getByRole('button', { name: 'New Policy' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(policy);
@@ -157,7 +157,7 @@ test.describe('service desk', () => {
 		await expect(targets.getByRole('row', { name: /P3 2h 24h/ })).toBeVisible();
 
 		// Chosen for the client on its settings page.
-		await page.goto(`/settings/organizations/${orgId}`);
+		await gotoHydrated(page, `/settings/organizations/${orgId}`);
 		await expect(page.getByText(/Follows the default/)).toBeVisible();
 		const card = page
 			.locator('section')
@@ -167,7 +167,7 @@ test.describe('service desk', () => {
 		await expect(page.getByText('SLA policy set.')).toBeVisible();
 
 		// A new ticket there is opened under it.
-		await page.goto(`/tickets/new?org=${orgId}`);
+		await gotoHydrated(page, `/tickets/new?org=${orgId}`);
 		await page.getByLabel('Title').fill(`Flair ${stamp}`);
 		await page.getByRole('button', { name: 'Create Ticket' }).click();
 		const sla = page
@@ -180,7 +180,7 @@ test.describe('service desk', () => {
 	test('a policy keeps holidays, which its clocks skip', async ({ page }) => {
 		const policy = `Holidays ${Date.now().toString(36)}`;
 		await signIn(page);
-		await page.goto('/settings/sla');
+		await gotoHydrated(page, '/settings/sla');
 		await page.getByRole('button', { name: 'New Policy' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Name').fill(policy);
@@ -222,7 +222,7 @@ test.describe('service desk', () => {
 
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await signIn(page);
-		await page.goto(`/tickets/${id}`);
+		await gotoHydrated(page, `/tickets/${id}`);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Long thread ${stamp}`);
 		await expect(page.getByText('Reply 30.')).toBeAttached();
 
