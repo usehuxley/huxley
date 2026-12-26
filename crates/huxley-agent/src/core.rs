@@ -863,15 +863,22 @@ impl Core {
                       code: huxley_agent_proto::tunnels::Code,
                       reason: String| async move {
             // One line per refusal (code and reason) a minute, with how many went
-            // unwritten: a flood of bad requests can't fill the log.
+            // unwritten: a flood of bad requests can't fill the log. Malformed
+            // input counts as one reason whatever the parser said about it
+            // (its line and column would make every key new).
+            let malformed = reason.contains("malformed");
             let suppressed = self.refusals_logged.lock().ok().and_then(|mut logged| {
                 if logged.len() > 1000 {
                     logged.clear();
                 }
-                let key: String = format!("{}:{reason}", code.as_str())
-                    .chars()
-                    .take(200)
-                    .collect();
+                let key: String = if malformed {
+                    format!("{}:malformed", code.as_str())
+                } else {
+                    format!("{}:{reason}", code.as_str())
+                }
+                .chars()
+                .take(200)
+                .collect();
                 let entry = logged.entry(key).or_insert((None, 0));
                 if entry.0.is_some_and(|at: std::time::Instant| {
                     at.elapsed() < std::time::Duration::from_secs(60)

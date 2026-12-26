@@ -548,6 +548,7 @@ async fn the_gateway_role_reaches_only_agent_tables() {
         "api_tokens",
         "audit_events",
         "runner_ca",
+        "agent_tunnel_shares",
     ] {
         let mut sp = sqlx::Connection::begin(&mut *tx).await.unwrap();
         let denied = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -559,12 +560,16 @@ async fn the_gateway_role_reaches_only_agent_tables() {
         sp.rollback().await.unwrap();
     }
     // Of assets, only which site each is at (sc-288: site relay lists);
-    // of organizations, only whether one is within another (ADR-151: a
-    // shared tunnel's step organization).
+    // of shares, only whether a device is shared with an organization
+    // below its own (ADR-151).
     for (query, allowed) in [
         (
-            "SELECT huxley_org_within(gen_random_uuid(), gen_random_uuid())",
+            "SELECT huxley_tunnel_shared(gen_random_uuid(), gen_random_uuid())",
             true,
+        ),
+        (
+            "SELECT huxley_org_within(gen_random_uuid(), gen_random_uuid())",
+            false,
         ),
         ("SELECT id, org_id, site_id FROM assets LIMIT 1", true),
         ("SELECT name FROM assets LIMIT 1", false),

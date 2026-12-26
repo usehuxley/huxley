@@ -113,11 +113,16 @@ CREATE POLICY agent_tunnel_shares_scope ON agent_tunnel_shares FOR ALL TO huxley
     USING ((SELECT huxley_scope_all()) OR device_org_id = ANY ((SELECT huxley_scope_ids())::uuid[])
            OR org_id = ANY ((SELECT huxley_scope_ids())::uuid[]))
     WITH CHECK ((SELECT huxley_scope_all()) OR device_org_id = ANY ((SELECT huxley_scope_ids())::uuid[]));
-GRANT SELECT (device_id, org_id) ON agent_tunnel_shares TO huxley_agent_gateway;
-CREATE POLICY agent_tunnel_shares_gateway ON agent_tunnel_shares FOR SELECT TO huxley_agent_gateway
-    USING (true);
 
--- The gateway checks a shared tunnel's step organization is below the
--- device's with huxley_org_within (SECURITY DEFINER, fixed search_path; see
--- 20261124000046), and gets nothing else about organizations.
-GRANT EXECUTE ON FUNCTION huxley_org_within(uuid, uuid) TO huxley_agent_gateway;
+-- The gateway asks only whether a device is shared with an organization
+-- that is still below the device's: no rows of shares or organizations.
+CREATE FUNCTION huxley_tunnel_shared(device uuid, org uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM agent_tunnel_shares s, organizations c, organizations a
+         WHERE s.device_id = device AND s.org_id = org
+           AND c.id = s.org_id AND a.id = s.device_org_id
+           AND c.path <@ a.path AND c.id <> a.id)
+$$;
+REVOKE EXECUTE ON FUNCTION huxley_tunnel_shared(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION huxley_tunnel_shared(uuid, uuid) TO huxley_agent_gateway;

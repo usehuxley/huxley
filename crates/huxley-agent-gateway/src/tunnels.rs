@@ -97,7 +97,11 @@ pub struct Hub {
     keys: Mutex<HashMap<Uuid, (Instant, Vec<PublicKey>)>>,
     /// Per device with open tunnels: cancelled to close them all (the
     /// device switched off or no longer active).
-    closers: Mutex<HashMap<Uuid, (CancellationToken, usize)>>,
+    /// Per device: the token, how many tunnels hold it, and which
+    /// registration it is (so a tunnel closed by [`Self::close_device`]
+    /// never releases a newer registration's count).
+    closers: Mutex<HashMap<Uuid, Closer>>,
+    registrations: std::sync::atomic::AtomicU64,
     verifying: Arc<tokio::sync::Semaphore>,
 }
 
@@ -137,29 +141,38 @@ impl Hub {
             nonces: Mutex::new(HashMap::new()),
             keys: Mutex::new(HashMap::new()),
             closers: Mutex::new(HashMap::new()),
+            registrations: std::sync::atomic::AtomicU64::new(0),
             verifying: Arc::new(tokio::sync::Semaphore::new(VERIFYING)),
         })
     }
 
     /// The token that closes `device`'s open tunnels, counted while one
-    /// is open ([`Self::release`] when it closes).
-    fn closer(&self, device: Uuid) -> CancellationToken {
+    /// is open ([`Self::release`] with the returned registration when it
+    /// closes).
+    fn closer(&self, device: Uuid) -> (CancellationToken, u64) {
         let Ok(mut closers) = self.closers.lock() else {
-            return CancellationToken::new();
+            return (CancellationToken::new(), u64::MAX);
         };
-        let entry = closers
-            .entry(device)
-            .or_insert_with(|| (CancellationToken::new(), 0));
-        entry.1 += 1;
-        entry.0.clone()
+        let entry = closers.entry(device).or_insert_with(|| Closer {
+            token: CancellationToken::new(),
+            open: 0,
+            registration: self
+                .registrations
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        });
+        entry.open += 1;
+        (entry.token.clone(), entry.registration)
     }
 
-    fn release(&self, device: Uuid) {
+    /// One tunnel of `registration` closed. A registration already closed
+    /// by [`Self::close_device`] is gone: a newer one is left alone.
+    fn release(&self, device: Uuid, registration: u64) {
         if let Ok(mut closers) = self.closers.lock()
             && let Some(entry) = closers.get_mut(&device)
+            && entry.registration == registration
         {
-            entry.1 = entry.1.saturating_sub(1);
-            if entry.1 == 0 {
+            entry.open = entry.open.saturating_sub(1);
+            if entry.open == 0 {
                 closers.remove(&device);
             }
         }
@@ -168,10 +181,10 @@ impl Hub {
     /// Closes every open tunnel of `device` now.
     pub fn close_device(&self, device: Uuid) {
         if let Ok(mut closers) = self.closers.lock()
-            && let Some((token, _)) = closers.remove(&device)
+            && let Some(closer) = closers.remove(&device)
         {
             tracing::info!(%device, "closing the device's open tunnels");
-            token.cancel();
+            closer.token.cancel();
         }
     }
 
@@ -422,17 +435,14 @@ impl Hub {
         // The device's own organization's steps, or those of an
         // organization below it the device is shared with.
         if request.for_org_id != org_id {
-            let shared: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM agent_tunnel_shares \
-                                 WHERE device_id = $1 AND org_id = $2) \
-                        AND huxley_org_within($2, $3)",
-            )
-            .bind(request.device_id)
-            .bind(request.for_org_id)
-            .bind(org_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| internal(&e))?;
+            // SECURITY DEFINER: the share is still to an organization below
+            // the device's (the gateway reads neither table).
+            let shared: bool = sqlx::query_scalar("SELECT huxley_tunnel_shared($1, $2)")
+                .bind(request.device_id)
+                .bind(request.for_org_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| internal(&e))?;
             if !shared {
                 return Err(refusal(
                     Code::Forbidden,
@@ -617,9 +627,9 @@ impl Hub {
             }
             _ => return,
         }
-        let closer = self.closer(request.device_id);
+        let (closer, registration) = self.closer(request.device_id);
         let (sent_up, sent_down, why) = copy(up, agent_up, out, down, &closer).await;
-        self.release(request.device_id);
+        self.release(request.device_id, registration);
         self.record(
             org_id,
             request.device_id,
@@ -688,6 +698,67 @@ impl Hub {
     }
 }
 
+/// The struct behind [`Hub::closer`].
+struct Closer {
+    token: CancellationToken,
+    open: usize,
+    registration: u64,
+}
+
+/// How long one side may refuse a frame before the tunnel is closed.
+const SEND_STALL: Duration = Duration::from_secs(60);
+
+/// Why [`bounded`] gave up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stalled {
+    /// The receiver went away.
+    Gone,
+    /// The device was switched off or isn't active.
+    Closed,
+    /// The receiver took nothing for [`SEND_STALL`].
+    Slow,
+}
+
+/// Sends `msg`, giving up when `closer` fires or the receiver stalls: a
+/// side that stops reading never holds a tunnel past a switch-off.
+async fn bounded<T>(
+    tx: &mpsc::Sender<T>,
+    msg: T,
+    closer: &CancellationToken,
+) -> Result<(), Stalled> {
+    tokio::select! {
+        () = closer.cancelled() => Err(Stalled::Closed),
+        r = tokio::time::timeout(SEND_STALL, tx.send(msg)) => match r {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err(Stalled::Gone),
+            Err(_) => Err(Stalled::Slow),
+        },
+    }
+}
+
+/// Tells both sides a tunnel ended without waiting on either, and says
+/// why (`gone` when the receiver went away).
+fn switched_off(
+    why: Stalled,
+    to_agent: &mpsc::Sender<Result<TunnelDown, Status>>,
+    to_server: &mpsc::Sender<Result<BrokerDown, Status>>,
+    gone: &'static str,
+) -> &'static str {
+    let why = match why {
+        Stalled::Gone => return gone,
+        Stalled::Closed => "the device's tunnels were switched off or it isn't active",
+        Stalled::Slow => "a side stopped reading",
+    };
+    let close = || TunnelClose { reason: why.into() };
+    let _ = to_agent.try_send(Ok(TunnelDown {
+        msg: Some(tunnel_down::Msg::Close(close())),
+    }));
+    let _ = to_server.try_send(Ok(BrokerDown {
+        msg: Some(broker_down::Msg::Close(close())),
+    }));
+    why
+}
+
 /// Copies frames between the server's call and the agent's until either
 /// ends. Returns bytes up (agent to server), down, and why it ended.
 async fn copy(
@@ -701,11 +772,7 @@ async fn copy(
     let why = loop {
         tokio::select! {
             () = closer.cancelled() => {
-                let close = |reason: &str| TunnelClose { reason: reason.into() };
-                let why = "the device's tunnels were switched off or it isn't active";
-                let _ = to_agent.try_send(Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(close(why))) }));
-                let _ = to_server.try_send(Ok(BrokerDown { msg: Some(broker_down::Msg::Close(close(why))) }));
-                break why;
+                break switched_off(Stalled::Closed, &to_agent, &to_server, "");
             }
             m = server.message() => match m {
                 Ok(Some(BrokerUp { msg: Some(broker_up::Msg::Data(bytes)) })) => {
@@ -713,19 +780,19 @@ async fn copy(
                         break "a frame from the server was too large";
                     }
                     down += bytes.len() as u64;
-                    if to_agent.send(Ok(TunnelDown { msg: Some(tunnel_down::Msg::Data(bytes)) })).await.is_err() {
-                        break "the agent's stream closed";
+                    if let Err(why) = bounded(&to_agent, Ok(TunnelDown { msg: Some(tunnel_down::Msg::Data(bytes)) }), closer).await {
+                        break switched_off(why, &to_agent, &to_server, "the agent's stream closed");
                     }
                 }
                 Ok(Some(BrokerUp { msg: Some(broker_up::Msg::Close(c)) })) => {
-                    let _ = to_agent.send(Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(c)) })).await;
+                    let _ = bounded(&to_agent, Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(c)) }), closer).await;
                     break "the server closed the tunnel";
                 }
                 Ok(Some(_)) => break "the server sent something unexpected",
                 Ok(None) | Err(_) => {
-                    let _ = to_agent.send(Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(TunnelClose {
+                    let _ = bounded(&to_agent, Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(TunnelClose {
                         reason: "the server went away".into(),
-                    })) })).await;
+                    })) }), closer).await;
                     break "the server's stream ended";
                 }
             },
@@ -735,12 +802,12 @@ async fn copy(
                         break "a frame from the agent was too large";
                     }
                     up += bytes.len() as u64;
-                    if to_server.send(Ok(BrokerDown { msg: Some(broker_down::Msg::Data(bytes)) })).await.is_err() {
-                        break "the server's stream closed";
+                    if let Err(why) = bounded(&to_server, Ok(BrokerDown { msg: Some(broker_down::Msg::Data(bytes)) }), closer).await {
+                        break switched_off(why, &to_agent, &to_server, "the server's stream closed");
                     }
                 }
                 Ok(Some(TunnelUp { msg: Some(tunnel_up::Msg::Close(c)) })) => {
-                    let _ = to_server.send(Ok(BrokerDown { msg: Some(broker_down::Msg::Close(c)) })).await;
+                    let _ = bounded(&to_server, Ok(BrokerDown { msg: Some(broker_down::Msg::Close(c)) }), closer).await;
                     break "the agent closed the tunnel";
                 }
                 Ok(Some(_)) => break "the agent sent something unexpected",
@@ -1171,4 +1238,67 @@ async fn pump(
         bytes_out,
         millis: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hub() -> Arc<Hub> {
+        // Never connects: the closers don't touch the database.
+        Hub::new(
+            PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none").unwrap(),
+            "test".into(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_closed_registration_never_releases_a_newer_one() {
+        let hub = hub();
+        let device = Uuid::now_v7();
+        let (old, old_reg) = hub.closer(device);
+        hub.close_device(device);
+        assert!(old.is_cancelled());
+        // A tunnel opened after the switch-off, then the old one's release.
+        let (new, new_reg) = hub.closer(device);
+        assert_ne!(old_reg, new_reg);
+        hub.release(device, old_reg);
+        assert!(
+            hub.closers.lock().unwrap().contains_key(&device),
+            "the newer registration is still counted"
+        );
+        // So closing the device again still reaches the newer tunnel.
+        hub.close_device(device);
+        assert!(new.is_cancelled());
+        // And its own release, once closed, is a no-op.
+        hub.release(device, new_reg);
+        assert!(hub.closers.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn releases_count_down_one_registration() {
+        let hub = hub();
+        let device = Uuid::now_v7();
+        let (_, a) = hub.closer(device);
+        let (_, b) = hub.closer(device);
+        assert_eq!(a, b);
+        hub.release(device, a);
+        assert!(hub.closers.lock().unwrap().contains_key(&device));
+        hub.release(device, b);
+        assert!(hub.closers.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_send_to_a_side_that_stopped_reading_ends_on_switch_off() {
+        let (tx, _rx) = mpsc::channel::<u8>(1);
+        tx.send(0).await.unwrap(); // full, and never read
+        let closer = CancellationToken::new();
+        let stop = closer.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            stop.cancel();
+        });
+        let r = tokio::time::timeout(Duration::from_secs(5), bounded(&tx, 1, &closer)).await;
+        assert_eq!(r, Ok(Err(Stalled::Closed)));
+    }
 }

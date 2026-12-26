@@ -73,7 +73,7 @@ Like relays, a tunnel makes a device a way into its network, so **only the devic
 ```toml
 [tunnels]
 allow = ["sql.acme.local:1433", "10.1.2.3:5432", "10.1.2.0/24:6379"]
-max_tunnels = 8            # open at once
+max_tunnels = 32           # open at once
 idle_timeout_secs = 120    # no bytes either way
 max_lifetime_secs = 900    # longest a tunnel lives
 ```

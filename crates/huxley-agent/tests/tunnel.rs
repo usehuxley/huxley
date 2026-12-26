@@ -1055,4 +1055,16 @@ async fn the_core_takes_a_tunnel_request_once() {
     let log = std::fs::read_to_string(store.path("audit.log")).unwrap();
     assert_eq!(log.matches("tunnel.allowed").count(), 1);
     assert_eq!(log.matches("tunnel.refused").count(), 2);
+    // Malformed requests, each with a different parser error: one line a
+    // minute between them, however they're made up.
+    for junk in ["{", "{\"v\":", "[1,2,", "{\"signed\": 7}", "nope"] {
+        let r = core
+            .handle(Request::TunnelOpen {
+                request_json: junk.into(),
+            })
+            .await;
+        assert!(matches!(r, Response::TunnelRefused { .. }), "{r:?}");
+    }
+    let log = std::fs::read_to_string(store.path("audit.log")).unwrap();
+    assert_eq!(log.matches("tunnel.refused").count(), 3, "{log}");
 }
