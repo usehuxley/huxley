@@ -1,6 +1,7 @@
 //! Purchase orders (ADR-068).
 //!
-//! Draft → submitted (when over the organization's approval threshold) →
+//! Draft → submitted (when over the organization's approval threshold; recalled
+//! back to draft before anyone decides) →
 //! approved → ordered → partially received → received; cancelled while
 //! nothing has arrived. Only drafts change. Receiving puts stocked lines
 //! into inventory (a `receive` movement referencing the order), and lines
@@ -632,6 +633,9 @@ pub enum Step {
     Approve,
     /// Submitted → back to draft, saying why (`procurement:approve`).
     Reject,
+    /// Submitted → back to draft, before anyone decides: whoever drafts
+    /// orders takes it back to change it.
+    Recall,
     /// Approved → ordered (sent to the vendor).
     Order,
     /// Anything not yet received → cancelled.
@@ -768,6 +772,7 @@ pub async fn step(
     let (allowed, what): (&[Status], &str) = match input.step {
         Step::Submit => (&[Draft], "submitted"),
         Step::Approve | Step::Reject => (&[Submitted], "decided"),
+        Step::Recall => (&[Submitted], "recalled"),
         Step::Order => (&[Approved], "ordered"),
         Step::Cancel => (&[Draft, Submitted, Approved, Ordered], "cancelled"),
         Step::Close => (&[PartiallyReceived], "closed"),
@@ -816,6 +821,7 @@ pub async fn step(
                 "rejection = $4, submitted_at = NULL",
             )
         }
+        Step::Recall => (Draft, "purchase_order.recalled", "submitted_at = NULL"),
         Step::Order => (
             Ordered,
             "purchase_order.ordered",

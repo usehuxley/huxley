@@ -21373,7 +21373,8 @@ export interface components {
 			version?: number | null;
 		};
 		/** @enum {string} */
-		ApprovalStatus: 'pending' | 'approved' | 'rejected' | 'expired' | 'changes_requested';
+		ApprovalStatus:
+			'pending' | 'approved' | 'rejected' | 'expired' | 'cancelled' | 'changes_requested';
 		/** @description An approval as approvers see it. */
 		ApprovalView: {
 			/** @description Approvers may also ask for changes. */
@@ -33195,7 +33196,7 @@ export interface components {
 		 * @description What can happen to an order next.
 		 * @enum {string}
 		 */
-		PurchaseOrderStep: 'submit' | 'approve' | 'reject' | 'order' | 'cancel' | 'close';
+		PurchaseOrderStep: 'submit' | 'approve' | 'reject' | 'recall' | 'order' | 'cancel' | 'close';
 		PurchaseOrderStepInput: {
 			/** @description Why (rejecting), or the vendor's order reference (ordering). */
 			comment?: string | null;

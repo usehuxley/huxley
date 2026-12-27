@@ -56958,7 +56958,7 @@
 			},
 			"ApprovalStatus": {
 				"type": "string",
-				"enum": ["pending", "approved", "rejected", "expired", "changes_requested"]
+				"enum": ["pending", "approved", "rejected", "expired", "cancelled", "changes_requested"]
 			},
 			"ApprovalView": {
 				"type": "object",
@@ -84321,7 +84321,7 @@
 			"PurchaseOrderStep": {
 				"type": "string",
 				"description": "What can happen to an order next.",
-				"enum": ["submit", "approve", "reject", "order", "cancel", "close"]
+				"enum": ["submit", "approve", "reject", "recall", "order", "cancel", "close"]
 			},
 			"PurchaseOrderStepInput": {
 				"type": "object",
