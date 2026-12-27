@@ -191,6 +191,22 @@ pub(crate) async fn through_open_approval(
     Ok(true)
 }
 
+/// For a record withdrawn before anyone decided (recalled, cancelled):
+/// cancels the open approvals waiting on it, in workflow runs whose inputs'
+/// `key` holds its id, and their runs (sc-364).
+pub(crate) async fn withdraw(state: &AppState, key: &str, id: Uuid) -> ApiResult<usize> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let n = state
+        .engine
+        .withdraw_approvals(&mut tx, key, id)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(n)
+}
+
 /// The approval workflow has a decision and is applying it.
 pub(crate) fn applying() -> ApiError {
     ApiError::conflict("Its approval workflow is applying a decision. Reload in a moment.")

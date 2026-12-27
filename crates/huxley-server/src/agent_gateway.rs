@@ -47,6 +47,16 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(gateway.bind)
         .await
         .with_context(|| format!("couldn't listen on {}", gateway.bind))?;
+    let broker = match (gateway.broker_bind, gateway.broker_address()) {
+        (Some(bind), Some(address)) => Some(huxley_agent_gateway::run::BrokerListener {
+            listener: tokio::net::TcpListener::bind(bind)
+                .await
+                .with_context(|| format!("couldn't listen on {bind} for the tunnel broker"))?,
+            address,
+            hosts: gateway.broker_hosts.clone(),
+        }),
+        _ => None,
+    };
     let shutdown = CancellationToken::new();
     crate::shutdown::spawn_signal_listener(shutdown.clone());
     huxley_agent_gateway::run::run(
@@ -55,6 +65,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         gateway.hosts.clone(),
         gateway.updates_dir.clone(),
         listener,
+        broker,
         shutdown,
     )
     .await

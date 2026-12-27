@@ -708,7 +708,8 @@ pub async fn cancel_time_off(
         .user_id;
     self_or_manager(&state, &authed, owner).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        system(&state, async |tx| availability::cancel(tx, &ctx, id).await).await?,
-    ))
+    let out = system(&state, async |tx| availability::cancel(tx, &ctx, id).await).await?;
+    // Nobody needs to approve it now (sc-364).
+    crate::approval_routes::withdraw(&state, "time_off_id", id).await?;
+    Ok(Json(out))
 }

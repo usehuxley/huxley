@@ -1,7 +1,8 @@
 import { error } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import { devRefs } from '#lib/dev/server.ts';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const p = event.url.searchParams;
@@ -22,9 +23,12 @@ export const load: PageServerLoad = async (event) => {
 	if (!stories.data) error(stories.response.status, 'You can’t see development work.');
 	const { user } = await event.parent();
 	return {
+		setup: await modulePacks(event, 'development'),
 		stories: stories.data,
 		refs,
 		filter: { ...filter, q: filter.search ?? '' },
 		canWrite: user.grantedPermissions.includes('dev:write')
 	};
 };
+
+export const actions: Actions = { installModulePack };

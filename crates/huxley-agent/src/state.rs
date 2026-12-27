@@ -64,6 +64,14 @@ pub struct State {
     /// them.
     #[serde(default)]
     pub pushed_relays: Vec<String>,
+    /// Tunnel request nonces seen, with when they expire (ADR-151): a
+    /// request opens one tunnel, once.
+    #[serde(default)]
+    pub tunnel_nonces: std::collections::BTreeMap<String, i64>,
+    /// The tunnel allowlist Huxley pushed for this device's client, as
+    /// verified (its version only ever goes up).
+    #[serde(default)]
+    pub pushed_tunnels: Option<crate::ipc::PushedTunnels>,
 }
 
 /// An accepted task, waiting to run.

@@ -68,7 +68,7 @@ A **timesheet** is your logged time for one period, weekly from Monday unless yo
 
 1. Go to **Home → My Time**. The timesheet card at the top shows each day's logged time against what your working hours expect, and entries without notes. Use the arrows to move between weeks.
 2. When the period is done, add a **Note for your lead** if you like and click **Submit Timesheet**.
-3. While it's submitted, you can't add, change or delete time on its days. To change something, click **Withdraw to Change It**, fix it, and submit again.
+3. While it's submitted, you can't add, change or delete time on its days. To change something, click **Withdraw to Change It**, fix it, and submit again. If a workflow was asking for its approval, that approval is cancelled.
 4. If your lead rejects it, their comment tells you what to change. Fix it and click **Resubmit**.
 
 Approved time stays locked. A reviewer can reopen it if it needs to change.

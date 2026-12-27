@@ -25,6 +25,9 @@ pub enum ApprovalStatus {
     Approved,
     Rejected,
     Expired,
+    /// Withdrawn before anyone decided: what it asked about was recalled
+    /// or cancelled (sc-364).
+    Cancelled,
     /// The approver asked for changes (steps with `changes: true`).
     #[sqlx(rename = "changes_requested")]
     #[serde(rename = "changes_requested")]
@@ -810,7 +813,7 @@ pub(crate) async fn step_decision(
         ApprovalStatus::Approved => "approved",
         ApprovalStatus::Rejected => "rejected",
         ApprovalStatus::ChangesRequested => "changes_requested",
-        ApprovalStatus::Pending | ApprovalStatus::Expired => {
+        ApprovalStatus::Pending | ApprovalStatus::Expired | ApprovalStatus::Cancelled => {
             return Err(error(
                 "input",
                 format!("approval {approval:?} wasn't decided"),
@@ -900,8 +903,10 @@ pub async fn open_for_portal(
 
 impl Engine {
     /// Closes the open approvals waiting on a record (in runs whose input
-    /// `key` is `id`) and cancels their runs, for a record withdrawn before
-    /// anyone decided (a cancelled storefront request). Returns how many.
+    /// `key` is `id`) as cancelled and cancels their runs, for a record
+    /// withdrawn before anyone decided: a cancelled storefront request, a
+    /// recalled or cancelled purchase order, a withdrawn timesheet, time
+    /// off or dashboard submission. Returns how many.
     pub async fn withdraw_approvals(
         &self,
         conn: &mut sqlx::PgConnection,
@@ -909,7 +914,7 @@ impl Engine {
         id: Uuid,
     ) -> EngineResult<usize> {
         let runs: Vec<Uuid> = sqlx::query_scalar(
-            "UPDATE approvals a SET status = 'expired' FROM runs r \
+            "UPDATE approvals a SET status = 'cancelled', decided_at = now() FROM runs r \
               WHERE r.id = a.run_id AND a.status = 'pending' \
                 AND r.status IN ('queued', 'running') AND r.inputs->>$1 = $2::text \
               RETURNING a.run_id",

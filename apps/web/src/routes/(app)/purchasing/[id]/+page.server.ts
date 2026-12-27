@@ -93,6 +93,7 @@ export const actions: Actions = {
 			submit: data.status === 'submitted' ? 'Submitted for approval.' : 'Approved.',
 			approve: viaWorkflow ? 'Approval recorded. The approval workflow approves it.' : 'Approved.',
 			reject: viaWorkflow ? 'Recorded. The approval workflow sends it back.' : 'Sent back.',
+			recall: 'Recalled. It’s a draft again, and its approval is cancelled.',
 			order: 'Marked ordered.',
 			cancel: 'Cancelled.',
 			close: 'Closed.'

@@ -55,6 +55,8 @@ Whoever submitted the order is told how it went.
 
 If your administrator has turned off self-approval, you can't approve an order you submitted yourself, and you aren't asked to.
 
+**To change an order that's waiting for approval,** click **Recall to Change It** on it (needs `procurement:write`). It goes back to draft, and its approval is cancelled: it shows as **Cancelled** under **Approvals**, and the approval workflow's run stops. Change it and submit it again. Cancelling a waiting order with **Cancel Order** cancels its approval the same way.
+
 ### The approval workflow {#approval-workflow}
 
 Asking for approval is the **Approve purchase orders** workflow in the built-in **Purchase approvals** pack. Huxley installs the pack when inventory is turned on. It:
@@ -117,7 +119,7 @@ Items that can't be ordered are listed in the message, with why: the item isn't 
 
 Check the drafts, then submit them as usual.
 
-A workflow can reorder too, with the `core.purchase_order.reorder` step, for example on `stock.low` or every Monday.
+A workflow can reorder too, with the `core.purchase_order.reorder` step, for example on `stock.low` or every Monday. The built-in **Low stock alerts** pack has one, **Reorder low stock**, with its trigger switched off: open it under **Workflows** and switch its `stock.low` trigger on to draft orders as soon as an item runs low. The drafts still need submitting.
 
 ## For administrators
 
@@ -148,7 +150,7 @@ To have every order approved by someone other than its submitter, set the thresh
 
 **Events** for [workflows](workflows.md), for example to ask an approver in Teams, email the PDF to the vendor, or tell a technician their parts have arrived:
 
-- `purchase_order.submitted` (waiting for approval), `purchase_order.approved`, `purchase_order.rejected`. The payload has `approvers` (who may approve it, as `user:<id>` approval targets), `submittedBy` and `approvedBy`.
+- `purchase_order.submitted` (waiting for approval), `purchase_order.approved`, `purchase_order.rejected`, `purchase_order.recalled` (back to draft before anyone decided). The payload has `approvers` (who may approve it, as `user:<id>` approval targets), `submittedBy` and `approvedBy`.
 - `purchase_order.ordered`, `purchase_order.partially_received`, `purchase_order.received`
 - `purchase_order.cancelled`
 

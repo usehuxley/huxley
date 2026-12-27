@@ -284,6 +284,10 @@ pub async fn step_order(
         orders::step(tx, &ctx, id, &body).await
     })
     .await?;
+    if matches!(body.step, Step::Recall | Step::Cancel) {
+        // Nobody needs to approve it now (sc-364).
+        crate::approval_routes::withdraw(&state, "purchaseOrderId", id).await?;
+    }
     costed_purchase(&state, &authed, &out).await
 }
 

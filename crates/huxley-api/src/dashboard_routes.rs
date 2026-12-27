@@ -1171,6 +1171,8 @@ pub async fn withdraw_submission(
         .map_err(map)?;
     tx.commit().await.map_err(db_err)?;
     if done {
+        // Nobody needs to approve it now (sc-364).
+        crate::approval_routes::withdraw(&state, "submission_id", id).await?;
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())

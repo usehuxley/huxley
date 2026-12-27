@@ -31,6 +31,25 @@
 			'Nobody is told about escalation requests, or when they’re approved or declined.',
 		'huxley/secret-links': 'Nobody is told when a client sends a secret you asked for.',
 		'huxley/signing': 'Nobody is told when an envelope is signed, declined or expires.',
+		'huxley/billing-credit-hold':
+			'Nobody is told when a client goes on credit hold or comes off it.',
+		// sc-363: the packs sc-333 moved code into.
+		'huxley/purchase-approvals':
+			'Purchase orders submitted over the approval threshold wait, because nothing sends them to be approved.',
+		'huxley/inventory-stock-alerts': 'Nobody is told when stock falls to its reorder point.',
+		'huxley/workforce-approvals':
+			'Nobody is told about submitted timesheets or time off requests, or when they’re decided.',
+		'huxley/certification-reminders': 'Nobody is reminded when a certification is about to expire.',
+		'huxley/dev-git': 'Stories don’t move to done when their pull request is merged.',
+		'huxley/agent-inventory':
+			'Huxley Agent devices don’t update their assets, and new devices don’t get one.',
+		'huxley/asset-warranties': 'Nobody is told when an asset’s warranty is about to end.',
+		'huxley/sales-fulfilment':
+			'Accepted quotes don’t become sales orders, because nothing makes them.',
+		'huxley/marketing-bounces':
+			'Bounce reports aren’t read, so addresses that bounce keep getting campaign email.',
+		'huxley/client-health':
+			'Client health isn’t scored, and nobody is told when a client is declining.',
 		'huxley/compliance-requests':
 			'Clients aren’t emailed when you ask them for evidence, a sign-off, a risk acceptance or a policy attestation.'
 	};
