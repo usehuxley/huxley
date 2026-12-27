@@ -2,6 +2,7 @@
 //! who may see, reveal and manage client secrets, and the reveal trail.
 
 use axum::body::Body;
+use base64::Engine as _;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
@@ -512,7 +513,6 @@ async fn managers_upload_a_file_from_edit_and_others_cannot() {
             Some(json!({ "reason": "Setting up the VPN" })),
         )
         .await;
-    use base64::Engine as _;
     assert_eq!(
         base64::engine::general_purpose::STANDARD
             .decode(file["data"].as_str().unwrap())
