@@ -88,7 +88,8 @@ async fn current(
 /// Problems with a workflow's action steps, as seen from `org_id`: an
 /// integration that doesn't exist there, or an action it doesn't have
 /// (under its own key or a renamed one's); and with its `mcp.call` steps
-/// (see [`crate::mcp::check_servers`]).
+/// (see [`crate::mcp::check_servers`]), and its `graphql.request` steps'
+/// APIs ([`crate::graphql::check_apis`]).
 pub async fn check_actions(
     conn: &mut PgConnection,
     org_id: Uuid,
@@ -128,6 +129,8 @@ pub async fn check_actions(
     problems.extend(crate::ai::check_steps(&mut *conn, org_id, workflow).await?);
     // And the MCP servers its mcp.call steps name (ADR-137).
     problems.extend(crate::mcp::check_servers(&mut *conn, org_id, workflow).await?);
+    // And the GraphQL APIs its graphql.request steps name (sc-356).
+    problems.extend(crate::graphql::check_apis(&mut *conn, org_id, workflow).await?);
     // And the databases its database steps name (ADR-143).
     problems.extend(crate::database::check_steps(conn, org_id, workflow).await?);
     // And the storage integrations its storage steps name (ADR-142).

@@ -9829,6 +9829,71 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/graphql': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds a GraphQL API as an integration (`integration:manage` there). Its
+		 *     connections then hold the credentials, as for any integration;
+		 *     `graphql.request` steps call it with `api: <key>`.
+		 */
+		post: operations['create_graphql_api'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/graphql/apis': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The GraphQL APIs workflows in an organization can call (the nearest
+		 *     integration with each key, when it's a GraphQL API), with the
+		 *     connections it can use. For the workflow editor.
+		 */
+		get: operations['list_available_graphql_apis'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/graphql/schema': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A GraphQL API's queries and mutations, introspected now through the
+		 *     connection a workflow in the organization would use, each with a
+		 *     template to start from. It calls the API with the connection's
+		 *     credentials, so it needs `workflow:write` there, as a test run would.
+		 *     Never cached: what a schema shows can depend on the connection.
+		 */
+		get: operations['read_graphql_schema'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/mcp': {
 		parameters: {
 			query?: never;
@@ -27343,6 +27408,106 @@ export interface components {
 			 */
 			user?: string | null;
 		};
+		/** @description A GraphQL API a workflow in some organization can call: for pickers. */
+		GraphqlApiOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a step without `connection` uses.
+			 */
+			connections: components['schemas']['McpConnectionOption'][];
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** @description What a step's `api` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description Its endpoint (connections may use another). */
+			url?: string | null;
+		};
+		/**
+		 * @description A new GraphQL API: written as a GraphQL API document and imported like
+		 *     a spec.
+		 */
+		GraphqlApiRequest: {
+			/** @description How its connections authenticate. */
+			auth: components['schemas']['GraphqlAuth'];
+			description?: string | null;
+			/** @description Defaults to one made from the name. */
+			key?: string | null;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description The API's endpoint, e.g. `https://api.example.com/graphql`. */
+			url: string;
+		};
+		GraphqlArgument: {
+			description?: string | null;
+			name: string;
+			required: boolean;
+			/** @description In GraphQL notation, e.g. `ID!`. */
+			type: string;
+		};
+		/** @description How a new GraphQL API's connections authenticate (Add GraphQL API). */
+		GraphqlAuth:
+			| {
+					/** @enum {string} */
+					type: 'none';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'bearer';
+			  }
+			| {
+					name: string;
+					/** @enum {string} */
+					type: 'header';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'basic';
+			  }
+			| {
+					scopes?: string[];
+					tokenUrl: string;
+					/** @enum {string} */
+					type: 'oauth2ClientCredentials';
+			  }
+			| {
+					authorizationUrl: string;
+					scopes?: string[];
+					tokenUrl: string;
+					/** @enum {string} */
+					type: 'oauth2';
+			  };
+		/** @description One root field: a query or a mutation. */
+		GraphqlOperation: {
+			args: components['schemas']['GraphqlArgument'][];
+			description?: string | null;
+			name: string;
+			/** @description What it returns, in GraphQL notation, e.g. `[Issue!]!`. */
+			returns: string;
+			/**
+			 * @description A query (or mutation) that calls it, with a variable per argument
+			 *     and a selection of the returned type's simple fields.
+			 */
+			template: string;
+			/** @description The template's variables: each argument, `null` to fill in. */
+			variables: Record<string, never>;
+		};
+		/** @description A schema's operations, for the editor. */
+		GraphqlSchema: {
+			/**
+			 * Format: uuid
+			 * @description The connection it was read through.
+			 */
+			connectionId: string;
+			mutations: components['schemas']['GraphqlOperation'][];
+			queries: components['schemas']['GraphqlOperation'][];
+			/** @description More operations than were kept. */
+			truncated: boolean;
+		};
 		GrcVendor: {
 			criticality: components['schemas']['GrcVendorCriticality'];
 			dataHandled?: string | null;
@@ -28012,6 +28177,7 @@ export interface components {
 			authKinds: string[];
 			/**
 			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),
+			 *     `graphql` (a GraphQL API, ADR-159),
 			 *     `ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,
 			 *     ADR-142) or `database` (ADR-143).
 			 */
@@ -58796,6 +58962,101 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['DatabaseTestResult'];
+				};
+			};
+		};
+	};
+	create_graphql_api: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlApiRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_available_graphql_apis: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GraphqlApiOption'][];
+				};
+			};
+		};
+	};
+	read_graphql_schema: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+				/** @description The GraphQL API's integration key. */
+				api: string;
+				/** @description A connection key; default the nearest the organization can use. */
+				connection?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GraphqlSchema'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
