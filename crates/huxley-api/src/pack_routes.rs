@@ -804,16 +804,28 @@ pub struct ModulePacks {
     pub can_install: bool,
 }
 
-/// The permission that lets someone use `module` (and so see whether its
-/// required packs are set up), for each module with required packs.
-fn module_permission(module: &str) -> Option<&'static str> {
+/// The permissions that let someone use `module` (any one of them, and so
+/// see whether its required packs are set up), for each module with
+/// required packs.
+fn module_permissions(module: &str) -> Option<&'static [&'static str]> {
     Some(match module {
-        "billing" => permissions::BILLING_READ,
-        "expenses" => permissions::EXPENSE_WRITE,
-        "sales" | "storefront" => permissions::SALES_READ,
-        "servicedesk" => permissions::TICKET_READ,
-        "secret_links" => permissions::SECRET_LINK_CREATE,
-        "signing" => permissions::SIGN_READ,
+        "billing" => &[permissions::BILLING_READ],
+        "expenses" => &[permissions::EXPENSE_WRITE],
+        "sales" | "storefront" => &[permissions::SALES_READ],
+        "servicedesk" => &[permissions::TICKET_READ],
+        "secret_links" => &[permissions::SECRET_LINK_CREATE],
+        "signing" => &[permissions::SIGN_READ],
+        // sc-363: the packs sc-333 moved code into.
+        "inventory" => &[permissions::INVENTORY_READ, permissions::PROCUREMENT_READ],
+        "workforce" => &[
+            permissions::WORKFORCE_READ,
+            permissions::TIMESHEET_SUBMIT,
+            permissions::TIMESHEET_APPROVE,
+        ],
+        "development" => &[permissions::DEV_READ],
+        "cmdb" => &[permissions::ASSET_READ, permissions::AGENT_READ],
+        "marketing" => &[permissions::MARKETING_READ],
+        "cx" => &[permissions::CRM_READ],
         _ => return None,
     })
 }
@@ -836,21 +848,39 @@ pub async fn module_packs(
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    let permission = module_permission(&module).ok_or_else(ApiError::not_found)?;
+    let permissions = module_permissions(&module).ok_or_else(ApiError::not_found)?;
     // Anyone who can use the module somewhere may see whether it's set up.
-    match authed
-        .permission_scope(&state, permission, Some(module.as_str()))
-        .await?
-    {
-        OrgScope::Orgs(orgs) if orgs.is_empty() => return Err(ApiError::forbidden()),
-        _ => {}
+    let mut allowed = false;
+    for permission in permissions {
+        match authed
+            .permission_scope(&state, permission, Some(module.as_str()))
+            .await?
+        {
+            OrgScope::Orgs(orgs) if orgs.is_empty() => {}
+            _ => {
+                allowed = true;
+                break;
+            }
+        }
+    }
+    if !allowed {
+        return Err(ApiError::forbidden());
     }
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let packs = crate::required_packs::status(&mut tx, &module)
+    // A module that's off relies on nothing yet (sc-363: Clients shows
+    // Client health's, whether or not client experience is on).
+    let on = huxley_modules::is_active(&mut tx, &module)
         .await
         .map_err(db_err)?;
+    let packs = if on {
+        crate::required_packs::status(&mut tx, &module)
+            .await
+            .map_err(db_err)?
+    } else {
+        Vec::new()
+    };
     tx.commit().await.map_err(db_err)?;
     let can_install = authed
         .require_at(&state, permissions::PACK_INSTALL, root)

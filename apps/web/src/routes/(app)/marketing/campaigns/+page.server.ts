@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors } from '#lib/sales/server.ts';
 import { campaignBody } from '#lib/marketing/forms.ts';
@@ -22,6 +23,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!campaigns.data) error(503, 'Could not load campaigns.');
 	const { user } = await event.parent();
 	return {
+		setup: await modulePacks(event, 'marketing'),
 		campaigns: campaigns.data,
 		status: status ?? '',
 		kind: kind ?? '',
@@ -34,6 +36,7 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	installModulePack,
 	create: async (event) => {
 		const form = await event.request.formData();
 		const {
