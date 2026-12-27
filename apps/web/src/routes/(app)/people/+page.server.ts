@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
-import type { PageServerLoad } from './$types';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
@@ -20,6 +21,7 @@ export const load: PageServerLoad = async (event) => {
 	if (people.response.status === 404) error(404, 'Workforce is turned off.');
 	if (!people.data || !skills.data) error(503, 'Could not load people.');
 	return {
+		setup: await modulePacks(event, 'workforce'),
 		people: people.data,
 		skills: skills.data,
 		matrix: matrix?.data ?? [],
@@ -29,3 +31,5 @@ export const load: PageServerLoad = async (event) => {
 		view
 	};
 };
+
+export const actions: Actions = { installModulePack };
