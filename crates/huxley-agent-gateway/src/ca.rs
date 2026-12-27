@@ -144,6 +144,12 @@ fn random_serial() -> SerialNumber {
     SerialNumber::from_slice(&bytes)
 }
 
+/// The URI SAN of the certificate the Huxley server presents to the
+/// gateway's tunnel broker (ADR-151). No device certificate carries it.
+pub const BROKER_CLIENT_URI: &str = "urn:huxley:tunnel-broker-client";
+/// How long a broker client certificate is good for.
+pub const BROKER_CLIENT_DAYS: i64 = 7;
+
 /// The URI SAN a device certificate carries.
 pub fn device_uri(org_id: Uuid, device_id: Uuid) -> String {
     format!("urn:huxley:agent:{org_id}:{device_id}")
@@ -202,6 +208,37 @@ impl Ca {
         let now = OffsetDateTime::now_utc();
         params.not_before = now - Duration::minutes(5);
         params.not_after = now + Duration::days(SERVER_CERT_DAYS);
+        let expires_at = params.not_after;
+        let cert = params.signed_by(&key, &self.issuer)?;
+        Ok(ServerCert {
+            cert_pem: cert.pem(),
+            key_pem: key.serialize_pem(),
+            expires_at,
+        })
+    }
+}
+
+impl Ca {
+    /// The Huxley server's client certificate (P-384) for the gateway's
+    /// tunnel broker: [`BROKER_CLIENT_URI`] and client authentication only.
+    pub fn issue_broker_client(&self) -> Result<ServerCert, CaError> {
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384)?;
+        let mut params = CertificateParams::default();
+        let mut name = DistinguishedName::new();
+        name.push(DnType::CommonName, "Huxley tunnel broker client");
+        params.distinguished_name = name;
+        params.subject_alt_names = vec![SanType::URI(
+            BROKER_CLIENT_URI
+                .try_into()
+                .map_err(|_| CaError::Invalid("broker uri".into()))?,
+        )];
+        params.is_ca = IsCa::ExplicitNoCa;
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        params.serial_number = Some(random_serial());
+        let now = OffsetDateTime::now_utc();
+        params.not_before = now - Duration::minutes(5);
+        params.not_after = now + Duration::days(BROKER_CLIENT_DAYS);
         let expires_at = params.not_after;
         let cert = params.signed_by(&key, &self.issuer)?;
         Ok(ServerCert {
