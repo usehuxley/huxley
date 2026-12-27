@@ -153,7 +153,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Warranty reminders (`huxley/asset-warranties`) | Finds warranties ending within 60 days (the **Days ahead** input) and tells account managers, and again when they've ended |
 | Project budget alerts (`huxley/project-budget-alerts`) | Tells a project's manager when its burn reaches a budget threshold or a milestone is reached |
 | Credit hold notices (`huxley/billing-credit-hold`) | Tells account managers and billing when a client goes on, or comes off, credit hold |
-| Low stock alerts (`huxley/inventory-stock-alerts`) | Tells the people who buy stock when an item falls to its reorder point |
+| Low stock alerts (`huxley/inventory-stock-alerts`) | Tells the people who buy stock when an item falls to its reorder point; optionally (switched off) drafts the purchase orders to restock it |
 | Purchase approvals (`huxley/purchase-approvals`) | Asks the people who approve purchase orders to approve one over the threshold, applies the decision, and tells the submitter |
 | Workforce approvals (`huxley/workforce-approvals`) | Tells leads about submitted timesheets and managers about time off requests, and people how theirs went |
 | Knowledge base reviews (`huxley/knowledge-reviews`) | Tells publishers when an article is submitted for review, and its author when it's sent back |

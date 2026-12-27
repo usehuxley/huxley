@@ -9,6 +9,7 @@ use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, isolated, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_engine::RunStatus;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -419,6 +420,76 @@ async fn approving_goes_through_the_approval_workflow_while_it_waits() {
         )
         .await;
     assert_eq!(now["status"], "approved", "{now}");
+}
+
+/// sc-364: recalling a submitted order (or cancelling it) cancels the
+/// approval waiting on it, and stops its run.
+#[tokio::test]
+async fn recalling_an_order_cancels_its_approval() {
+    let Some(db) = isolated("purchase_recall").await else {
+        return;
+    };
+    let s = setup_on(db.pools.clone()).await;
+    let vendor = s.vendor(&unique("Pax")).await;
+    s.ok(
+        &s.owner,
+        "PUT",
+        "/api/v1/purchase-orders/settings",
+        json!({ "orgId": s.provider, "approvalAbove": "10" }),
+        StatusCode::OK,
+    )
+    .await;
+    let (engine, _) = support::engine(&s.pools);
+    let approval_of = async |run: Uuid| -> String {
+        sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
+            .bind(run)
+            .fetch_one(&s.pools.owner)
+            .await
+            .unwrap()
+    };
+    for step in ["recall", "cancel"] {
+        let o = s
+            .order(json!({ "vendorId": vendor, "lines": [
+                { "name": "Switch", "quantity": 1, "unitCost": "500" }
+            ] }))
+            .await;
+        let (_, sub) = s.step(&s.owner, &o, "submit", None).await;
+        assert_eq!(sub["status"], "submitted");
+        let id: Uuid = o["id"].as_str().unwrap().parse().unwrap();
+        let run = support::start_on_latest_event(&engine, s.provider, APPROVE, id, &s.pools.owner)
+            .await
+            .unwrap();
+        support::waiting(&engine, &s.pools.owner, run).await;
+        let (status, after) = s.step(&s.owner, &sub, step, None).await;
+        assert_eq!(status, StatusCode::OK, "{after}");
+        assert_eq!(
+            after["status"],
+            if step == "recall" {
+                "draft"
+            } else {
+                "cancelled"
+            }
+        );
+        let (status, _) = support::settle(&engine, &s.pools.owner, run).await;
+        assert_eq!(status, RunStatus::Cancelled, "{step}");
+        assert_eq!(approval_of(run).await, "cancelled", "{step}");
+    }
+    // A recalled draft can be submitted again.
+    let o = s
+        .order(json!({ "vendorId": vendor, "lines": [
+            { "name": "Router", "quantity": 1, "unitCost": "500" }
+        ] }))
+        .await;
+    let (_, sub) = s.step(&s.owner, &o, "submit", None).await;
+    let (_, back) = s.step(&s.owner, &sub, "recall", None).await;
+    assert_eq!(back["status"], "draft");
+    let (status, again) = s.step(&s.owner, &back, "submit", None).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["status"], "submitted");
+    // Only a submitted order can be recalled.
+    s.step(&s.owner, &again, "recall", None).await;
+    let (status, problem) = s.step(&s.owner, &o, "recall", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
 }
 
 #[tokio::test]
