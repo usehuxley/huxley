@@ -44,6 +44,8 @@ const SAFE: &[&str] = &[
     "storage.head",
     "core.contact.find",
     "core.contact.get",
+    "core.quote.get",
+    "core.sales.follow_ups",
     "core.company.get",
     "core.ticket.get",
     "core.ticket.find",

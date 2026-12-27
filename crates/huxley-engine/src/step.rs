@@ -377,6 +377,19 @@ impl Engine {
             Step::GrcExpiringEvidence(_) => self.grc_expiring_evidence(org_id, input).await.into(),
             Step::GrcRiskReviews(_) => self.grc_risk_reviews(org_id, input).await.into(),
             Step::GrcPolicyReviews(_) => self.grc_policy_reviews(org_id, input).await.into(),
+            Step::LeadCreate(_)
+            | Step::LeadUpdate(_)
+            | Step::OpportunityCreate(_)
+            | Step::OpportunityUpdate(_)
+            | Step::OpportunityMove(_)
+            | Step::SalesActivityCreate(_)
+            | Step::QuoteGet(_)
+            | Step::QuoteCreateDraft(_)
+            | Step::SalesFollowUps(_)
+            | Step::StorefrontDraftQuote(_) => self
+                .sales_step(step.type_name(), org_id, input)
+                .await
+                .into(),
             Step::GrcVendorReviews(_) => self.grc_vendor_reviews(org_id, input).await.into(),
             Step::GrcRequestEvidence(_) => self.grc_request_evidence(org_id, input).await.into(),
             Step::GrcRequestSignoff(_) => self.grc_request_signoff(org_id, input).await.into(),

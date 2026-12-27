@@ -1380,6 +1380,22 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.storefront.draft_quote',
+		label: 'Draft a storefront quote',
+		description: 'Draft the quote for a storefront request that reached sales.',
+		group: 'Actions',
+		module: 'storefront',
+		template: { with: { request_id: '' } },
+		fields: [
+			{
+				path: 'with.request_id',
+				label: 'Request',
+				kind: 'expression',
+				hint: 'The storefront request’s ID'
+			}
+		]
+	},
+	{
 		type: 'core.grc.record_test',
 		label: 'Record a control test',
 		description:
@@ -1540,6 +1556,278 @@ export const STEPS: StepSpec[] = [
 		module: 'sales',
 		template: { with: { email_id: '{{ inputs.email_id }}' } },
 		fields: [{ path: 'with.email_id', label: 'Email', kind: 'expression' }]
+	},
+	{
+		type: 'core.lead.create',
+		label: 'Capture a lead',
+		description: 'Add a sales lead.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { company_name: '' } },
+		fields: [
+			{ path: 'with.company_name', label: 'Company', kind: 'expression' },
+			{ path: 'with.first_name', label: 'First name', kind: 'expression' },
+			{ path: 'with.last_name', label: 'Last name', kind: 'expression' },
+			{ path: 'with.email', label: 'Email', kind: 'expression' },
+			{ path: 'with.phone', label: 'Phone', kind: 'expression' },
+			{ path: 'with.source', label: 'Source', kind: 'expression' },
+			{ path: 'with.notes', label: 'Notes', kind: 'expression', lines: 3 },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{
+				path: 'with.campaign_id',
+				label: 'Campaign',
+				kind: 'expression',
+				hint: 'A marketing campaign’s ID'
+			},
+			{ path: 'with.status', label: 'Status', kind: 'expression', hint: 'new or working' },
+			{ path: 'with.org_id', label: 'Organization', kind: 'expression', hint: 'Default: the run’s' }
+		]
+	},
+	{
+		type: 'core.lead.update',
+		label: 'Update a lead',
+		description: 'Change a sales lead; what you leave empty stays as it is.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { lead_id: '' } },
+		fields: [
+			{ path: 'with.lead_id', label: 'Lead', kind: 'expression', hint: 'The lead’s ID' },
+			{ path: 'with.company_name', label: 'Company', kind: 'expression' },
+			{ path: 'with.first_name', label: 'First name', kind: 'expression' },
+			{ path: 'with.last_name', label: 'Last name', kind: 'expression' },
+			{ path: 'with.email', label: 'Email', kind: 'expression' },
+			{ path: 'with.phone', label: 'Phone', kind: 'expression' },
+			{ path: 'with.source', label: 'Source', kind: 'expression' },
+			{ path: 'with.notes', label: 'Notes', kind: 'expression', lines: 3 },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{
+				path: 'with.campaign_id',
+				label: 'Campaign',
+				kind: 'expression',
+				hint: 'A marketing campaign’s ID'
+			},
+			{ path: 'with.status', label: 'Status', kind: 'expression', hint: 'new or working' }
+		]
+	},
+	{
+		type: 'core.opportunity.create',
+		label: 'Open an opportunity',
+		description: 'Open a sales opportunity for a client.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { name: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{
+				path: 'with.stage_id',
+				label: 'Stage',
+				kind: 'expression',
+				hint: 'A stage’s ID (default: the first open stage)'
+			},
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 3 },
+			{ path: 'with.amount', label: 'One-time value', kind: 'expression' },
+			{ path: 'with.recurring', label: 'Monthly value', kind: 'expression' },
+			{ path: 'with.currency', label: 'Currency', kind: 'expression', hint: 'Default USD' },
+			{
+				path: 'with.probability',
+				label: 'Chance of winning %',
+				kind: 'expression',
+				hint: 'Overrides the stage’s'
+			},
+			{ path: 'with.close_date', label: 'Close date', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{
+				path: 'with.forecast',
+				label: 'Forecast',
+				kind: 'expression',
+				hint: 'pipeline, best_case, commit or omitted'
+			},
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'A contact’s ID' },
+			{ path: 'with.source', label: 'Source', kind: 'expression' },
+			{
+				path: 'with.campaign_id',
+				label: 'Campaign',
+				kind: 'expression',
+				hint: 'A marketing campaign’s ID'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Client',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
+		]
+	},
+	{
+		type: 'core.opportunity.update',
+		label: 'Update an opportunity',
+		description: 'Change an opportunity’s details; what you leave empty stays as it is.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { opportunity_id: '' } },
+		fields: [
+			{
+				path: 'with.opportunity_id',
+				label: 'Opportunity',
+				kind: 'expression',
+				hint: 'The opportunity’s ID'
+			},
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 3 },
+			{ path: 'with.amount', label: 'One-time value', kind: 'expression' },
+			{ path: 'with.recurring', label: 'Monthly value', kind: 'expression' },
+			{ path: 'with.currency', label: 'Currency', kind: 'expression', hint: 'Default USD' },
+			{
+				path: 'with.probability',
+				label: 'Chance of winning %',
+				kind: 'expression',
+				hint: 'Overrides the stage’s'
+			},
+			{ path: 'with.close_date', label: 'Close date', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{
+				path: 'with.forecast',
+				label: 'Forecast',
+				kind: 'expression',
+				hint: 'pipeline, best_case, commit or omitted'
+			},
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'A contact’s ID' },
+			{ path: 'with.source', label: 'Source', kind: 'expression' },
+			{
+				path: 'with.campaign_id',
+				label: 'Campaign',
+				kind: 'expression',
+				hint: 'A marketing campaign’s ID'
+			}
+		]
+	},
+	{
+		type: 'core.opportunity.move',
+		label: 'Move an opportunity',
+		description: 'Move an opportunity to another stage; won or lost closes it.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { opportunity_id: '', stage: '' } },
+		fields: [
+			{
+				path: 'with.opportunity_id',
+				label: 'Opportunity',
+				kind: 'expression',
+				hint: 'The opportunity’s ID'
+			},
+			{ path: 'with.stage', label: 'Stage', kind: 'expression', hint: 'Its name' },
+			{ path: 'with.stage_id', label: 'Stage ID', kind: 'expression', hint: 'Instead of the name' },
+			{
+				path: 'with.reason_id',
+				label: 'Reason',
+				kind: 'expression',
+				hint: 'A win or loss reason’s ID'
+			},
+			{ path: 'with.reason_note', label: 'Reason note', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.sales.activity.create',
+		label: 'Add a sales activity',
+		description: 'Add a task, call, meeting or note to a lead, opportunity, quote or contact.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { kind: 'task', subject: '' } },
+		fields: [
+			{ path: 'with.kind', label: 'Kind', kind: 'expression', hint: 'task, call, meeting or note' },
+			{ path: 'with.subject', label: 'Subject', kind: 'expression' },
+			{ path: 'with.body', label: 'Details', kind: 'expression', lines: 3 },
+			{
+				path: 'with.opportunity_id',
+				label: 'Opportunity',
+				kind: 'expression',
+				hint: 'An opportunity’s ID'
+			},
+			{ path: 'with.lead_id', label: 'Lead', kind: 'expression', hint: 'A lead’s ID' },
+			{ path: 'with.quote_id', label: 'Quote', kind: 'expression', hint: 'A quote’s ID' },
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'A contact’s ID' },
+			{ path: 'with.owner_id', label: 'For', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.due_at', label: 'Due', kind: 'expression', hint: 'An RFC 3339 time' },
+			{ path: 'with.starts_at', label: 'Starts', kind: 'expression', hint: 'An RFC 3339 time' },
+			{ path: 'with.ends_at', label: 'Ends', kind: 'expression', hint: 'An RFC 3339 time' },
+			{ path: 'with.duration_minutes', label: 'Minutes', kind: 'expression' },
+			{ path: 'with.outcome', label: 'How it went', kind: 'expression' },
+			{ path: 'with.location', label: 'Where', kind: 'expression' },
+			{ path: 'with.done', label: 'It’s happened', kind: 'expression', hint: 'true or false' }
+		]
+	},
+	{
+		type: 'core.quote.get',
+		label: 'Get a quote',
+		description: 'Read a quote, with its lines and totals.',
+		group: 'Data',
+		module: 'sales',
+		template: { with: { quote_id: '' } },
+		fields: [{ path: 'with.quote_id', label: 'Quote', kind: 'expression', hint: 'The quote’s ID' }]
+	},
+	{
+		type: 'core.quote.create_draft',
+		label: 'Draft a quote',
+		description: 'Draft a quote for people to review and send.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { title: '', opportunity_id: '' } },
+		fields: [
+			{ path: 'with.title', label: 'Title', kind: 'expression' },
+			{
+				path: 'with.opportunity_id',
+				label: 'Opportunity',
+				kind: 'expression',
+				hint: 'An opportunity’s ID'
+			},
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'A contact’s ID' },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.valid_until', label: 'Valid until', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.currency', label: 'Currency', kind: 'expression', hint: 'Default USD' },
+			{ path: 'with.intro', label: 'Introduction', kind: 'expression', lines: 3 },
+			{ path: 'with.terms', label: 'Terms', kind: 'expression', lines: 3 },
+			{
+				path: 'with.lines',
+				label: 'Lines',
+				kind: 'json',
+				hint: 'A list of { name or product_id, quantity, unit_price, billing }'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Client',
+				kind: 'expression',
+				hint: 'Default: the opportunity’s, else the run’s'
+			}
+		]
+	},
+	{
+		type: 'core.sales.follow_ups',
+		label: 'Find sales follow-ups',
+		description:
+			'Sent quotes about to expire, overdue tasks and deals past their close date, once each when run daily.',
+		group: 'Data',
+		module: 'sales',
+		template: { with: { quotes_expiring_days: 7 } },
+		fields: [
+			{
+				path: 'with.quotes_expiring_days',
+				label: 'Quote expires in (days)',
+				kind: 'expression',
+				hint: '0 to 90 (default 7)'
+			},
+			{
+				path: 'with.overdue_tasks',
+				label: 'Overdue tasks',
+				kind: 'expression',
+				hint: 'true or false (default true)'
+			},
+			{
+				path: 'with.past_close',
+				label: 'Past their close date',
+				kind: 'expression',
+				hint: 'true or false (default true)'
+			}
+		]
 	},
 	{
 		type: 'core.marketing.add_to_campaign',

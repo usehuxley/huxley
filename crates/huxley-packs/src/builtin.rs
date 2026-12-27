@@ -533,6 +533,10 @@ const SOURCES: &[Source] = &[
                 "workflows/notify-quote-decided.yaml",
                 include_str!("../builtin/sales-notifications/workflows/notify-quote-decided.yaml"),
             ),
+            (
+                "workflows/follow-ups-daily.yaml",
+                include_str!("../builtin/sales-notifications/workflows/follow-ups-daily.yaml"),
+            ),
         ],
     },
     Source {

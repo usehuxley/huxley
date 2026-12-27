@@ -349,3 +349,147 @@ async fn compliance_requests_reach_the_client() {
         .unwrap_err();
     assert_eq!(err["kind"], "module_disabled", "{err}");
 }
+
+// ---- 6b: sales and storefront ----
+
+#[tokio::test]
+async fn workflows_make_and_change_sales_records() {
+    let Some(h) = harness("hooks_sales", &["crm", "sales"]).await else {
+        return;
+    };
+    // Leads: what's given changes, the rest stays.
+    let lead = h
+        .step(
+            h.client,
+            "core.lead.create",
+            json!({ "company_name": "Globex", "email": "hank@globex.example", "source": "" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(lead["status"], "new", "{lead}");
+    assert_eq!(lead["orgId"], json!(h.client));
+    let lead = h
+        .step(
+            h.client,
+            "core.lead.update",
+            json!({ "lead_id": lead["id"], "phone": "555-0100", "status": "working" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(lead["companyName"], "Globex", "{lead}");
+    assert_eq!(lead["email"], "hank@globex.example");
+    assert_eq!(lead["phone"], "555-0100");
+    assert_eq!(lead["status"], "working");
+
+    // Opportunities: made, changed and moved by stage name.
+    let opportunity = h
+        .step(
+            h.client,
+            "core.opportunity.create",
+            json!({ "name": "Managed backup", "amount": 1200, "close_date": "2099-06-30" }),
+        )
+        .await
+        .unwrap();
+    let id = opportunity["id"].clone();
+    let opportunity = h
+        .step(
+            h.client,
+            "core.opportunity.update",
+            json!({ "opportunity_id": id, "recurring": "250", "probability": 40 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(opportunity["name"], "Managed backup", "{opportunity}");
+    assert_eq!(opportunity["amount"], "1200");
+    assert_eq!(opportunity["recurring"], "250");
+    assert_eq!(opportunity["probability"], 40);
+    let won: String = sqlx::query_scalar(
+        "SELECT name FROM sales_stages WHERE kind = 'won' ORDER BY position LIMIT 1",
+    )
+    .fetch_one(&h.pools.owner)
+    .await
+    .unwrap();
+    let opportunity = h
+        .step(
+            h.client,
+            "core.opportunity.move",
+            json!({ "opportunity_id": id, "stage": won.to_uppercase() }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(opportunity["status"], "won", "{opportunity}");
+
+    // An activity on it, and a quote for it with a line.
+    let task = h
+        .step(
+            h.client,
+            "core.sales.activity.create",
+            json!({ "kind": "task", "subject": "Send the contract", "opportunity_id": id,
+                    "due_at": "2099-01-01T09:00:00Z" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(task["kind"], "task", "{task}");
+    let quote = h
+        .step(
+            h.client,
+            "core.quote.create_draft",
+            json!({ "title": "Backup", "opportunity_id": id,
+                    "lines": [{ "name": "Backup seat", "quantity": 10, "unit_price": "5", "billing": "monthly" }] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(quote["status"], "draft", "{quote}");
+    assert_eq!(quote["orgId"], json!(h.client));
+    let read = h
+        .step(
+            h.client,
+            "core.quote.get",
+            json!({ "quote_id": quote["id"] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(read["lines"].as_array().unwrap().len(), 1, "{read}");
+
+    // Follow-ups: a sent quote expiring in a week comes up.
+    sqlx::query(
+        "UPDATE sales_quotes SET status = 'sent', valid_until = current_date + 7 WHERE id = $1",
+    )
+    .bind(quote["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let found = h
+        .step(h.client, "core.sales.follow_ups", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(found["total"], 1, "{found}");
+    assert_eq!(found["follow_ups"][0]["kind"], "quote_expiring");
+    let (status, _, error) = h
+        .run(
+            h.root,
+            shipped("sales-notifications", "follow-ups-daily"),
+            json!({}),
+            json!({ "days": 7 }),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+
+    // Another client's opportunity isn't there for this client's run.
+    let err = h
+        .step(
+            h.other,
+            "core.opportunity.update",
+            json!({ "opportunity_id": id, "name": "Mine now" }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+
+    h.module("sales", false).await;
+    let err = h
+        .step(h.client, "core.lead.create", json!({ "company_name": "X" }))
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "module_disabled", "{err}");
+}

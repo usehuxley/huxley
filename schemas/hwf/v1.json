@@ -1177,6 +1177,48 @@
       ],
       "type": "object"
     },
+    "LeadCreate": {
+      "additionalProperties": false,
+      "description": "A lead to capture (`core.lead.create`) at `org_id` (the run's\norganization or below; default the run's): `company_name`, and\noptionally `first_name`, `last_name`, `email`, `phone`, `source`,\n`notes`, `owner_id`, `campaign_id` and `status` (`new`, the default, or\n`working`). Raises `sales.lead.created`. Output: the lead.",
+      "properties": {
+        "campaign_id": true,
+        "company_name": true,
+        "email": true,
+        "first_name": true,
+        "last_name": true,
+        "notes": true,
+        "org_id": true,
+        "owner_id": true,
+        "phone": true,
+        "source": true,
+        "status": true
+      },
+      "required": [
+        "company_name"
+      ],
+      "type": "object"
+    },
+    "LeadUpdate": {
+      "additionalProperties": false,
+      "description": "Changes to a lead (`core.lead.update`), at the run's organization or\nbelow: `company_name`, `first_name`, `last_name`, `email`, `phone`,\n`source`, `notes`, `owner_id`, `campaign_id` and `status` (`new` or\n`working`); what's left out stays as it is. A converted lead can't\nchange. Output: the lead.",
+      "properties": {
+        "campaign_id": true,
+        "company_name": true,
+        "email": true,
+        "first_name": true,
+        "last_name": true,
+        "lead_id": true,
+        "notes": true,
+        "owner_id": true,
+        "phone": true,
+        "source": true,
+        "status": true
+      },
+      "required": [
+        "lead_id"
+      ],
+      "type": "object"
+    },
     "MailFetch": {
       "additionalProperties": false,
       "description": "Mail to fetch (`core.mail.fetch`): new messages from the enabled IMAP\nand Microsoft 365 mailboxes at the run's organization and below, or just `mailbox_id`, up\nto `limit` each (default 50). Each new message is kept and announced with\n`email.received`. A mailbox that can't be reached is reported (and shown\non it) without failing the step. Output: `{ mailboxes: [{ mailbox_id,\naddress, fetched, new } | { mailbox_id, address, error }] }`.",
@@ -1314,6 +1356,68 @@
         "campaign": true,
         "limit": true
       },
+      "type": "object"
+    },
+    "OpportunityCreate": {
+      "additionalProperties": false,
+      "description": "An opportunity to open (`core.opportunity.create`) for the client\n`org_id` (the run's organization or below; default the run's): a\n`name`, and optionally `description`, `stage_id` (default the first\nopen stage), `amount` and `recurring` (monthly), `currency` (default\nUSD), `probability` (overrides the stage's), `close_date`\n(`YYYY-MM-DD`), `forecast` (`pipeline`, `best_case`, `commit`,\n`omitted`), `owner_id`, `contact_id`, `source` and `campaign_id`.\nOutput: the opportunity.",
+      "properties": {
+        "amount": true,
+        "campaign_id": true,
+        "close_date": true,
+        "contact_id": true,
+        "currency": true,
+        "description": true,
+        "forecast": true,
+        "name": true,
+        "org_id": true,
+        "owner_id": true,
+        "probability": true,
+        "recurring": true,
+        "source": true,
+        "stage_id": true
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "OpportunityMove": {
+      "additionalProperties": false,
+      "description": "A stage to move an opportunity to (`core.opportunity.move`), at the\nrun's organization or below: `stage_id`, or `stage` (its name). A won\nor lost stage closes it, optionally with a `reason_id` and\n`reason_note`. Raises `sales.opportunity.stage_changed` (and `won` or\n`lost`). Output: the opportunity.",
+      "properties": {
+        "opportunity_id": true,
+        "reason_id": true,
+        "reason_note": true,
+        "stage": true,
+        "stage_id": true
+      },
+      "required": [
+        "opportunity_id"
+      ],
+      "type": "object"
+    },
+    "OpportunityUpdate": {
+      "additionalProperties": false,
+      "description": "Changes to an opportunity (`core.opportunity.update`), at the run's\norganization or below: `name`, `description`, `amount`, `recurring`,\n`currency`, `probability`, `close_date`, `forecast`, `owner_id`,\n`contact_id`, `source` and `campaign_id`; what's left out stays as it\nis. Move it between stages with `core.opportunity.move`. Output: the\nopportunity.",
+      "properties": {
+        "amount": true,
+        "campaign_id": true,
+        "close_date": true,
+        "contact_id": true,
+        "currency": true,
+        "description": true,
+        "forecast": true,
+        "name": true,
+        "opportunity_id": true,
+        "owner_id": true,
+        "probability": true,
+        "recurring": true,
+        "source": true
+      },
+      "required": [
+        "opportunity_id"
+      ],
       "type": "object"
     },
     "PageStyle": {
@@ -1528,6 +1632,37 @@
       },
       "type": "object"
     },
+    "QuoteCreateDraft": {
+      "additionalProperties": false,
+      "description": "A draft quote (`core.quote.create_draft`) for the client `org_id` (the\nrun's organization or below; default the opportunity's, else the\nrun's): a `title`, and optionally `opportunity_id`, `currency`,\n`valid_until` (`YYYY-MM-DD`), `contact_id`, `owner_id`, `intro`,\n`terms` and `lines` (each with `product_id`, or a `name`; `quantity`,\n`unit_price`, `billing` (`one_time`, `monthly`, `quarterly`, `annual`),\n`description`, `discount_pct`, `optional`…). People review and send it.\nRaises `sales.quote.created`. Output: the quote.",
+      "properties": {
+        "contact_id": true,
+        "currency": true,
+        "intro": true,
+        "lines": true,
+        "opportunity_id": true,
+        "org_id": true,
+        "owner_id": true,
+        "terms": true,
+        "title": true,
+        "valid_until": true
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "QuoteGet": {
+      "additionalProperties": false,
+      "description": "A quote to read (`core.quote.get`): `quote_id`, at the run's\norganization or below. Output: the quote, with its `status`, lines and\ntotals.",
+      "properties": {
+        "quote_id": true
+      },
+      "required": [
+        "quote_id"
+      ],
+      "type": "object"
+    },
     "QuoteReview": {
       "additionalProperties": false,
       "description": "A quote review's decision to record (`core.quote.review`): `review_id`\n(from `quote.submitted_for_review`), `decision` (`approved`,\n`changes_requested` or `rejected`, or a boolean), `by` and a `comment`.\nOnly the quote's open review counts: if the quote changed since, it\nneeds a new review and the step fails with `kind: conflict`. Raises\n`quote.approved`, `quote.changes_requested` or `quote.rejected`, and\ntells the quote's owner. Output: the quote's review state.",
@@ -1611,6 +1746,42 @@
       "required": [
         "max_attempts"
       ],
+      "type": "object"
+    },
+    "SalesActivityCreate": {
+      "additionalProperties": false,
+      "description": "A sales activity to add (`core.sales.activity.create`): `kind`\n(`task`, `call`, `meeting` or `note`) and `subject`, on a `lead_id`,\n`opportunity_id`, `quote_id` or `contact_id` at the run's organization\nor below; optionally `body`, `owner_id`, `due_at`, `starts_at`,\n`ends_at` (RFC 3339 times), `duration_minutes`, `outcome`, `location`\nand `done` (true for a call or meeting that happened). A meeting over\none of its owner's ticket appointments is refused. Output: the\nactivity.",
+      "properties": {
+        "body": true,
+        "contact_id": true,
+        "done": true,
+        "due_at": true,
+        "duration_minutes": true,
+        "ends_at": true,
+        "kind": true,
+        "lead_id": true,
+        "location": true,
+        "opportunity_id": true,
+        "outcome": true,
+        "owner_id": true,
+        "quote_id": true,
+        "starts_at": true,
+        "subject": true
+      },
+      "required": [
+        "kind",
+        "subject"
+      ],
+      "type": "object"
+    },
+    "SalesFollowUps": {
+      "additionalProperties": false,
+      "description": "What to follow up today (`core.sales.follow_ups`), in the run's\norganization and below. Run daily, each comes up once: sent quotes\nexpiring in exactly `quotes_expiring_days` days (default 7), open\ntasks that fell due in the last day (`overdue_tasks`, default true),\nand open opportunities whose close date was yesterday (`past_close`,\ndefault true). Output: `{ follow_ups: [...], total }`, each with a\n`kind` (`quote_expiring`, `task_overdue`, `past_close`), `title`, `on`,\n`link` and the owner as a `recipient`.",
+      "properties": {
+        "overdue_tasks": true,
+        "past_close": true,
+        "quotes_expiring_days": true
+      },
       "type": "object"
     },
     "SalesLogEmail": {
@@ -10949,6 +11120,676 @@
         },
         {
           "additionalProperties": false,
+          "description": "Capture a sales lead (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.lead.create",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/LeadCreate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Change a sales lead (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.lead.update",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/LeadUpdate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Open a sales opportunity (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.opportunity.create",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/OpportunityCreate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Change a sales opportunity's details (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.opportunity.update",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/OpportunityUpdate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Move a sales opportunity to another stage (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.opportunity.move",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/OpportunityMove"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Add a sales task, call, meeting or note (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sales.activity.create",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SalesActivityCreate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read a quote, with its lines and totals (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.quote.get",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/QuoteGet"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Draft a quote (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.quote.create_draft",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/QuoteCreateDraft"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find the sales follow-ups due today (the `sales` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sales.follow_ups",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SalesFollowUps",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Draft the quote for a storefront request (the `storefront` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.storefront.draft_quote",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/StorefrontDraftQuote"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Ask the organization's AI provider; the answer is text.",
           "properties": {
             "continue_on_error": {
@@ -11265,6 +12106,17 @@
         "approval": true,
         "comment": true,
         "decision": true,
+        "request_id": true
+      },
+      "required": [
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "StorefrontDraftQuote": {
+      "additionalProperties": false,
+      "description": "A storefront request to quote (`core.storefront.draft_quote`):\n`request_id`, at the run's organization or below, once it's reached\nsales (not waiting for approval, rejected or cancelled). Its lines\n(products at their catalog price, the rest at the estimate) and\nanything not listed become a draft quote for the request's opportunity\nand requester. Output: the quote.",
+      "properties": {
         "request_id": true
       },
       "required": [

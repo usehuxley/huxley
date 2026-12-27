@@ -565,6 +565,16 @@ impl<'a> Walker<'a> {
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
             | Step::MarketingProcessBounce(_)
+            | Step::StorefrontDraftQuote(_)
+            | Step::SalesFollowUps(_)
+            | Step::QuoteCreateDraft(_)
+            | Step::QuoteGet(_)
+            | Step::SalesActivityCreate(_)
+            | Step::OpportunityMove(_)
+            | Step::OpportunityUpdate(_)
+            | Step::OpportunityCreate(_)
+            | Step::LeadUpdate(_)
+            | Step::LeadCreate(_)
             | Step::GrcRequestAttestation(_)
             | Step::GrcRequestRiskAcceptance(_)
             | Step::GrcRequestSignoff(_)
@@ -1227,6 +1237,16 @@ fn with_block(step: &Step) -> Json {
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),
         Step::MarketingProcessBounce(s) => serde_json::to_value(&s.bounce),
+        Step::StorefrontDraftQuote(s) => serde_json::to_value(&s.request),
+        Step::SalesFollowUps(s) => serde_json::to_value(&s.follow_ups),
+        Step::QuoteCreateDraft(s) => serde_json::to_value(&s.quote),
+        Step::QuoteGet(s) => serde_json::to_value(&s.quote),
+        Step::SalesActivityCreate(s) => serde_json::to_value(&s.activity),
+        Step::OpportunityMove(s) => serde_json::to_value(&s.opportunity),
+        Step::OpportunityUpdate(s) => serde_json::to_value(&s.opportunity),
+        Step::OpportunityCreate(s) => serde_json::to_value(&s.opportunity),
+        Step::LeadUpdate(s) => serde_json::to_value(&s.lead),
+        Step::LeadCreate(s) => serde_json::to_value(&s.lead),
         Step::GrcRequestAttestation(s) => serde_json::to_value(&s.request),
         Step::GrcRequestRiskAcceptance(s) => serde_json::to_value(&s.request),
         Step::GrcRequestSignoff(s) => serde_json::to_value(&s.request),
