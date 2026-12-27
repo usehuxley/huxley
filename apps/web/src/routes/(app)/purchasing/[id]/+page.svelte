@@ -227,6 +227,9 @@
 					{@render stepButton('approve', 'Approve', 'primary')}
 					<Button onclick={() => (rejectOpen = true)}>Send Back</Button>
 				{/if}
+				{#if o.status === 'submitted' && data.canWrite}
+					{@render stepButton('recall', 'Recall to Change It')}
+				{/if}
 				{#if o.status === 'approved' && data.canWrite}
 					<Button variant="primary" onclick={() => (orderOpen = true)}>
 						<Send size={16} /> Mark Ordered

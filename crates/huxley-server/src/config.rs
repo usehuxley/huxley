@@ -122,9 +122,33 @@ pub struct AgentGatewayConfig {
     /// The agent release repository (TUF), kept in step with the releases;
     /// unset: no updates are served.
     pub updates_dir: Option<std::path::PathBuf>,
+    /// Where the internal tunnel broker listens (ADR-151): the Huxley
+    /// server opens database tunnels through agents here. Never expose it
+    /// to agents or the internet. Unset: no tunnels.
+    pub broker_bind: Option<SocketAddr>,
+    /// The address the Huxley server dials this replica's broker at
+    /// (`host:port`). Default: the first of `broker_hosts` and the port of
+    /// `broker_bind`.
+    pub broker_address: Option<String>,
+    /// Names the broker's certificate covers (default `localhost`).
+    pub broker_hosts: Vec<String>,
 }
 
 impl AgentGatewayConfig {
+    /// `broker_address`, or the first broker host and the bind port.
+    pub fn broker_address(&self) -> Option<String> {
+        let bind = self.broker_bind?;
+        Some(self.broker_address.clone().unwrap_or_else(|| {
+            format!(
+                "{}:{}",
+                self.broker_hosts
+                    .first()
+                    .map_or("localhost", String::as_str),
+                bind.port()
+            )
+        }))
+    }
+
     /// `public_address`, or the first host and the bind port.
     pub fn address(&self) -> String {
         self.public_address.clone().unwrap_or_else(|| {
@@ -154,6 +178,9 @@ impl Default for AgentGatewayConfig {
             max_connections: 10,
             public_address: None,
             updates_dir: None,
+            broker_bind: Some(SocketAddr::from(([127, 0, 0, 1], 8446))),
+            broker_address: None,
+            broker_hosts: vec!["localhost".into()],
         }
     }
 }

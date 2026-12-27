@@ -10,6 +10,7 @@ pub mod proxy_auth;
 pub mod task;
 pub mod tls;
 pub mod tunnel;
+pub mod tunnels;
 pub mod update;
 
 /// The largest message either side accepts (an inventory with installed

@@ -16,9 +16,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use huxley_agent_proto::client::{Proxy, Route};
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
-    EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, GetUpdateChunkRequest,
-    GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest, RelayStatus,
-    RenewRequest, ReportTaskRequest,
+    EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, GetTunnelAllowlistRequest,
+    GetUpdateChunkRequest, GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest,
+    RelayStatus, RenewRequest, ReportTaskRequest,
 };
 use huxley_agent_proto::proxy_auth::ProxyAuth;
 use huxley_agent_proto::{client, tls};
@@ -75,7 +75,7 @@ fn jitter(d: Duration) -> Duration {
     d.mul_f64(factor)
 }
 
-async fn sleep_or_stop(d: Duration, stop: &CancellationToken) -> bool {
+pub(crate) async fn sleep_or_stop(d: Duration, stop: &CancellationToken) -> bool {
     tokio::select! {
         () = stop.cancelled() => true,
         () = tokio::time::sleep(d) => false,
@@ -110,6 +110,8 @@ struct Hello {
     relay: Option<RelaySettings>,
     relay_socket: Option<PathBuf>,
     relay_uid: Option<u32>,
+    tunnels: Option<crate::config::TunnelSettings>,
+    pushed_tunnels: Option<crate::ipc::PushedTunnels>,
 }
 
 /// The config's relays first, then the pushed ones it doesn't list
@@ -210,6 +212,8 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             relay,
             relay_socket,
             relay_uid,
+            tunnels,
+            pushed_tunnels,
         } => {
             let system = system_proxies(
                 &gateway,
@@ -249,6 +253,8 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
                 relay,
                 relay_socket,
                 relay_uid,
+                tunnels,
+                pushed_tunnels,
             })
         }
         other => anyhow::bail!("unexpected answer from the core: {other:?}"),
@@ -545,6 +551,7 @@ async fn keep_pushed_relays(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)] // one check-in's whole life, step by step
 async fn check_in(
     core: &mut CoreClient,
     h: &Hello,
@@ -555,6 +562,21 @@ async fn check_in(
 ) -> anyhow::Result<()> {
     let connection = device_client(h, socket).await?;
     let mut gateway = connection.client.clone();
+    // Tunnels (ADR-151) ride this connection while it lasts.
+    let tunnels = h
+        .tunnels
+        .clone()
+        .map(|t| crate::tunnels::TunnelLink::new(t, h.pushed_tunnels.as_ref()));
+    let tunnel_stop = stop.child_token();
+    let _tunnel_guard = tunnel_stop.clone().drop_guard();
+    if let Some(link) = &tunnels {
+        tokio::spawn(crate::tunnels::control(
+            gateway.clone(),
+            socket.to_owned(),
+            link.clone(),
+            tunnel_stop.clone(),
+        ));
+    }
     let mut sent = InventoryState::default();
     let mut policy_version = h.policy_version;
     let mut policy_checked: Option<std::time::Instant> = None;
@@ -605,6 +627,7 @@ async fn check_in(
                 os_version,
                 relay: relay.map(relay_status),
                 via_relay: connection.relay().unwrap_or_default(),
+                tunnels: tunnels.as_ref().map(|t| t.status()),
             })
             .await
         {
@@ -614,10 +637,22 @@ async fn check_in(
                     relay.set_enabled(reply.relay_enabled);
                 }
                 keep_pushed_relays(core, &mut pushed, reply.relays).await?;
+                if let Some(link) = &tunnels {
+                    link.set_enabled(reply.tunnels_enabled);
+                    if link.accepts_pushed()
+                        && reply.tunnel_allowlist_version > link.pushed_version()
+                        && let Err(e) = fetch_tunnel_allowlist(core, &mut gateway, link).await
+                    {
+                        tracing::warn!(error = %e, "couldn't update the tunnel allowlist");
+                    }
+                }
             }
             Err(status) if status.code() == Code::PermissionDenied => {
                 if let Some(relay) = relay {
                     relay.set_enabled(false);
+                }
+                if let Some(link) = &tunnels {
+                    link.set_enabled(false);
                 }
                 tracing::warn!("the gateway refused this device: revoked or quarantined");
                 return expect_ok(
@@ -650,6 +685,36 @@ async fn check_in(
             return Ok(());
         }
     }
+}
+
+/// Asks for the client's newer tunnel allowlist and hands it to the core,
+/// which verifies it against the pinned root; then takes what the core
+/// holds (never the gateway's copy).
+async fn fetch_tunnel_allowlist(
+    core: &mut CoreClient,
+    gateway: &mut AgentGatewayClient<Channel>,
+    link: &crate::tunnels::TunnelLink,
+) -> anyhow::Result<()> {
+    let reply = gateway
+        .get_tunnel_allowlist(GetTunnelAllowlistRequest {
+            known_version: link.pushed_version(),
+        })
+        .await?
+        .into_inner();
+    if reply.signed_json.is_empty() {
+        return Ok(());
+    }
+    let signed_json = String::from_utf8(reply.signed_json)?;
+    expect_ok(core.call(&Request::TunnelAllowlist { signed_json }).await?)?;
+    let Response::Hello { pushed_tunnels, .. } = core.call(&Request::Hello).await? else {
+        anyhow::bail!("the core didn't say what it holds");
+    };
+    link.set_pushed(pushed_tunnels.as_ref());
+    tracing::info!(
+        version = link.pushed_version(),
+        "took a new tunnel allowlist"
+    );
+    Ok(())
 }
 
 /// Carries update metadata and the release between the gateway and the

@@ -211,15 +211,7 @@ pub async fn cancel_request(
     })
     .await?;
     // Nobody needs to approve it now.
-    let mut tx = begin_scoped(&state.db, &OrgScope::System)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    state
-        .engine
-        .withdraw_approvals(&mut tx, "requestId", id)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    crate::approval_routes::withdraw(&state, "requestId", id).await?;
     Ok(Json(out))
 }
 

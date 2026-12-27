@@ -81,6 +81,23 @@ impl Engine {
         Ok(ids)
     }
 
+    /// Whether module `key` is on at `org_id` (sc-362). Module settings
+    /// live on the top organization, outside a client run's scope, so this
+    /// checks in system scope: never check a module inside a transaction
+    /// scoped to the run's organizations.
+    pub(crate) async fn module_on(&self, key: &str, org_id: Uuid) -> Result<bool, Json> {
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(|e| error("internal", e.to_string()))?;
+        let on = huxley_modules::is_active_at(&mut tx, key, org_id)
+            .await
+            .map_err(|e| error("internal", e.to_string()))?;
+        tx.commit()
+            .await
+            .map_err(|e| error("internal", e.to_string()))?;
+        Ok(on)
+    }
+
     /// The dataset `key` for `org_id` (its own, or the nearest above).
     pub(crate) async fn dataset_for(&self, org_id: Uuid, key: &str) -> Result<Dataset, Json> {
         let mut tx = begin_scoped(self.db(), &OrgScope::System)

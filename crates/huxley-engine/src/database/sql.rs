@@ -29,12 +29,11 @@ use sqlx::{
     SqlSafeStr as _, Statement as _, TypeInfo as _, ValueRef as _,
 };
 use time::{Date, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
-use tokio::net::TcpStream;
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt as _};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{Target, checked_addrs, connect_tcp, scrub, statement_timeout};
+use super::{Target, checked_addrs, scrub, statement_timeout};
 use crate::walk::error;
 use crate::{Engine, EngineResult};
 
@@ -42,7 +41,7 @@ use crate::{Engine, EngineResult};
 pub(crate) enum SqlConn {
     Postgres(PgConnection),
     Mysql(MySqlConnection),
-    Mssql(Box<tiberius::Client<Compat<TcpStream>>>),
+    Mssql(Box<tiberius::Client<Compat<super::DbStream>>>),
 }
 
 /// A statement's limits.
@@ -160,6 +159,10 @@ async fn login(engine: &Engine, target: &Target) -> Result<Login, Json> {
 /// Connects to the target: to a checked address, with TLS verifying the
 /// host name.
 pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn, Json> {
+    if let Some(route) = super::route::Route::of(target)? {
+        let login = login(engine, target).await?;
+        return Box::pin(connect_routed(engine, target, &route, &login)).await;
+    }
     let addrs = checked_addrs(engine, &target.at).await?;
     let login = login(engine, target).await?;
     match target.profile.engine {
@@ -232,7 +235,7 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
             }
             Err(last.unwrap_or_else(|| error("connection", "no address to connect to")))
         }
-        DbEngine::Mssql => Box::pin(connect_mssql(engine, target, &addrs, &login)).await,
+        DbEngine::Mssql => Box::pin(connect_mssql(engine, target, &login)).await,
         DbEngine::Redis | DbEngine::Mongodb => Err(error(
             "definition",
             "this database runs its own steps, not SQL",
@@ -241,6 +244,95 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
             "definition",
             "this database runs NoSQL steps, not SQL",
         )),
+    }
+}
+
+/// PostgreSQL and MySQL options, without where to connect.
+fn pg_options(target: &Target, login: &Login) -> PgConnectOptions {
+    let mut options = PgConnectOptions::new_without_pgpass()
+        .host(&target.at.host)
+        .port(target.at.port)
+        .username(&login.user)
+        .password(&login.password)
+        .application_name("Huxley")
+        .ssl_mode(match target.profile.tls {
+            TlsMode::Disable => PgSslMode::Disable,
+            TlsMode::Require => PgSslMode::Require,
+            TlsMode::Verify => PgSslMode::VerifyFull,
+        })
+        .log_statements(tracing::log::LevelFilter::Off);
+    if let Some(db) = &target.at.database {
+        options = options.database(db);
+    }
+    if let Some(ca) = tls_ca(target) {
+        options = options.ssl_root_cert_from_pem(ca);
+    }
+    options
+}
+
+fn mysql_options(target: &Target, login: &Login) -> MySqlConnectOptions {
+    let mut options = MySqlConnectOptions::new()
+        .host(&target.at.host)
+        .port(target.at.port)
+        .username(&login.user)
+        .password(&login.password)
+        // RDS and Azure take tokens as clear text (over TLS).
+        .enable_cleartext_plugin(login.token)
+        .ssl_mode(match target.profile.tls {
+            TlsMode::Disable => MySqlSslMode::Disabled,
+            TlsMode::Require => MySqlSslMode::Required,
+            TlsMode::Verify => MySqlSslMode::VerifyIdentity,
+        })
+        .log_statements(tracing::log::LevelFilter::Off);
+    if !is_ip(&target.at.host) {
+        options = options.tls_sni_servername(&target.at.host);
+    }
+    if let Some(db) = &target.at.database {
+        options = options.database(db);
+    }
+    if let Some(ca) = tls_ca(target) {
+        options = options.ssl_ca_from_pem(ca);
+    }
+    options
+}
+
+/// Connects through an agent (ADR-151): SQL Server over the tunnel
+/// itself; PostgreSQL and MySQL through a private Unix socket piped into
+/// it, with the database's host name still the TLS name.
+async fn connect_routed(
+    engine: &Engine,
+    target: &Target,
+    route: &super::route::Route,
+    login: &Login,
+) -> Result<SqlConn, Json> {
+    let engine_kind = target.profile.engine;
+    if engine_kind == DbEngine::Mssql {
+        return Box::pin(connect_mssql(engine, target, login)).await;
+    }
+    let tunnel = engine
+        .open_tunnel(route, &target.at.host, target.at.port)
+        .await?;
+    let result = match engine_kind {
+        DbEngine::Postgres => {
+            let seam = super::seam::unix_seam(tunnel, &format!(".s.PGSQL.{}", target.at.port))?;
+            let options = pg_options(target, login).socket(&seam.dir);
+            tokio::time::timeout(super::CONNECT_TIMEOUT, options.connect())
+                .await
+                .map(|r| r.map(SqlConn::Postgres))
+        }
+        DbEngine::Mysql => {
+            let seam = super::seam::unix_seam(tunnel, "mysql.sock")?;
+            let options = mysql_options(target, login).socket(&seam.path);
+            tokio::time::timeout(super::CONNECT_TIMEOUT, options.connect())
+                .await
+                .map(|r| r.map(SqlConn::Mysql))
+        }
+        _ => return Err(error("definition", "not a SQL database")),
+    };
+    match result {
+        Ok(Ok(conn)) => Ok(conn),
+        Ok(Err(e)) => Err(sqlx_error(&e, target)),
+        Err(_) => Err(error("timeout", "signing in through the tunnel timed out")),
     }
 }
 
@@ -275,18 +367,19 @@ fn mssql_config(target: &Target, login: &Login, host: &str, port: u16) -> tiberi
     config
 }
 
-async fn connect_mssql(
-    engine: &Engine,
-    target: &Target,
-    addrs: &[std::net::SocketAddr],
-    login: &Login,
-) -> Result<SqlConn, Json> {
+async fn connect_mssql(engine: &Engine, target: &Target, login: &Login) -> Result<SqlConn, Json> {
     let mut host = target.at.host.clone();
     let mut port = target.at.port;
-    let mut addrs = addrs.to_vec();
-    // Azure SQL may send the client on to another address (once).
+    // Azure SQL may send the client on to another address (once): through
+    // an agent, that's a tunnel of its own, checked like any other.
     for _ in 0..2 {
-        let tcp = connect_tcp(&addrs).await?;
+        let at = huxley_integrations::database::Target {
+            host: host.clone(),
+            port,
+            database: None,
+            options: Vec::new(),
+        };
+        let tcp = super::connect_stream(engine, target, &at).await?;
         let config = mssql_config(target, login, &host, port);
         match tokio::time::timeout(
             super::CONNECT_TIMEOUT,
@@ -298,13 +391,6 @@ async fn connect_mssql(
             Ok(Err(tiberius::error::Error::Routing { host: to, port: p })) => {
                 host = to;
                 port = p;
-                let at = huxley_integrations::database::Target {
-                    host: host.clone(),
-                    port,
-                    database: None,
-                    options: Vec::new(),
-                };
-                addrs = checked_addrs(engine, &at).await?;
             }
             Ok(Err(e)) => return Err(mssql_error(&e, target)),
             Err(_) => return Err(error("timeout", "signing in to SQL Server timed out")),
@@ -1343,7 +1429,7 @@ fn mssql_value(data: &tiberius::ColumnData<'static>) -> Option<Json> {
 }
 
 async fn mssql(
-    client: &mut tiberius::Client<Compat<TcpStream>>,
+    client: &mut tiberius::Client<Compat<super::DbStream>>,
     sql: &str,
     params: &[Json],
     mode: Mode,

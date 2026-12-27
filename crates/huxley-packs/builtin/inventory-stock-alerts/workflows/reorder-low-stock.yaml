@@ -1,0 +1,23 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: reorder-low-stock
+  name: Reorder low stock
+  description: >-
+    When what's available of an item at a location falls to its reorder
+    point, drafts purchase orders for everything low in that organization,
+    as Reorder Low Stock on Purchasing does: one per vendor, for each
+    item's reorder quantity, less what's already on order. Its trigger is
+    off: switch it on to use it. The drafts still need submitting, so
+    nothing is bought without someone looking.
+spec:
+  triggers:
+    - type: event
+      event: stock.low
+      disabled: true
+  steps:
+    - id: reorder
+      type: core.purchase_order.reorder
+  outputs:
+    orders: "{{ steps.reorder.output.orders | length }}"
+    noVendor: "{{ steps.reorder.output.noVendor }}"

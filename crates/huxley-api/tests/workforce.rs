@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+mod support;
+
 const PASSWORD: &str = "workforce api passphrase";
 
 struct Setup {
@@ -833,6 +835,65 @@ async fn time_off_is_requested_decided_and_cancelled() {
             "time_off.approved"
         ]
     );
+}
+
+/// sc-364: time off cancelled while a workflow waits on its approval:
+/// the approval is cancelled, and its run stops.
+#[tokio::test]
+async fn cancelling_time_off_cancels_its_approval() {
+    let Some(s) = setup().await else { return };
+    let tech = login(
+        &s.app,
+        &user(&s.pools, Some(("technician", s.provider))).await.1,
+    )
+    .await;
+    let me_id = me(&s, &tech).await;
+    let manager: Uuid = sqlx::query_scalar("SELECT id FROM users ORDER BY created_at LIMIT 1")
+        .fetch_one(&s.pools.owner)
+        .await
+        .unwrap();
+    let t = s
+        .ok(
+            &tech,
+            "POST",
+            &format!("/api/v1/workforce/people/{me_id}/time-off"),
+            Some(json!({ "startsOn": "2099-11-02", "endsOn": "2099-11-03", "kind": "vacation" })),
+        )
+        .await;
+    let id: Uuid = t["id"].as_str().unwrap().parse().unwrap();
+    let workflow = format!(
+        "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: decide-time-off, name: Decide time off }}\n\
+         spec:\n  triggers:\n    - type: event\n      event: time_off.requested\n  steps:\n\
+         \x20   - id: review\n      type: approval\n      title: Time off\n      approvers: [\"user:{manager}\"]\n\
+         \x20   - id: decide\n      type: core.time_off.decide\n      with:\n\
+         \x20       time_off_id: \"{{{{ inputs.time_off_id }}}}\"\n        approval: review\n"
+    );
+    let (engine, _) = support::engine(&s.pools);
+    // The event is about the person.
+    let person: Uuid = me_id.parse().unwrap();
+    let run =
+        support::start_on_latest_event(&engine, s.provider, &workflow, person, &s.pools.owner)
+            .await
+            .expect("time_off.requested");
+    support::waiting(&engine, &s.pools.owner, run).await;
+    let t = s
+        .ok(
+            &tech,
+            "POST",
+            &format!("/api/v1/workforce/time-off/{id}/cancel"),
+            None,
+        )
+        .await;
+    assert_eq!(t["status"], "cancelled");
+    let (status, _) = support::settle(&engine, &s.pools.owner, run).await;
+    assert_eq!(status, huxley_engine::RunStatus::Cancelled);
+    let approval: String =
+        sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
+            .bind(run)
+            .fetch_one(&s.pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(approval, "cancelled");
 }
 
 #[tokio::test]

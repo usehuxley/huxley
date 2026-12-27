@@ -634,46 +634,48 @@ pub fn hint(error: &Described) -> Option<&'static str> {
     let has = |needles: &[&str]| needles.iter().any(|n| message.contains(n));
     let kind = error.kind.as_deref().unwrap_or("");
     let status = error.status.unwrap_or(0);
-    Some(
-        if status == 429 || has(&["rate limit", "too many requests"]) {
-            "Rate limited: the service turned requests away. A retry with a wait on this step, or \
+    Some(if kind == "route" {
+        "The connection goes through a Huxley Agent, and the tunnel didn't open. Check the \
+         agent is online with tunnels on (its device page), and that its allowlist has the \
+         database's address."
+    } else if status == 429 || has(&["rate limit", "too many requests"]) {
+        "Rate limited: the service turned requests away. A retry with a wait on this step, or \
          fewer runs at once (the workflow's concurrency setting), usually fixes this."
-        } else if status == 401
-            || status == 403
-            || kind == "auth"
-            || has(&[
-                "unauthori",
-                "forbidden",
-                "credential",
-                "invalid token",
-                "expired token",
-            ])
-        {
-            "The service refused the credentials. Check the integration's connection and that its \
+    } else if status == 401
+        || status == 403
+        || kind == "auth"
+        || has(&[
+            "unauthori",
+            "forbidden",
+            "credential",
+            "invalid token",
+            "expired token",
+        ])
+    {
+        "The service refused the credentials. Check the integration's connection and that its \
          token or key hasn't expired or lost access."
-        } else if kind == "timeout" || has(&["timed out", "timeout"]) {
-            "It ran out of time. Check the service is up; if it's just slow, a longer timeout or a \
+    } else if kind == "timeout" || has(&["timed out", "timeout"]) {
+        "It ran out of time. Check the service is up; if it's just slow, a longer timeout or a \
          retry on this step helps."
-        } else if kind == "expression" {
-            "An expression couldn't be worked out, usually because a field it reads is missing for \
+    } else if kind == "expression" {
+        "An expression couldn't be worked out, usually because a field it reads is missing for \
          this input. Compare the step's inputs with what the earlier steps returned."
-        } else if kind == "egress" {
-            "The engine's egress policy blocked the address. Allow the host in the engine settings \
+    } else if kind == "egress" {
+        "The engine's egress policy blocked the address. Allow the host in the engine settings \
          if the call is expected."
-        } else if kind == "connection" || has(&["connection refused", "dns", "could not resolve"]) {
-            "The engine couldn't reach the service. Check the address and that the service is up."
-        } else if (500..600).contains(&status) {
-            "The service had an error on its side. That's usually temporary; a retry on this step \
+    } else if kind == "connection" || has(&["connection refused", "dns", "could not resolve"]) {
+        "The engine couldn't reach the service. Check the address and that the service is up."
+    } else if (500..600).contains(&status) {
+        "The service had an error on its side. That's usually temporary; a retry on this step \
          covers it."
-        } else if status == 404 || kind == "not_found" {
-            "Something the step looked for doesn't exist, or no longer does. Check the ids the step \
+    } else if status == 404 || kind == "not_found" {
+        "Something the step looked for doesn't exist, or no longer does. Check the ids the step \
          is given."
-        } else if kind == "input" || kind == "inputs" || (400..500).contains(&status) {
-            "The step was given input it couldn't use. Compare its input with what the step expects."
-        } else {
-            return None;
-        },
-    )
+    } else if kind == "input" || kind == "inputs" || (400..500).contains(&status) {
+        "The step was given input it couldn't use. Compare its input with what the step expects."
+    } else {
+        return None;
+    })
 }
 
 /// Where and why a run failed.

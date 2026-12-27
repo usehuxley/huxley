@@ -42,6 +42,9 @@ spec:
           securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
           ports:
             - { name: agents, containerPort: 8444 }
+            # The internal tunnel broker (ADR-151): only the server's pods
+            # reach it (the network policy), with mutual TLS.
+            - { name: broker, containerPort: 8446 }
           env:
             - name: GATEWAY_DB_PASSWORD
               valueFrom:
@@ -54,6 +57,15 @@ spec:
               value: {{ $gw.database.maxConnections | quote }}
             - name: HUXLEY_AGENTS__GATEWAY__HOSTS
               value: {{ printf "[%s]" (join "," $gw.hosts) | quote }}
+            # Each replica's broker is dialled at its pod's address, which
+            # its broker certificate covers.
+            - name: POD_IP
+              valueFrom:
+                fieldRef: { fieldPath: status.podIP }
+            - name: HUXLEY_AGENTS__GATEWAY__BROKER_BIND
+              value: "0.0.0.0:8446"
+            - name: HUXLEY_AGENTS__GATEWAY__BROKER_HOSTS
+              value: "[$(POD_IP)]"
             - name: HUXLEY_CRYPTO__KEK
               valueFrom:
                 secretKeyRef: { name: {{ include "huxley.kekSecret" . }}, key: {{ .Values.kek.key }} }
@@ -117,6 +129,14 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - ports: [{ port: 8444, protocol: TCP }]
+    # The tunnel broker: from the server's pods only.
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/name, operator: In, values: [huxley] }
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [api, scheduler] }
+      ports: [{ port: 8446, protocol: TCP }]
   egress:
     - ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
     - to: [{ ipBlock: { cidr: {{ $gw.networkPolicy.databaseCidr }} } }]
