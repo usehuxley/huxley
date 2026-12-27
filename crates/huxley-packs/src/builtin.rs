@@ -201,6 +201,10 @@ const SOURCES: &[Source] = &[
                 "workflows/notify-expenses-decided.yaml",
                 include_str!("../builtin/expense-approval/workflows/notify-expenses-decided.yaml"),
             ),
+            (
+                "workflows/sync-approved-expenses.yaml",
+                include_str!("../builtin/expense-approval/workflows/sync-approved-expenses.yaml"),
+            ),
         ],
     },
     Source {

@@ -906,6 +906,30 @@ pub enum Step {
     /// Draft the quote for a storefront request (the `storefront` module).
     #[serde(rename = "core.storefront.draft_quote")]
     StorefrontDraftQuote(StorefrontDraftQuoteStep),
+    /// Send an approved invoice to the accounting system (the `billing` module).
+    #[serde(rename = "core.invoice.request_sync")]
+    InvoiceRequestSync(InvoiceRequestSyncStep),
+    /// Submit a draft invoice for review (the `billing` module).
+    #[serde(rename = "core.invoice.submit_for_review")]
+    InvoiceSubmitForReview(InvoiceSubmitForReviewStep),
+    /// Run billing: draft invoices for what's billable (the `billing` module).
+    #[serde(rename = "core.billing.run")]
+    BillingRun(BillingRunStep),
+    /// Send an approved expense report to the accounting system (the `expenses` module).
+    #[serde(rename = "core.expense.request_sync")]
+    ExpenseRequestSync(ExpenseRequestSyncStep),
+    /// Import company card transactions, e.g. from a bank integration (the `expenses` module).
+    #[serde(rename = "core.expense.import_card_transactions")]
+    ExpenseImportCardTransactions(ExpenseImportCardTransactionsStep),
+    /// Find the leads of a person's teams.
+    #[serde(rename = "core.team.leads")]
+    TeamLeads(TeamLeadsStep),
+    /// Read an agreement (the `contracts` module).
+    #[serde(rename = "core.contract.get")]
+    ContractGet(ContractGetStep),
+    /// What time fell under an agreement, and its totals (the `contracts` module).
+    #[serde(rename = "core.contract.usage")]
+    ContractUsage(ContractUsageStep),
     /// Ask the organization's AI provider; the answer is text.
     #[serde(rename = "ai.prompt")]
     AiPrompt(AiPromptStep),
@@ -1875,6 +1899,46 @@ step!(StorefrontDraftQuoteStep {
     pub request: StorefrontDraftQuote,
 });
 
+step!(InvoiceRequestSyncStep {
+    #[serde(rename = "with")]
+    pub invoice: InvoiceRequestSync,
+});
+
+step!(InvoiceSubmitForReviewStep {
+    #[serde(rename = "with")]
+    pub invoice: InvoiceSubmitForReview,
+});
+
+step!(BillingRunStep {
+    #[serde(default, rename = "with")]
+    pub run: BillingRun,
+});
+
+step!(ExpenseRequestSyncStep {
+    #[serde(rename = "with")]
+    pub report: ExpenseRequestSync,
+});
+
+step!(ExpenseImportCardTransactionsStep {
+    #[serde(rename = "with")]
+    pub import: ExpenseImportCardTransactions,
+});
+
+step!(TeamLeadsStep {
+    #[serde(rename = "with")]
+    pub user: TeamLeads,
+});
+
+step!(ContractGetStep {
+    #[serde(rename = "with")]
+    pub agreement: ContractGet,
+});
+
+step!(ContractUsageStep {
+    #[serde(rename = "with")]
+    pub usage: ContractUsage,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -2123,6 +2187,14 @@ impl Step {
             StoryUpdate,
             SalesOrderFromQuote,
             MarketingProcessBounce,
+            ContractUsage,
+            ContractGet,
+            TeamLeads,
+            ExpenseImportCardTransactions,
+            ExpenseRequestSync,
+            BillingRun,
+            InvoiceSubmitForReview,
+            InvoiceRequestSync,
             StorefrontDraftQuote,
             SalesFollowUps,
             QuoteCreateDraft,
@@ -2275,6 +2347,14 @@ impl Step {
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
             Self::MarketingProcessBounce(_) => "core.marketing.process_bounce",
+            Self::ContractUsage(_) => "core.contract.usage",
+            Self::ContractGet(_) => "core.contract.get",
+            Self::TeamLeads(_) => "core.team.leads",
+            Self::ExpenseImportCardTransactions(_) => "core.expense.import_card_transactions",
+            Self::ExpenseRequestSync(_) => "core.expense.request_sync",
+            Self::BillingRun(_) => "core.billing.run",
+            Self::InvoiceSubmitForReview(_) => "core.invoice.submit_for_review",
+            Self::InvoiceRequestSync(_) => "core.invoice.request_sync",
             Self::StorefrontDraftQuote(_) => "core.storefront.draft_quote",
             Self::SalesFollowUps(_) => "core.sales.follow_ups",
             Self::QuoteCreateDraft(_) => "core.quote.create_draft",
@@ -4725,6 +4805,111 @@ pub struct SalesFollowUps {
 #[serde(deny_unknown_fields)]
 pub struct StorefrontDraftQuote {
     pub request_id: Value,
+}
+
+/// An invoice to send to accounting (`core.invoice.request_sync`):
+/// `invoice_id`, an approved (or sent) invoice at the run's organization
+/// or below. Raises `invoice.sync_requested` for the sync workflow, or
+/// fails saying what to map first. For syncing on a condition instead of
+/// on every approval. Output: its sync status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvoiceRequestSync {
+    pub invoice_id: Value,
+}
+
+/// A draft invoice to submit for review (`core.invoice.submit_for_review`):
+/// `invoice_id`, at the run's organization or below. Raises
+/// `invoice.submitted_for_review` for the review workflow. Output: its
+/// review status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvoiceSubmitForReview {
+    pub invoice_id: Value,
+}
+
+/// A billing run (`core.billing.run`) for the provider `org_id` (the
+/// run's organization or below; default the run's): draft invoices for
+/// what's billable between `from` and `to` (`YYYY-MM-DD`; default the
+/// start of this month to today), one per client and currency; only
+/// `client_ids`' when given. Raises `invoice.created` for each and
+/// `billing_run.completed`. Output: the run, with how many `invoices` it
+/// made.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BillingRun {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_ids: Option<Value>,
+}
+
+/// An expense report to send to accounting (`core.expense.request_sync`):
+/// `report_id`, an approved report at the run's organization or below. It
+/// goes as a bill to the person: raises `expense_report.sync_requested`
+/// for the sync workflow, or fails saying what to map first. Output: its
+/// accounting status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExpenseRequestSync {
+    pub report_id: Value,
+}
+
+/// Card transactions to import (`core.expense.import_card_transactions`)
+/// for the MSP `org_id` (the run's organization or below; default the
+/// run's): `rows` (at most 5,000), each with `posted_on` (`YYYY-MM-DD`),
+/// `description`, `amount`, and optionally `merchant`, `currency`,
+/// `card_last4`, `external_id` (the bank's ID: a row imported before is
+/// skipped) and `user_id` (whose card). Each is matched to an expense
+/// where it clearly fits. Output: `{ imported, skipped, matched }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExpenseImportCardTransactions {
+    pub rows: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+}
+
+/// A person whose team leads to find (`core.team.leads`): `user_id`.
+/// Output: `{ leads, recipients, total }`: the active leads of their
+/// teams (not them), as user ids and as `user:<id>` recipients for
+/// `core.notify` or an approval. Empty when they have none: fall back as
+/// you like (e.g. `role:admin`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TeamLeads {
+    pub user_id: Value,
+}
+
+/// An agreement to read (`core.contract.get`): `agreement_id`, at the
+/// run's organization or below. Output: the agreement, with its status,
+/// term, allowances (`monthlyMinutes`, `blockMinutes`) and lines.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractGet {
+    pub agreement_id: Value,
+}
+
+/// An agreement's usage (`core.contract.usage`): `agreement_id`, at the
+/// run's organization or below, between `from` and `to` (`YYYY-MM-DD`;
+/// default the start of this month to today); with `approved_only`,
+/// only time on approved timesheets. Output: `{ entries, coveredMinutes,
+/// billableMinutes, amount, currency, from, to }`, to compare with its
+/// allowances (e.g. on a schedule, for block-hour alerts).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractUsage {
+    pub agreement_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_only: Option<Value>,
 }
 
 /// An email to send (`core.email`).

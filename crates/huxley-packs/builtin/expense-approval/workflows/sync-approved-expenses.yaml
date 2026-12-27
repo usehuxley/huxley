@@ -1,0 +1,23 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: sync-approved-expenses
+  name: Send approved expense reports to accounting
+  description: >-
+    Off until you turn its trigger on. When an expense report is approved,
+    sends it to the accounting system as a bill to the person, without
+    waiting for someone to click Send to Accounting. Add a condition to send
+    only some.
+spec:
+  triggers:
+    - id: approved
+      type: event
+      event: expense_report.approved
+      disabled: true
+  steps:
+    - id: send
+      type: core.expense.request_sync
+      with:
+        report_id: "{{ inputs.reportId }}"
+  outputs:
+    status: "{{ steps.send.output.syncStatus }}"

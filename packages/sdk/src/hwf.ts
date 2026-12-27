@@ -4751,6 +4751,254 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.invoice.request_sync';
+			with: InvoiceRequestSync;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.invoice.submit_for_review';
+			with: InvoiceSubmitForReview;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.billing.run';
+			with?: BillingRun;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.expense.request_sync';
+			with: ExpenseRequestSync;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.expense.import_card_transactions';
+			with: ExpenseImportCardTransactions;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.team.leads';
+			with: TeamLeads;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.contract.get';
+			with: ContractGet;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.contract.usage';
+			with: ContractUsage;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'ai.prompt';
 			with: AiPrompt;
 	  }
@@ -7475,6 +7723,116 @@ export interface StorefrontDraftQuote {
 	request_id: unknown;
 }
 /**
+ * An invoice to send to accounting (`core.invoice.request_sync`):
+ * `invoice_id`, an approved (or sent) invoice at the run's organization
+ * or below. Raises `invoice.sync_requested` for the sync workflow, or
+ * fails saying what to map first. For syncing on a condition instead of
+ * on every approval. Output: its sync status.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "InvoiceRequestSync".
+ */
+export interface InvoiceRequestSync {
+	invoice_id: unknown;
+}
+/**
+ * A draft invoice to submit for review (`core.invoice.submit_for_review`):
+ * `invoice_id`, at the run's organization or below. Raises
+ * `invoice.submitted_for_review` for the review workflow. Output: its
+ * review status.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "InvoiceSubmitForReview".
+ */
+export interface InvoiceSubmitForReview {
+	invoice_id: unknown;
+}
+/**
+ * A billing run (`core.billing.run`) for the provider `org_id` (the
+ * run's organization or below; default the run's): draft invoices for
+ * what's billable between `from` and `to` (`YYYY-MM-DD`; default the
+ * start of this month to today), one per client and currency; only
+ * `client_ids`' when given. Raises `invoice.created` for each and
+ * `billing_run.completed`. Output: the run, with how many `invoices` it
+ * made.
+ */
+export interface BillingRun {
+	client_ids?: unknown;
+	from?: unknown;
+	org_id?: unknown;
+	to?: unknown;
+}
+/**
+ * An expense report to send to accounting (`core.expense.request_sync`):
+ * `report_id`, an approved report at the run's organization or below. It
+ * goes as a bill to the person: raises `expense_report.sync_requested`
+ * for the sync workflow, or fails saying what to map first. Output: its
+ * accounting status.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "ExpenseRequestSync".
+ */
+export interface ExpenseRequestSync {
+	report_id: unknown;
+}
+/**
+ * Card transactions to import (`core.expense.import_card_transactions`)
+ * for the MSP `org_id` (the run's organization or below; default the
+ * run's): `rows` (at most 5,000), each with `posted_on` (`YYYY-MM-DD`),
+ * `description`, `amount`, and optionally `merchant`, `currency`,
+ * `card_last4`, `external_id` (the bank's ID: a row imported before is
+ * skipped) and `user_id` (whose card). Each is matched to an expense
+ * where it clearly fits. Output: `{ imported, skipped, matched }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "ExpenseImportCardTransactions".
+ */
+export interface ExpenseImportCardTransactions {
+	org_id?: unknown;
+	rows: unknown;
+}
+/**
+ * A person whose team leads to find (`core.team.leads`): `user_id`.
+ * Output: `{ leads, recipients, total }`: the active leads of their
+ * teams (not them), as user ids and as `user:<id>` recipients for
+ * `core.notify` or an approval. Empty when they have none: fall back as
+ * you like (e.g. `role:admin`).
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "TeamLeads".
+ */
+export interface TeamLeads {
+	user_id: unknown;
+}
+/**
+ * An agreement to read (`core.contract.get`): `agreement_id`, at the
+ * run's organization or below. Output: the agreement, with its status,
+ * term, allowances (`monthlyMinutes`, `blockMinutes`) and lines.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "ContractGet".
+ */
+export interface ContractGet {
+	agreement_id: unknown;
+}
+/**
+ * An agreement's usage (`core.contract.usage`): `agreement_id`, at the
+ * run's organization or below, between `from` and `to` (`YYYY-MM-DD`;
+ * default the start of this month to today); with `approved_only`,
+ * only time on approved timesheets. Output: `{ entries, coveredMinutes,
+ * billableMinutes, amount, currency, from, to }`, to compare with its
+ * allowances (e.g. on a schedule, for block-hour alerts).
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "ContractUsage".
+ */
+export interface ContractUsage {
+	agreement_id: unknown;
+	approved_only?: unknown;
+	from?: unknown;
+	to?: unknown;
+}
+/**
  * A prompt (`ai.prompt`). Output: `{ text, model }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
@@ -7648,6 +8006,24 @@ export interface AgentListDevices1 {
  */
 export interface AssetExpiringWarranties1 {
 	days?: unknown;
+}
+/**
+ * A billing run (`core.billing.run`) for the provider `org_id` (the
+ * run's organization or below; default the run's): draft invoices for
+ * what's billable between `from` and `to` (`YYYY-MM-DD`; default the
+ * start of this month to today), one per client and currency; only
+ * `client_ids`' when given. Raises `invoice.created` for each and
+ * `billing_run.completed`. Output: the run, with how many `invoices` it
+ * made.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "BillingRun".
+ */
+export interface BillingRun1 {
+	client_ids?: unknown;
+	from?: unknown;
+	org_id?: unknown;
+	to?: unknown;
 }
 /**
  * Which organization (`core.company.get`): `org_id`, default the run's.
