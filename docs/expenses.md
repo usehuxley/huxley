@@ -156,7 +156,7 @@ A new rate takes over from its day; earlier mileage keeps the rate that applied 
 
 Expense approval and receipt reading run through built-in packs. The **Expense approval** pack's **Approve expense reports** workflow asks for the decision, and **Tell people how their expense report went** tells the person; change either in the workflow editor. Huxley installs both at the top organization, with their triggers on, when **Expenses** is turned on. If one has been taken away since, the **Expenses** page says it isn't set up (for example **Expense approval isn't set up**), and people who can install packs click **Install** there to put it back. Receipt reading uses your organization's AI provider (see [AI](ai.md)). See [Packs](packs.md#built-in-packs).
 
-To send approved reports to accounting without a click, turn on the trigger of the pack's **Send approved expense reports to accounting** workflow (off until you do).
+To send approved reports to accounting without a click, add a workflow on `expense_report.approved` with the **Send an expense report to accounting** step (`core.expense.request_sync`, `report_id: {{ inputs.reportId }}`).
 
 To make someone an approver, make them a lead of the person's team (see [Workforce](workforce.md)).
 

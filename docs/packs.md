@@ -142,7 +142,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Presales scoping (`huxley/presales-scoping`) | Drafts an opportunity's scope of work with AI |
 | Sales email logging (`huxley/sales-email-logging`) | Logs sales mailbox email as activities on deals |
 | Invoice review (`huxley/invoice-review`) | Sends invoices submitted for review to their reviewers, and tells the submitter the outcome |
-| Expense approval (`huxley/expense-approval`) | Sends expense reports to the person's team leads, and tells the person the outcome; optionally (off until you turn it on), sends approved reports to accounting |
+| Expense approval (`huxley/expense-approval`) | Sends expense reports to the person's team leads, and tells the person the outcome |
 | Receipt reading (`huxley/receipt-reading`) | Has AI read receipts added to expenses, for the person to confirm |
 | Dashboard publishing (`huxley/dashboard-publishing`) | Tells people when a dashboard is submitted, approved or sent back; optionally (off until you turn it on) decides submissions with an approval step |
 | Business review cadence (`huxley/advisory-reviews`) | Prepares the next QBR, EBR or security review when one is due |
