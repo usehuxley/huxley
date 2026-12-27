@@ -370,15 +370,17 @@ pub async fn status(conn: &mut PgConnection, module: &str) -> sqlx::Result<Vec<R
         .bind(key)
         .fetch_optional(&mut *conn)
         .await?;
-        let ids: Vec<Uuid> = items
-            .as_ref()
-            .and_then(|i| i["workflows"].as_object())
-            .map_or_default(|m| {
-                m.values()
-                    .filter_map(|v| v.as_str()?.parse().ok())
-                    .collect()
-            });
-        let active = !ids.is_empty() && live_with_trigger(&mut *conn, &ids).await?;
+        let workflows = items.as_ref().and_then(|i| i["workflows"].as_object());
+        // A workflow the pack ships switched off (e.g. Development Git's
+        // start-on-pull-request) is optional: it doesn't count.
+        let ids: Vec<Uuid> = workflows.map_or_default(|m| {
+            m.iter()
+                .filter(|(k, _)| !ships_off(&pack, k))
+                .filter_map(|(_, v)| v.as_str()?.parse().ok())
+                .collect()
+        });
+        let active =
+            workflows.is_some_and(|m| !m.is_empty()) && live_with_trigger(&mut *conn, &ids).await?;
         out.push(RequiredPack {
             key: (*key).to_owned(),
             name: pack.manifest.name,
@@ -387,6 +389,25 @@ pub async fn status(conn: &mut PgConnection, module: &str) -> sqlx::Result<Vec<R
         });
     }
     Ok(out)
+}
+
+/// Whether `pack` ships its workflow `key` with no automatic trigger on.
+fn ships_off(pack: &Pack, key: &str) -> bool {
+    pack.text(&format!("workflows/{key}.yaml"))
+        .and_then(|t| huxley_hwf::parse_yaml(t).ok())
+        .and_then(|d| serde_json::to_value(d).ok())
+        .is_some_and(|d| !has_live_trigger(&d))
+}
+
+/// Whether a workflow document has an automatic trigger switched on.
+fn has_live_trigger(document: &Json) -> bool {
+    document["spec"]["triggers"]
+        .as_array()
+        .is_some_and(|triggers| {
+            triggers
+                .iter()
+                .any(|t| t["type"] != "manual" && t["disabled"] != json!(true))
+        })
 }
 
 /// Whether every one of these workflows is published, not archived, and
@@ -400,12 +421,5 @@ async fn live_with_trigger(conn: &mut PgConnection, ids: &[Uuid]) -> sqlx::Resul
     .bind(ids)
     .fetch_all(conn)
     .await?;
-    Ok(documents.len() == ids.len()
-        && documents.iter().all(|d| {
-            d["spec"]["triggers"].as_array().is_some_and(|triggers| {
-                triggers
-                    .iter()
-                    .any(|t| t["type"] != "manual" && t["disabled"] != json!(true))
-            })
-        }))
+    Ok(documents.len() == ids.len() && documents.iter().all(has_live_trigger))
 }

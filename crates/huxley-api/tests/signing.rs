@@ -1366,7 +1366,7 @@ async fn portal_acceptance_tells_the_quote_owner_or_account_team() {
 
     // The quote's owner (whoever made it) hears it was declined.
     let q = s.sent_quote(s.acme, "Laptops", &ada_contact).await;
-    s.open_and_decline(&ada, q["id"].as_str().unwrap()).await;
+    Box::pin(s.open_and_decline(&ada, q["id"].as_str().unwrap())).await;
     let notices = s.finished_notices().await;
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].0, owner_id);
@@ -1404,7 +1404,7 @@ async fn portal_acceptance_tells_the_quote_owner_or_account_team() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    s.open_and_decline(&ada, q2["id"].as_str().unwrap()).await;
+    Box::pin(s.open_and_decline(&ada, q2["id"].as_str().unwrap())).await;
     let notices = s.finished_notices().await;
     assert_eq!(notices.len(), 2, "{notices:?}");
     assert_eq!(notices[1].0, s.bob_id);
@@ -1424,7 +1424,7 @@ async fn portal_acceptance_tells_the_quote_owner_or_account_team() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    s.open_and_decline(&ada, q3["id"].as_str().unwrap()).await;
+    Box::pin(s.open_and_decline(&ada, q3["id"].as_str().unwrap())).await;
     let notices = s.finished_notices().await;
     let last: Vec<Uuid> = notices[2..].iter().map(|n| n.0).collect();
     assert_eq!(last, vec![north_admin], "{notices:?}");

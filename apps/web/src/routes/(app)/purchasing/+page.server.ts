@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { components } from '@usehuxley/api-client';
 import type { Actions, PageServerLoad } from './$types';
@@ -33,6 +34,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!orders.data) error(orders.response.status === 403 ? 403 : 503, 'Could not load orders.');
 	const providers = (orgs?.data ?? []).filter((o) => o.kind === 'provider');
 	return {
+		setup: await modulePacks(event, 'inventory'),
 		orders: orders.data,
 		vendors: (vendors?.data ?? []).map((v) => ({ value: v.id, label: v.name, orgId: v.orgId })),
 		providers: providers.map((o) => ({ value: o.id, label: o.name })),
@@ -43,6 +45,7 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	installModulePack,
 	create: async (event) => {
 		const form = await event.request.formData();
 		const {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionFromForm, fieldsFor } from './connections.ts';
+import { connectionFromForm, fieldsFor, unverifiedTunnel } from './connections.ts';
 import { credentialsFor, needsDbUser, takesRole } from './databases.ts';
 
 describe('connections', () => {
@@ -31,7 +31,14 @@ describe('connections', () => {
 		expect(names('redis')).toContain('db_user');
 		expect(names('dynamodb')).toEqual(expect.arrayContaining(['role_arn', 'identity']));
 		expect(names('cosmos')).toContain('identity');
-		expect(names('mongodb')).toEqual(['username', 'password', 'tls_mode', 'tls_ca']);
+		expect(names('mongodb')).toEqual([
+			'username',
+			'password',
+			'tls_mode',
+			'tls_ca',
+			'via',
+			'allow_unverified_tls_over_tunnel'
+		]);
 		expect(credentialsFor('mysql').map((c) => c.value)).toEqual(['key', 'iam', 'entra']);
 		expect(needsDbUser('postgres', 'entra') && !needsDbUser('mssql', 'entra')).toBe(true);
 		expect(takesRole('postgres', 'iam') && !takesRole('postgres', 'entra')).toBe(true);
@@ -106,5 +113,13 @@ describe('connections', () => {
 			secrets: { client_secret: 's3cret' },
 			shared: true
 		});
+	});
+	it('warns of a routed connection without verified TLS', () => {
+		expect(unverifiedTunnel({ via: 'agent:x', allow_unverified_tls_over_tunnel: true })).toBe(true);
+		expect(unverifiedTunnel({ via: 'agent:x', allow_unverified_tls_over_tunnel: 'true' })).toBe(
+			true
+		);
+		expect(unverifiedTunnel({ allow_unverified_tls_over_tunnel: true })).toBe(false);
+		expect(unverifiedTunnel({ via: 'site:y' })).toBe(false);
 	});
 });

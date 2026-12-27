@@ -459,10 +459,16 @@ const SOURCES: &[Source] = &[
     },
     Source {
         manifest: include_str!("../builtin/inventory-stock-alerts/pack.yaml"),
-        files: &[(
-            "workflows/notify-low-stock.yaml",
-            include_str!("../builtin/inventory-stock-alerts/workflows/notify-low-stock.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/notify-low-stock.yaml",
+                include_str!("../builtin/inventory-stock-alerts/workflows/notify-low-stock.yaml"),
+            ),
+            (
+                "workflows/reorder-low-stock.yaml",
+                include_str!("../builtin/inventory-stock-alerts/workflows/reorder-low-stock.yaml"),
+            ),
+        ],
     },
     // Approvals on the approval step (sc-333 slice 4).
     Source {

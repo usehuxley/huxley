@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button, EmptyState, Select } from '@usehuxley/ui';
@@ -8,7 +9,7 @@
 	import { STORY_TYPES } from '#lib/dev/labels.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	// svelte-ignore state_referenced_locally
 	let query = $state(data.filter.q);
 
@@ -30,6 +31,12 @@
 <PageTitle title="Stories · Development" />
 
 <div class="flex flex-col gap-5">
+	<ModulePacksBanner
+		module="development"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<header class="flex flex-wrap items-end justify-between gap-4">
 		<div>
 			<h1 class="text-2xl font-semibold text-fg">Stories</h1>

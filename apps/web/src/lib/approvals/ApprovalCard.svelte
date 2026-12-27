@@ -36,7 +36,11 @@
 				</a>
 				· {pending
 					? `expires ${when(approval.expiresAt)}`
-					: `decided ${when(approval.decidedAt ?? approval.createdAt)}`}
+					: approval.status === 'cancelled'
+						? `withdrawn ${when(approval.decidedAt ?? approval.createdAt)}`
+						: approval.status === 'expired'
+							? `expired ${when(approval.expiresAt)}`
+							: `decided ${when(approval.decidedAt ?? approval.createdAt)}`}
 			</span>
 		</p>
 		{#if approval.message}<p class="whitespace-pre-line text-fg">{approval.message}</p>{/if}

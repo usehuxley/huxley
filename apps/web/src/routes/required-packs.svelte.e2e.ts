@@ -1,9 +1,10 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { gotoHydrated, signInApi, signInPage } from '@usehuxley/e2e';
+import { gotoHydrated, reloadHydrated, signInApi, signInPage } from '@usehuxley/e2e';
 
-// Full-stack (ADR-079): the service desk, secret links and signing send
-// their notices from required packs (sc-333). Each page says when its pack
-// isn't set up, and puts it back (sc-349). Needs the service-desk preset.
+// Full-stack (ADR-079): modules send their notices and run their
+// automations from required packs (sc-333). Each page says when its pack
+// isn't set up, and puts it back (sc-349, sc-363). Needs the service-desk
+// preset or fuller.
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
 const apiUrl = process.env.HUXLEY_API_URL;
@@ -46,6 +47,63 @@ const CASES = [
 		name: 'Signing',
 		workflow: 'notify-envelope-finished',
 		says: 'Nobody is told when an envelope is signed'
+	},
+	// sc-363: the packs sc-333 moved code into.
+	{
+		module: 'inventory',
+		path: '/purchasing',
+		pack: 'huxley/purchase-approvals',
+		name: 'Purchase approvals',
+		workflow: 'approve-purchase-order',
+		says: 'Purchase orders submitted over the approval threshold wait'
+	},
+	{
+		module: 'workforce',
+		path: '/timesheets',
+		pack: 'huxley/workforce-approvals',
+		name: 'Workforce approvals',
+		workflow: 'notify-timesheet-submitted',
+		says: 'Nobody is told about submitted timesheets'
+	},
+	{
+		module: 'development',
+		path: '/dev/stories',
+		pack: 'huxley/dev-git',
+		name: 'Development Git',
+		workflow: 'move-on-merge',
+		says: 'Stories don’t move to done'
+	},
+	{
+		module: 'cmdb',
+		path: '/assets',
+		pack: 'huxley/agent-inventory',
+		name: 'Agent inventory',
+		workflow: 'sync-device-inventory',
+		says: 'Huxley Agent devices don’t update their assets'
+	},
+	{
+		module: 'sales',
+		path: '/sales/quotes',
+		pack: 'huxley/sales-fulfilment',
+		name: 'Sales fulfilment',
+		workflow: 'make-sales-order',
+		says: 'Accepted quotes don’t become sales orders'
+	},
+	{
+		module: 'marketing',
+		path: '/marketing/campaigns',
+		pack: 'huxley/marketing-bounces',
+		name: 'Marketing bounces',
+		workflow: 'read-bounce-report',
+		says: 'Bounce reports aren’t read'
+	},
+	{
+		module: 'cx',
+		path: '/clients',
+		pack: 'huxley/client-health',
+		name: 'Client health',
+		workflow: 'health-daily',
+		says: 'Client health isn’t scored'
 	}
 ] as const;
 
@@ -63,7 +121,11 @@ test.describe('required packs', () => {
 				extraHTTPHeaders: { 'x-requested-with': 'huxley' }
 			});
 			await signInApi(api, ownerEmail, ownerPassword);
-			await ok(api.put(`/api/v1/modules/${c.module}`, { data: { enabled: true } }));
+			await ok(
+				api.put(`/api/v1/modules/${c.module}`, {
+					data: { enabled: true, includeDependencies: true }
+				})
+			);
 			const setup = await ok<{ packs: { key: string; active: boolean }[] }>(
 				api.get(`/api/v1/packs/module-packs/${c.module}`)
 			);
@@ -85,6 +147,9 @@ test.describe('required packs', () => {
 			await banner.getByRole('button', { name: `Install ${c.name}` }).click();
 			await expect(page.getByText('Installed. It works from now on.')).toBeVisible();
 			await expect(banner).toBeHidden();
+			// Still set up after a reload.
+			await reloadHydrated(page);
+			await expect(page.getByRole('alert', { name: `${c.name} isn't set up` })).toHaveCount(0);
 		});
 	}
 });

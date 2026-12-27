@@ -265,12 +265,16 @@ pub async fn reopen_timesheet(
         return Err(ApiError::forbidden());
     }
     let (by, ctx) = (me(&authed), authed.user.ctx.clone());
-    Ok(Json(
-        system(&state, async |tx| {
-            timesheets::reopen(tx, &ctx, id, by, reviewer, body.note.as_deref()).await
-        })
-        .await?,
-    ))
+    let out = system(&state, async |tx| {
+        timesheets::reopen(tx, &ctx, id, by, reviewer, body.note.as_deref()).await
+    })
+    .await?;
+    // Withdrawn or reopened while submitted: nobody needs to approve it
+    // now (sc-364).
+    if sheet.status == "submitted" {
+        crate::approval_routes::withdraw(&state, "timesheet_id", id).await?;
+    }
+    Ok(Json(out))
 }
 
 #[utoipa::path(get, path = "/api/v1/timesheets/settings", operation_id = "get_timesheet_settings", tag = "timesheets",

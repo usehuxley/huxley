@@ -212,6 +212,35 @@ pub async fn connect_via_with(
     })
 }
 
+/// A channel straight to `address` with `config`'s TLS (checked for
+/// `server_name`), for services other than the agent's own: the Huxley
+/// server's connection to the gateway's tunnel broker (ADR-151).
+pub async fn channel(
+    address: &str,
+    server_name: &str,
+    config: Arc<rustls::ClientConfig>,
+) -> Result<Channel, ConnectError> {
+    let name = ServerName::try_from(server_name.to_owned())
+        .map_err(|_| ConnectError::Address(server_name.to_owned()))?;
+    let address = address.to_owned();
+    let connector = tokio_rustls::TlsConnector::from(config);
+    let endpoint = Endpoint::from_shared(format!("http://{server_name}"))
+        .map_err(|_| ConnectError::Address(server_name.to_owned()))?
+        .connect_timeout(ROUTE_TIMEOUT)
+        .http2_keep_alive_interval(Duration::from_secs(30))
+        .keep_alive_while_idle(true);
+    Ok(endpoint
+        .connect_with_connector(tower::service_fn(move |_: Uri| {
+            let (address, connector, name) = (address.clone(), connector.clone(), name.clone());
+            async move {
+                let tcp = tokio::net::TcpStream::connect(&address).await?;
+                tcp.set_nodelay(true)?;
+                Ok::<_, std::io::Error>(TokioIo::new(connector.connect(name, tcp).await?))
+            }
+        }))
+        .await?)
+}
+
 type Tls = tokio_rustls::client::TlsStream<tokio::net::TcpStream>;
 
 /// One route: TCP, the tunnel if any, then TLS with the gateway.

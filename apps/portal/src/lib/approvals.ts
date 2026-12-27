@@ -6,5 +6,7 @@ export const APPROVAL_STATUS: Record<string, { label: string; tone: BadgeTone }>
 	approved: { label: 'Approved', tone: 'success' },
 	rejected: { label: 'Rejected', tone: 'danger' },
 	changes_requested: { label: 'Changes asked for', tone: 'warning' },
-	expired: { label: 'Expired', tone: 'neutral' }
+	expired: { label: 'Expired', tone: 'neutral' },
+	// Withdrawn before anyone decided (sc-364).
+	cancelled: { label: 'Cancelled', tone: 'neutral' }
 };
