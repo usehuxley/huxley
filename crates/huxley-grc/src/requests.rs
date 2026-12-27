@@ -180,6 +180,11 @@ pub async fn create(
             .details(json!({ "requestId": id, "controlId": input.control_id, "title": title })),
     )
     .await?;
+    let (program_name, owner): (String, Option<Uuid>) =
+        sqlx::query_as("SELECT name, owner_id FROM grc_programs WHERE id = $1")
+            .bind(program)
+            .fetch_one(&mut *conn)
+            .await?;
     outbox::emit(
         &mut *conn,
         DomainEvent {
@@ -188,7 +193,8 @@ pub async fn create(
             subject_type: "grc_program",
             subject_id: program,
             payload: json!({
-                "programId": program, "requestId": id, "controlId": input.control_id, "title": title,
+                "programId": program, "programName": program_name, "ownerId": owner, "requestId": id,
+                "controlId": input.control_id, "title": title, "instructions": instructions,
                 "contactId": input.contact_id, "dueOn": input.due_on.map(|d| d.to_string()),
                 "portalLink": "/compliance",
             }),
@@ -324,6 +330,26 @@ pub async fn answer(
             .details(json!({ "requestId": id, "contactId": who.contact_id, "file": name })),
     )
     .await?;
+    submitted(&mut *conn, org, program, id, who.contact_id).await?;
+    get(conn, id).await
+}
+
+/// Announces an answer (`evidence.submitted`), with the program's name and
+/// owner to tell.
+async fn submitted(
+    conn: &mut PgConnection,
+    org: Uuid,
+    program: Uuid,
+    id: Uuid,
+    contact: Uuid,
+) -> GrcResult<()> {
+    let (program_name, owner, title): (String, Option<Uuid>, String) = sqlx::query_as(
+        "SELECT p.name, p.owner_id, r.title FROM grc_evidence_requests r \
+           JOIN grc_programs p ON p.id = r.program_id WHERE r.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
     outbox::emit(
         &mut *conn,
         DomainEvent {
@@ -332,13 +358,14 @@ pub async fn answer(
             subject_type: "grc_program",
             subject_id: program,
             payload: json!({
-                "programId": program, "requestId": id, "contactId": who.contact_id,
+                "programId": program, "programName": program_name, "ownerId": owner, "requestId": id,
+                "title": title, "contactId": contact,
                 "link": format!("/compliance/programs/{program}?tab=requests"),
             }),
         },
     )
     .await?;
-    get(conn, id).await
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -481,8 +508,10 @@ pub async fn decide(
                 subject_type: "grc_program",
                 subject_id: r.program_id,
                 payload: json!({
-                    "programId": r.program_id, "requestId": id, "controlId": r.control_id, "title": r.title,
-                    "contactId": r.contact_id, "returned": true, "note": note, "portalLink": "/compliance",
+                    "programId": r.program_id, "programName": r.program_name, "requestId": id,
+                    "controlId": r.control_id, "title": r.title, "instructions": r.instructions,
+                    "contactId": r.contact_id, "dueOn": r.due_on.map(|d| d.to_string()),
+                    "returned": true, "note": note, "portalLink": "/compliance",
                 }),
             },
         )

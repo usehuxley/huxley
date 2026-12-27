@@ -565,6 +565,11 @@ impl<'a> Walker<'a> {
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
             | Step::MarketingProcessBounce(_)
+            | Step::GrcRequestAttestation(_)
+            | Step::GrcRequestRiskAcceptance(_)
+            | Step::GrcRequestSignoff(_)
+            | Step::GrcRequestEvidence(_)
+            | Step::ContactGet(_)
             | Step::AgentGetEvidence(_)
             | Step::TicketEmailReply(_)
             | Step::TicketCreate(_)
@@ -1136,6 +1141,7 @@ fn collect_strings<'v>(value: &'v Json, out: &mut Vec<&'v str>) {
 }
 
 /// A step's `with:` block, for steps that hand it straight to their executor.
+#[allow(clippy::too_many_lines)] // one line per kind of step
 fn with_block(step: &Step) -> Json {
     let value = match step {
         Step::HttpRequest(s) => serde_json::to_value(&s.request),
@@ -1221,6 +1227,11 @@ fn with_block(step: &Step) -> Json {
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),
         Step::MarketingProcessBounce(s) => serde_json::to_value(&s.bounce),
+        Step::GrcRequestAttestation(s) => serde_json::to_value(&s.request),
+        Step::GrcRequestRiskAcceptance(s) => serde_json::to_value(&s.request),
+        Step::GrcRequestSignoff(s) => serde_json::to_value(&s.request),
+        Step::GrcRequestEvidence(s) => serde_json::to_value(&s.request),
+        Step::ContactGet(s) => serde_json::to_value(&s.contact),
         Step::AgentGetEvidence(s) => serde_json::to_value(&s.evidence),
         Step::TicketEmailReply(s) => serde_json::to_value(&s.reply),
         Step::TicketCreate(s) => serde_json::to_value(&s.ticket),

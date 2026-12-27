@@ -30,7 +30,9 @@
 		'huxley/servicedesk-escalations':
 			'Nobody is told about escalation requests, or when they’re approved or declined.',
 		'huxley/secret-links': 'Nobody is told when a client sends a secret you asked for.',
-		'huxley/signing': 'Nobody is told when an envelope is signed, declined or expires.'
+		'huxley/signing': 'Nobody is told when an envelope is signed, declined or expires.',
+		'huxley/compliance-requests':
+			'Clients aren’t emailed when you ask them for evidence, a sign-off, a risk acceptance or a policy attestation.'
 	};
 	let missing = $derived(packs.filter((p) => !p.active));
 </script>

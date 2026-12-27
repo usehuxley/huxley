@@ -608,6 +608,41 @@ const SOURCES: &[Source] = &[
             include_str!("../builtin/marketing-bounces/workflows/read-bounce-report.yaml"),
         )],
     },
+    Source {
+        manifest: include_str!("../builtin/compliance-requests/pack.yaml"),
+        files: &[
+            (
+                "workflows/email-evidence-request.yaml",
+                include_str!(
+                    "../builtin/compliance-requests/workflows/email-evidence-request.yaml"
+                ),
+            ),
+            (
+                "workflows/notify-evidence-submitted.yaml",
+                include_str!(
+                    "../builtin/compliance-requests/workflows/notify-evidence-submitted.yaml"
+                ),
+            ),
+            (
+                "workflows/email-signoff-request.yaml",
+                include_str!("../builtin/compliance-requests/workflows/email-signoff-request.yaml"),
+            ),
+            (
+                "workflows/email-risk-acceptance.yaml",
+                include_str!("../builtin/compliance-requests/workflows/email-risk-acceptance.yaml"),
+            ),
+            (
+                "workflows/notify-risk-declined.yaml",
+                include_str!("../builtin/compliance-requests/workflows/notify-risk-declined.yaml"),
+            ),
+            (
+                "workflows/email-attestation-request.yaml",
+                include_str!(
+                    "../builtin/compliance-requests/workflows/email-attestation-request.yaml"
+                ),
+            ),
+        ],
+    },
 ];
 
 /// Each built-in pack, and its bytes.

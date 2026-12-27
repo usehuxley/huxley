@@ -517,6 +517,17 @@
       },
       "type": "object"
     },
+    "ContactGet": {
+      "additionalProperties": false,
+      "description": "A contact to read (`core.contact.get`): `contact_id`, at the run's\norganization or below. Output: the contact (`name`, `first_name`,\n`last_name`, `email`, `phone`, `mobile`, `org_id`, `companies`…).",
+      "properties": {
+        "contact_id": true
+      },
+      "required": [
+        "contact_id"
+      ],
+      "type": "object"
+    },
     "ContactUpsert": {
       "additionalProperties": false,
       "description": "A contact to create or update (`core.contact.upsert`). It's matched by\n`match` (`email`, the default, or an external id's system, e.g.\n`entra`) among the contacts of `org_id` (default: the run's\norganization); a match is updated with the fields given, otherwise a\ncontact is created there. A field that's `null` keeps its value unless\n`clear_nulls` is true. Output: `{ contact, created }`.",
@@ -732,7 +743,7 @@
           "type": "string"
         },
         "to": {
-          "description": "An address or a list of them (at most 20); each gets their own copy."
+          "description": "An address or a list of them (at most 20); each gets their own copy.\nAlso `contact:<id>` (a contact at the run's organization or below)\nand `client_approvers` (the run's company's client approvers and\nclient admins with portal access)."
         }
       },
       "required": [
@@ -915,6 +926,67 @@
       "required": [
         "test_id",
         "passed"
+      ],
+      "type": "object"
+    },
+    "GrcRequestAttestation": {
+      "additionalProperties": false,
+      "description": "A policy attestation to ask for (`core.grc.request_attestation`):\npeople read the published version of `policy_id` (at the run's\norganization or below) and confirm it. Name at least one of\n`contact_ids` (contacts of the policy's company), `all_portal_contacts`\n(true: every one of its contacts with portal access), `user_ids` and\n`team_ids` (staff). People already asked are left as they are. Raises\n`policy.attestation_requested`. Output: `{ asked }`, how many were\nnewly asked.",
+      "properties": {
+        "all_portal_contacts": true,
+        "contact_ids": true,
+        "policy_id": true,
+        "team_ids": true,
+        "user_ids": true
+      },
+      "required": [
+        "policy_id"
+      ],
+      "type": "object"
+    },
+    "GrcRequestEvidence": {
+      "additionalProperties": false,
+      "description": "Evidence to ask a client for (`core.grc.request_evidence`): in\n`program_id` (at the run's organization or below), for `control_id`,\nwith a `title`, optional `instructions` and `due_on` (`YYYY-MM-DD`).\n`contact_id` (a contact of the program's company) answers it; left out,\nany of its client approvers or admins can. Shown in their portal, and\nraises `evidence.requested`. Output: the request.",
+      "properties": {
+        "contact_id": true,
+        "control_id": true,
+        "due_on": true,
+        "instructions": true,
+        "program_id": true,
+        "title": true
+      },
+      "required": [
+        "program_id",
+        "control_id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "GrcRequestRiskAcceptance": {
+      "additionalProperties": false,
+      "description": "A risk acceptance to ask for (`core.grc.request_risk_acceptance`):\n`contact_id` (a contact of the risk's company) reads `statement` (the\nrisk and what not fixing it means, in business terms) and accepts or\ndeclines `risk_id` (at the run's organization or below) in their\nportal, until `expires_on` (`YYYY-MM-DD`, in the future). One request\nper risk waits at a time. Raises `risk_acceptance.requested`. Output:\nthe acceptance.",
+      "properties": {
+        "contact_id": true,
+        "expires_on": true,
+        "risk_id": true,
+        "statement": true
+      },
+      "required": [
+        "risk_id",
+        "contact_id",
+        "statement",
+        "expires_on"
+      ],
+      "type": "object"
+    },
+    "GrcRequestSignoff": {
+      "additionalProperties": false,
+      "description": "A sign-off to ask for (`core.grc.request_signoff`): the client of\n`program_id` (at the run's organization or below) signs off its control\nmatrix in their portal. Raises `grc.signoff_requested`. Output: the\nprogram's sign-off status.",
+      "properties": {
+        "program_id": true
+      },
+      "required": [
+        "program_id"
       ],
       "type": "object"
     },
@@ -10531,6 +10603,341 @@
             },
             "with": {
               "$ref": "#/$defs/TicketEmailReply"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read one contact (the `crm` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.contact.get",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/ContactGet"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ask a client for evidence of a control (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.request_evidence",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcRequestEvidence"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ask a client to sign off a program's control matrix (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.request_signoff",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcRequestSignoff"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ask a client contact to accept a risk (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.request_risk_acceptance",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcRequestRiskAcceptance"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ask people to read a published policy and confirm it (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.request_attestation",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcRequestAttestation"
             }
           },
           "required": [

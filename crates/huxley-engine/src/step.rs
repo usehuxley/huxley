@@ -302,6 +302,7 @@ impl Engine {
             Step::Email(_) => self.send_email(org_id, input).await.into(),
             Step::DatasetQuery(_) => self.query_dataset(org_id, input).await.into(),
             Step::ContactFind(_)
+            | Step::ContactGet(_)
             | Step::ContactUpsert(_)
             | Step::CompanyGet(_)
             | Step::CompanyUpdate(_) => self
@@ -377,6 +378,14 @@ impl Engine {
             Step::GrcRiskReviews(_) => self.grc_risk_reviews(org_id, input).await.into(),
             Step::GrcPolicyReviews(_) => self.grc_policy_reviews(org_id, input).await.into(),
             Step::GrcVendorReviews(_) => self.grc_vendor_reviews(org_id, input).await.into(),
+            Step::GrcRequestEvidence(_) => self.grc_request_evidence(org_id, input).await.into(),
+            Step::GrcRequestSignoff(_) => self.grc_request_signoff(org_id, input).await.into(),
+            Step::GrcRequestRiskAcceptance(_) => {
+                self.grc_request_risk_acceptance(org_id, input).await.into()
+            }
+            Step::GrcRequestAttestation(_) => {
+                self.grc_request_attestation(org_id, input).await.into()
+            }
             Step::AdvisoryReviewsDue(_) => self.advisory_reviews_due(org_id).await.into(),
             Step::AdvisoryRecordCheck(_) => self
                 .advisory_record_check(org_id, run_id, input)

@@ -56,6 +56,8 @@ pub const PACKS: &[(&str, &str)] = &[
     ("cmdb", "huxley/agent-inventory"),
     ("sales", "huxley/sales-fulfilment"),
     ("marketing", "huxley/marketing-bounces"),
+    // sc-333 slice 6: client-facing compliance requests reach the client.
+    ("grc", "huxley/compliance-requests"),
 ];
 
 /// Whether `key` is one of them.

@@ -1,0 +1,351 @@
+//! sc-333 slice 6: the hooks workflows were missing, against a real
+//! PostgreSQL. Module steps run at a client organization (module
+//! settings live on the top one, outside a client run's scope), and the
+//! built-in packs that use them run as shipped.
+#![allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use huxley_core::{RequestContext, Via};
+use huxley_db::testing::{IsolatedDb, TestPools, ensure_root, isolated, unique};
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_engine::{Engine, RunStatus, StartRun};
+use serde_json::{Value as Json, json};
+use uuid::Uuid;
+
+/// A built-in pack's workflow, as shipped.
+fn shipped(pack: &str, workflow: &str) -> Json {
+    let bytes = huxley_packs::builtin::bytes(&format!("huxley/{pack}"))
+        .unwrap_or_else(|| panic!("no pack {pack}"));
+    let pack = huxley_packs::Pack::read(bytes).unwrap();
+    let text = pack
+        .text(&format!("workflows/{workflow}.yaml"))
+        .unwrap_or_else(|| panic!("no workflow {workflow}"));
+    serde_json::to_value(huxley_hwf::parse_yaml(text).unwrap()).unwrap()
+}
+
+/// A workflow of one step, `kind` with `with`, whose outputs are the
+/// step's output.
+fn one_step(kind: &str, with: Json) -> Json {
+    json!({
+        "apiVersion": "usehuxley.io/v1", "kind": "Workflow",
+        "metadata": { "key": "t", "name": "T" },
+        "spec": { "steps": [{ "id": "s", "type": kind, "with": with }],
+                  "outputs": { "out": "{{ steps.s.output }}" } },
+    })
+}
+
+struct H {
+    _db: IsolatedDb,
+    pools: TestPools,
+    engine: Engine,
+    outbox: Arc<Mutex<Vec<huxley_email::Email>>>,
+    root: Uuid,
+    /// A client below the top organization.
+    client: Uuid,
+    /// A client elsewhere: not below `client`.
+    other: Uuid,
+}
+
+impl H {
+    /// Runs `document` at `org` to the end: its status, outputs and error.
+    async fn run(
+        &self,
+        org: Uuid,
+        document: Json,
+        trigger: Json,
+        inputs: Json,
+    ) -> (RunStatus, Json, Option<Json>) {
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let id = self
+            .engine
+            .start_run(
+                &mut tx,
+                StartRun {
+                    org_id: org,
+                    workflow_id: None,
+                    version: None,
+                    document: Some(document),
+                    trigger_type: "event".into(),
+                    trigger,
+                    inputs,
+                    actor_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.engine.drain("missing-hooks", 50).await.unwrap();
+            let (status, outputs, error): (RunStatus, Option<Json>, Option<Json>) =
+                sqlx::query_as("SELECT status, outputs, error FROM runs WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&self.pools.owner)
+                    .await
+                    .unwrap();
+            if status.is_finished() {
+                return (status, outputs.unwrap_or_default(), error);
+            }
+            assert!(Instant::now() < deadline, "run didn't finish");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Runs one step at `org`: its output, or the run's error.
+    async fn step(&self, org: Uuid, kind: &str, with: Json) -> Result<Json, Json> {
+        let (status, out, error) = self
+            .run(org, one_step(kind, with), json!({}), json!({}))
+            .await;
+        if status == RunStatus::Succeeded {
+            Ok(out["out"].clone())
+        } else {
+            Err(error.unwrap_or_default())
+        }
+    }
+
+    /// The latest `event` about `subject`: its trigger (as the event
+    /// dispatcher gives it) and payload.
+    async fn event(&self, event: &str, subject: Uuid) -> (Uuid, Json, Json) {
+        let (org, payload): (Option<Uuid>, Json) = sqlx::query_as(
+            "SELECT org_id, payload FROM events_outbox WHERE event_type = $1 AND subject_id = $2 \
+              ORDER BY occurred_at DESC, id DESC LIMIT 1",
+        )
+        .bind(event)
+        .bind(subject)
+        .fetch_one(&self.pools.owner)
+        .await
+        .unwrap_or_else(|e| panic!("no {event} about {subject}: {e}"));
+        let trigger =
+            json!({ "type": event, "org_id": org, "subject_id": subject, "payload": payload });
+        (org.unwrap_or(self.root), trigger, payload)
+    }
+
+    /// Who's been emailed so far (and forgets them).
+    fn emailed(&self) -> Vec<(String, String)> {
+        let mut sent = self.outbox.lock().unwrap();
+        sent.drain(..).map(|e| (e.to, e.subject)).collect()
+    }
+
+    /// A contact at `org`, with a portal account in `role` if given.
+    async fn contact(&self, org: Uuid, name: &str, role: Option<&str>) -> Uuid {
+        let contact = Uuid::now_v7();
+        let email = format!("{}@example.com", name.to_lowercase());
+        sqlx::query(
+            "INSERT INTO crm_contacts (id, org_id, first_name, last_name, email) VALUES ($1, $2, $3, 'Test', $4)",
+        )
+        .bind(contact)
+        .bind(org)
+        .bind(name)
+        .bind(&email)
+        .execute(&self.pools.owner)
+        .await
+        .unwrap();
+        if let Some(role) = role {
+            sqlx::query(
+                "INSERT INTO portal_accounts (id, contact_id, org_id, email, role, status) \
+                 VALUES ($1, $2, $3, $4, $5, 'active')",
+            )
+            .bind(Uuid::now_v7())
+            .bind(contact)
+            .bind(org)
+            .bind(&email)
+            .bind(role)
+            .execute(&self.pools.owner)
+            .await
+            .unwrap();
+        }
+        contact
+    }
+
+    /// Turns `module` on or off.
+    async fn module(&self, module: &str, on: bool) {
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        huxley_modules::set_enabled(&mut tx, &ctx, module, on, true)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+async fn harness(name: &str, modules: &[&str]) -> Option<H> {
+    let db = isolated(name).await?;
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for module in modules {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, true)
+            .await
+            .unwrap();
+    }
+    let org = async |tx: &mut sqlx::PgConnection, parent, kind, name: &str| {
+        huxley_orgs::create(tx, &ctx, parent, kind, &unique(name))
+            .await
+            .unwrap()
+            .id
+    };
+    let provider = org(&mut tx, root, huxley_orgs::OrgKind::Provider, "MSP").await;
+    let client = org(&mut tx, provider, huxley_orgs::OrgKind::Client, "Acme").await;
+    let other = org(&mut tx, provider, huxley_orgs::OrgKind::Client, "Elsewhere").await;
+    tx.commit().await.unwrap();
+    let (mailer, outbox) = huxley_email::Mailer::memory();
+    let engine = Engine::new(
+        pools.app.clone(),
+        huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring()),
+    )
+    .with_storage(huxley_storage::Storage::memory())
+    .with_mailer(mailer)
+    .with_portal_url(Some("https://portal.example.com".into()));
+    Some(H {
+        _db: db,
+        pools,
+        engine,
+        outbox,
+        root,
+        client,
+        other,
+    })
+}
+
+// ---- 6a: client compliance requests ----
+
+#[tokio::test]
+async fn compliance_requests_reach_the_client() {
+    let Some(h) = harness("hooks_grc", &["crm", "portal", "grc"]).await else {
+        return;
+    };
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let control = huxley_grc::controls::create(
+        &mut tx,
+        &ctx,
+        &serde_json::from_value(json!({ "ref": unique("BK"), "name": "Backups" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    let program = huxley_grc::programs::create(
+        &mut tx,
+        &ctx,
+        &serde_json::from_value(json!({ "orgId": h.client, "name": "Cyber Essentials" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let pat = h.contact(h.client, "Pat", Some("client_user")).await;
+    h.contact(h.client, "Ann", Some("client_approver")).await;
+    h.contact(h.client, "Cy", Some("client_admin")).await;
+    let elsewhere = h.contact(h.other, "Ola", None).await;
+
+    // core.contact.get, at the client; not for a contact elsewhere.
+    let got = h
+        .step(h.client, "core.contact.get", json!({ "contact_id": pat }))
+        .await
+        .unwrap();
+    assert_eq!(got["email"], "pat@example.com", "{got}");
+    assert_eq!(got["name"], "Pat Test");
+    let err = h
+        .step(
+            h.client,
+            "core.contact.get",
+            json!({ "contact_id": elsewhere }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+
+    // Asking for evidence from a client run: anyone can answer, so the
+    // pack emails the client approvers and admins.
+    let request = h
+        .step(
+            h.client,
+            "core.grc.request_evidence",
+            json!({ "program_id": program.id, "control_id": control.control.id, "title": "Backup report",
+                    "instructions": "Last month's.", "due_on": "2099-01-31" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(request["title"], "Backup report", "{request}");
+    let (org, trigger, payload) = h.event("evidence.requested", program.id).await;
+    assert_eq!(org, h.client);
+    assert_eq!(payload["programName"], "Cyber Essentials");
+    assert_eq!(payload["instructions"], "Last month's.");
+    let email = shipped("compliance-requests", "email-evidence-request");
+    let (status, _, error) = h.run(org, email.clone(), trigger, payload).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let sent = h.emailed();
+    let to: Vec<&str> = sent.iter().map(|(to, _)| to.as_str()).collect();
+    assert_eq!(to, ["ann@example.com", "cy@example.com"]);
+    assert_eq!(sent[0].1, "Evidence requested: Backup report");
+
+    // For a named contact, only them.
+    h.step(
+        h.client,
+        "core.grc.request_evidence",
+        json!({ "program_id": program.id, "control_id": control.control.id, "title": "Training",
+                "contact_id": pat }),
+    )
+    .await
+    .unwrap();
+    let (org, trigger, payload) = h.event("evidence.requested", program.id).await;
+    let (status, _, error) = h.run(org, email, trigger, payload).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(
+        h.emailed(),
+        [(
+            "pat@example.com".to_owned(),
+            "Evidence requested: Training".to_owned()
+        )]
+    );
+
+    // core.email can't write to a contact outside the run's organization.
+    let err = h
+        .step(
+            h.client,
+            "core.email",
+            json!({ "to": format!("contact:{elsewhere}"), "subject": "Hi", "text": "Hello" }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+
+    // A program elsewhere isn't there for this client's run.
+    let err = h
+        .step(
+            h.other,
+            "core.grc.request_evidence",
+            json!({ "program_id": program.id, "control_id": control.control.id, "title": "X" }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+
+    // Every shipped workflow of the pack reads.
+    for workflow in [
+        "notify-evidence-submitted",
+        "email-signoff-request",
+        "email-risk-acceptance",
+        "notify-risk-declined",
+        "email-attestation-request",
+    ] {
+        shipped("compliance-requests", workflow);
+    }
+
+    // With Compliance off, the request steps say so.
+    h.module("grc", false).await;
+    let err = h
+        .step(
+            h.client,
+            "core.grc.request_signoff",
+            json!({ "program_id": program.id }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "module_disabled", "{err}");
+}

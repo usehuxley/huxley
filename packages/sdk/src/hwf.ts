@@ -4286,6 +4286,161 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.contact.get';
+			with: ContactGet;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.grc.request_evidence';
+			with: GrcRequestEvidence;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.grc.request_signoff';
+			with: GrcRequestSignoff;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.grc.request_risk_acceptance';
+			with: GrcRequestRiskAcceptance;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.grc.request_attestation';
+			with: GrcRequestAttestation;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'ai.prompt';
 			with: AiPrompt;
 	  }
@@ -5199,6 +5354,9 @@ export interface EmailMessage {
 	text: string;
 	/**
 	 * An address or a list of them (at most 20); each gets their own copy.
+	 * Also `contact:<id>` (a contact at the run's organization or below)
+	 * and `client_approvers` (the run's company's client approvers and
+	 * client admins with portal access).
 	 */
 	to: unknown;
 }
@@ -6712,6 +6870,86 @@ export interface TicketEmailReply {
 	 * The note's id (from `ticket.note_added`).
 	 */
 	note_id: unknown;
+}
+/**
+ * A contact to read (`core.contact.get`): `contact_id`, at the run's
+ * organization or below. Output: the contact (`name`, `first_name`,
+ * `last_name`, `email`, `phone`, `mobile`, `org_id`, `companies`…).
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "ContactGet".
+ */
+export interface ContactGet {
+	contact_id: unknown;
+}
+/**
+ * Evidence to ask a client for (`core.grc.request_evidence`): in
+ * `program_id` (at the run's organization or below), for `control_id`,
+ * with a `title`, optional `instructions` and `due_on` (`YYYY-MM-DD`).
+ * `contact_id` (a contact of the program's company) answers it; left out,
+ * any of its client approvers or admins can. Shown in their portal, and
+ * raises `evidence.requested`. Output: the request.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcRequestEvidence".
+ */
+export interface GrcRequestEvidence {
+	contact_id?: unknown;
+	control_id: unknown;
+	due_on?: unknown;
+	instructions?: unknown;
+	program_id: unknown;
+	title: unknown;
+}
+/**
+ * A sign-off to ask for (`core.grc.request_signoff`): the client of
+ * `program_id` (at the run's organization or below) signs off its control
+ * matrix in their portal. Raises `grc.signoff_requested`. Output: the
+ * program's sign-off status.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcRequestSignoff".
+ */
+export interface GrcRequestSignoff {
+	program_id: unknown;
+}
+/**
+ * A risk acceptance to ask for (`core.grc.request_risk_acceptance`):
+ * `contact_id` (a contact of the risk's company) reads `statement` (the
+ * risk and what not fixing it means, in business terms) and accepts or
+ * declines `risk_id` (at the run's organization or below) in their
+ * portal, until `expires_on` (`YYYY-MM-DD`, in the future). One request
+ * per risk waits at a time. Raises `risk_acceptance.requested`. Output:
+ * the acceptance.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcRequestRiskAcceptance".
+ */
+export interface GrcRequestRiskAcceptance {
+	contact_id: unknown;
+	expires_on: unknown;
+	risk_id: unknown;
+	statement: unknown;
+}
+/**
+ * A policy attestation to ask for (`core.grc.request_attestation`):
+ * people read the published version of `policy_id` (at the run's
+ * organization or below) and confirm it. Name at least one of
+ * `contact_ids` (contacts of the policy's company), `all_portal_contacts`
+ * (true: every one of its contacts with portal access), `user_ids` and
+ * `team_ids` (staff). People already asked are left as they are. Raises
+ * `policy.attestation_requested`. Output: `{ asked }`, how many were
+ * newly asked.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcRequestAttestation".
+ */
+export interface GrcRequestAttestation {
+	all_portal_contacts?: unknown;
+	contact_ids?: unknown;
+	policy_id: unknown;
+	team_ids?: unknown;
+	user_ids?: unknown;
 }
 /**
  * A prompt (`ai.prompt`). Output: `{ text, model }`.

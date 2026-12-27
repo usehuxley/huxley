@@ -372,6 +372,17 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.contact.get',
+		label: 'Get a contact',
+		description: 'Read a contact: their name, email, phones and companies.',
+		group: 'Data',
+		module: 'crm',
+		template: { with: { contact_id: '' } },
+		fields: [
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'The contact’s ID' }
+		]
+	},
+	{
 		type: 'core.contact.upsert',
 		label: 'Add or update a contact',
 		description: 'Update the contact with this email (or external id), or add them.',
@@ -1422,6 +1433,77 @@ export const STEPS: StepSpec[] = [
 		module: 'grc',
 		template: { with: { days: 30 } },
 		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
+	},
+	{
+		type: 'core.grc.request_evidence',
+		label: 'Ask for evidence',
+		description: 'Ask a client for evidence of a control, in their portal.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { program_id: '', control_id: '', title: '' } },
+		fields: [
+			{ path: 'with.program_id', label: 'Program', kind: 'expression', hint: 'The program’s ID' },
+			{ path: 'with.control_id', label: 'Control', kind: 'expression', hint: 'The control’s ID' },
+			{ path: 'with.title', label: 'What you need', kind: 'expression' },
+			{ path: 'with.instructions', label: 'Instructions', kind: 'expression', lines: 3 },
+			{
+				path: 'with.contact_id',
+				label: 'Ask',
+				kind: 'expression',
+				hint: 'A contact’s ID (empty: any client approver or admin)'
+			},
+			{ path: 'with.due_on', label: 'Due', kind: 'expression', hint: 'YYYY-MM-DD' }
+		]
+	},
+	{
+		type: 'core.grc.request_signoff',
+		label: 'Ask for a sign-off',
+		description: 'Ask a client to sign off a program’s control matrix.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { program_id: '' } },
+		fields: [
+			{ path: 'with.program_id', label: 'Program', kind: 'expression', hint: 'The program’s ID' }
+		]
+	},
+	{
+		type: 'core.grc.request_risk_acceptance',
+		label: 'Ask to accept a risk',
+		description: 'Ask a client contact to accept a risk.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { risk_id: '', contact_id: '', statement: '', expires_on: '' } },
+		fields: [
+			{ path: 'with.risk_id', label: 'Risk', kind: 'expression', hint: 'The risk’s ID' },
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'The contact’s ID' },
+			{
+				path: 'with.statement',
+				label: 'What they accept',
+				kind: 'expression',
+				lines: 3,
+				hint: 'The risk and what not fixing it means, in business terms'
+			},
+			{ path: 'with.expires_on', label: 'Expires on', kind: 'expression', hint: 'YYYY-MM-DD' }
+		]
+	},
+	{
+		type: 'core.grc.request_attestation',
+		label: 'Ask to read a policy',
+		description: 'Ask client contacts and staff to read a published policy and confirm it.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { policy_id: '', all_portal_contacts: true } },
+		fields: [
+			{ path: 'with.policy_id', label: 'Policy', kind: 'expression', hint: 'The policy’s ID' },
+			{ path: 'with.contact_ids', label: 'Contacts', kind: 'list', hint: 'Contact IDs' },
+			{
+				path: 'with.all_portal_contacts',
+				label: 'Every contact with portal access',
+				kind: 'boolean'
+			},
+			{ path: 'with.user_ids', label: 'Staff', kind: 'list', hint: 'User IDs' },
+			{ path: 'with.team_ids', label: 'Teams', kind: 'list', hint: 'Team IDs' }
+		]
 	},
 	{
 		type: 'core.advisory.record_check',
