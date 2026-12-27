@@ -8,7 +8,13 @@
 	import { enhance } from '$app/forms';
 	import type { components } from '@usehuxley/api-client';
 	import { Badge, Button, Field, Input, Select } from '@usehuxley/ui';
-	import { describeAuth, describeNoAuth, fieldsFor, profileOf } from './connections.ts';
+	import {
+		describeAuth,
+		describeNoAuth,
+		fieldsFor,
+		profileOf,
+		unverifiedTunnel
+	} from './connections.ts';
 
 	type Connection = components['schemas']['ConnectionView'];
 	type Definition = components['schemas']['Definition'];
@@ -49,6 +55,7 @@
 	const settingText = (name: string): string => {
 		const value = settings[name];
 		if (Array.isArray(value)) return value.join(' ');
+		if (typeof value === 'boolean') return String(value);
 		return typeof value === 'string' ? value : '';
 	};
 	/** Whether a secret has a value that the form keeps if left empty. */
@@ -79,6 +86,13 @@
 			<Select id="edit-scheme" name="authScheme" options={schemeOptions} bind:value={schemeKey} />
 		</Field>
 	</div>
+	{#if unverifiedTunnel(settings)}
+		<p class="text-sm text-warning" role="status">
+			This connection goes through a Huxley Agent without verifying the database's certificate. A
+			compromised device on the path could read its login. Set TLS to verify and remove Unverified
+			TLS Over Tunnel when the database can present a certificate Huxley can check.
+		</p>
+	{/if}
 	{#if !sameScheme && connection.secretFields.length}
 		<p class="text-sm text-warning" role="status">
 			Changing the authentication clears the stored secrets: enter the new ones below.

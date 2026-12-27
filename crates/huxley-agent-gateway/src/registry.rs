@@ -1433,6 +1433,22 @@ pub struct Heartbeat {
     /// The relay the device says it connected through (its device ID, as
     /// the relay named itself). Unparseable: treated as none.
     pub via_relay: String,
+    /// Set when the device's local config has `[tunnels]` (ADR-151).
+    pub tunnels: Option<TunnelReport>,
+}
+
+/// What a device with `[tunnels]` reports in its heartbeat (ADR-151):
+/// counters and list sizes, never the allowlist itself.
+#[derive(Debug, Clone, Default)]
+pub struct TunnelReport {
+    pub allows_any: bool,
+    pub local_entries: u32,
+    pub pushed_entries: u32,
+    pub pushed_version: u64,
+    pub max_tunnels: u32,
+    pub open: u32,
+    pub opened: u64,
+    pub refused: u64,
 }
 
 /// What a relay reports about itself in its heartbeat.
@@ -1560,6 +1576,53 @@ async fn record_relay(
     Ok(true)
 }
 
+/// Records a tunnel report (ADR-151), adding the device the first time
+/// (enabled, announced as `agent.tunnels_added`). Returns whether Huxley
+/// lets it open tunnels.
+async fn record_tunnels(
+    conn: &mut PgConnection,
+    device: &DeviceIdentity,
+    hostname: Option<&str>,
+    t: &TunnelReport,
+) -> RegistryResult<bool> {
+    let enabled: Option<bool> = sqlx::query_scalar(
+        "INSERT INTO agent_tunnels (device_id, org_id, allows_any, local_entries, pushed_entries, \
+                pushed_version, max_tunnels, open_tunnels, opened, refused) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+         ON CONFLICT (device_id) DO UPDATE SET allows_any = EXCLUDED.allows_any, \
+                local_entries = EXCLUDED.local_entries, pushed_entries = EXCLUDED.pushed_entries, \
+                pushed_version = EXCLUDED.pushed_version, max_tunnels = EXCLUDED.max_tunnels, \
+                open_tunnels = EXCLUDED.open_tunnels, opened = EXCLUDED.opened, \
+                refused = EXCLUDED.refused, last_seen_at = now() \
+         RETURNING (CASE WHEN xmax = 0 THEN NULL ELSE enabled END)",
+    )
+    .bind(device.id)
+    .bind(device.org_id)
+    .bind(t.allows_any)
+    .bind(int(t.local_entries))
+    .bind(int(t.pushed_entries))
+    .bind(bigint(t.pushed_version))
+    .bind(int(t.max_tunnels))
+    .bind(int(t.open))
+    .bind(bigint(t.opened))
+    .bind(bigint(t.refused))
+    .fetch_one(&mut *conn)
+    .await?;
+    if let Some(enabled) = enabled {
+        return Ok(enabled);
+    }
+    announce(
+        &mut *conn,
+        device.org_id,
+        "agent.tunnels_added",
+        "agent_device",
+        device.id,
+        json!({ "deviceId": device.id, "hostname": hostname }),
+    )
+    .await?;
+    Ok(true)
+}
+
 /// What a heartbeat answer tells the device.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeartbeatOutcome {
@@ -1568,6 +1631,10 @@ pub struct HeartbeatOutcome {
     /// Its client's relay list (sc-249); none for a relay itself, which
     /// reaches the gateway on its own.
     pub relays: Vec<String>,
+    /// Whether it may open tunnels (false unless it reported `[tunnels]`).
+    pub tunnels_enabled: bool,
+    /// The newest signed tunnel allowlist for its organization (0: none).
+    pub tunnel_allowlist_version: u64,
 }
 
 /// Records that the device checked in, and what it reports about itself.
@@ -1616,6 +1683,13 @@ pub async fn heartbeat(
                 .unwrap_or_default(),
         ),
     };
+    let (tunnels_enabled, tunnel_allowlist_version) = match &beat.tunnels {
+        Some(t) => (
+            record_tunnels(&mut *conn, device, hostname.as_deref(), t).await?,
+            crate::tunnels::allowlist_version(&mut *conn, device.org_id).await?,
+        ),
+        None => (false, 0),
+    };
     if let Some(since) = was_offline {
         announce(
             &mut *conn,
@@ -1630,6 +1704,8 @@ pub async fn heartbeat(
     Ok(HeartbeatOutcome {
         relay_enabled,
         relays,
+        tunnels_enabled,
+        tunnel_allowlist_version,
     })
 }
 

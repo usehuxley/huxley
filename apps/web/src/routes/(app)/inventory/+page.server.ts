@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -27,6 +28,7 @@ export const load: PageServerLoad = async (event) => {
 	if (items.response.status === 404) error(404, 'Inventory is turned off.');
 	if (!items.data) error(items.response.status === 403 ? 403 : 503, 'Could not load inventory.');
 	return {
+		setup: await modulePacks(event, 'inventory'),
 		items: items.data,
 		locations: (locations.data ?? []).map((l) => ({ value: l.id, label: l.name })),
 		products: (products?.data ?? [])
@@ -43,6 +45,7 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	installModulePack,
 	stock: async (event) => {
 		const form = await event.request.formData();
 		const {

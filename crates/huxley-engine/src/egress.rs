@@ -300,6 +300,7 @@ impl Egress {
         verify: bool,
         ca: Option<&str>,
         timeout: Duration,
+        proxy: Option<&str>,
     ) -> Result<reqwest::Client, String> {
         let mut builder = reqwest::Client::builder()
             .dns_resolver(Arc::new(GuardedResolver {
@@ -317,6 +318,11 @@ impl Egress {
         }
         if !verify {
             builder = builder.tls_danger_accept_invalid_certs(true);
+        }
+        // A routed store (ADR-151): every connection through the engine's
+        // own SOCKS5 proxy into tunnels, names resolved by the agent.
+        if let Some(url) = proxy {
+            builder = builder.proxy(reqwest::Proxy::all(url).map_err(|e| e.to_string())?);
         }
         builder.build().map_err(|e| e.to_string())
     }

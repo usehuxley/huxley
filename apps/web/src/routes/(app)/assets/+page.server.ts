@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
-import type { PageServerLoad } from './$types';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 const PER_PAGE = 100;
 
@@ -36,6 +37,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!assets.data) error(503, 'Could not load the assets.');
 	const { user } = await event.parent();
 	return {
+		setup: await modulePacks(event, 'cmdb'),
 		q,
 		typeId,
 		status,
@@ -52,3 +54,5 @@ export const load: PageServerLoad = async (event) => {
 		canConfigure: user.grantedPermissions.includes('cmdb:configure')
 	};
 };
+
+export const actions: Actions = { installModulePack };

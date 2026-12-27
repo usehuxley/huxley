@@ -21,6 +21,9 @@ mod support;
 const APPROVE_PO: &str = include_str!(
     "../../huxley-packs/builtin/purchase-approvals/workflows/approve-purchase-order.yaml"
 );
+const REORDER: &str = include_str!(
+    "../../huxley-packs/builtin/inventory-stock-alerts/workflows/reorder-low-stock.yaml"
+);
 const PO_DECIDED: &str = include_str!(
     "../../huxley-packs/builtin/purchase-approvals/workflows/notify-purchase-order-decided.yaml"
 );
@@ -439,6 +442,27 @@ async fn a_workflow_cant_widen_who_approves_a_purchase_order() {
     .await
     .unwrap();
     assert_eq!(out, json!({ "orders": [], "noVendor": [] }));
+}
+
+/// sc-364: Low stock alerts' reorder workflow ships switched off, on
+/// `stock.low`; run, it drafts orders for what's low (nothing here).
+#[tokio::test]
+async fn the_shipped_reorder_workflow_is_off_and_reorders() {
+    let Some((h, msp, _)) = world("po_reorder").await else {
+        return;
+    };
+    let workflow = document(REORDER);
+    assert_eq!(workflow["spec"]["triggers"][0]["event"], "stock.low");
+    assert_eq!(workflow["spec"]["triggers"][0]["disabled"], true);
+    let run = h.start(msp, workflow, json!({})).await;
+    let (status, error) = h.finish(run).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let outputs: Json = sqlx::query_scalar("SELECT outputs FROM runs WHERE id = $1")
+        .bind(run)
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(outputs, json!({ "orders": 0, "noVendor": [] }), "{outputs}");
 }
 
 /// `author`'s personal dashboard at `org`, submitted for publishing.
