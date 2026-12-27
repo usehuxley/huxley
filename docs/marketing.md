@@ -145,6 +145,10 @@ Campaigns raise events workflows can start on with an **event** trigger:
 | `marketing.member.added`            | A contact is added to it (`contactId`).                                                                 |
 | `marketing.member.status_changed`   | A member's status changes, by hand or by campaign email (`contactId`, `previousStatus`, `status`).      |
 | `marketing.email.bounced`           | A bounce report suppresses an address (`address`, `status`, `diagnostic`, `campaignIds`, `contactIds`). |
+| `marketing.email.sent`              | A campaign email has finished sending (`emailId`, `campaignId`, `subject`, `sent`, `skipped`, `failed`, `bounced`). |
+| `marketing.signup.confirmed`        | A sign-up form's sign-up is confirmed and recorded (`signupId`, `formId`, `formName`, `listId`, `campaignId`, `contactIds`, `email`, `firstName`, `lastName`, `company`). |
+| `marketing.consent.changed`         | A contact's consent changes, however it changed (`contactId`, `status`: `opted_in`, `opted_out` or null, `source`, `note`). |
+| `marketing.address.suppressed`      | An address is put on the suppression list: an unsubscribe, bounce, complaint or by staff (`email`, `reason`, `source`, `contactIds` opted out at this organization). |
 
 For example, when a member becomes **Registered** for a webinar, send them the joining link; when they **Attended**, create a follow-up task for their account manager.
 
@@ -154,6 +158,14 @@ Two steps change campaigns from a workflow (both act on campaigns in the run's o
 - **Set campaign member status** (`core.marketing.set_member_status`) records how members responded: `registered`, `attended`, `no_show`, `converted` and so on, with an optional `note`. Contacts who aren't members are skipped.
 
 For example, a workflow on your webinar platform's attendance webhook can mark each attendee **Attended**.
+
+More steps for lists, campaigns and campaign email (all act at the run's organization or below):
+
+- **Add to list** and **Remove from list** (`core.marketing.add_to_list`, `core.marketing.remove_from_list`) change a static list's contacts.
+- **Add a campaign** (`core.campaign.create`) and **Set campaign status** (`core.campaign.update_status`).
+- **Schedule a campaign email** (`core.marketing.schedule_email`) schedules a draft, or writes and schedules a new one. Consent, unsubscribes and suppressions apply as they do to any campaign email.
+- **Campaign email recipients** (`core.marketing.email_recipients`) lists who an email went to, such as who didn't open it. With `marketing.email.sent` and a delay, that's a follow-up to non-openers three days later.
+- **Opt out of marketing** (`core.marketing.opt_out`) opts contacts out, for example when someone asks on a ticket. A workflow can only opt people **out**: no step opts anyone in or records their consent. That comes from the person (a sign-up form, or their email's link) or from staff.
 
 ## Settings
 

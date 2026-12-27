@@ -930,6 +930,27 @@ pub enum Step {
     /// What time fell under an agreement, and its totals (the `contracts` module).
     #[serde(rename = "core.contract.usage")]
     ContractUsage(ContractUsageStep),
+    /// Add contacts to a static marketing list (the `marketing` module).
+    #[serde(rename = "core.marketing.add_to_list")]
+    MarketingAddToList(MarketingAddToListStep),
+    /// Take contacts off a static marketing list (the `marketing` module).
+    #[serde(rename = "core.marketing.remove_from_list")]
+    MarketingRemoveFromList(MarketingRemoveFromListStep),
+    /// Add a marketing campaign (the `marketing` module).
+    #[serde(rename = "core.campaign.create")]
+    CampaignCreate(CampaignCreateStep),
+    /// Change a marketing campaign's status (the `marketing` module).
+    #[serde(rename = "core.campaign.update_status")]
+    CampaignUpdateStatus(CampaignUpdateStatusStep),
+    /// Schedule a campaign email (the `marketing` module).
+    #[serde(rename = "core.marketing.schedule_email")]
+    MarketingScheduleEmail(MarketingScheduleEmailStep),
+    /// Who a campaign email went to, e.g. who didn't open it (the `marketing` module).
+    #[serde(rename = "core.marketing.email_recipients")]
+    MarketingEmailRecipients(MarketingEmailRecipientsStep),
+    /// Opt contacts out of marketing (the `marketing` module). Workflows can't opt anyone in.
+    #[serde(rename = "core.marketing.opt_out")]
+    MarketingOptOut(MarketingOptOutStep),
     /// Ask the organization's AI provider; the answer is text.
     #[serde(rename = "ai.prompt")]
     AiPrompt(AiPromptStep),
@@ -1939,6 +1960,41 @@ step!(ContractUsageStep {
     pub usage: ContractUsage,
 });
 
+step!(MarketingAddToListStep {
+    #[serde(rename = "with")]
+    pub list: MarketingListMembers,
+});
+
+step!(MarketingRemoveFromListStep {
+    #[serde(rename = "with")]
+    pub list: MarketingListMembers,
+});
+
+step!(CampaignCreateStep {
+    #[serde(rename = "with")]
+    pub campaign: CampaignCreate,
+});
+
+step!(CampaignUpdateStatusStep {
+    #[serde(rename = "with")]
+    pub campaign: CampaignUpdateStatus,
+});
+
+step!(MarketingScheduleEmailStep {
+    #[serde(default, rename = "with")]
+    pub email: MarketingScheduleEmail,
+});
+
+step!(MarketingEmailRecipientsStep {
+    #[serde(rename = "with")]
+    pub email: MarketingEmailRecipients,
+});
+
+step!(MarketingOptOutStep {
+    #[serde(rename = "with")]
+    pub contacts: MarketingOptOut,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -2187,6 +2243,13 @@ impl Step {
             StoryUpdate,
             SalesOrderFromQuote,
             MarketingProcessBounce,
+            MarketingOptOut,
+            MarketingEmailRecipients,
+            MarketingScheduleEmail,
+            CampaignUpdateStatus,
+            CampaignCreate,
+            MarketingRemoveFromList,
+            MarketingAddToList,
             ContractUsage,
             ContractGet,
             TeamLeads,
@@ -2347,6 +2410,13 @@ impl Step {
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
             Self::MarketingProcessBounce(_) => "core.marketing.process_bounce",
+            Self::MarketingOptOut(_) => "core.marketing.opt_out",
+            Self::MarketingEmailRecipients(_) => "core.marketing.email_recipients",
+            Self::MarketingScheduleEmail(_) => "core.marketing.schedule_email",
+            Self::CampaignUpdateStatus(_) => "core.campaign.update_status",
+            Self::CampaignCreate(_) => "core.campaign.create",
+            Self::MarketingRemoveFromList(_) => "core.marketing.remove_from_list",
+            Self::MarketingAddToList(_) => "core.marketing.add_to_list",
             Self::ContractUsage(_) => "core.contract.usage",
             Self::ContractGet(_) => "core.contract.get",
             Self::TeamLeads(_) => "core.team.leads",
@@ -4910,6 +4980,118 @@ pub struct ContractUsage {
     pub to: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved_only: Option<Value>,
+}
+
+/// Contacts to put on, or take off, a static marketing list
+/// (`core.marketing.add_to_list`, `core.marketing.remove_from_list`):
+/// `list_id`, at the run's organization or below, and `contact_ids` (one id
+/// or a list), in the list's organizations. A dynamic list's contacts come
+/// from its filter, so it's refused. Output: `{ added }` or `{ removed }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingListMembers {
+    pub list_id: Value,
+    pub contact_ids: Value,
+}
+
+/// A campaign to add (`core.campaign.create`) at the provider `org_id`
+/// (the run's organization or below; default the run's, which must then
+/// be a provider): `name`, and optionally `kind` (`email`, `event`,
+/// `webinar`, `advertising`, `content`, `other`), `status` (`planned`,
+/// `active`, `completed`, `cancelled`), `starts_on`, `ends_on`
+/// (`YYYY-MM-DD`), `owner_id`, `description`, `budget`,
+/// `expected_revenue` and `currency`. Output: the campaign.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CampaignCreate {
+    pub name: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revenue: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+}
+
+/// A campaign's new status (`core.campaign.update_status`): `campaign_id`,
+/// at the run's organization or below, and `status` (`planned`, `active`,
+/// `completed`, `cancelled`). Raises `marketing.campaign.status_changed`
+/// when it changes. Output: the campaign.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CampaignUpdateStatus {
+    pub campaign_id: Value,
+    pub status: Value,
+}
+
+/// A campaign email to schedule (`core.marketing.schedule_email`): a
+/// draft's `email_id`, or a new one for `campaign_id` with `subject`,
+/// `body` (Markdown; `{{ }}` is a workflow expression here, so for merge
+/// fields write a draft in Marketing and give its `email_id`) and
+/// optionally `statuses` (the member statuses that get it; default every
+/// member still reachable).
+/// Sent at `at` (RFC 3339; default now, at most a year ahead). Consent,
+/// unsubscribes and suppressions apply as for any campaign email. Raises
+/// `marketing.email.sent` when it's been sent. Output: the email.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingScheduleEmail {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statuses: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Value>,
+}
+
+/// A campaign email's recipients (`core.marketing.email_recipients`):
+/// `email_id`, at the run's organization or below; only those it was sent
+/// to unless `sent_only` is false; with `opened` or `clicked` (true or
+/// false), only those who did or didn't. Output: `{ total, contact_ids }`,
+/// e.g. to follow up people who didn't open it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingEmailRecipients {
+    pub email_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clicked: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_only: Option<Value>,
+}
+
+/// Contacts to opt out of marketing (`core.marketing.opt_out`):
+/// `contact_ids` (one id or a list, at most 1,000), at the run's
+/// organization or below, with an optional `note`. Recorded with the
+/// source `workflow`. There's no opt-in step: consent comes from the
+/// person or from staff. Output: `{ opted_out, already }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingOptOut {
+    pub contact_ids: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Value>,
 }
 
 /// An email to send (`core.email`).

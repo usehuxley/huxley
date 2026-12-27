@@ -906,16 +906,35 @@ pub async fn start_due(db: &PgPool) -> MarketingResult<usize> {
 /// Marks sending emails with nothing pending as sent.
 pub async fn finish(db: &PgPool) -> MarketingResult<u64> {
     let mut tx = begin_scoped(db, &OrgScope::System).await.map_err(db_err)?;
-    let done = sqlx::query(
+    let done: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "UPDATE marketing_emails e SET status = 'sent', finished_at = now(), updated_at = now() \
           WHERE e.status = 'sending' AND NOT EXISTS (SELECT 1 FROM marketing_email_sends s \
-                WHERE s.email_id = e.id AND s.status = 'pending')",
+                WHERE s.email_id = e.id AND s.status = 'pending') RETURNING e.id, e.org_id",
     )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    .fetch_all(&mut *tx)
+    .await?;
+    // For workflows (sc-333): e.g. follow up those who didn't open it
+    // (`core.marketing.email_recipients`) a few days later.
+    for (id, org) in &done {
+        let e = get(&mut tx, *id).await?;
+        huxley_db::outbox::emit(
+            &mut tx,
+            huxley_db::outbox::DomainEvent {
+                event_type: "marketing.email.sent",
+                org_id: Some(*org),
+                subject_type: "campaign_email",
+                subject_id: *id,
+                payload: json!({
+                    "emailId": id, "campaignId": e.campaign_id, "subject": e.subject,
+                    "sent": e.sent, "skipped": e.skipped, "failed": e.failed, "bounced": e.bounced,
+                    "link": format!("/marketing/campaigns/{}", e.campaign_id),
+                }),
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
-    Ok(done)
+    Ok(done.len() as u64)
 }
 
 #[derive(sqlx::FromRow)]
