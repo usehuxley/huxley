@@ -1107,6 +1107,7 @@ use crate::workforce_routes;
         vault_routes::delete_vault_item,
         vault_routes::reveal_vault_secret,
         vault_routes::reveal_vault_file,
+        vault_routes::upload_vault_file,
         vault_routes::list_item_reveals,
         vault_routes::list_vault_reveals,
         crate::secret_link_routes::list_secret_links,
