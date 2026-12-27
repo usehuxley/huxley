@@ -201,6 +201,10 @@ url = "2"
 object_store = { version = "0.14", default-features = false, features = ["fs", "aws", "azure"] }
 bytes = "1"
 mail-parser = { version = "1.0", default-features = false }
+# DNS TXT lookups for the marketing sending-domain check (sc-337). Already
+# in the tree through the mongodb driver (MIT OR Apache-2.0), same version
+# and features, so nothing new is built or licensed.
+hickory-resolver = "0.26"
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 webpki-roots = "1"

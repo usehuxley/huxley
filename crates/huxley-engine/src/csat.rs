@@ -86,6 +86,7 @@ fn email(
         attachments: Vec::new(),
         sender: None,
         list_unsubscribe: None,
+        message_id: None,
     }
 }
 
@@ -204,6 +205,7 @@ fn nps_email(to: &str, first_name: &str, company: &str, url: &str) -> huxley_ema
         attachments: Vec::new(),
         sender: None,
         list_unsubscribe: None,
+        message_id: None,
     }
 }
 

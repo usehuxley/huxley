@@ -255,9 +255,27 @@ impl Setup {
 }
 
 fn dsn(to: &str, status: &str, action: &str) -> String {
+    dsn_to("bounces@msp.example", to, status, action, None)
+}
+
+/// A report sent to `addressed` (a VERP return path, say), with the
+/// returned message's headers when `returned_id` is given.
+fn dsn_to(
+    addressed: &str,
+    to: &str,
+    status: &str,
+    action: &str,
+    returned_id: Option<&str>,
+) -> String {
+    let returned = returned_id.map_or_else(String::new, |id| {
+        format!(
+            "--b\r\nContent-Type: text/rfc822-headers\r\n\r\n\
+From: news@other.example\r\nTo: {to}\r\nMessage-ID: <{id}>\r\nSubject: News\r\n"
+        )
+    });
     format!(
         "From: Mail Delivery System <MAILER-DAEMON@mx.acme.example>\r\n\
-To: bounces@msp.example\r\n\
+To: {addressed}\r\n\
 Subject: Undelivered Mail Returned to Sender\r\n\
 Message-ID: <{id}@mx.acme.example>\r\n\
 MIME-Version: 1.0\r\n\
@@ -276,6 +294,7 @@ Final-Recipient: rfc822; {to}\r\n\
 Action: {action}\r\n\
 Status: {status}\r\n\
 Diagnostic-Code: smtp; 550 no such user\r\n\
+{returned}\
 --b--\r\n",
         id = Uuid::now_v7()
     )
@@ -396,10 +415,11 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
 
     let ada_address = format!("ada.{tag}@acme.example");
     let ada = s.contact("Ada", Some(&ada_address)).await;
-    let bob = s
-        .contact("Bob", Some(&format!("bob.{tag}@acme.example")))
-        .await;
-    let campaign = s.campaign(&[ada, bob]).await;
+    let bob_address = format!("bob.{tag}@acme.example");
+    let bob = s.contact("Bob", Some(&bob_address)).await;
+    let cy_address = format!("cy.{tag}@acme.example");
+    let cy = s.contact("Cy", Some(&cy_address)).await;
+    let campaign = s.campaign(&[ada, bob, cy]).await;
     let e = s.draft(&campaign, "Hello {{contact.firstName}}.").await;
     let id = e["id"].as_str().unwrap().to_owned();
     s.ok(
@@ -413,7 +433,19 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
     let sender = mail.sender.as_ref().expect("the marketing sender");
     assert_eq!(sender.from, "\"Acme News\" <news@other.example>");
     assert_eq!(sender.reply_to.as_deref(), Some("hello@other.example"));
-    assert_eq!(sender.return_path.as_deref(), Some(address.as_str()));
+    // Its own VERP return path and Message-ID (sc-337).
+    let path = sender.return_path.clone().unwrap();
+    let (local, domain) = address.split_once('@').unwrap();
+    assert!(path.starts_with(&format!("{local}+")), "{path}");
+    assert!(path.ends_with(&format!("@{domain}")), "{path}");
+    let message_id = mail.message_id.clone().unwrap();
+    assert!(message_id.ends_with("@other.example"), "{message_id}");
+    let bob_mail = out.iter().find(|m| m.to == bob_address).unwrap();
+    assert_ne!(bob_mail.message_id.as_ref(), Some(&message_id));
+    assert_ne!(
+        bob_mail.sender.as_ref().unwrap().return_path,
+        Some(path.clone())
+    );
 
     // A delay changes nothing; a report for someone never emailed is ignored.
     assert_eq!(
@@ -429,18 +461,55 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
         .await,
         StatusCode::ACCEPTED
     );
+    // Nor is one that names Ada but not the send: her email went out
+    // with a VERP token, so the address alone isn't enough.
+    assert_eq!(
+        s.post_message(&mailbox_id, dsn(&ada_address, "5.1.1", "failed"))
+            .await,
+        StatusCode::ACCEPTED
+    );
     let consent = s
         .ok("GET", &format!("/api/v1/contacts/{ada}/marketing"), None)
         .await;
     assert!(consent["consent"]["suppressed"].is_null(), "{consent}");
 
-    // A permanent failure suppresses the address and marks Ada bounced.
+    // A permanent failure sent to her return path suppresses the address
+    // and marks Ada bounced.
     assert_eq!(
         s.post_message(
             &mailbox_id,
-            dsn(&ada_address.to_uppercase(), "5.1.1", "failed")
+            dsn_to(
+                &path.to_uppercase(),
+                &ada_address.to_uppercase(),
+                "5.1.1",
+                "failed",
+                None
+            )
         )
         .await,
+        StatusCode::ACCEPTED
+    );
+    // Bob's report reached the shared address, but returns his message's
+    // headers: its Message-ID names the send.
+    let bob_id = bob_mail.message_id.clone().unwrap();
+    assert_eq!(
+        s.post_message(
+            &mailbox_id,
+            dsn_to(&address, &bob_address, "5.1.1", "failed", Some(&bob_id))
+        )
+        .await,
+        StatusCode::ACCEPTED
+    );
+    // Cy's went out without a token (as through Microsoft Graph): for
+    // such sends, an address emailed in the last 30 days still counts.
+    sqlx::query("UPDATE marketing_email_sends SET bounce_token_hash = NULL WHERE contact_id = $1")
+        .bind(cy)
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(
+        s.post_message(&mailbox_id, dsn(&cy_address, "5.1.1", "failed"))
+            .await,
         StatusCode::ACCEPTED
     );
     let consent = s
@@ -454,23 +523,56 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
             None,
         )
         .await;
-    let bounced = bounced.as_array().unwrap();
-    assert_eq!(bounced.len(), 1);
-    assert_eq!(bounced[0]["contactId"], ada.to_string());
-    let outcomes: Vec<String> =
-        sqlx::query_scalar("SELECT outcome FROM marketing_bounce_reports ORDER BY processed_at")
-            .fetch_all(&s.pools.owner)
-            .await
-            .unwrap();
-    assert_eq!(outcomes, ["delayed", "unmatched", "bounced"]);
+    let mut bounced: Vec<String> = bounced
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["contactId"].as_str().unwrap().to_owned())
+        .collect();
+    bounced.sort();
+    let mut expected = vec![ada.to_string(), bob.to_string(), cy.to_string()];
+    expected.sort();
+    assert_eq!(bounced, expected);
+    let outcomes: Vec<(String, Vec<String>)> = sqlx::query_as(
+        "SELECT outcome, matched_by FROM marketing_bounce_reports ORDER BY processed_at",
+    )
+    .fetch_all(&s.pools.owner)
+    .await
+    .unwrap();
+    let as_str = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        outcomes,
+        [
+            ("delayed".to_owned(), vec![]),
+            ("unmatched".to_owned(), vec![]),
+            ("unmatched".to_owned(), vec![]),
+            ("bounced".to_owned(), as_str(&["verp"])),
+            ("bounced".to_owned(), as_str(&["message_id"])),
+            ("bounced".to_owned(), as_str(&["recent_recipient"])),
+        ]
+    );
     let announced: Vec<Value> = sqlx::query_scalar(
         "SELECT payload FROM events_outbox WHERE event_type = 'marketing.email.bounced'",
     )
     .fetch_all(&s.pools.owner)
     .await
     .unwrap();
-    assert_eq!(announced.len(), 1, "{announced:?}");
-    assert_eq!(announced[0]["contactIds"], json!([ada]));
+    assert_eq!(announced.len(), 3, "{announced:?}");
+    assert!(
+        announced
+            .iter()
+            .any(|a| a["contactIds"] == json!([ada]) && a["address"] == json!(ada_address)),
+        "{announced:?}"
+    );
+    // Their sends are marked bounced.
+    let still: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM marketing_email_sends WHERE status = 'sent' AND contact_id = ANY($1)",
+    )
+    .bind(vec![ada, bob, cy])
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(still, 0);
     // None of them opened ticket work.
     let tickets: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT outcome FROM sd_inbound_emails WHERE mailbox_id = $1 AND outcome IS NOT NULL",

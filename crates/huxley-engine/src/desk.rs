@@ -229,6 +229,7 @@ impl Engine {
             attachments: Vec::new(),
             sender: None,
             list_unsubscribe: None,
+            message_id: None,
         };
         let failure = match (mailer, &through_graph) {
             (Some(mailer), _) => mailer.send(email).await.err().map(|e| e.to_string()),
