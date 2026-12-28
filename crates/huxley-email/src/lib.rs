@@ -139,7 +139,15 @@ pub struct Sender {
     /// only: Microsoft Graph sends from the From mailbox (see
     /// [`Mailer::keeps_return_path`]).
     pub return_path: Option<String>,
+    /// Sent as an `X-Huxley-Bounce-Token` header (campaign email's bounce
+    /// token, sc-376): kept by every transport, Microsoft Graph included,
+    /// so a bounce report that returns the headers names the send. Letters
+    /// and digits only.
+    pub bounce_token: Option<String>,
 }
+
+/// The header a [`Sender::bounce_token`] goes in.
+pub const BOUNCE_TOKEN_HEADER: &str = "X-Huxley-Bounce-Token";
 
 /// Where a recipient unsubscribes from the kind of email it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -721,10 +729,37 @@ fn build(from: &Mailbox, email: Email) -> Result<Message, EmailError> {
         }
         mixed
     };
+    let bounce_token = match (&email.reply, &email.sender) {
+        (None, Some(sender)) => sender.bounce_token.clone(),
+        _ => None,
+    };
     let mut message = builder
         .multipart(body)
         .map_err(|e| EmailError::Send(e.to_string()))?;
-    if let Some(unsubscribe) = email.list_unsubscribe {
+    extra_headers(&mut message, email.list_unsubscribe, bounce_token)?;
+    Ok(message)
+}
+
+/// `List-Unsubscribe` (and one-click) and `X-Huxley-Bounce-Token`, checked
+/// so no other header can be smuggled in.
+fn extra_headers(
+    message: &mut Message,
+    list_unsubscribe: Option<ListUnsubscribe>,
+    bounce_token: Option<String>,
+) -> Result<(), EmailError> {
+    if let Some(token) = bounce_token {
+        if token.is_empty()
+            || token.len() > 100
+            || !token.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return Err(EmailError::Send("invalid bounce token".into()));
+        }
+        message.headers_mut().insert_raw(HeaderValue::new(
+            HeaderName::new_from_ascii_str(BOUNCE_TOKEN_HEADER),
+            token,
+        ));
+    }
+    if let Some(unsubscribe) = list_unsubscribe {
         // Angle brackets delimit it; a URL can't hold them or line breaks.
         if unsubscribe.url.contains(['<', '>', '\r', '\n', ',']) {
             return Err(EmailError::Send("invalid unsubscribe address".into()));
@@ -741,7 +776,7 @@ fn build(from: &Mailbox, email: Email) -> Result<Message, EmailError> {
             ));
         }
     }
-    Ok(message)
+    Ok(())
 }
 
 /// A reply from a mailbox as MIME (RFC 5322), for sending through an API
@@ -933,6 +968,7 @@ mod tests {
             from: "\"Acme, News\" <news@acme.example>".into(),
             reply_to: Some("hello@acme.example".into()),
             return_path: Some("bounces+ab12@acme.example".into()),
+            bounce_token: Some("ab12".into()),
         });
         e.message_id = Some("hxm.ab12@acme.example".into());
         let message = build(&from, e.clone()).unwrap();
@@ -952,6 +988,11 @@ mod tests {
         assert!(mime.contains("news@acme.example"), "{mime}");
         assert!(mime.contains("Reply-To: hello@acme.example"), "{mime}");
         assert!(!mime.contains("huxley@example.com"), "{mime}");
+        assert!(mime.contains("X-Huxley-Bounce-Token: ab12\r\n"), "{mime}");
+        // A header can't be smuggled in through the bounce token.
+        let mut bad = e.clone();
+        bad.sender.as_mut().unwrap().bounce_token = Some("ab\r\nBcc: eve@example.com".into());
+        assert!(build(&from, bad).is_err());
         // A header can't be smuggled in through the Message-ID.
         let mut bad = e.clone();
         bad.message_id = Some("x@y\r\nBcc: eve@example.com".into());

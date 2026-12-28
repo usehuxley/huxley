@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { Activity, Building2, CircleDot, Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
@@ -7,7 +8,8 @@
 	import { HEALTH, STATUSES, label } from '#lib/projects/labels.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+	let packMessage = $derived(form && 'packMessage' in form ? (form.packMessage ?? null) : null);
 	// Search and filters are in the address: the server filters.
 	// svelte-ignore state_referenced_locally
 	let query = $state(data.q);
@@ -22,6 +24,16 @@
 <PageTitle title="Projects" />
 
 <div class="flex flex-col gap-6">
+	{#if packMessage || data.setup.packs.some((p) => !p.active)}
+		<div class="flex flex-col gap-2">
+			<ModulePacksBanner
+				module="projects"
+				packs={data.setup.packs}
+				canInstall={data.setup.canInstall}
+				message={packMessage}
+			/>
+		</div>
+	{/if}
 	<div class="flex flex-wrap items-end justify-between gap-3">
 		<div>
 			<h1 class="text-2xl font-semibold text-fg">Projects</h1>

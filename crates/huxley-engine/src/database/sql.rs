@@ -157,12 +157,23 @@ async fn login(engine: &Engine, target: &Target) -> Result<Login, Json> {
 }
 
 /// Connects to the target: to a checked address, with TLS verifying the
-/// host name.
-pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn, Json> {
+/// host name. With the agent device a routed connection goes through.
+pub(crate) async fn connect(
+    engine: &Engine,
+    target: &Target,
+) -> Result<(SqlConn, Option<Uuid>), Json> {
     if let Some(route) = super::route::Route::of(target)? {
         let login = login(engine, target).await?;
-        return Box::pin(connect_routed(engine, target, &route, &login)).await;
+        return Box::pin(connect_routed(engine, target, &route, &login))
+            .await
+            .map(|(c, d)| (c, Some(d)));
     }
+    Box::pin(connect_direct(engine, target))
+        .await
+        .map(|c| (c, None))
+}
+
+async fn connect_direct(engine: &Engine, target: &Target) -> Result<SqlConn, Json> {
     let addrs = checked_addrs(engine, &target.at).await?;
     let login = login(engine, target).await?;
     match target.profile.engine {
@@ -235,7 +246,9 @@ pub(crate) async fn connect(engine: &Engine, target: &Target) -> Result<SqlConn,
             }
             Err(last.unwrap_or_else(|| error("connection", "no address to connect to")))
         }
-        DbEngine::Mssql => Box::pin(connect_mssql(engine, target, &login)).await,
+        DbEngine::Mssql => Box::pin(connect_mssql(engine, target, &login))
+            .await
+            .map(|(c, _)| c),
         DbEngine::Redis | DbEngine::Mongodb => Err(error(
             "definition",
             "this database runs its own steps, not SQL",
@@ -304,14 +317,18 @@ async fn connect_routed(
     target: &Target,
     route: &super::route::Route,
     login: &Login,
-) -> Result<SqlConn, Json> {
+) -> Result<(SqlConn, Uuid), Json> {
     let engine_kind = target.profile.engine;
     if engine_kind == DbEngine::Mssql {
-        return Box::pin(connect_mssql(engine, target, login)).await;
+        let (conn, device) = Box::pin(connect_mssql(engine, target, login)).await?;
+        return device
+            .map(|d| (conn, d))
+            .ok_or_else(|| error("connection", "SQL Server didn't connect through the agent"));
     }
     let tunnel = engine
         .open_tunnel(route, &target.at.host, target.at.port)
         .await?;
+    let device = tunnel.device_id;
     let result = match engine_kind {
         DbEngine::Postgres => {
             let seam = super::seam::unix_seam(tunnel, &format!(".s.PGSQL.{}", target.at.port))?;
@@ -330,7 +347,7 @@ async fn connect_routed(
         _ => return Err(error("definition", "not a SQL database")),
     };
     match result {
-        Ok(Ok(conn)) => Ok(conn),
+        Ok(Ok(conn)) => Ok((conn, device)),
         Ok(Err(e)) => Err(sqlx_error(&e, target)),
         Err(_) => Err(error("timeout", "signing in through the tunnel timed out")),
     }
@@ -367,7 +384,12 @@ fn mssql_config(target: &Target, login: &Login, host: &str, port: u16) -> tiberi
     config
 }
 
-async fn connect_mssql(engine: &Engine, target: &Target, login: &Login) -> Result<SqlConn, Json> {
+/// SQL Server, with the agent device it went through (if routed).
+async fn connect_mssql(
+    engine: &Engine,
+    target: &Target,
+    login: &Login,
+) -> Result<(SqlConn, Option<Uuid>), Json> {
     let mut host = target.at.host.clone();
     let mut port = target.at.port;
     // Azure SQL may send the client on to another address (once): through
@@ -380,6 +402,7 @@ async fn connect_mssql(engine: &Engine, target: &Target, login: &Login) -> Resul
             options: Vec::new(),
         };
         let tcp = super::connect_stream(engine, target, &at).await?;
+        let device = tcp.device();
         let config = mssql_config(target, login, &host, port);
         match tokio::time::timeout(
             super::CONNECT_TIMEOUT,
@@ -387,7 +410,7 @@ async fn connect_mssql(engine: &Engine, target: &Target, login: &Login) -> Resul
         )
         .await
         {
-            Ok(Ok(client)) => return Ok(SqlConn::Mssql(Box::new(client))),
+            Ok(Ok(client)) => return Ok((SqlConn::Mssql(Box::new(client)), device)),
             Ok(Err(tiberius::error::Error::Routing { host: to, port: p })) => {
                 host = to;
                 port = p;
@@ -471,7 +494,7 @@ fn mssql_error(e: &tiberius::error::Error, target: &Target) -> Json {
 
 /// Connects and asks for the server's version (Test Connection).
 pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Json> {
-    let mut conn = Box::pin(connect(engine, target)).await?;
+    let (mut conn, _) = Box::pin(connect(engine, target)).await?;
     let version = match &mut conn {
         SqlConn::Postgres(c) => sqlx::query_scalar::<_, String>("SELECT version()")
             .fetch_one(&mut *c)
@@ -509,6 +532,7 @@ impl Engine {
     pub(crate) async fn sql_step(
         &self,
         run_id: Uuid,
+        step_id: &str,
         org_id: Uuid,
         execute: bool,
         input: &Json,
@@ -526,6 +550,7 @@ impl Engine {
         let target = match self
             .database_target(
                 Some(run_id),
+                Some(step_id),
                 org_id,
                 DatabaseFamily::Sql,
                 database,
@@ -553,14 +578,21 @@ impl Engine {
             timeout: statement_timeout(&target.profile, input),
             read_only: target.profile.read_only,
         };
-        let key = target.pool_key();
-        let conn = match self.databases.sql.take(&key) {
-            Some(conn) => conn,
+        let pooled = self
+            .databases
+            .sql
+            .take_for(self, &target, &target.pool_key())
+            .await;
+        let (conn, device) = match pooled {
+            Some(found) => found,
             None => match Box::pin(connect(self, &target)).await {
-                Ok(conn) => conn,
+                Ok(found) => found,
                 Err(failure) => return Ok(Err(failure)),
             },
         };
+        // Pooled per device: a routed one only for the device it goes
+        // through.
+        let key = target.pool_key().through(device);
         let started = std::time::Instant::now();
         let outcome = tokio::time::timeout(
             limits.timeout + Duration::from_secs(1),

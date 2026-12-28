@@ -861,6 +861,15 @@ pub enum Step {
     /// Set discovered devices aside.
     #[serde(rename = "core.discovery.ignore")]
     DiscoveryIgnore(DiscoveryIgnoreStep),
+    /// Scan a discovery profile's networks with one of its collectors.
+    #[serde(rename = "core.discovery.scan")]
+    DiscoveryScan(DiscoveryScanStep),
+    /// Discovery profiles.
+    #[serde(rename = "core.discovery.list_profiles")]
+    DiscoveryListProfiles(DiscoveryListProfilesStep),
+    /// Mark discovered devices not seen lately as missing.
+    #[serde(rename = "core.discovery.missing_devices")]
+    DiscoveryMissingDevices(DiscoveryMissingDevicesStep),
     /// Move a story to another state (the `development` module).
     #[serde(rename = "core.story.move")]
     StoryMove(StoryMoveStep),
@@ -1896,6 +1905,21 @@ step!(DiscoveryIgnoreStep {
     pub ignore: DiscoveryIgnore,
 });
 
+step!(DiscoveryScanStep {
+    #[serde(rename = "with")]
+    pub scan: DiscoveryScan,
+});
+
+step!(DiscoveryListProfilesStep {
+    #[serde(default, rename = "with")]
+    pub profiles: DiscoveryListProfiles,
+});
+
+step!(DiscoveryMissingDevicesStep {
+    #[serde(default, rename = "with")]
+    pub missing: DiscoveryMissingDevices,
+});
+
 step!(StoryMoveStep {
     #[serde(rename = "with")]
     pub story: StoryMove,
@@ -2345,6 +2369,9 @@ impl Step {
             DiscoveryListDevices,
             DiscoveryApprove,
             DiscoveryIgnore,
+            DiscoveryScan,
+            DiscoveryListProfiles,
+            DiscoveryMissingDevices,
             StoryMove,
             StoryUpdate,
             SalesOrderFromQuote,
@@ -2523,6 +2550,9 @@ impl Step {
             Self::DiscoveryListDevices(_) => "core.discovery.list_devices",
             Self::DiscoveryApprove(_) => "core.discovery.approve",
             Self::DiscoveryIgnore(_) => "core.discovery.ignore",
+            Self::DiscoveryScan(_) => "core.discovery.scan",
+            Self::DiscoveryListProfiles(_) => "core.discovery.list_profiles",
+            Self::DiscoveryMissingDevices(_) => "core.discovery.missing_devices",
             Self::StoryMove(_) => "core.story.move",
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
@@ -4367,6 +4397,71 @@ pub struct DiscoveryIgnore {
     pub device_ids: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<Value>,
+}
+
+/// A discovery profile's scan (`core.discovery.scan`) with its first
+/// collector that's ready: one of the profile's organization's own agent
+/// devices, online, with `[discovery]` in its local config and no scan
+/// open. A collector that doesn't take the scan within the profile's
+/// `pickupSecs` hands it to the next. The profile must be at the run's
+/// organization or below. Optionally only some of the profile's `ranges`
+/// (each inside one of its own) or `methods`, or a `collector` of its to
+/// try first. The scan needs every gate open: the MSP's opt-in for the
+/// client, the client not having switched discovery off, and the signed
+/// agent policy. With `wait` (the default) the step waits until the scan
+/// has finished and its results are in, up to the step's `timeout`.
+/// Output: `{ scanId, profileId, deviceId, status, succeeded, reason,
+/// found, refusedRanges, stats }`. The `huxley/network-discovery` pack
+/// matches what it found when `discovery.scan_finished` is raised.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryScan {
+    pub profile_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collector: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ranges: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub methods: Option<Value>,
+    /// Wait for the scan to finish (default true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<Value>,
+}
+
+/// Discovery profiles (`core.discovery.list_profiles`) at the run's
+/// organization and below (or `org_id` and below), optionally only
+/// `enabled` ones, at `site_id`, or `allowed` ones (where scans may run
+/// now: the MSP opted the client in and the client hasn't switched
+/// discovery off). Output: `{ profiles: [{ id, orgId, siteId, name,
+/// ranges, methods, collectors, createMissing, enabled, lastScan, ... }]
+/// }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryListProfiles {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_id: Option<Value>,
+}
+
+/// Discovered devices no scan has seen for `days` (1 to 365, default 14)
+/// marked missing (`core.discovery.missing_devices`), at the run's
+/// organization and below (or `org_id` and below). Each one is announced
+/// once, as `discovery.device_missing`; a device seen again is no longer
+/// missing. Ignored devices and agents' own are left out. Output: `{
+/// count, devices: [{ id, orgId, siteId, status, assetId, displayName,
+/// ips, lastSeen }] }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryMissingDevices {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
 }
 
 /// A story to move (`core.story.move`), to `state_id`, or to the first

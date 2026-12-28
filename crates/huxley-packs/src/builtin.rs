@@ -615,6 +615,14 @@ const SOURCES: &[Source] = &[
                 "workflows/notify-review.yaml",
                 include_str!("../builtin/network-discovery/workflows/notify-review.yaml"),
             ),
+            (
+                "workflows/scan-sites.yaml",
+                include_str!("../builtin/network-discovery/workflows/scan-sites.yaml"),
+            ),
+            (
+                "workflows/missing-devices.yaml",
+                include_str!("../builtin/network-discovery/workflows/missing-devices.yaml"),
+            ),
         ],
     },
     Source {

@@ -29,6 +29,27 @@ async function ownerApi(): Promise<APIRequestContext> {
 	return api;
 }
 
+/** Saves the marketing settings with `mailbox` as the bounce mailbox. */
+async function bounceMailbox(api: APIRequestContext, mailbox: string | null) {
+	const s = (await (await api.get('/api/v1/marketing/settings')).json()) as Record<string, unknown>;
+	const saved = await api.put('/api/v1/marketing/settings', {
+		data: {
+			consentMode: s.consentMode,
+			sendRate: s.sendRate,
+			trackOpens: s.trackOpens,
+			trackClicks: s.trackClicks,
+			footer: s.footer,
+			fromName: s.fromName,
+			fromAddress: s.fromAddress,
+			replyTo: s.replyTo,
+			senderDomains: s.senderDomains,
+			bounceMailboxId: mailbox,
+			version: s.version
+		}
+	});
+	expect(saved.status(), await saved.text()).toBe(200);
+}
+
 /** Whether an email to `to` arrives in Mailpit. */
 async function emailed(to: string): Promise<boolean> {
 	const api = await request.newContext({ baseURL: mailpit });
@@ -91,6 +112,57 @@ test.describe('marketing sender and form-link sign-ups', () => {
 		await expect(status).toHaveText('Not set up: marketing email goes through the system email.');
 		await reloadHydrated(page);
 		await expect(status).toHaveText('Not set up: marketing email goes through the system email.');
+	});
+
+	test('the plus-addressing check watches the bounce mailbox', async ({ page }) => {
+		test.skip(!mailpit, 'set MAILPIT_URL with an API that sends to Mailpit');
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await ownerApi();
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const orgId = orgs.find((o) => o.parentId === null)!.id;
+		// Mailboxes are the service desk's.
+		const desk = await api.put('/api/v1/modules/servicedesk', { data: { enabled: true } });
+		expect(desk.status(), await desk.text()).toBe(200);
+		const address = `bounces.${stamp}@example.com`;
+		const made = await api.post('/api/v1/mailboxes', {
+			data: { orgId, name: `Bounces ${stamp}`, address, purpose: 'marketing_bounces' }
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		const mailbox = ((await made.json()) as { id: string }).id;
+		await bounceMailbox(api, mailbox);
+
+		await signIn(page);
+		await gotoHydrated(page, '/settings/marketing');
+		await page.getByRole('button', { name: 'Check Plus Addressing' }).click();
+		const result = page.getByTestId('plus-check');
+		await expect(result).toContainText('Waiting');
+		const plus = (await result.locator('code').textContent())!.trim();
+		expect(plus).toMatch(new RegExp(`^bounces\\.${stamp}\\+[0-9a-f]{40}@example\\.com$`));
+
+		// The probe went out over SMTP (to Mailpit); deliver it to the bounce
+		// mailbox as forwarding would, and the check passes.
+		expect(await emailed(plus)).toBe(true);
+		const mp = await request.newContext({ baseURL: mailpit });
+		const found = (await (
+			await mp.get(`/api/v1/search?query=${encodeURIComponent(`to:"${plus}"`)}`)
+		).json()) as { messages: { ID: string }[] };
+		const raw = await (await mp.get(`/api/v1/message/${found.messages[0].ID}/raw`)).body();
+		await mp.dispose();
+		const delivered = await api.post(`/api/v1/mailboxes/${mailbox}/messages`, {
+			headers: { 'content-type': 'message/rfc822' },
+			data: raw
+		});
+		expect(delivered.status(), await delivered.text()).toBe(202);
+		// The page checks again by itself while it waits.
+		await expect(result).toContainText('Works', { timeout: 20_000 });
+		await expect(result).toContainText('takes plus addresses');
+
+		// Leave the instance without a bounce mailbox, as other tests expect.
+		await bounceMailbox(api, null);
+		await api.dispose();
 	});
 
 	test('a form link that also signs people up', async ({ page, browser }) => {

@@ -82,8 +82,11 @@ An asset that discovery or the agent knows shows a **Network** card, with its ad
 | `core.discovery.list_devices` | Lists the devices found, by status, site, type or missing. |
 | `core.discovery.approve` | Approves devices as assets, or merges one into an asset. |
 | `core.discovery.ignore` | Ignores devices. |
+| `core.discovery.scan` | Scans a profile with its first ready collector, and (by default) waits for the results. |
+| `core.discovery.list_profiles` | Lists profiles: `enabled` ones, at a `site_id`, or `allowed` ones (where scans may run now). |
+| `core.discovery.missing_devices` | Marks devices not seen for `days` (default 14) as missing, and announces each once. |
 
-Approving and ignoring in a workflow happens as the run's identity: the person who started it, or the workflow's run-as service account. That identity needs `discovery:review` where the devices are.
+A workflow can scan only profiles at its own organization or below, through the same gates as any scan. Approving and ignoring in a workflow happens as the run's identity: the person who started it, or the workflow's run-as service account. That identity needs `discovery:review` where the devices are.
 
 [Workflows](workflows.md#assets-and-the-huxley-agent) has their settings and output.
 
@@ -96,6 +99,9 @@ Trigger events:
 | `discovery.review_needed` | A scan found new devices waiting for review. Raised once per scan, with `scanId`, `siteId`, `new` and `deviceIds`. |
 | `discovery.device_approved` | A device was approved or merged. With `deviceId`, `displayName`, `siteId`, `assetId`, `merged` and `typeKey`. |
 | `discovery.device_ignored` | A device was ignored. With `deviceId`, `displayName`, `siteId` and `reason`. |
+| `discovery.device_missing` | No scan has seen a device for the days `core.discovery.missing_devices` was given. Raised once per device, with `deviceId`, `siteId`, `displayName`, `status`, `assetId`, `ips`, `lastSeen` and `days`. |
+| `discovery.scan_started` | A collector started a scan. With `scanId` and `deviceId`. |
+| `discovery.scan_finished` | A scan ended and its results are in. With `scanId`, `profileId`, `siteId`, `deviceId`, `status`, `found`, `refusedRanges` and `stats`. A scan handed on to the next collector isn't announced; the one that ends the chain is. |
 
 ## Scanning through an agent
 
@@ -103,17 +109,54 @@ A scan runs on one of the client's agent devices, its **collector**, only when a
 
 1. **The device's own config.** Its `agent.toml` has a `[discovery]` section with an `allow` list of the networks it may scan (see [Network discovery from a device](agents.md#network-discovery-from-a-device); the installers can write it). Huxley can't add to the list or switch it on.
 2. **The signed agent policy.** In **Settings → Huxley Agent**, tick **Allow network discovery** under the provider's policy rules, then sign the new policy with `huxley-root` and upload it. A client that switches discovery off is left out of the next policy.
-3. **The client's opt-in**, off by default: `PUT /api/v1/discovery/settings/{orgId}` with `{"enabled": true}` (`discovery:manage`). Profiles and a switch on the client's page come in a later release.
+3. **The client's opt-in**, off by default. Switch **Network Discovery** on in the client's **Assets** tab (`discovery:manage`), or `PUT /api/v1/discovery/settings/{orgId}` with `{"enabled": true}`. The card also says when the client has switched it off in the portal.
+4. **The client hasn't switched it off.** A client's portal admins can switch discovery off for their organization (see [The client's off switch](#the-clients-off-switch)). That wins over everything above.
 
-Then ask the collector to scan with `POST /api/v1/discovery/scans`:
+The device scans only the parts of a scan's ranges its own config allows, and reports the rest as **refused** (never probed). It finds hosts in its ARP and neighbour tables, nudges the subnets it's attached to with one UDP datagram per address, pings (where the system lets unprivileged programs ping), and tries a TCP connection to each port. It never sends exploits, guesses passwords or changes anything. Each scan sends at most its rate in probes a second (never more than the device's own `max_rate_pps`), and stops after its longest run time.
 
-```json
-{ "deviceId": "…", "ranges": ["192.168.10.0/24"], "tcpPorts": [22, 80, 443, 9100] }
-```
+When the scan has finished and its results are in, Huxley raises `discovery.scan_finished`, and the **Network discovery** pack's *Match what a network scan found* workflow matches what it found, as above. New devices wait in the review queue, unless the scan's profile says otherwise.
 
-The device scans only the parts of `ranges` its own config allows, and reports the rest as **refused** (never probed). It finds hosts in its ARP and neighbour tables, nudges the subnets it's attached to with one UDP datagram per address, pings (where the system lets unprivileged programs ping), and tries a TCP connection to each port. It never sends exploits, guesses passwords or changes anything. Each scan sends at most `ratePps` probes a second (never more than the device's own `max_rate_pps`), and stops after `maxDurationSecs`.
+### Profiles
 
-When the scan has finished and its results are in, Huxley raises `discovery.scan_finished`, and the **Network discovery** pack's *Match what a network scan found* workflow matches what it found, as above. New devices wait in the review queue.
+A **profile** says what to scan for a client, usually at one of its sites. They're under **Assets → Discovery → Profiles**: **New Profile** makes one (`discovery:manage`), and each profile has **Scan Now**, **Edit** and **Delete**. A profile whose client isn't opted in, or has switched discovery off, says so. In the editor, add collectors from the client's agent devices and put them in order; each shows whether it's ready, offline, busy or has no `[discovery]` in its config.
+
+| Setting | What it does |
+|---|---|
+| **Ranges** | Up to 64 networks to scan, such as `192.168.10.0/24`. **Exclude** lists networks inside them to leave alone. |
+| **Methods** | Neighbour tables, the ARP nudge, ping and TCP ports (all by default). |
+| **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports. |
+| **Rate** | Probes a second, 1 to 1000 (default 25). The device's own limit may be lower. |
+| **Longest run** | 30 seconds to a day (default 15 minutes). |
+| **Collectors** | Up to 8 of the client's own agent devices, in order. |
+| **Hand on after** | How long a collector has to take a scan before the next one gets it (default 2 minutes). |
+| **New devices** | Wait for review (default), make assets when sure, or only update linked assets (see [Assets](#assets)). |
+| **On** | Off: the nightly scans skip it, and it can't be scanned now. |
+
+A profile's collectors are always its client's own agent devices: a device of the provider's is never a client's collector. A scan goes to the first collector that's **ready**: active, checked in within the last 3 minutes, with `[discovery]` in its config, and not busy with another scan. If it doesn't take the scan within the profile's hand-on time, the scan goes to the next ready collector that hasn't had it, and the first one's is marked expired. When none is left, the scan waits for its collector until it expires (10 minutes after it was made).
+
+The best collector is a server that's always on, at the site, with the site's networks in its allow list.
+
+**Assets → Discovery → Scans** lists the latest scans: the profile and client, the collector, the ranges and any the device refused, the status (a scan passed to the next collector shows **Handed On**), and how many hosts it found. While a scan is waiting or running the tab updates itself. An endpoint's page (**Endpoints → device**) has a **Discovery** card: whether its config allows scanning, how many networks and how fast, whether it can ping, and its latest scans.
+
+Every change to a profile is audited (`discovery.profile_created`, `discovery.profile_updated` with what changed, `discovery.profile_deleted`).
+
+### Schedules
+
+The **Network discovery** pack's *Scan clients' networks* workflow scans every turned-on profile at 2:00 each night, for the clients you opted in that haven't switched discovery off. A profile whose collectors are all offline or busy is skipped, and the rest still scan. Change the time in the workflow's schedule, or run it by hand.
+
+*Tell reviewers about missing devices* runs every Monday at 7:00. It marks devices no scan has seen for 14 days as missing, each one once, and tells the people who can review discovered devices how many there are. A device that's seen again is no longer missing. Ignored devices and agents' own devices (which report going offline themselves) are left out.
+
+### The client's off switch
+
+A client's portal admins (`portal.agent:manage`) can switch network discovery off for their organization, under **Huxley Agent → Network Discovery** in the portal (`PUT /api/portal/v1/agents/discovery` with `{"allowed": false}`). Off wins over the MSP's opt-in, its profiles and its schedule:
+
+- scans not yet started are cancelled at once, and no new ones are made;
+- the client's devices stop asking for scans;
+- the next signed policy turns discovery off for the client, so its devices refuse scans themselves.
+
+A scan already running finishes. Switching it back on only lifts the client's own veto: the MSP's opt-in still decides.
+
+Client admins with `portal.agent:read` see whether discovery is on, which of their devices can scan, the latest scans and the devices found (`GET /api/portal/v1/agents/discovery`).
 
 ## Permissions
 
@@ -121,7 +164,7 @@ When the scan has finished and its results are in, Huxley raises `discovery.scan
 |---|---|
 | `discovery:read` | Seeing what discovery found. Technicians and read-only users have it. |
 | `discovery:review` | Approving, merging and ignoring found devices. Technicians have it. |
-| `discovery:manage` | Setting discovery up. Admins have it. |
+| `discovery:manage` | Setting discovery up: a client's opt-in, profiles and their collectors, and scanning now. Admins have it. |
 
 ## In the API
 
@@ -134,8 +177,13 @@ When the scan has finished and its results are in, Huxley raises `discovery.scan
 | `POST /api/v1/discovery/devices/{id}/restore` | Bring an ignored device back. |
 | `POST /api/v1/discovery/devices/bulk` | Approve or ignore up to 200 devices: `ids`, `action` (`approve` or `ignore`), `typeKey`, `reason`. |
 | `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices and identifiers (`asset:read`). |
-| `POST /api/v1/discovery/scans` | Scan now with one collector (`discovery:manage`): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
-| `GET /api/v1/discovery/scans/{id}` | One scan: its status, stats, refused ranges, and what reconciling it did. |
+| `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
+| `GET /api/v1/discovery/scans` | Scans you can see, newest first. Filter by `orgId`, `profileId`, `deviceId` and `status`. |
+| `GET /api/v1/discovery/scans/{id}` | One scan: its status, stats, refused ranges, and what reconciling it did. `reissuedAs` names the scan it was handed on to. |
+| `GET`, `POST /api/v1/discovery/profiles` | List profiles (filter by `orgId`, `siteId`, `enabled`), or make one (`discovery:manage` at its `orgId`). |
+| `GET`, `PUT`, `DELETE /api/v1/discovery/profiles/{id}` | One profile. Send the `version` you read with `PUT`. |
+| `POST /api/v1/discovery/profiles/{id}/scan` | Scan a profile now (`discovery:manage`): optionally a `collector` of its to try first, and only some of its `ranges` or `methods`. |
+| `GET /api/v1/discovery/collectors?orgId=` | A client's agent devices as collectors to pick, best first, with whether each has discovery on, is online, can ping and is busy. |
 | `GET`, `PUT /api/v1/discovery/settings/{orgId}` | Whether a client is opted in to discovery (`PUT` needs `discovery:manage`). |
 
 ## For administrators

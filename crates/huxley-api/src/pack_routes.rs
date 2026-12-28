@@ -826,6 +826,10 @@ fn module_permissions(module: &str) -> Option<&'static [&'static str]> {
         "cmdb" => &[permissions::ASSET_READ, permissions::AGENT_READ],
         "marketing" => &[permissions::MARKETING_READ],
         "cx" => &[permissions::CRM_READ],
+        // sc-374: agreement renewals, project budget alerts, knowledge reviews.
+        "contracts" => &[permissions::AGREEMENT_READ],
+        "projects" => &[permissions::PROJECT_READ],
+        "knowledge" => &[permissions::KB_READ],
         _ => return None,
     })
 }
@@ -936,4 +940,19 @@ pub async fn install_module_pack(
         packs,
         can_install: true,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every module with required packs can say whether they're set up
+    /// (sc-374), so its pages can show the "isn't set up" banner.
+    #[test]
+    fn every_module_with_required_packs_has_permissions() {
+        for (module, key) in crate::required_packs::PACKS {
+            assert!(
+                super::module_permissions(module).is_some(),
+                "{module} (for {key}) isn't in module_permissions"
+            );
+        }
+    }
 }
