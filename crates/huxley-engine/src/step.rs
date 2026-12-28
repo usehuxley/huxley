@@ -436,35 +436,25 @@ impl Engine {
             Step::SignSend(_) => self.sign_send(org_id, run_id, input).await.into(),
             Step::SignVoid(_) => self.sign_void(org_id, input).await.into(),
             Step::SignGet(_) => self.sign_get(org_id, input).await.into(),
-            Step::SignRemind(_) => Box::pin(self.sign_remind(org_id, input)).await.into(),
-            Step::StoryCreate(_) => Box::pin(self.story_create(org_id, input)).await.into(),
-            Step::StoryGet(_) => Box::pin(self.story_get(org_id, input)).await.into(),
-            Step::StoryFind(_) => Box::pin(self.story_find(org_id, input)).await.into(),
-            Step::StoryComment(_) => Box::pin(self.story_comment(org_id, input)).await.into(),
-            Step::AdvisoryReviewUpdate(_) => Box::pin(self.advisory_review_update(org_id, input))
-                .await
-                .into(),
-            Step::AdvisoryRecommendationConvert(_) => {
-                Box::pin(self.advisory_recommendation_convert(org_id, input))
-                    .await
-                    .into()
-            }
-            Step::ProjectCreate(_) => Box::pin(self.project_create(org_id, input)).await.into(),
-            Step::ProjectGet(_) => Box::pin(self.project_get(org_id, input)).await.into(),
-            Step::ProjectUpdate(_) => Box::pin(self.project_update(org_id, input)).await.into(),
-            Step::ProjectMilestone(_) => {
-                Box::pin(self.project_milestone(org_id, input)).await.into()
-            }
-            Step::VendorFind(_) => Box::pin(self.vendor_find(org_id, input)).await.into(),
-            Step::VendorUpsert(_) => Box::pin(self.vendor_upsert(org_id, input)).await.into(),
-            Step::SecretRequestCreate(_) => Box::pin(self.secret_request_create(org_id, input))
-                .await
-                .into(),
-            Step::AgentRevokeDevice(_) => Box::pin(self.agent_contain_device(org_id, input, true))
-                .await
-                .into(),
-            Step::AgentQuarantineDevice(_) => {
-                Box::pin(self.agent_contain_device(org_id, input, false))
+            // sc-333 slice 6e/6f: one arm (and one boxed future) for them
+            // all, so this function's frame doesn't grow with each.
+            Step::SignRemind(_)
+            | Step::StoryCreate(_)
+            | Step::StoryGet(_)
+            | Step::StoryFind(_)
+            | Step::StoryComment(_)
+            | Step::AdvisoryReviewUpdate(_)
+            | Step::AdvisoryRecommendationConvert(_)
+            | Step::ProjectCreate(_)
+            | Step::ProjectGet(_)
+            | Step::ProjectUpdate(_)
+            | Step::ProjectMilestone(_)
+            | Step::VendorFind(_)
+            | Step::VendorUpsert(_)
+            | Step::SecretRequestCreate(_)
+            | Step::AgentRevokeDevice(_)
+            | Step::AgentQuarantineDevice(_) => {
+                Box::pin(self.later_hook(step.type_name(), org_id, input))
                     .await
                     .into()
             }
