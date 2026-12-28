@@ -100,6 +100,7 @@ pub async fn ask(
         }
         let mut snmp = snmp_decode::decode(&rows);
         snmp.credential = Some(slot.clone());
+        snmp_decode::fit(&mut snmp, snmp_decode::MAX_HOST_BYTES);
         return Some(snmp);
     }
     None

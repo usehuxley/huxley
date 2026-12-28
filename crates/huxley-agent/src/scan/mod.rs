@@ -656,12 +656,21 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
 /// The results in pieces the gateway takes: the first carries the refused
 /// ranges and notes, the last says it's the last. Never none.
 fn chunks(scan_id: Uuid, hosts: &[Host], refused: &[String], notes: &[String]) -> Vec<ScanItem> {
-    let mut groups: Vec<Vec<Host>> = hosts
-        .chunks(HOSTS_PER_CHUNK)
-        .map(<[Host]>::to_vec)
-        .collect();
-    if groups.is_empty() {
-        groups.push(Vec::new());
+    // At most HOSTS_PER_CHUNK hosts, and room for the refused ranges and
+    // notes (64 of each) below the gateway's limit: SNMP makes some hosts
+    // big.
+    let budget = discovery::MAX_CHUNK_BYTES - 64 * 1024;
+    let mut groups: Vec<Vec<Host>> = vec![Vec::new()];
+    let mut size = 0;
+    for host in hosts {
+        let bytes = serde_json::to_vec(host).map_or(budget, |b| b.len() + 1);
+        let group = groups.last_mut().expect("never empty");
+        if !group.is_empty() && (group.len() >= HOSTS_PER_CHUNK || size + bytes > budget) {
+            groups.push(Vec::new());
+            size = 0;
+        }
+        groups.last_mut().expect("never empty").push(host.clone());
+        size += bytes;
     }
     let n = groups.len();
     groups
@@ -734,6 +743,25 @@ mod tests {
             assert_eq!(parsed.refused_ranges.is_empty(), i != 0);
             assert_eq!(parsed.notes.is_empty(), i != 0);
         }
+        // Big SNMP hosts: pieces by size too.
+        let big = snmp_decode::tests::big_switch();
+        let hosts: Vec<Host> = (0..12)
+            .map(|i| Host {
+                snmp: Some(big.clone()),
+                ..host(&format!("10.2.0.{}", i + 1))
+            })
+            .collect();
+        let pieces = chunks(id, &hosts, &[], &[]);
+        assert!(pieces.len() > 1);
+        let mut all = 0;
+        for piece in &pieces {
+            let ScanItem::Chunk { json, .. } = piece else {
+                panic!("a report");
+            };
+            assert!(json.len() <= discovery::MAX_CHUNK_BYTES, "{}", json.len());
+            all += ScanResults::parse(json.as_bytes()).unwrap().hosts.len();
+        }
+        assert_eq!(all, 12);
     }
 
     /// Only what showed itself becomes a host; MACs come from the

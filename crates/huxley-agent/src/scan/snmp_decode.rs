@@ -311,7 +311,9 @@ pub fn decode(rows: &Rows) -> discovery::Snmp {
             .map(hex),
         sys_descr: text_at(rows, oids::SYS_DESCR),
         sys_object_id: match rows.get(oids::SYS_OBJECT_ID) {
-            Some(Val::Oid(arcs)) => Some(dotted(arcs)),
+            Some(Val::Oid(arcs)) if !arcs.is_empty() => {
+                Some(dotted(arcs)).filter(|d| d.len() <= MAX_TEXT)
+            }
             _ => None,
         },
         sys_name: text_at(rows, oids::SYS_NAME),
@@ -334,6 +336,43 @@ pub fn decode(rows: &Rows) -> discovery::Snmp {
         ups: ups(rows),
         storage: storage(rows),
         interfaces,
+    }
+}
+
+/// The most one host's SNMP values take as JSON, so a piece of results
+/// with it stays under [`discovery::MAX_CHUNK_BYTES`].
+pub const MAX_HOST_BYTES: usize = 192 * 1024;
+
+/// Cuts `snmp` down to `max` bytes of JSON: halves its longest table
+/// until it fits (a big switch's forwarding table goes first).
+pub fn fit(snmp: &mut discovery::Snmp, max: usize) {
+    let size = |s: &discovery::Snmp| serde_json::to_vec(s).map_or(usize::MAX, |b| b.len());
+    while size(snmp) > max {
+        let lens = [
+            snmp.fdb.len(),
+            snmp.arp.len(),
+            snmp.interfaces.len(),
+            snmp.lldp.len(),
+            snmp.cdp.len(),
+            snmp.entity.len(),
+            snmp.storage.len(),
+        ];
+        let Some((longest, n)) = lens.iter().enumerate().max_by_key(|(_, n)| **n) else {
+            return;
+        };
+        if *n == 0 {
+            return;
+        }
+        let keep = n / 2;
+        match longest {
+            0 => snmp.fdb.truncate(keep),
+            1 => snmp.arp.truncate(keep),
+            2 => snmp.interfaces.truncate(keep),
+            3 => snmp.lldp.truncate(keep),
+            4 => snmp.cdp.truncate(keep),
+            5 => snmp.entity.truncate(keep),
+            _ => snmp.storage.truncate(keep),
+        }
     }
 }
 
@@ -888,9 +927,51 @@ fn storage(rows: &Rows) -> Vec<Storage> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    /// A switch with every table full and every text as long as it goes,
+    /// cut to fit.
+    pub(crate) fn big_switch() -> discovery::Snmp {
+        let long = "x".repeat(MAX_TEXT);
+        let mut s = discovery::Snmp {
+            sys_descr: Some(long.clone()),
+            interfaces: (0..256)
+                .map(|i| SnmpInterface {
+                    index: i,
+                    name: Some(long.clone()),
+                    descr: Some(long.clone()),
+                    alias: Some(long.clone()),
+                    ..SnmpInterface::default()
+                })
+                .collect(),
+            fdb: (0..2048u16)
+                .map(|i| FdbEntry {
+                    mac: Mac([2, 0, 0, 0, i.to_be_bytes()[0], i.to_be_bytes()[1]]).to_string(),
+                    port: Some(long.clone()),
+                    vlan: Some(1),
+                })
+                .collect(),
+            lldp: (0..256)
+                .map(|_| Neighbour {
+                    sys_descr: Some(long.clone()),
+                    port_descr: Some(long.clone()),
+                    ..Neighbour::default()
+                })
+                .collect(),
+            ..discovery::Snmp::default()
+        };
+        fit(&mut s, MAX_HOST_BYTES);
+        s
+    }
+
+    #[test]
+    fn a_big_switch_is_cut_to_fit() {
+        let s = big_switch();
+        assert!(serde_json::to_vec(&s).unwrap().len() <= MAX_HOST_BYTES);
+        assert!(!s.fdb.is_empty() && !s.interfaces.is_empty() && !s.lldp.is_empty());
+    }
 
     /// An snmpsim `.snmprec` recording as rows: `oid|type|value`.
     pub(crate) fn snmprec(text: &str) -> Rows {
@@ -1078,6 +1159,17 @@ mod tests {
         assert!(!allowed(oids::IF_ENTRY), "a table's base isn't a value");
     }
 
+    /// Found by the proptest: an empty or overlong sysObjectID.
+    #[test]
+    fn odd_object_ids_are_left_out() {
+        let at = |v: Val| {
+            decode(&[(oids::SYS_OBJECT_ID.to_vec(), v)].into_iter().collect()).sys_object_id
+        };
+        assert_eq!(at(Val::Oid(Vec::new())), None);
+        assert_eq!(at(Val::Oid(vec![u32::MAX; 100])), None);
+        assert_eq!(at(Val::Oid(vec![1, 3, 6])).as_deref(), Some("1.3.6"));
+    }
+
     fn arb_val() -> impl Strategy<Value = Val> {
         prop_oneof![
             any::<i64>().prop_map(Val::Int),
@@ -1115,6 +1207,8 @@ mod tests {
         fn any_answer_makes_valid_results(rows in proptest::collection::btree_map(arb_oid(), arb_val(), 0..400)) {
             let mut snmp = decode(&rows);
             snmp.credential = Some("snmp-1".into());
+            fit(&mut snmp, MAX_HOST_BYTES);
+            prop_assert!(serde_json::to_vec(&snmp).unwrap().len() <= MAX_HOST_BYTES);
             let results = discovery::ScanResults {
                 version: discovery::VERSION,
                 hosts: vec![discovery::Host {
