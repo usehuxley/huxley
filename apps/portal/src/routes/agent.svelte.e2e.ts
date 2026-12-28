@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, reloadHydrated, signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: a client admin opens the Huxley Agent page,
 // with its CA fingerprints to check devices against. The API runs with
@@ -109,7 +109,7 @@ test.describe('Huxley Agent in the portal', () => {
 		await allowed.uncheck();
 		await allowed.locator('xpath=ancestor::form').getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText(/^Network discovery is off\./)).toBeVisible();
-		await page.reload();
+		await reloadHydrated(page);
 		await expect(page.getByText('Switched Off by You')).toBeVisible();
 		await expect(allowed).not.toBeChecked();
 	});
