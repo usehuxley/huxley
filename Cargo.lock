@@ -2858,6 +2858,7 @@ dependencies = [
  "huxley-db",
  "huxley-orgs",
  "interprocess",
+ "ipnet",
  "landlock",
  "libc",
  "md-5",

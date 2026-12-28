@@ -16,6 +16,15 @@
     msiexec /i huxley-agent.msi /qn RELAY_PORT=8445
 
   An upgrade without RELAY_PORT keeps the rule; uninstalling removes it.
+
+  For network discovery (ADR-158), DISCOVERY_ALLOW names the networks
+  Huxley may ask this device to scan (comma-separated CIDR, /16 or
+  narrower), and DISCOVERY_EXCLUDE optionally ones it never may. They go
+  into C:\ProgramData\Huxley\Agent\discovery.toml (huxley-agent setup):
+
+    msiexec /i huxley-agent.msi /qn DISCOVERY_ALLOW=192.168.10.0/24,10.20.0.0/16
+
+  An upgrade without DISCOVERY_ALLOW keeps the file.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Huxley agent" Manufacturer="Huxley" Version="$(Version)"
@@ -61,10 +70,21 @@
             <ServiceDependency Id="HuxleyAgentNet" />
             <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
           </ServiceInstall>
+          <!-- The network scanner (ADR-158): its own virtual account, which
+               can reach only the core's scan pipe and the network process's
+               results pipe; idle unless the config has [discovery]. -->
+          <ServiceInstall Id="ScanService" Name="HuxleyAgentScan" DisplayName="Huxley agent (scan)"
+                          Description="Scans the networks the Huxley agent's local config allows, when Huxley asks. Holds no keys and reads no config."
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT SERVICE\HuxleyAgentScan"
+                          Arguments="scan --service" Vital="yes">
+            <ServiceDependency Id="HuxleyAgentCore" />
+            <ServiceConfig ServiceSid="unrestricted" OnInstall="yes" OnReinstall="yes" />
+          </ServiceInstall>
           <ServiceControl Id="ControlCore" Name="HuxleyAgentCore" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <ServiceControl Id="ControlNet" Name="HuxleyAgentNet" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <ServiceControl Id="ControlExec" Name="HuxleyAgentExec" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <ServiceControl Id="ControlRelay" Name="HuxleyAgentRelay" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          <ServiceControl Id="ControlScan" Name="HuxleyAgentScan" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
@@ -85,6 +105,10 @@
     <!-- Optional (sc-252): the TCP port a relay listens on, let in for the
          relay service's SID only. Empty: no rule. -->
     <Property Id="RELAY_PORT" Secure="yes" />
+    <!-- Optional (ADR-158): the networks this device may scan, and ones it
+         never may. Empty: discovery.toml is left as it is. -->
+    <Property Id="DISCOVERY_ALLOW" Secure="yes" />
+    <Property Id="DISCOVERY_EXCLUDE" Secure="yes" />
 
     <!-- The core has no network: block its service SID in both directions. -->
     <SetProperty Id="AddFirewallOut" Before="AddFirewallOut" Sequence="execute"
@@ -99,6 +123,9 @@
                  Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent relay (in)&quot;" />
     <CustomAction Id="AddRelayFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="RemoveRelayFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="SetupDiscovery" Before="SetupDiscovery" Sequence="execute"
+                 Value="&quot;[INSTALLFOLDER]huxley-agent.exe&quot; setup --discovery-allow=&quot;[DISCOVERY_ALLOW]&quot; --discovery-exclude=&quot;[DISCOVERY_EXCLUDE]&quot;" />
+    <CustomAction Id="SetupDiscovery" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="AddFirewallOut" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="AddFirewallIn" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="RemoveFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
@@ -112,6 +139,8 @@
       <Custom Action="RemoveRelayFirewall" After="AddFirewallIn"
               Condition="(REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE) OR (RELAY_PORT AND NOT REMOVE)" />
       <Custom Action="AddRelayFirewall" After="RemoveRelayFirewall" Condition="RELAY_PORT AND NOT REMOVE" />
+      <!-- discovery.toml, before the core starts and reads it. -->
+      <Custom Action="SetupDiscovery" After="InstallFiles" Condition="DISCOVERY_ALLOW AND NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>
 </Wix>

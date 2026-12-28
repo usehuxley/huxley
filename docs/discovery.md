@@ -101,7 +101,7 @@ Trigger events:
 
 A scan runs on one of the client's agent devices, its **collector**, only when all of these are on:
 
-1. **The device's own config.** Its `agent.toml` has a `[discovery]` section with an `allow` list of the networks it may scan (see [the Huxley Agent](agents.md)). Huxley can't add to the list or switch it on.
+1. **The device's own config.** Its `agent.toml` has a `[discovery]` section with an `allow` list of the networks it may scan (see [Network discovery from a device](agents.md#network-discovery-from-a-device); the installers can write it). Huxley can't add to the list or switch it on.
 2. **The signed agent policy.** In **Settings → Huxley Agent**, tick **Allow network discovery** under the provider's policy rules, then sign the new policy with `huxley-root` and upload it. A client that switches discovery off is left out of the next policy.
 3. **The client's opt-in**, off by default: `PUT /api/v1/discovery/settings/{orgId}` with `{"enabled": true}` (`discovery:manage`). Profiles and a switch on the client's page come in a later release.
 
