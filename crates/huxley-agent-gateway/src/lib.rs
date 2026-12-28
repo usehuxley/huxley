@@ -25,6 +25,7 @@ pub mod evidence;
 pub mod policy;
 pub mod registry;
 pub mod run;
+pub mod scans;
 pub mod service;
 pub mod standing;
 pub mod tasks;

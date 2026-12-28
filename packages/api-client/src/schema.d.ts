@@ -7275,6 +7275,67 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/discovery/scans': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Asks a collector to scan now (`discovery:manage` at the device's
+		 *     organization). The device scans only the parts of `ranges` its own
+		 *     config allows, and reports the rest as refused. Once it has finished,
+		 *     `discovery.scan_finished` is raised and the results are reconciled.
+		 */
+		post: operations['create_discovery_scan'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/scans/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One scan (`discovery:read` at its organization). */
+		get: operations['get_discovery_scan'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/settings/{org_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Whether a client is opted in to network discovery (`discovery:read`). */
+		get: operations['get_discovery_settings'];
+		/**
+		 * Opts a client in to network discovery, or out (`discovery:manage`).
+		 *     Devices still scan only what their own config allows, and only when the
+		 *     signed agent policy turns discovery on.
+		 */
+		put: operations['set_discovery_settings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dispatch/board': {
 		parameters: {
 			query?: never;
@@ -20660,6 +20721,11 @@ export interface components {
 			cliOnlyAdhoc?: boolean;
 			/** @description Scripts whose approvals must come from `huxley agent approve`. */
 			cliOnlyScripts?: string[];
+			/**
+			 * @description Network discovery at all (ADR-158; off by default). Devices still
+			 *     scan only what their own config allows.
+			 */
+			discoveryEnabled?: boolean;
 		};
 		AgentPolicyState: {
 			/** @description The current signed policy, as uploaded. */
@@ -26195,6 +26261,56 @@ export interface components {
 			/** Format: int32 */
 			version?: number | null;
 		};
+		/** @description A scan, as the API shows it. */
+		DiscoveryScan: {
+			/** Format: int32 */
+			chunks: number;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			deviceId?: string | null;
+			/** Format: date-time */
+			expiresAt?: string | null;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			/** Format: int32 */
+			hosts: number;
+			/** Format: uuid */
+			id: string;
+			methods: string[];
+			/** Format: uuid */
+			orgId: string;
+			/** Format: date-time */
+			pickedUpAt?: string | null;
+			/** Format: uuid */
+			profileId?: string | null;
+			ranges: string[];
+			reason?: string | null;
+			/** Format: date-time */
+			reconciledAt?: string | null;
+			refusedRanges: string[];
+			result?: Record<string, never> | null;
+			/** Format: uuid */
+			siteId?: string | null;
+			source: string;
+			stats: Record<string, never>;
+			/**
+			 * @description queued, delivered, accepted, running, succeeded, failed,
+			 *     `timed_out`, rejected or expired.
+			 */
+			status: string;
+		};
+		/** @description Whether the MSP has opted a client in to network discovery. */
+		DiscoverySettings: {
+			/** Format: date-time */
+			changedAt?: string | null;
+			/** @description Whether the client allows it (its portal admins can switch it off). */
+			clientAllowed: boolean;
+			/** @description Off by default. */
+			enabled: boolean;
+			/** Format: uuid */
+			orgId: string;
+		};
 		DisqualifyRequest: {
 			reason: string;
 			/** Format: int32 */
@@ -30784,6 +30900,38 @@ export interface components {
 			 */
 			orgId: string;
 			story: components['schemas']['DevStoryInput'];
+		};
+		/** @description A scan for one collector, from the API (and, from D4, a profile). */
+		NewDiscoveryScan: {
+			/**
+			 * Format: uuid
+			 * @description The collector: an agent device with `[discovery]` in its config.
+			 */
+			deviceId: string;
+			exclude?: string[];
+			/** @description Read the `Server` header and page title of open web ports. */
+			httpHead?: boolean;
+			/**
+			 * Format: int32
+			 * @description Default 900.
+			 */
+			maxDurationSecs?: number | null;
+			/** @description Default: neighbours, nudge, icmp and tcp. */
+			methods?: string[];
+			/** Format: uuid */
+			profileId?: string | null;
+			/**
+			 * @description Networks to scan (CIDR). The device scans only the parts its own
+			 *     config allows, and reports the rest as refused.
+			 */
+			ranges: string[];
+			/**
+			 * Format: int32
+			 * @description Default 25.
+			 */
+			ratePps?: number | null;
+			/** @description Default: the usual 14 (remote access, web, file sharing, printing). */
+			tcpPorts?: number[];
 		};
 		/** @description A page to make. It goes last in the project's order. */
 		NewEngineProjectPage: {
@@ -36891,6 +37039,9 @@ export interface components {
 		SetCurrentRequest: {
 			/** Format: int32 */
 			version: number;
+		};
+		SetDiscoverySettings: {
+			enabled: boolean;
 		};
 		SetEngineProjectTagsRequest: {
 			/** @description Tag names (matched ignoring case). Up to 50. */
@@ -54418,6 +54569,136 @@ export interface operations {
 				};
 			};
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	create_discovery_scan: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewDiscoveryScan'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryScan'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_discovery_scan: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryScan'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_discovery_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				org_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoverySettings'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_discovery_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				org_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetDiscoverySettings'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoverySettings'];
+				};
+			};
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
