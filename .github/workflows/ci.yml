@@ -233,7 +233,9 @@ jobs:
         working-directory: crates/huxley-agent
         run: |
           mkdir -p "$RUNNER_TEMP/corpus"
-          cargo +nightly fuzz run snmp_response "$RUNNER_TEMP/corpus" fuzz/seeds -- -max_total_time=120
+          # The installed cargo-fuzz is a musl build, and defaults to its own target.
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu snmp_response \
+            "$RUNNER_TEMP/corpus" fuzz/seeds -- -max_total_time=120
 
   cargo-deny:
     name: Licenses and advisories
