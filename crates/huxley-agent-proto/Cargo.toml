@@ -15,6 +15,7 @@ utoipa = ["dep:utoipa"]
 [dependencies]
 base64.workspace = true
 huxley-agent-crypto.workspace = true
+ipnet.workspace = true
 jsonschema.workspace = true
 utoipa = { workspace = true, optional = true }
 uuid.workspace = true

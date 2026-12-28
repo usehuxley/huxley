@@ -148,6 +148,30 @@ pub struct AdHoc {
     pub per_client: BTreeMap<Uuid, bool>,
 }
 
+/// Network discovery (ADR-158 §8), shaped like [`AdHoc`]. A device scans
+/// only the ranges its own config allows; this switch decides whether it
+/// scans at all, for every client or for one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Discovery {
+    /// Discovery jobs at all (off by default).
+    pub enabled: bool,
+    /// Per-client switches (a client can turn discovery off).
+    #[serde(default)]
+    pub per_client: BTreeMap<Uuid, bool>,
+}
+
+impl Discovery {
+    /// Whether devices of `org` may take discovery jobs.
+    pub fn allows(&self, org: Uuid) -> bool {
+        self.enabled && self.per_client.get(&org) != Some(&false)
+    }
+
+    fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
@@ -176,6 +200,10 @@ pub struct Policy {
     pub ceilings: Ceilings,
     #[serde(default)]
     pub adhoc: AdHoc,
+    /// Left out while it's off, so agents from before ADR-158 still take
+    /// the policy.
+    #[serde(default, skip_serializing_if = "Discovery::is_unset")]
+    pub discovery: Discovery,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -330,6 +358,7 @@ mod tests {
             revoked_approvals: Vec::new(),
             ceilings: Ceilings::default(),
             adhoc: AdHoc::default(),
+            discovery: Discovery::default(),
         }
     }
 
