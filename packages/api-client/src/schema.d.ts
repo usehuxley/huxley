@@ -11954,6 +11954,35 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/marketing/settings/plus-check': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The latest plus-addressing check and where it stands: `waiting` for
+		 *     the probe, `passed` (it arrived in the bounce mailbox) or `failed` (a
+		 *     bounce report came back for it, or it didn't arrive within 30
+		 *     minutes). 404 if none was sent.
+		 */
+		get: operations['get_marketing_plus_check'];
+		put?: never;
+		/**
+		 * Checks that the bounce mailbox takes plus addresses, which VERP return
+		 *     paths need: sends a probe through the marketing mailer to
+		 *     `<bounce mailbox>+<token>@<domain>`. Get the result with
+		 *     `GET /api/v1/marketing/settings/plus-check`: it passes once Huxley
+		 *     fetches the probe from the mailbox. 3 a minute per person.
+		 */
+		post: operations['start_marketing_plus_check'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/me/ui-preferences/{key}': {
 		parameters: {
 			query?: never;
@@ -30213,6 +30242,35 @@ export interface components {
 		};
 		/** @enum {string} */
 		MarketingListKind: 'static' | 'dynamic';
+		/** @description The latest plus-addressing check. */
+		MarketingPlusCheck: {
+			/** @description The plus address the probe went to. */
+			address: string;
+			/** @description What it means, and what to do. */
+			advice: string;
+			/** Format: uuid */
+			id: string;
+			mailboxAddress: string;
+			/**
+			 * Format: uuid
+			 * @description The bounce mailbox it should arrive in.
+			 */
+			mailboxId: string;
+			mailboxName: string;
+			/** Format: date-time */
+			sentAt: string;
+			/**
+			 * Format: date-time
+			 * @description When it arrived (passed) or the bounce report did (failed).
+			 */
+			settledAt?: string | null;
+			status: components['schemas']['MarketingPlusCheckStatus'];
+		};
+		/**
+		 * @description Where the check stands.
+		 * @enum {string}
+		 */
+		MarketingPlusCheckStatus: 'waiting' | 'passed' | 'failed';
 		MarketingSettings: {
 			bounceMailboxAddress?: string | null;
 			/**
@@ -63984,6 +64042,68 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['MarketingDnsCheck'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_marketing_plus_check: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingPlusCheck'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	start_marketing_plus_check: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingPlusCheck'];
 				};
 			};
 			422: {

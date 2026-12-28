@@ -7,11 +7,12 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
-	const [{ data, response }, mailboxes, mailer, me] = await Promise.all([
+	const [{ data, response }, mailboxes, mailer, me, plus] = await Promise.all([
 		client.GET('/api/v1/marketing/settings'),
 		client.GET('/api/v1/mailboxes'),
 		client.GET('/api/v1/marketing/mailer'),
-		client.GET('/api/v1/auth/me')
+		client.GET('/api/v1/auth/me'),
+		client.GET('/api/v1/marketing/settings/plus-check')
 	]);
 	if (!data) error(response.status === 403 ? 403 : 503, 'Could not load the marketing settings.');
 	// Mailboxes kept for bounce reports (if the caller may see mailboxes).
@@ -23,7 +24,9 @@ export const load: PageServerLoad = async (event) => {
 		bounceMailboxes,
 		// Only people who set up marketing see its mailer.
 		mailer: mailer.data ?? null,
-		email: me.data?.email ?? ''
+		email: me.data?.email ?? '',
+		// The latest plus-addressing check, if one was sent (sc-376).
+		plusCheck: plus.data ?? null
 	};
 };
 
@@ -74,6 +77,20 @@ export const actions: Actions = {
 			});
 		}
 		return { dns: { selector, check: data } };
+	},
+	/** Sends a probe to the bounce mailbox's plus address (sc-376). */
+	plusCheck: async (event) => {
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/marketing/settings/plus-check');
+		if (!data) {
+			return fail(response.status, {
+				plus: { error: problemMessage(problem, 'Could not send the check.') }
+			});
+		}
+		return { plus: { sent: true } };
 	},
 	mailerSave: saveMarketingMailer,
 	mailerTest: testMarketingMailer,

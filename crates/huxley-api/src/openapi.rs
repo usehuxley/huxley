@@ -476,6 +476,8 @@ use crate::workforce_routes;
         crate::marketing_sender_routes::delete_marketing_mailer,
         crate::marketing_sender_routes::test_marketing_mailer,
         crate::marketing_sender_routes::check_sender_dns,
+        crate::marketing_sender_routes::get_plus_check,
+        crate::marketing_sender_routes::start_plus_check,
         crate::marketing_email_routes::list_emails,
         crate::marketing_email_routes::create_email,
         crate::marketing_email_routes::get_email,
