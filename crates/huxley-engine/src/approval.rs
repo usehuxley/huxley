@@ -913,19 +913,35 @@ impl Engine {
         key: &str,
         id: Uuid,
     ) -> EngineResult<usize> {
+        self.withdraw_approvals_except(conn, key, id, None).await
+    }
+
+    /// [`Engine::withdraw_approvals`], leaving run `except` (the run
+    /// deciding the record itself) alone.
+    pub async fn withdraw_approvals_except(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        key: &str,
+        id: Uuid,
+        except: Option<Uuid>,
+    ) -> EngineResult<usize> {
+        // Cancelling a run closes its pending approvals as cancelled.
         let runs: Vec<Uuid> = sqlx::query_scalar(
-            "UPDATE approvals a SET status = 'cancelled', decided_at = now() FROM runs r \
-              WHERE r.id = a.run_id AND a.status = 'pending' \
-                AND r.status IN ('queued', 'running') AND r.inputs->>$1 = $2::text \
-              RETURNING a.run_id",
+            "SELECT DISTINCT a.run_id FROM approvals a JOIN runs r ON r.id = a.run_id \
+              WHERE a.status = 'pending' AND r.status IN ('queued', 'running') \
+                AND r.inputs->>$1 = $2::text AND a.run_id IS DISTINCT FROM $3",
         )
         .bind(key)
         .bind(id)
+        .bind(except)
         .fetch_all(&mut *conn)
         .await?;
+        let mut n = 0;
         for run in &runs {
-            self.cancel_run(&mut *conn, *run).await?;
+            if self.cancel_run(&mut *conn, *run).await? {
+                n += 1;
+            }
         }
-        Ok(runs.len())
+        Ok(n)
     }
 }
