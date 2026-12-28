@@ -1,0 +1,4 @@
+Neighbor                             Linklayer Address  Netif Expire    St Flgs Prbs
+fe80::1%en0                          0:11:22:33:44:55     en0 23h59m58s S  R
+fd00:10::40                          a4:5e:60:c1:2:9f     en0 permanent R
+fd00:10::77                          (incomplete)         en0 expired   N

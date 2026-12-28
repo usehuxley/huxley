@@ -66,6 +66,93 @@ fn landlock_network() {
     }
 }
 
+/// Confines the scan process (ADR-158): seccomp refuses sockets of any
+/// family but IPv4, IPv6, netlink and Unix (so no packet sockets), along
+/// with `io_uring` and running programs; Landlock refuses every file but
+/// those under `/proc/net`. Call it on the thread that runs the scan,
+/// before any other thread starts (Landlock covers the calling thread and
+/// the threads it starts; seccomp covers every thread).
+#[cfg(target_os = "linux")]
+pub fn confine_scan() -> anyhow::Result<()> {
+    seccompiler::apply_filter_all_threads(&scan_filter()?)?;
+    landlock_files_proc_net();
+    Ok(())
+}
+
+/// The scan process's seccomp filter: `socket()` of any family but these
+/// four, `io_uring_setup`, `execve` and `execveat` fail with `EACCES`.
+#[cfg(target_os = "linux")]
+fn scan_filter() -> anyhow::Result<seccompiler::BpfProgram> {
+    use std::collections::BTreeMap;
+
+    use seccompiler::{
+        SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
+    };
+
+    let arch = std::env::consts::ARCH
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("seccomp doesn't support {}", std::env::consts::ARCH))?;
+    let not = |family: i32| {
+        SeccompCondition::new(
+            0,
+            SeccompCmpArgLen::Dword,
+            SeccompCmpOp::Ne,
+            u64::try_from(family).unwrap_or(0),
+        )
+    };
+    let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
+    // One rule, its conditions all true: a family that's none of these.
+    rules.insert(
+        libc::SYS_socket,
+        vec![SeccompRule::new(vec![
+            not(libc::AF_INET)?,
+            not(libc::AF_INET6)?,
+            not(libc::AF_NETLINK)?,
+            not(libc::AF_UNIX)?,
+        ])?],
+    );
+    rules.insert(libc::SYS_io_uring_setup, vec![]);
+    rules.insert(libc::SYS_execve, vec![]);
+    rules.insert(libc::SYS_execveat, vec![]);
+    let filter = SeccompFilter::new(
+        rules,
+        SeccompAction::Allow,
+        SeccompAction::Errno(u32::try_from(libc::EACCES).unwrap_or(13)),
+        arch,
+    )?;
+    Ok(filter.try_into()?)
+}
+
+#[cfg(target_os = "linux")]
+fn landlock_files_proc_net() {
+    use landlock::{
+        ABI, Access, AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr as _,
+        RulesetCreatedAttr as _,
+    };
+    let abi = ABI::V5;
+    let applied = Ruleset::default()
+        .handle_access(AccessFs::from_all(abi))
+        .and_then(Ruleset::create)
+        .and_then(|r| match PathFd::new("/proc/net") {
+            Ok(fd) => r.add_rule(PathBeneath::new(fd, AccessFs::from_read(abi))),
+            Err(e) => {
+                tracing::info!(error = %e, "can't open /proc/net: no files at all, then");
+                Ok(r)
+            }
+        })
+        .and_then(landlock::RulesetCreated::restrict_self);
+    match applied {
+        Ok(status) => tracing::info!(?status.ruleset, "landlock file rules"),
+        Err(e) => tracing::info!(error = %e, "landlock file rules unavailable"),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn confine_scan() -> anyhow::Result<()> {
+    tracing::info!("the scan process's confinement is its own account here");
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 pub fn forbid_network() -> anyhow::Result<()> {
     tracing::info!("network isolation comes from the launchd sandbox profile");
@@ -128,6 +215,39 @@ mod tests {
             assert!(std::net::TcpStream::connect("127.0.0.1:9").is_err());
             assert!(std::net::UdpSocket::bind("127.0.0.1:0").is_err());
             assert!(std::os::unix::net::UnixStream::pair().is_ok());
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// The scan process's filter (ADR-158), on one thread: IP, netlink and
+    /// Unix sockets work; packet sockets and running programs don't.
+    #[test]
+    fn the_scan_filter_allows_only_its_socket_families() {
+        let program = super::scan_filter().unwrap();
+        std::thread::spawn(move || {
+            seccompiler::apply_filter(&program).unwrap();
+            assert!(std::net::UdpSocket::bind("127.0.0.1:0").is_ok());
+            assert!(std::os::unix::net::UnixStream::pair().is_ok());
+            assert!(
+                socket2::Socket::new(
+                    socket2::Domain::from(libc::AF_NETLINK),
+                    socket2::Type::RAW,
+                    Some(socket2::Protocol::from(libc::NETLINK_ROUTE)),
+                )
+                .is_ok()
+            );
+            let packet = socket2::Socket::new(
+                socket2::Domain::from(libc::AF_PACKET),
+                socket2::Type::DGRAM,
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(packet.raw_os_error(), Some(libc::EACCES));
+            let exec = std::process::Command::new("/bin/true")
+                .status()
+                .unwrap_err();
+            assert_eq!(exec.raw_os_error(), Some(libc::EACCES));
         })
         .join()
         .unwrap();

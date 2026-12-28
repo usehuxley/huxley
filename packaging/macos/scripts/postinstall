@@ -1,6 +1,6 @@
 #!/bin/sh
-# Creates the network and relay processes' accounts (_huxleyagent,
-# _huxleyagentrelay) and the agent's directories, then starts the daemons
+# Creates the network, relay and scan processes' accounts (_huxleyagent,
+# _huxleyagentrelay, _huxleyagentscan) and the agent's directories, then starts the daemons
 # if the MSP's config is already in place. The config can also arrive later (MDM): the core waits for it.
 set -eu
 
@@ -32,11 +32,14 @@ account _huxleyagent "Huxley agent (network)"
 # The relay listener's own account (sc-251): not in _huxleyagent's group,
 # so it can't reach the core's socket.
 account _huxleyagentrelay "Huxley agent (relay)"
+# The network scanner's own account (ADR-158): in neither of the others'
+# groups.
+account _huxleyagentscan "Huxley agent (scan)"
 
 /bin/mkdir -p "/Library/Application Support/Huxley Agent" /var/log/huxley-agent
 /bin/chmod 0755 "/Library/Application Support/Huxley Agent"
 
-for daemon in core net exec relay; do
+for daemon in core net exec relay scan; do
     plist="/Library/LaunchDaemons/com.usehuxley.agent.$daemon.plist"
     /usr/sbin/chown root:wheel "$plist"
     /bin/chmod 0644 "$plist"

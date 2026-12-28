@@ -18,9 +18,10 @@ use crate::proto::{
     EnrollRequest, EnrollResponse, EnrollmentStatusRequest, EnrollmentStatusResponse,
     GetPolicyRequest, GetPolicyResponse, GetTunnelAllowlistRequest, GetTunnelAllowlistResponse,
     GetUpdateChunkRequest, GetUpdateChunkResponse, GetUpdateRequest, GetUpdateResponse,
-    HeartbeatRequest, HeartbeatResponse, InventoryRequest, InventoryResponse, NextTaskRequest,
-    NextTaskResponse, RenewRequest, RenewResponse, ReportTaskRequest, ReportTaskResponse,
-    TunnelControlUp, TunnelDown, TunnelOpen, TunnelUp,
+    HeartbeatRequest, HeartbeatResponse, InventoryRequest, InventoryResponse, NextScanRequest,
+    NextScanResponse, NextTaskRequest, NextTaskResponse, RenewRequest, RenewResponse,
+    ReportScanRequest, ReportScanResponse, ReportTaskRequest, ReportTaskResponse, ScanResultsAck,
+    ScanResultsChunk, TunnelControlUp, TunnelDown, TunnelOpen, TunnelUp,
 };
 use crate::registry::{self, Cas, DeviceIdentity, RegistryError};
 
@@ -477,6 +478,17 @@ impl AgentGateway for Gateway {
                     opened: t.opened,
                     refused: t.refused,
                 }),
+                discovery: r.discovery.map(|d| crate::scans::DiscoveryReport {
+                    enabled: d.enabled,
+                    allow_count: d.allow_count,
+                    exclude_count: d.exclude_count,
+                    max_hosts: d.max_hosts,
+                    max_rate_pps: d.max_rate_pps,
+                    icmp: d.icmp,
+                    methods: d.methods,
+                    running_scan_id: Uuid::parse_str(d.running_scan_id.trim()).ok(),
+                    scanner: d.scanner,
+                }),
             },
             ip,
         )
@@ -493,7 +505,81 @@ impl AgentGateway for Gateway {
             relays: outcome.relays,
             tunnels_enabled: outcome.tunnels_enabled,
             tunnel_allowlist_version: outcome.tunnel_allowlist_version,
+            discovery_enabled: outcome.discovery_enabled,
         }))
+    }
+
+    async fn next_scan(
+        &self,
+        request: Request<NextScanRequest>,
+    ) -> Result<Response<NextScanResponse>, Status> {
+        let device = self.device(&request).await?;
+        let mut tx = self.scoped(&device).await?;
+        let job = crate::scans::next_scan(&mut tx, &device)
+            .await
+            .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(NextScanResponse {
+            job_json: job.map_or_default(String::into_bytes),
+        }))
+    }
+
+    async fn report_scan(
+        &self,
+        request: Request<ReportScanRequest>,
+    ) -> Result<Response<ReportScanResponse>, Status> {
+        let device = self.device(&request).await?;
+        let r = request.into_inner();
+        let scan_id =
+            Uuid::parse_str(&r.scan_id).map_err(|_| Status::invalid_argument("scan_id"))?;
+        let mut tx = self.scoped(&device).await?;
+        crate::scans::report(
+            &mut tx,
+            &device,
+            &crate::scans::ScanReport {
+                scan_id,
+                status: r.status,
+                reason: r.reason,
+                stats: r.stats.map(|s| crate::scans::ScanStats {
+                    addresses: s.addresses,
+                    probes: s.probes,
+                    hosts: s.hosts,
+                    millis: s.millis,
+                    methods: s.methods,
+                    skipped: s.skipped,
+                }),
+                refused_ranges: r.refused_ranges,
+            },
+        )
+        .await
+        .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(ReportScanResponse {}))
+    }
+
+    async fn push_scan_results(
+        &self,
+        request: Request<ScanResultsChunk>,
+    ) -> Result<Response<ScanResultsAck>, Status> {
+        let device = self.device(&request).await?;
+        let r = request.into_inner();
+        let scan_id =
+            Uuid::parse_str(&r.scan_id).map_err(|_| Status::invalid_argument("scan_id"))?;
+        let mut tx = self.scoped(&device).await?;
+        let duplicate = crate::scans::push_chunk(
+            &mut tx,
+            &device,
+            &crate::scans::Chunk {
+                scan_id,
+                seq: r.seq,
+                last: r.last,
+                json: r.results_json,
+            },
+        )
+        .await
+        .map_err(status)?;
+        tx.commit().await.map_err(db_status)?;
+        Ok(Response::new(ScanResultsAck { duplicate }))
     }
 }
 

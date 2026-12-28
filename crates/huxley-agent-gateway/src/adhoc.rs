@@ -59,21 +59,27 @@ pub struct PolicyRules {
     /// Ad-hoc runs' approvals must come from the CLI too.
     #[serde(default)]
     pub cli_only_adhoc: bool,
+    /// Network discovery at all (ADR-158; off by default). Devices still
+    /// scan only what their own config allows.
+    #[serde(default)]
+    pub discovery_enabled: bool,
 }
 
 pub async fn rules(conn: &mut PgConnection, provider: Uuid) -> RegistryResult<PolicyRules> {
-    let row: Option<(bool, Vec<Uuid>, bool)> = sqlx::query_as(
-        "SELECT adhoc_enabled, cli_only_scripts, cli_only_adhoc FROM agent_policy_rules WHERE org_id = $1",
+    let row: Option<(bool, Vec<Uuid>, bool, bool)> = sqlx::query_as(
+        "SELECT adhoc_enabled, cli_only_scripts, cli_only_adhoc, discovery_enabled \
+           FROM agent_policy_rules WHERE org_id = $1",
     )
     .bind(provider)
     .fetch_optional(conn)
     .await?;
     Ok(row.map_or_else(
         PolicyRules::default,
-        |(adhoc_enabled, cli_only_scripts, cli_only_adhoc)| PolicyRules {
+        |(adhoc_enabled, cli_only_scripts, cli_only_adhoc, discovery_enabled)| PolicyRules {
             adhoc_enabled,
             cli_only_scripts,
             cli_only_adhoc,
+            discovery_enabled,
         },
     ))
 }
@@ -105,16 +111,19 @@ pub async fn set_rules(
         }
     }
     sqlx::query(
-        "INSERT INTO agent_policy_rules (org_id, adhoc_enabled, cli_only_scripts, cli_only_adhoc, updated_by, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, now()) \
+        "INSERT INTO agent_policy_rules (org_id, adhoc_enabled, cli_only_scripts, cli_only_adhoc, \
+                discovery_enabled, updated_by, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, now()) \
          ON CONFLICT (org_id) DO UPDATE SET adhoc_enabled = EXCLUDED.adhoc_enabled, \
              cli_only_scripts = EXCLUDED.cli_only_scripts, cli_only_adhoc = EXCLUDED.cli_only_adhoc, \
+             discovery_enabled = EXCLUDED.discovery_enabled, \
              updated_by = EXCLUDED.updated_by, updated_at = now()",
     )
     .bind(provider)
     .bind(rules.adhoc_enabled)
     .bind(&scripts)
     .bind(rules.cli_only_adhoc)
+    .bind(rules.discovery_enabled)
     .bind(ctx.actor.id())
     .execute(&mut *conn)
     .await?;
@@ -127,6 +136,7 @@ pub async fn set_rules(
                 "adhocEnabled": { "from": before.adhoc_enabled, "to": rules.adhoc_enabled },
                 "cliOnlyAdhoc": { "from": before.cli_only_adhoc, "to": rules.cli_only_adhoc },
                 "cliOnlyScripts": { "from": before.cli_only_scripts, "to": scripts },
+                "discoveryEnabled": { "from": before.discovery_enabled, "to": rules.discovery_enabled },
             })),
     )
     .await

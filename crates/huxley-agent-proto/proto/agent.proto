@@ -42,6 +42,86 @@ service AgentGateway {
   // The client's tunnel allowlist signed by the org root, if newer than
   // the device's.
   rpc GetTunnelAllowlist(GetTunnelAllowlistRequest) returns (GetTunnelAllowlistResponse);
+  // The device's next network discovery job, if any (ADR-158). Polled only
+  // by agents whose local config has [discovery], while Huxley allows it.
+  rpc NextScan(NextScanRequest) returns (NextScanResponse);
+  // What happened to one of the device's discovery jobs.
+  rpc ReportScan(ReportScanRequest) returns (ReportScanResponse);
+  // One piece of a scan's results. Pieces may arrive in any order and more
+  // than once; the one marked last says how many there are.
+  rpc PushScanResults(ScanResultsChunk) returns (ScanResultsAck);
+}
+
+message NextScanRequest {}
+
+message NextScanResponse {
+  // A huxley_agent_crypto::Signed `discovery v1` job, as JSON; empty when
+  // there's none. The core checks it against the policy and the local
+  // config before anything is probed.
+  bytes job_json = 1;
+}
+
+message ScanStats {
+  // Addresses the job covered on this device, after the local config.
+  uint32 addresses = 1;
+  // Probes sent, all methods together.
+  uint64 probes = 2;
+  // Hosts found.
+  uint32 hosts = 3;
+  uint64 millis = 4;
+  // Methods that ran, and ones that couldn't (with why, in the results'
+  // notes).
+  repeated string methods = 5;
+  repeated string skipped = 6;
+}
+
+message ReportScanRequest {
+  string scan_id = 1;
+  // accepted, rejected, running, succeeded, failed or timed_out.
+  string status = 2;
+  string reason = 3;
+  ScanStats stats = 4;
+  // Parts of the job's ranges the local config doesn't allow (never
+  // probed).
+  repeated string refused_ranges = 5;
+}
+
+message ReportScanResponse {}
+
+message ScanResultsChunk {
+  string scan_id = 1;
+  // 0, 1, 2, …: at most 255.
+  uint32 seq = 2;
+  // Set on the last piece only.
+  bool last = 3;
+  // huxley_agent_proto::discovery::ScanResults as JSON, at most 512 KiB.
+  bytes results_json = 4;
+}
+
+message ScanResultsAck {
+  // The gateway already had this piece (kept as first received).
+  bool duplicate = 1;
+}
+
+// What an agent's discovery is set to, from its local config (ADR-158).
+// The allow list itself isn't sent: it's the client's network layout.
+// Only its size.
+message DiscoveryStatus {
+  // Whether the local config has [discovery] with something allowed.
+  bool enabled = 1;
+  uint32 allow_count = 2;
+  uint32 exclude_count = 3;
+  uint32 max_hosts = 4;
+  uint32 max_rate_pps = 5;
+  // Whether the scan process can send ICMP echo (unprivileged datagram
+  // sockets; on Linux, net.ipv4.ping_group_range must cover its user).
+  bool icmp = 6;
+  // Methods this agent can run.
+  repeated string methods = 7;
+  // The scan running now, if any.
+  string running_scan_id = 8;
+  // Whether the scan process is running and reachable.
+  bool scanner = 9;
 }
 
 // The Huxley server's side of tunnels (ADR-151), on the gateway's internal
@@ -214,6 +294,8 @@ message HeartbeatRequest {
   string via_relay = 7;
   // Set when the local config has [tunnels] (ADR-151).
   TunnelStatus tunnels = 8;
+  // Set when the local config has [discovery] (ADR-158).
+  DiscoveryStatus discovery = 9;
 }
 
 message RelayStatus {
@@ -246,6 +328,10 @@ message HeartbeatResponse {
   bool tunnels_enabled = 6;
   // The newest signed tunnel allowlist for this device's client (0: none).
   uint64 tunnel_allowlist_version = 7;
+  // Whether Huxley may send this device discovery jobs (it reported
+  // [discovery], and the client hasn't switched discovery off): poll
+  // NextScan only then.
+  bool discovery_enabled = 8;
 }
 
 message InventoryRequest {

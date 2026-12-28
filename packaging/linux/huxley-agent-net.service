@@ -20,8 +20,9 @@ Group=huxley-agent
 EnvironmentFile=-/etc/environment
 EnvironmentFile=-/etc/huxley-agent/environment
 # The relay socket's directory (sc-251): the relay process (its own user)
-# connects here, never to the core's socket.
-RuntimeDirectory=huxley-agent-relay
+# connects here, never to the core's socket. And the results socket's, for
+# the scan process (ADR-158).
+RuntimeDirectory=huxley-agent-relay huxley-agent-scan
 RuntimeDirectoryMode=0755
 Restart=always
 RestartSec=5

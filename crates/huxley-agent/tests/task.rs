@@ -136,6 +136,7 @@ async fn setup_bound(
             enabled: adhoc,
             ..AdHoc::default()
         },
+        discovery: huxley_agent_proto::policy::Discovery::default(),
     };
     let script_id = Uuid::now_v7();
     let script = serde_json::to_vec(&ScriptStatement {

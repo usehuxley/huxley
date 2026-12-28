@@ -103,21 +103,28 @@ pub async fn set(
 pub struct PolicyControls {
     pub ceilings: BTreeMap<Uuid, String>,
     pub adhoc: BTreeMap<Uuid, bool>,
+    /// Clients that switched network discovery off (ADR-158).
+    pub discovery: BTreeMap<Uuid, bool>,
     pub client_quorum: BTreeMap<Uuid, u32>,
 }
 
 pub async fn for_policy(conn: &mut PgConnection, provider: Uuid) -> RegistryResult<PolicyControls> {
-    let rows: Vec<(Uuid, String, bool, i32)> = sqlx::query_as(
-        "SELECT c.org_id, c.ceiling, c.adhoc_enabled, c.co_approvals FROM agent_client_controls c \
+    let rows: Vec<(Uuid, String, bool, i32, bool)> = sqlx::query_as(
+        "SELECT c.org_id, c.ceiling, c.adhoc_enabled, c.co_approvals, c.discovery_allowed \
+           FROM agent_client_controls c \
            JOIN organizations o ON o.id = c.org_id \
            JOIN organizations p ON p.id = $1 AND o.path <@ p.path \
-          WHERE c.ceiling <> 'scripts+adhoc' OR NOT c.adhoc_enabled OR c.co_approvals > 0",
+          WHERE c.ceiling <> 'scripts+adhoc' OR NOT c.adhoc_enabled OR c.co_approvals > 0 \
+             OR NOT c.discovery_allowed",
     )
     .bind(provider)
     .fetch_all(conn)
     .await?;
     let mut out = PolicyControls::default();
-    for (org, ceiling, adhoc_enabled, co) in rows {
+    for (org, ceiling, adhoc_enabled, co, discovery_allowed) in rows {
+        if !discovery_allowed {
+            out.discovery.insert(org, false);
+        }
         if ceiling != "scripts+adhoc" {
             out.ceilings.insert(org, ceiling);
         }

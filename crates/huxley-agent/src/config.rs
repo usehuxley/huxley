@@ -87,6 +87,61 @@ struct Raw {
     relay_user: Option<String>,
     #[serde(default)]
     tunnels: Option<TunnelSettings>,
+    #[serde(default)]
+    discovery: Option<DiscoverySettings>,
+    #[serde(default)]
+    scan_socket: Option<PathBuf>,
+    #[serde(default)]
+    scan_results_socket: Option<PathBuf>,
+    #[serde(default)]
+    scan_user: Option<String>,
+}
+
+/// `discovery.toml` beside `agent.toml`: where installers put `[discovery]`
+/// (`huxley-agent setup --discovery-allow`), so it can be set before the
+/// MSP's config arrives. `agent.toml`'s own `[discovery]` wins.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiscoveryFile {
+    discovery: DiscoverySettings,
+}
+
+/// The file installers write `[discovery]` to, beside `config`.
+pub fn discovery_file(config: &Path) -> PathBuf {
+    config.with_file_name("discovery.toml")
+}
+
+/// Writes `discovery.toml` beside `config` with `settings`, checked first;
+/// `None` removes it (discovery off, unless `agent.toml` has its own).
+///
+/// # Errors
+/// Settings that don't pass [`DiscoverySettings::check`], or the file
+/// can't be written.
+pub fn write_discovery_file(
+    config: &Path,
+    settings: Option<DiscoverySettings>,
+) -> Result<PathBuf, ConfigError> {
+    let path = discovery_file(config);
+    let Some(settings) = settings else {
+        match std::fs::remove_file(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(path),
+            Err(e) => return Err(ConfigError::Read(path, e)),
+        }
+    };
+    settings.check()?;
+    let text = toml::to_string(&DiscoveryFile {
+        discovery: settings,
+    })
+    .map_err(|e| ConfigError::Invalid(e.to_string()))?;
+    let text = format!(
+        "# Written by `huxley-agent setup` (ADR-158): the networks Huxley may ask\n# this device to scan. agent.toml's own [discovery] section wins over it.\n{text}"
+    );
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| ConfigError::Read(dir.to_owned(), e))?;
+    }
+    std::fs::write(&path, text).map_err(|e| ConfigError::Read(path.clone(), e))?;
+    Ok(path)
 }
 
 /// `[tunnels]`: Huxley may open TCP tunnels through this device to targets
@@ -227,6 +282,120 @@ impl RelaySettings {
     }
 }
 
+/// `[discovery]`: Huxley may ask this device to scan its network for
+/// devices that can't run the agent (ADR-158). Only the local config can
+/// switch it on, and only for the networks in `allow`; Huxley can never
+/// widen them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoverySettings {
+    /// Networks it may probe (CIDR, /16 or narrower; IPv6 /112 or
+    /// narrower). Required: nothing is allowed by default.
+    pub allow: Vec<String>,
+    /// Networks never probed.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    /// Addresses in one job, after `allow` and `exclude`.
+    #[serde(default = "DiscoverySettings::default_max_hosts")]
+    pub max_hosts: u32,
+    /// Probes a second, every method together.
+    #[serde(default = "DiscoverySettings::default_max_rate")]
+    pub max_rate_pps: u32,
+    /// Probes in flight at once.
+    #[serde(default = "DiscoverySettings::default_max_concurrency")]
+    pub max_concurrency: u32,
+    /// A job running longer than this stops and reports what it has.
+    #[serde(default = "DiscoverySettings::default_max_duration")]
+    pub max_duration_secs: u32,
+    /// `false`: never send SNMP, even with credentials (SNMP comes in a
+    /// later release).
+    #[serde(default = "DiscoverySettings::default_snmp")]
+    pub snmp: bool,
+    /// Public addresses may be probed too, when an `allow` entry names
+    /// them (default: private, CGNAT, ULA and link-local only).
+    #[serde(default)]
+    pub allow_public: bool,
+}
+
+impl DiscoverySettings {
+    const fn default_max_hosts() -> u32 {
+        4096
+    }
+    const fn default_max_rate() -> u32 {
+        50
+    }
+    const fn default_max_concurrency() -> u32 {
+        64
+    }
+    const fn default_max_duration() -> u32 {
+        1800
+    }
+    const fn default_snmp() -> bool {
+        true
+    }
+
+    /// The settings for `allow` and `exclude`, with the defaults.
+    pub fn new(allow: Vec<String>, exclude: Vec<String>) -> Self {
+        Self {
+            allow,
+            exclude,
+            max_hosts: Self::default_max_hosts(),
+            max_rate_pps: Self::default_max_rate(),
+            max_concurrency: Self::default_max_concurrency(),
+            max_duration_secs: Self::default_max_duration(),
+            snmp: Self::default_snmp(),
+            allow_public: false,
+        }
+    }
+
+    /// Whether the settings make sense.
+    pub fn check(&self) -> Result<(), ConfigError> {
+        let bad = |m: &str| Err(ConfigError::Invalid(format!("discovery: {m}")));
+        if self.allow.is_empty() {
+            return bad("allow must list the networks this device may scan");
+        }
+        if self.allow.len() > 256 || self.exclude.len() > 256 {
+            return bad("allow and exclude take at most 256 networks each");
+        }
+        if let Err(e) = self.rules() {
+            return bad(&e);
+        }
+        let max_addresses = huxley_agent_proto::scan::MAX_ADDRESSES;
+        if !(1..=max_addresses).contains(&self.max_hosts) {
+            return bad(&format!("max_hosts must be between 1 and {max_addresses}"));
+        }
+        if !(1..=huxley_agent_proto::scan::MAX_RATE_PPS).contains(&self.max_rate_pps) {
+            return bad(&format!(
+                "max_rate_pps must be between 1 and {}",
+                huxley_agent_proto::scan::MAX_RATE_PPS
+            ));
+        }
+        if !(1..=1024).contains(&self.max_concurrency) {
+            return bad("max_concurrency must be between 1 and 1024");
+        }
+        if !(10..=huxley_agent_proto::scan::MAX_DURATION_SECS).contains(&self.max_duration_secs) {
+            return bad(&format!(
+                "max_duration_secs must be between 10 and {}",
+                huxley_agent_proto::scan::MAX_DURATION_SECS
+            ));
+        }
+        Ok(())
+    }
+
+    /// The range rules jobs are cut down with.
+    ///
+    /// # Errors
+    /// An entry that isn't allowed (see [`huxley_agent_proto::scan::LocalRules::parse`]).
+    pub fn rules(&self) -> Result<huxley_agent_proto::scan::LocalRules, String> {
+        huxley_agent_proto::scan::LocalRules::parse(
+            &self.allow,
+            &self.exclude,
+            self.allow_public,
+            self.max_hosts,
+        )
+    }
+}
+
 /// Whether `value` is a `host:port` (a relay or proxy address).
 pub fn host_port(value: &str) -> bool {
     value
@@ -258,6 +427,32 @@ pub const DEFAULT_RELAY_SOCKET: &str = "/var/run/huxley-agent-relay/relay.sock";
 pub const DEFAULT_RELAY_SOCKET: &str = r"\\.\pipe\huxley-agent-relay";
 #[cfg(not(any(target_os = "macos", windows)))]
 pub const DEFAULT_RELAY_SOCKET: &str = "/run/huxley-agent-relay/relay.sock";
+
+/// The scan process's user by default (ADR-158): its own account, apart
+/// from the network and relay processes'.
+pub const DEFAULT_SCAN_USER: &str = if cfg!(target_os = "macos") {
+    "_huxleyagentscan"
+} else {
+    "huxley-agent-scan"
+};
+
+/// Where the core hands the scan process its verified jobs: beside the
+/// core's own socket, owned by the scan process's user and 0600.
+#[cfg(target_os = "macos")]
+pub const DEFAULT_SCAN_SOCKET: &str = "/var/run/huxley-agent/scan.sock";
+#[cfg(windows)]
+pub const DEFAULT_SCAN_SOCKET: &str = r"\\.\pipe\huxley-agent-scan";
+#[cfg(not(any(target_os = "macos", windows)))]
+pub const DEFAULT_SCAN_SOCKET: &str = "/run/huxley-agent/scan.sock";
+
+/// Where the network process takes the scan process's results: a directory
+/// of the network process's that the scan process can reach.
+#[cfg(target_os = "macos")]
+pub const DEFAULT_SCAN_RESULTS_SOCKET: &str = "/var/run/huxley-agent-scan/results.sock";
+#[cfg(windows)]
+pub const DEFAULT_SCAN_RESULTS_SOCKET: &str = r"\\.\pipe\huxley-agent-scan-results";
+#[cfg(not(any(target_os = "macos", windows)))]
+pub const DEFAULT_SCAN_RESULTS_SOCKET: &str = "/run/huxley-agent-scan/results.sock";
 
 #[derive(Debug, Clone)]
 #[allow(clippy::struct_excessive_bools)] // independent switches in agent.toml
@@ -327,6 +522,14 @@ pub struct AgentConfig {
     pub relay_user: String,
     /// Set when Huxley may open tunnels through this device (ADR-151).
     pub tunnels: Option<TunnelSettings>,
+    /// Set when Huxley may ask this device to scan its network (ADR-158).
+    pub discovery: Option<DiscoverySettings>,
+    /// The core's socket for the scan process (its user only).
+    pub scan_socket: PathBuf,
+    /// Where the network process listens for the scan process's results.
+    pub scan_results_socket: PathBuf,
+    /// The user the scan process runs as (default `huxley-agent-scan`).
+    pub scan_user: String,
 }
 
 /// A username and password for the configured proxy. Debug never shows
@@ -394,13 +597,25 @@ pub fn default_exec_socket(socket: &Path) -> PathBuf {
 }
 
 impl AgentConfig {
+    /// Reads `path`, and `[discovery]` from `discovery.toml` beside it
+    /// when `path` has none (see [`discovery_file`]).
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         let text =
             std::fs::read_to_string(path).map_err(|e| ConfigError::Read(path.to_owned(), e))?;
-        Self::parse(&text).map_err(|e| match e {
+        let mut config = Self::parse(&text).map_err(|e| match e {
             ConfigError::Parse(_, m) => ConfigError::Parse(path.to_owned(), m),
             other => other,
-        })
+        })?;
+        let extra = discovery_file(path);
+        if config.discovery.is_none() && extra.exists() {
+            let text =
+                std::fs::read_to_string(&extra).map_err(|e| ConfigError::Read(extra.clone(), e))?;
+            let file: DiscoveryFile = toml::from_str(&text)
+                .map_err(|e| ConfigError::Parse(extra.clone(), e.to_string()))?;
+            file.discovery.check()?;
+            config.discovery = Some(file.discovery);
+        }
+        Ok(config)
     }
 
     /// Settings this config has that do nothing here, as warnings for the
@@ -465,6 +680,9 @@ impl AgentConfig {
         if let Some(tunnels) = &raw.tunnels {
             tunnels.check()?;
         }
+        if let Some(discovery) = &raw.discovery {
+            discovery.check()?;
+        }
         if huxley_agent_proto::tls::certs(&raw.ca_pem).map_or(true, |c| c.is_empty()) {
             return Err(ConfigError::Invalid(
                 "ca_pem must hold the agent CA certificate(s)".into(),
@@ -513,6 +731,14 @@ impl AgentConfig {
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_RELAY_SOCKET)),
             relay_user: raw.relay_user.unwrap_or_else(|| DEFAULT_RELAY_USER.into()),
             tunnels: raw.tunnels,
+            discovery: raw.discovery,
+            scan_socket: raw
+                .scan_socket
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_SCAN_SOCKET)),
+            scan_results_socket: raw
+                .scan_results_socket
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_SCAN_RESULTS_SOCKET)),
+            scan_user: raw.scan_user.unwrap_or_else(|| DEFAULT_SCAN_USER.into()),
         })
     }
 }
@@ -600,6 +826,86 @@ pub(crate) mod tests {
             "gateway = \"agents.example.com:8444\"\nserver_name = \"agents.example.com\"\n{ceiling}\nca_pem = \"\"\"\n{}\"\"\"\n",
             ca_pem()
         )
+    }
+
+    /// `[discovery]` (ADR-158): off without it, its checks at load, and
+    /// the installers' `discovery.toml` beside agent.toml when agent.toml
+    /// has none.
+    #[test]
+    fn discovery_needs_the_local_config() {
+        let base = config("");
+        assert!(AgentConfig::parse(&base).unwrap().discovery.is_none());
+        let with = |section: &str| AgentConfig::parse(&format!("{base}\n[discovery]\n{section}"));
+        let d = with("allow = [\"192.168.10.0/24\"]")
+            .unwrap()
+            .discovery
+            .unwrap();
+        assert_eq!(
+            (d.max_hosts, d.max_rate_pps, d.max_concurrency),
+            (4096, 50, 64)
+        );
+        assert_eq!(
+            (d.max_duration_secs, d.snmp, d.allow_public),
+            (1800, true, false)
+        );
+        for bad in [
+            "allow = []",
+            "allow = [\"10.0.0.0/8\"]",
+            "allow = [\"8.8.8.0/24\"]",
+            "allow = [\"192.168.10.1\"]",
+            "allow = [\"192.168.10.0/24\"]\nmax_rate_pps = 0",
+            "allow = [\"192.168.10.0/24\"]\nmax_rate_pps = 100000",
+            "allow = [\"192.168.10.0/24\"]\nmax_duration_secs = 1",
+            "allow = [\"192.168.10.0/24\"]\nmax_hosts = 1000000",
+            "allow = [\"192.168.10.0/24\"]\nmax_concurrency = 0",
+            "allow = [\"192.168.10.0/24\"]\nexclude = [\"nonsense\"]",
+            "allow = [\"192.168.10.0/24\"]\nturbo = true",
+        ] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
+        assert!(
+            with("allow = [\"8.8.8.0/24\"]\nallow_public = true").is_ok(),
+            "public only when the config says so"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent.toml");
+        std::fs::write(&path, &base).unwrap();
+        assert!(AgentConfig::load(&path).unwrap().discovery.is_none());
+        assert!(
+            write_discovery_file(
+                &path,
+                Some(DiscoverySettings::new(vec!["10.0.0.0/8".into()], vec![]))
+            )
+            .is_err(),
+            "checked before it's written"
+        );
+        assert!(!discovery_file(&path).exists());
+        write_discovery_file(
+            &path,
+            Some(DiscoverySettings::new(
+                vec!["192.168.10.0/24".into()],
+                vec!["192.168.10.128/25".into()],
+            )),
+        )
+        .unwrap();
+        let d = AgentConfig::load(&path).unwrap().discovery.unwrap();
+        assert_eq!(d.allow, ["192.168.10.0/24"]);
+        assert_eq!(d.exclude, ["192.168.10.128/25"]);
+        // agent.toml's own section wins.
+        std::fs::write(
+            &path,
+            format!("{base}\n[discovery]\nallow = [\"10.1.0.0/24\"]\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            AgentConfig::load(&path).unwrap().discovery.unwrap().allow,
+            ["10.1.0.0/24"]
+        );
+        std::fs::write(&path, &base).unwrap();
+        write_discovery_file(&path, None).unwrap();
+        assert!(AgentConfig::load(&path).unwrap().discovery.is_none());
+        write_discovery_file(&path, None).unwrap();
     }
 
     #[test]

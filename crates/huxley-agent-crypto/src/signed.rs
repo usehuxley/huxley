@@ -38,6 +38,9 @@ pub enum Label {
     Tunnel,
     /// A client's tunnel allowlist, signed by the org root (ADR-151).
     TunnelAllowlist,
+    /// A network discovery job for one device, signed by the dispatch key
+    /// (ADR-158).
+    Discovery,
 }
 
 impl Label {
@@ -52,6 +55,7 @@ impl Label {
             Self::TufTargets => "tuf targets v1",
             Self::Tunnel => "tunnel v1",
             Self::TunnelAllowlist => "tunnel-allowlist v1",
+            Self::Discovery => "discovery v1",
         }
     }
 }

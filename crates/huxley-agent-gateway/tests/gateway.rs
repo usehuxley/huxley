@@ -756,6 +756,7 @@ async fn quiet_devices_are_announced_offline_once_and_online_again() {
             relay: None,
             via_relay: String::new(),
             tunnels: None,
+            discovery: None,
         },
         None,
     )

@@ -35,6 +35,8 @@ The trust boundaries are:
 8. **Agent ↔ relay** (LAN, optional, ADR-138): plain HTTP `CONNECT` to a relay, an enrolled agent with relaying switched on in its local config, whose relay process (its own account, sc-251) takes the connection. The agent's TLS to the gateway (boundary 1) runs inside the tunnel unchanged, so the relay sees only ciphertext.
 9. **Server ↔ gateway tunnel broker** (internal network, ADR-151): mutual TLS 1.3 with X25519MLKEM768, the server presenting a short-lived certificate from the agent CA with the URI `urn:huxley:tunnel-broker-client`, which no device certificate carries. Each call carries a `tunnel v1` request signed by the dispatch key.
 10. **Agent ↔ LAN target** (optional, ADR-151): a TCP connection the network process makes on its LAN **on Huxley's request**, for a database step. It's a new kind of boundary: the device acts as a door into its network. It opens only when the local config has `[tunnels]`, the core has checked the signed request, and the target is in the allowlists.
+11. **Agent ↔ LAN hosts, scanned** (optional, ADR-158): probes the scan process sends to whole networks, and the answers it parses, **on Huxley's request**. It runs only when the local config has `[discovery]` (or `discovery.toml`), the core has checked a signed `discovery v1` job, and only for the parts of its ranges the local `allow` list covers.
+12. **core ↔ scan** and **scan ↔ net** on the endpoint (ADR-158): the core's scan socket (0600, owned by the scan user, which is checked as the peer; a pipe admitting only the scan service on Windows), and the network process's results socket, which admits only the scan user. The scan process can't open the core's main socket or the relay's.
 
 ## STRIDE per component
 
@@ -182,6 +184,27 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 | A hostile PAC file (macOS) attacking the agent | The network process fetches it with no credentials, at most 1 MiB in 10 seconds, and CFNetwork runs it in a child process (`huxley-agent pac-eval`) that holds nothing, is killed after 15 seconds, and whose answer is read for at most 64 KiB. All it can choose is a route, which TLS to the pinned CA makes harmless |
 | A hostile proxy's tokens attacking the parser | The agent reads at most 4 KiB of head and 64 KiB of body per `407`, and at most four round trips; the tokens go to SSPI or GSSAPI as opaque bytes. GSSAPI runs in the network process, which holds no keys. The agent's own NTLMv2 (Linux and macOS with a password, sc-300) bounds-checks every length and offset in the proxy's challenge and fails rather than panics |
 
+### Network discovery (ADR-158)
+
+An agent with `[discovery]` in its config (or `discovery.toml` beside it, written by `huxley-agent setup` at install) runs a fifth process, `huxley-agent scan`, under its own account (`huxley-agent-scan`, `_huxleyagentscan`, `NT SERVICE\HuxleyAgentScan`). The server signs a `discovery v1` job with the provider's dispatch key. The gateway hands it to the network process at a check-in, which passes it to the core. The core checks it and hands the scan process only what it accepted, over the scan socket. The scan process probes, then gives its results to the network process in pieces, which pushes them to the gateway, where they're matched as any discovery results are.
+
+| Threat | Example | Control |
+|---|---|---|
+| **S**poofing | A gateway, or someone on its network, handing a device a made-up job | The core takes only jobs signed by a dispatch key in the pinned-root-signed policy, for this device and organization (both from its own state), valid now and for at most an hour |
+| | Another local user posing as the core to the scan process, or as the scan process to the core or the network process | Unix: the core's scan socket is 0600 and owned by the scan user, and the core checks the peer is that uid; the scan process checks the results socket's server is the network process's uid; the network process admits only the scan uid. Windows: the pipes' access lists name SYSTEM and the two services, and the scan process checks each pipe's server is the core's or the network service's process (as for the relay, sc-288) |
+| **T**ampering | A gateway widening a job's ranges, ports or rate | They're inside the signed job. The core cuts the ranges down to the local `allow` list minus `exclude`, and caps the rate, duration and concurrency at the local settings. A gateway can drop or delay a job, never change it |
+| | A compromised scan process sending made-up results | Possible: it can report hosts that don't exist. Results are strict JSON (unknown fields, oversize pieces and pieces after the last refused), go through the review queue, and never change an asset without a match rule or a person. The gateway role can only add pieces, never change a scan's job or status beyond the device's own report |
+| **R**epudiation | "Huxley never scanned that network" | The core logs each job accepted (with the networks it was cut down to) or refused, and each scan's end, in the local hash-chained audit log; the server audits `discovery.scan_requested`; the scan's record keeps the ranges asked for and those refused |
+| **I**nformation disclosure | The allow list revealing the client's network | The heartbeat carries only whether discovery is configured and the lists' sizes, never the entries |
+| | Results reaching another organization | The gateway stores results only for a scan of the reporting device (from its certificate), in that scan's organization (RLS); the scan's results go to that organization's discovery only |
+| **D**enial of service | Huxley, or a compromised server, using a device to flood its network | Every probe shares one token bucket (no burst) at the lower of the job's rate and the local `max_rate_pps` (default 50, at most 1000); at most `max_concurrency` probes wait at once and `max_hosts` addresses per scan; a scan stops at `max_duration_secs`; one scan runs at a time. TCP probes connect and close, reading nothing; addresses off the attached subnets that haven't answered get the first four ports only |
+| | A host on the LAN answering with junk to crash the scanner | The scan process parses little: ICMP echo replies (sequence numbers only), TCP connect outcomes, and with `httpHead` one bounded HTTP response head (the `Server` header). The neighbour-table parsers read the device's own tables. A crash restarts the process; the core logs the scan as lost and takes new jobs, and the gateway marks it timed out once its time is up |
+| **E**levation | Huxley switching discovery on, or widening it, remotely | It can't: only the local config turns it on and says where. The signed policy must switch it on too, and the client's own switch; a policy without them makes the core refuse every job, even one signed earlier |
+| | Scanning the internet, or the device itself, through a device | Public ranges need `allow_public = true` in the local config. Loopback, link-local, multicast and the device's own addresses are never probed; IPv4 networks wider than `/16` and IPv6 wider than `/112` are refused |
+| | Replaying a captured job | Each job names one device and organization, expires within an hour, and carries a nonce the core keeps in its state until after the job expires, so across restarts |
+| | A LAN attacker exploiting the scanner's parsers | The scan process runs unprivileged under its own account, holds no keys, reads no config or state, and can't reach the gateway, the core's main socket or the relay. It refuses to run as root, the network user or the relay user. On Linux it confines itself further: seccomp refuses every socket family but IP, netlink and Unix (no raw or packet sockets), `io_uring`, and running programs; Landlock lets it read only `/proc/net`; the unit adds `RestrictAddressFamilies`, `NoNewPrivileges` and no capabilities. A compromised scan process can send probes at its rate limit and made-up results, and nothing more |
+| | A compromised server holding the dispatch key | It can ask any device with discovery on to scan its allowed networks, at its local rate limit, as often as one scan at a time allows. It learns what's on those networks, which is what discovery is for. It can't widen the networks or the limits |
+
 ### Residual risks (stated, not solved)
 
 - An attacker who holds the server can wait for a legitimate browser approval and swap what it covers. The mitigations above reduce this risk, but don't remove it.
@@ -196,6 +219,9 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 - Linux doesn't evaluate PAC files, and macOS doesn't do WPAD: set `proxy` there.
 - Tunnels (ADR-151) give a server holding the dispatch key a way to every allowlisted target on a device with `[tunnels]`, without an approval quorum. Keep allowlists narrow, and use database TLS with `verify`.
 - A tunnel to a database without TLS crosses the gateway in clear (inside the gateway's own TLS hops).
+- Network discovery (ADR-158) lets a server holding the dispatch key map the networks a device allows, without an approval quorum. Keep `allow` to the networks you mean to discover, and the rate low.
+- On Linux, Landlock confines the threads that exist when it's applied and those they start. The scan process applies it before its runtime starts any thread. The core applies its own no-network Landlock rules after its runtime has started worker threads, so only seccomp (applied to every thread) covers those; the unit's `IPAddressDeny=any` and `RestrictAddressFamilies` cover the rest. Worth fixing in the core.
+- Windows has no ICMP for the scanner yet, and no seccomp or Landlock equivalent: there the scan process relies on its own virtual account.
 - A compromised relay that ignores being disabled keeps forwarding. It gains nothing by it (it still sees only ciphertext it can't change), but Huxley can't force it to stop: revoke the device and remove the relay from the agents' config.
 
 ## Protocol
@@ -219,7 +245,7 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 ### Signed objects
 
 ```json
-{ "label": "policy v1" | "envelope v1" | "release v1" | "tuf root v1" | "tuf timestamp v1" | "tuf snapshot v1" | "tuf targets v1",
+{ "label": "policy v1" | "envelope v1" | "tunnel v1" | "discovery v1" | "release v1" | "tuf root v1" | "tuf timestamp v1" | "tuf snapshot v1" | "tuf targets v1",
   "payload": "<base64url of the exact signed bytes>",
   "signatures": [ { "key": "hxaf_…", "suite": "…", "sig": "<base64url>" } ] }
 ```
@@ -252,7 +278,8 @@ The verifier checks the label first, then that each **required** key has a valid
     "client_rp": { "rp_id": "portal.example.com", "origins": ["https://portal.example.com"] } | null },
   "revoked_approvals": ["<approval digest, base64url>"],
   "ceilings": { "default": "scripts+adhoc", "per_client": { "<org id>": "inventory" } },
-  "adhoc": { "enabled": false, "per_client": { "<org id>": false } } }
+  "adhoc": { "enabled": false, "per_client": { "<org id>": false } },
+  "discovery": { "enabled": false, "per_client": { "<org id>": false } } }   // absent when off everywhere
 ```
 
 An `ApproverKey` is `{"passkey": {"credentialId", "algorithm", "publicKey"}, "mlDsa87": "<base64url>"}`; `mlDsa87` is absent only for an approver the policy lets approve classically.
@@ -327,6 +354,24 @@ A task is capped at 900 KiB and its source at 256 KiB. Core runs it only if ever
   "target": "sql.acme.local:1433",
   "notBefore": 1796000000, "expiresAt": 1796000060 }   // at most 60 seconds apart
 ```
+
+### Discovery job (payload of a `discovery v1` object, signed by a dispatch key; ADR-158)
+
+```json
+{ "v": 1, "kind": "discovery",
+  "scanId": "…", "nonce": "<base64url>",        // single use; the core keeps it until expiresAt
+  "orgId": "…", "deviceId": "…",                // the device's own organization
+  "profileId": "…" | null,
+  "ranges": ["192.168.10.0/24"],                // at most 64; each /16 or narrower (IPv6: /112)
+  "exclude": [],
+  "methods": ["neighbours", "nudge", "icmp", "tcp"],
+  "tcpPorts": [22, 80, 443], "httpHead": false,
+  "ratePps": 25, "maxDurationSecs": 900,        // capped again by the device's own config
+  "snmp": [], "secretsSha384": null,            // SNMP comes in a later slice
+  "notBefore": 1796000000, "expiresAt": 1796000600 }   // at most an hour apart
+```
+
+The core accepts a job only if it's signed by a dispatch key the policy lists, for this device and its organization, within its validity, with a nonce it hasn't seen, and with discovery on in the policy for the organization (`discovery.enabled`, and not `false` in `per_client`). It then scans only where the job's ranges meet the device's own `[discovery] allow` list, minus both exclude lists, the device's own addresses, and addresses that are never scanned (loopback, multicast, link-local, broadcast, documentation). A public range needs `allow_public = true` in the device's config; the job can't ask for it. The parts it won't scan are reported back as refused ranges.
 
 ### Pushed tunnel allowlist (payload of a `tunnel-allowlist v1` object, signed by the org root)
 

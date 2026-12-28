@@ -94,6 +94,10 @@ pub enum Request {
     /// The client's tunnel allowlist Huxley pushed, signed by the org root:
     /// the core verifies it against its pinned root before keeping it.
     TunnelAllowlist { signed_json: String },
+    /// A discovery job from the gateway (ADR-158): the core verifies it,
+    /// cuts its ranges down to the local config's, and hands it to the
+    /// scan process.
+    ScanJob { job_json: String },
 }
 
 const fn yes() -> bool {
@@ -178,6 +182,9 @@ pub enum Response {
         /// The pushed allowlist the core holds, when the config takes it.
         #[serde(default)]
         pushed_tunnels: Option<PushedTunnels>,
+        /// Set when the local config has `[discovery]` (ADR-158).
+        #[serde(default)]
+        discovery: Option<DiscoveryHello>,
     },
     EnrollRequest {
         token: String,
@@ -265,6 +272,161 @@ pub enum Response {
         tunnel_id: Option<Uuid>,
         /// A `huxley_agent_proto::tunnels::Code`.
         code: String,
+        reason: String,
+    },
+    /// The discovery job passed the core's checks and waits for the scan
+    /// process; `refused_ranges` are the parts the local config doesn't
+    /// allow (never probed).
+    ScanAccepted {
+        scan_id: Uuid,
+        refused_ranges: Vec<String>,
+    },
+    /// The discovery job was refused, and why.
+    ScanRefused {
+        scan_id: Option<Uuid>,
+        reason: String,
+    },
+}
+
+/// What the network process needs to know about `[discovery]`: its size,
+/// never the networks themselves (they're the scan process's and the
+/// core's), and where the scan process reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryHello {
+    pub allow_count: u32,
+    pub exclude_count: u32,
+    pub max_hosts: u32,
+    pub max_rate_pps: u32,
+    /// Where to listen for the scan process.
+    pub results_socket: std::path::PathBuf,
+    /// The scan process's uid (Unix): the one other uid that may connect.
+    pub scan_uid: Option<u32>,
+}
+
+/// From the scan process to the core, over the scan socket.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ScanRequest {
+    /// Where to send results, and whether discovery is on.
+    Hello,
+    /// The next verified job (waits a while for one).
+    Next,
+    /// A job ended, for the local audit log.
+    Finished {
+        scan_id: Uuid,
+        status: String,
+        hosts: u32,
+        probes: u64,
+        #[serde(default)]
+        notes: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ScanResponse {
+    Hello {
+        results_socket: std::path::PathBuf,
+        /// The network process's uid (Unix): the results socket must be its.
+        net_uid: Option<u32>,
+    },
+    Job {
+        job: Box<ScanJob>,
+    },
+    /// Nothing to scan now; ask again.
+    Idle,
+    Ok,
+    Error {
+        message: String,
+    },
+}
+
+/// A job as the core verified it: the networks the local config allows,
+/// and the limits (the job's, never above the local config's).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScanJob {
+    pub scan_id: Uuid,
+    /// The job's ranges cut down to the local config's.
+    pub nets: Vec<String>,
+    pub refused_ranges: Vec<String>,
+    pub allow_public: bool,
+    pub methods: Vec<String>,
+    pub tcp_ports: Vec<u16>,
+    pub http_head: bool,
+    pub rate_pps: u32,
+    pub max_duration_secs: u32,
+    pub max_concurrency: u32,
+}
+
+/// What the scan process can do, for the heartbeat.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScannerStatus {
+    /// Whether it can send ICMP echo (an unprivileged datagram socket).
+    pub icmp: bool,
+    /// Methods it can run.
+    pub methods: Vec<String>,
+    /// The scan it's running, if any.
+    pub running: Option<Uuid>,
+}
+
+/// A scan's counters, as reported to the gateway.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScanCounts {
+    pub addresses: u32,
+    pub probes: u64,
+    pub hosts: u32,
+    pub millis: u64,
+    pub methods: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+/// Something for the gateway from the scan process: a report or a piece
+/// of results. The network process passes it on as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ScanItem {
+    Report {
+        scan_id: Uuid,
+        status: String,
+        #[serde(default)]
+        reason: String,
+        #[serde(default)]
+        counts: ScanCounts,
+    },
+    Chunk {
+        scan_id: Uuid,
+        seq: u32,
+        last: bool,
+        json: String,
+    },
+}
+
+/// From the scan process to the network process, over the results socket.
+/// The network process trusts none of it: the gateway checks what it's
+/// given, and the status goes into the heartbeat.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ScanToNet {
+    Status { status: ScannerStatus },
+    Deliver { item: ScanItem },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NetToScan {
+    Ok,
+    /// The gateway has it.
+    Delivered,
+    /// Couldn't pass it on now (no gateway connection): try again later.
+    Retry {
+        reason: String,
+    },
+    /// The gateway refused it for good: drop it.
+    Refused {
         reason: String,
     },
 }
