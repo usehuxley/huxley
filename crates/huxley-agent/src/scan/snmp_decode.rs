@@ -328,7 +328,7 @@ pub fn decode(rows: &Rows) -> discovery::Snmp {
         sys_contact: text_at(rows, oids::SYS_CONTACT),
         local_caps: bytes(rows, oids::LLDP_LOC_CAPS).map_or_default(lldp_caps),
         entity: entities(rows),
-        lldp: lldp(rows),
+        lldp: lldp(rows, &interfaces, &if_names),
         cdp: cdp(rows, &if_names),
         fdb: fdb(rows, &if_names),
         arp: arp(rows),
@@ -666,7 +666,36 @@ fn cdp_caps(b: &[u8]) -> Vec<String> {
     caps
 }
 
-fn lldp(rows: &Rows) -> Vec<Neighbour> {
+/// An LLDP local port as the same text the forwarding table and CDP use
+/// (the interface's ifName, else its ifDescr): the interface whose name
+/// or description is the port's ID or description, else the one whose
+/// ifIndex is the port number (as on most switches); else the port's own
+/// text.
+fn lldp_local_port(
+    num: u32,
+    id: Option<String>,
+    descr: Option<String>,
+    interfaces: &[SnmpInterface],
+    if_names: &BTreeMap<u32, String>,
+) -> Option<String> {
+    let said: Vec<&String> = id.iter().chain(descr.iter()).collect();
+    interfaces
+        .iter()
+        .find(|i| {
+            said.iter()
+                .any(|s| i.name.as_ref() == Some(*s) || i.descr.as_ref() == Some(*s))
+        })
+        .and_then(|i| if_names.get(&i.index).cloned())
+        .or_else(|| if_names.get(&num).cloned())
+        .or(id)
+        .or(descr)
+}
+
+fn lldp(
+    rows: &Rows,
+    interfaces: &[SnmpInterface],
+    if_names: &BTreeMap<u32, String>,
+) -> Vec<Neighbour> {
     let chassis_kind = sub(rows, oids::LLDP_REM, 4);
     let chassis = sub(rows, oids::LLDP_REM, 5);
     let port_kind = sub(rows, oids::LLDP_REM, 6);
@@ -703,8 +732,13 @@ fn lldp(rows: &Rows) -> Vec<Neighbour> {
                 }
             };
             Neighbour {
-                local_port: text(loc_descr.get(&local).copied())
-                    .or_else(|| text(loc_id.get(&local).copied())),
+                local_port: lldp_local_port(
+                    i[1],
+                    text(loc_id.get(&local).copied()),
+                    text(loc_descr.get(&local).copied()),
+                    interfaces,
+                    if_names,
+                ),
                 chassis_id: id(&chassis_kind, 4, chassis.get(i)),
                 port_id: id(&port_kind, 3, port.get(i)),
                 port_descr: text(port_descr.get(i).copied()),
@@ -1040,7 +1074,8 @@ pub(crate) mod tests {
         assert_eq!(chassis.firmware, None, "empty is none");
         assert_eq!(chassis.software.as_deref(), Some("15.2(7)E8"));
         let lldp = &s.lldp[0];
-        assert_eq!(lldp.local_port.as_deref(), Some("GigabitEthernet1/0/2"));
+        // The same text as the forwarding table and CDP: the ifName.
+        assert_eq!(lldp.local_port.as_deref(), Some("Gi1/0/2"));
         assert_eq!(lldp.chassis_id.as_deref(), Some("00:aa:bb:cc:dd:02"));
         assert_eq!(lldp.sys_name.as_deref(), Some("office-ap"));
         assert_eq!(lldp.mgmt_ip.as_deref(), Some("10.157.0.20"));
