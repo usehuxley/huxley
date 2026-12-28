@@ -1,4 +1,4 @@
-# Installs the Huxley agent as four Windows services (design §6.10.4.2).
+# Installs the Huxley agent as five Windows services (design §6.10.4.2).
 # Run as Administrator. The signed MSI does the same; this script is for
 # testing and for deployment tools that prefer a script.
 #
@@ -6,6 +6,10 @@
 #
 # For a relay, -RelayPort 8445 (the port in [relay] listen) also lets that
 # port in through Windows Firewall, for the relay service only (sc-252).
+#
+# For network discovery (ADR-158), -DiscoveryAllow '192.168.10.0/24,10.20.0.0/16'
+# (and optionally -DiscoveryExclude) names the networks Huxley may ask this
+# device to scan, in discovery.toml beside the config.
 #
 # - HuxleyAgentCore runs as LocalSystem with no network: a Windows Firewall
 #   rule blocks every connection from its service SID.
@@ -18,11 +22,17 @@
 # - HuxleyAgentRelay runs as its own virtual account (NT SERVICE\HuxleyAgentRelay)
 #   and forwards other agents' connections when the config has [relay]. It
 #   talks only to the network process's relay pipe, never to the core.
+# - HuxleyAgentScan runs as its own virtual account (NT SERVICE\HuxleyAgentScan)
+#   and scans the networks the config's [discovery] allows, when Huxley asks.
+#   It reaches only the core's scan pipe and the network process's results
+#   pipe.
 
 param(
     [Parameter(Mandatory)] [string] $Binary,
     [Parameter(Mandatory)] [string] $Config,
-    [ValidateRange(1, 65535)] [int] $RelayPort = 0
+    [ValidateRange(1, 65535)] [int] $RelayPort = 0,
+    [string] $DiscoveryAllow = '',
+    [string] $DiscoveryExclude = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -39,7 +49,7 @@ Copy-Item -Force $Config (Join-Path $data 'huxley-agent.toml')
 icacls $programFiles /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
 icacls $data /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 
-foreach ($name in 'HuxleyAgentRelay', 'HuxleyAgentExec', 'HuxleyAgentNet', 'HuxleyAgentCore') {
+foreach ($name in 'HuxleyAgentScan', 'HuxleyAgentRelay', 'HuxleyAgentExec', 'HuxleyAgentNet', 'HuxleyAgentCore') {
     if (Get-Service $name -ErrorAction SilentlyContinue) {
         Stop-Service $name -Force -ErrorAction SilentlyContinue
         sc.exe delete $name | Out-Null
@@ -62,6 +72,15 @@ sc.exe create HuxleyAgentRelay binPath= "`"$exe`" relay --service" obj= "NT SERV
 sc.exe sidtype HuxleyAgentRelay unrestricted | Out-Null
 sc.exe description HuxleyAgentRelay "Forwards other Huxley agents' connections to the gateway when this device is a relay. Holds no keys and can't reach the core." | Out-Null
 
+sc.exe create HuxleyAgentScan binPath= "`"$exe`" scan --service" obj= "NT SERVICE\HuxleyAgentScan" start= auto depend= HuxleyAgentCore DisplayName= "Huxley agent (scan)" | Out-Null
+sc.exe sidtype HuxleyAgentScan unrestricted | Out-Null
+sc.exe description HuxleyAgentScan "Scans the networks the Huxley agent's local config allows, when Huxley asks. Holds no keys and reads no config." | Out-Null
+
+if ($DiscoveryAllow) {
+    & $exe setup --config (Join-Path $data 'huxley-agent.toml') "--discovery-allow=$DiscoveryAllow" "--discovery-exclude=$DiscoveryExclude"
+    if ($LASTEXITCODE -ne 0) { throw 'huxley-agent setup refused -DiscoveryAllow' }
+}
+
 # The core has no network: block its service SID in both directions.
 Get-NetFirewallRule -Group 'Huxley agent' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 foreach ($direction in 'Outbound', 'Inbound') {
@@ -79,4 +98,5 @@ Start-Service HuxleyAgentCore
 Start-Service HuxleyAgentNet
 Start-Service HuxleyAgentExec
 Start-Service HuxleyAgentRelay
+Start-Service HuxleyAgentScan
 & $exe status --config (Join-Path $data 'huxley-agent.toml')

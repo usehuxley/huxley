@@ -205,6 +205,12 @@ jobs:
         run: crates/huxley-engine/tests/redis-sentinel.sh 17101
       - run: cargo nextest run --workspace --locked --profile ci
       - run: cargo test --workspace --locked --doc
+      # Network discovery against a LAN of namespaces (ADR-158), rootless;
+      # Ubuntu's AppArmor stops unprivileged user namespaces unless told.
+      - name: Discovery lab
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          scripts/discovery-lab.sh
 
   cargo-deny:
     name: Licenses and advisories

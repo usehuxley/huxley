@@ -297,6 +297,12 @@ pub fn diff(current: Option<&Policy>, draft: &Policy) -> Vec<String> {
     if !cur.adhoc.enabled && draft.adhoc.enabled {
         warn("ad-hoc scripts turned on".into());
     }
+    if !cur.discovery.enabled && draft.discovery.enabled {
+        warn(
+            "network discovery turned on (devices scan only the ranges their own config allows)"
+                .into(),
+        );
+    }
     if draft.suites != cur.suites {
         warn("accepted suites change".into());
     }
@@ -621,6 +627,7 @@ mod tests {
             revoked_approvals: Vec::new(),
             ceilings: huxley_agent_proto::policy::Ceilings::default(),
             adhoc: huxley_agent_proto::policy::AdHoc::default(),
+            discovery: huxley_agent_proto::policy::Discovery::default(),
         }
     }
 

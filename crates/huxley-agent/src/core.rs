@@ -52,6 +52,15 @@ pub struct Core {
     /// The relay process's uid (Unix), when this device is a relay: the
     /// network process lets it (and only it) connect to the relay socket.
     relay_uid: Option<u32>,
+    /// The scan process's uid (Unix), when the config has `[discovery]`:
+    /// the only one that may use the scan socket.
+    scan_uid: Option<u32>,
+    /// The local `[discovery]` range rules, checked when the config was read.
+    scan_rules: Option<huxley_agent_proto::scan::LocalRules>,
+    /// The verified job waiting for the scan process, and the one it runs.
+    scans: std::sync::Mutex<Scans>,
+    /// Wakes a scan process waiting for a job.
+    scans_ready: tokio::sync::Notify,
     store: Store,
     identity: crate::identity::Identity,
     kem_public: Vec<u8>,
@@ -69,6 +78,17 @@ pub struct Core {
     refusals_logged:
         std::sync::Mutex<std::collections::HashMap<String, (Option<std::time::Instant>, u64)>>,
 }
+
+/// Discovery jobs between the core and the scan process (ADR-158). Kept in
+/// memory: a job the agent restarts during is timed out by the gateway.
+#[derive(Debug, Default)]
+struct Scans {
+    waiting: Option<(crate::ipc::ScanJob, i64)>,
+    running: Option<Uuid>,
+}
+
+/// How long the scan process's request for a job waits.
+const SCAN_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
 
 /// Reports kept at most (the oldest go first when the gateway is away for
 /// long).
@@ -205,10 +225,34 @@ impl Core {
         } else {
             None
         };
+        let scan_uid = if cfg!(unix) && config.discovery.is_some() {
+            crate::config::ids_of(&config.scan_user).map(|(uid, _)| uid)
+        } else {
+            None
+        };
+        let scan_rules = config
+            .discovery
+            .as_ref()
+            .map(crate::config::DiscoverySettings::rules)
+            .transpose()
+            .map_err(|e| anyhow::anyhow!("discovery: {e}"))?;
+        if let Some(d) = &config.discovery {
+            log.append(
+                "discovery.configured",
+                json!({
+                    "allow": d.allow, "exclude": d.exclude, "maxHosts": d.max_hosts,
+                    "maxRatePps": d.max_rate_pps, "allowPublic": d.allow_public,
+                }),
+            )?;
+        }
         Ok(Self {
             net_uid,
             net_gid,
             relay_uid,
+            scan_uid,
+            scan_rules,
+            scans: std::sync::Mutex::new(Scans::default()),
+            scans_ready: tokio::sync::Notify::new(),
             config,
             store,
             identity,
@@ -390,6 +434,14 @@ impl Core {
                             .tunnels
                             .as_ref()
                             .is_some_and(|t| t.accept_pushed)
+                    }),
+                    discovery: self.config.discovery.as_ref().map(|d| ipc::DiscoveryHello {
+                        allow_count: u32::try_from(d.allow.len()).unwrap_or(u32::MAX),
+                        exclude_count: u32::try_from(d.exclude.len()).unwrap_or(u32::MAX),
+                        max_hosts: d.max_hosts,
+                        max_rate_pps: d.max_rate_pps,
+                        results_socket: self.config.scan_results_socket.clone(),
+                        scan_uid: self.scan_uid,
                     }),
                 }
             }
@@ -654,6 +706,7 @@ impl Core {
             Request::TunnelAllowlist { signed_json } => {
                 self.accept_tunnel_allowlist(&signed_json).await
             }
+            Request::ScanJob { job_json } => self.check_scan_job(&job_json).await,
             Request::HeartbeatInfo => {
                 let facts = (self.facts)();
                 Response::HeartbeatInfo {
@@ -1482,6 +1535,232 @@ impl Core {
     }
 
     /// Where the exec process connects.
+    /// Checks a discovery job (ADR-158): signed by a dispatch key the held
+    /// policy lists, for this device and organization, within its validity,
+    /// once, with discovery on in the policy for the organization. Its
+    /// ranges are cut down to the local `[discovery]` config's; the parts
+    /// left out are refused (never probed). The verdict goes into the local
+    /// log. The job then waits for the scan process.
+    #[allow(clippy::too_many_lines)] // each check in turn, each refusal logged
+    async fn check_scan_job(&self, job_json: &str) -> Response {
+        use huxley_agent_proto::scan;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let refuse = |scan_id: Option<Uuid>, reason: String| async move {
+            self.record(
+                "discovery.refused",
+                json!({ "scanId": scan_id, "reason": reason }),
+            )
+            .await;
+            Response::ScanRefused { scan_id, reason }
+        };
+        if job_json.len() > scan::MAX_JOB_BYTES * 2 {
+            return refuse(None, "the job is too large".into()).await;
+        }
+        let signed: huxley_agent_crypto::Signed = match serde_json::from_str(job_json) {
+            Ok(s) => s,
+            Err(_) => return refuse(None, "malformed job".into()).await,
+        };
+        // Unverified, only to say which job a refusal is about.
+        let claimed = signed
+            .unverified_payload()
+            .ok()
+            .and_then(|b| serde_json::from_slice::<scan::DiscoveryJob>(&b).ok())
+            .map(|j| j.scan_id);
+        let (Some(rules), Some(settings)) = (&self.scan_rules, &self.config.discovery) else {
+            return refuse(
+                claimed,
+                "discovery isn't turned on in this device's config".into(),
+            )
+            .await;
+        };
+        let mut state = self.state.lock().await;
+        let (Some(policy), Some(device_id), Some(org_id)) =
+            (Self::held_policy(&state), state.device_id, state.org_id)
+        else {
+            drop(state);
+            return refuse(claimed, "no policy yet, or not enrolled".into()).await;
+        };
+        if Self::phase(&state) != Phase::Active {
+            drop(state);
+            return refuse(claimed, "this device isn't active".into()).await;
+        }
+        state
+            .scan_nonces
+            .retain(|_, expires| *expires + scan::SKEW_SECS + 120 > now);
+        let verdict = scan::verify_job(&signed, &policy, device_id, org_id, now, |n| {
+            state.scan_nonces.contains_key(n)
+        });
+        let job = match verdict {
+            Ok(j) => j,
+            Err(why) => {
+                drop(state);
+                return refuse(claimed, why.to_string()).await;
+            }
+        };
+        let plan = match scan::plan(&job, rules) {
+            Ok(p) => p,
+            Err(why) => {
+                drop(state);
+                return refuse(Some(job.scan_id), why).await;
+            }
+        };
+        state.scan_nonces.insert(job.nonce.clone(), job.expires_at);
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
+        let busy = self.scans.lock().map_or(true, |s| {
+            s.running.is_some() || s.waiting.as_ref().is_some_and(|(_, exp)| *exp > now)
+        });
+        if busy {
+            return refuse(
+                Some(job.scan_id),
+                "a scan is already waiting or running on this device".into(),
+            )
+            .await;
+        }
+        // Only the methods this release has (no SNMP yet, whatever
+        // `snmp` says; mDNS, SSDP and NetBIOS come later too).
+        let methods: Vec<String> = job
+            .methods
+            .iter()
+            .filter(|m| crate::scan::METHODS.contains(m))
+            .map(|m| m.as_str().to_owned())
+            .collect();
+        let verified = ipc::ScanJob {
+            scan_id: job.scan_id,
+            nets: plan.nets.iter().map(ToString::to_string).collect(),
+            refused_ranges: plan.refused.clone(),
+            allow_public: plan.allow_public,
+            methods: methods.clone(),
+            tcp_ports: job.ports().to_vec(),
+            http_head: job.http_head,
+            rate_pps: job.rate_pps.min(settings.max_rate_pps),
+            max_duration_secs: job.max_duration_secs.min(settings.max_duration_secs),
+            max_concurrency: settings.max_concurrency,
+        };
+        self.record(
+            "discovery.accepted",
+            json!({
+                "scanId": job.scan_id,
+                "ranges": verified.nets,
+                "refusedRanges": verified.refused_ranges,
+                "addresses": plan.addresses,
+                "methods": methods,
+                "tcpPorts": verified.tcp_ports,
+                "ratePps": verified.rate_pps,
+                "maxDurationSecs": verified.max_duration_secs,
+                "policyVersion": policy.version,
+            }),
+        )
+        .await;
+        if let Ok(mut s) = self.scans.lock() {
+            s.waiting = Some((verified, job.expires_at));
+        }
+        self.scans_ready.notify_one();
+        Response::ScanAccepted {
+            scan_id: job.scan_id,
+            refused_ranges: plan.refused,
+        }
+    }
+
+    /// The waiting job, if it hasn't expired (it becomes the running one).
+    fn take_scan(&self) -> Option<ipc::ScanJob> {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let mut scans = self.scans.lock().ok()?;
+        let (job, expires) = scans.waiting.take()?;
+        if expires + huxley_agent_proto::scan::SKEW_SECS < now {
+            return None;
+        }
+        scans.running = Some(job.scan_id);
+        Some(job)
+    }
+
+    /// Answers the scan process (ADR-158).
+    pub async fn handle_scan(&self, request: ipc::ScanRequest) -> ipc::ScanResponse {
+        match request {
+            ipc::ScanRequest::Hello => {
+                // The scan process says hello only when it (re)connects,
+                // never mid-scan: a scan still marked running was lost
+                // (the process crashed or restarted), and mustn't keep
+                // the device busy.
+                let lost = self.scans.lock().ok().and_then(|mut s| s.running.take());
+                if let Some(scan_id) = lost {
+                    self.record(
+                        "discovery.finished",
+                        json!({ "scanId": scan_id, "status": "lost", "notes": ["the scan process restarted mid-scan"] }),
+                    )
+                    .await;
+                }
+                ipc::ScanResponse::Hello {
+                    results_socket: self.config.scan_results_socket.clone(),
+                    net_uid: self.net_uid,
+                }
+            }
+            ipc::ScanRequest::Next => {
+                if let Some(job) = self.take_scan() {
+                    return ipc::ScanResponse::Job { job: Box::new(job) };
+                }
+                let _ = tokio::time::timeout(SCAN_WAIT, self.scans_ready.notified()).await;
+                match self.take_scan() {
+                    Some(job) => ipc::ScanResponse::Job { job: Box::new(job) },
+                    None => ipc::ScanResponse::Idle,
+                }
+            }
+            ipc::ScanRequest::Finished {
+                scan_id,
+                status,
+                hosts,
+                probes,
+                notes,
+            } => {
+                let ours = self.scans.lock().is_ok_and(|mut s| {
+                    let ours = s.running == Some(scan_id);
+                    if ours {
+                        s.running = None;
+                    }
+                    ours
+                });
+                if !ours {
+                    return ipc::ScanResponse::Error {
+                        message: "that scan isn't running".into(),
+                    };
+                }
+                let notes: Vec<String> = notes
+                    .into_iter()
+                    .take(16)
+                    .map(|n| n.chars().take(200).collect())
+                    .collect();
+                self.record(
+                    "discovery.finished",
+                    json!({
+                        "scanId": scan_id,
+                        "status": status.chars().take(32).collect::<String>(),
+                        "hosts": hosts,
+                        "probes": probes,
+                        "notes": notes,
+                    }),
+                )
+                .await;
+                ipc::ScanResponse::Ok
+            }
+        }
+    }
+
+    /// The core's socket for the scan process, when the config has
+    /// `[discovery]`.
+    pub fn scan_socket(&self) -> Option<std::path::PathBuf> {
+        self.config
+            .discovery
+            .as_ref()
+            .map(|_| self.config.scan_socket.clone())
+    }
+
+    /// The scan process's uid (Unix), for the scan socket's peer check.
+    pub fn scan_uid(&self) -> Option<u32> {
+        self.scan_uid
+    }
+
     pub fn exec_socket(&self) -> std::path::PathBuf {
         self.config.exec_socket.clone()
     }
@@ -1501,11 +1780,26 @@ impl Core {
     /// yet (macOS clears `/var/run` at boot; on Linux the network service's
     /// `RuntimeDirectory` makes it instead). Best effort: the network
     /// process says so if it can't listen.
-    #[cfg_attr(not(unix), allow(clippy::unused_self))] // nothing to make on Windows
     pub fn prepare_relay_socket(&self) {
+        let mut dirs = Vec::new();
+        if self.config.relay.is_some() {
+            dirs.push(self.config.relay_socket.clone());
+        }
+        // The results socket's too, for the scan process (ADR-158).
+        if self.config.discovery.is_some() {
+            dirs.push(self.config.scan_results_socket.clone());
+        }
+        for socket in dirs {
+            self.prepare_socket_dir(&socket);
+        }
+    }
+
+    #[cfg_attr(not(unix), allow(clippy::unused_self))] // nothing to make on Windows
+    fn prepare_socket_dir(&self, socket: &Path) {
+        #[cfg(not(unix))]
+        let _ = socket;
         #[cfg(unix)]
-        if self.config.relay.is_some()
-            && let Some(dir) = self.config.relay_socket.parent()
+        if let Some(dir) = socket.parent()
             && !dir.exists()
             && rustix::process::geteuid().is_root()
         {
@@ -1523,7 +1817,7 @@ impl Core {
                     .map_err(std::io::Error::from)
                 });
             if let Err(e) = made {
-                tracing::debug!(dir = %dir.display(), error = %e, "couldn't make the relay socket's directory");
+                tracing::debug!(dir = %dir.display(), error = %e, "couldn't make a socket's directory");
             }
         }
     }
@@ -1595,6 +1889,38 @@ pub async fn serve_exec(
         tokio::spawn(async move {
             while let Ok(request) = ipc::read_frame::<ipc::ExecRequest>(&mut stream).await {
                 let response = core.handle_exec(request).await;
+                if ipc::write_frame(&mut stream, &response).await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+}
+
+/// Serves the scan process on the scan socket (ADR-158): verified jobs
+/// out, endings in for the audit log. Only the scan process's user (the
+/// scan service on Windows) can connect.
+pub async fn serve_scan(
+    core: Arc<Core>,
+    mut listener: crate::transport::Listener,
+    shutdown: CancellationToken,
+) {
+    loop {
+        let accepted = tokio::select! {
+            () = shutdown.cancelled() => return,
+            accepted = listener.accept() => accepted,
+        };
+        let Ok((mut stream, allowed)) = accepted else {
+            continue;
+        };
+        if !allowed {
+            tracing::warn!("refused a connection to the scan socket from another user");
+            continue;
+        }
+        let core = core.clone();
+        tokio::spawn(async move {
+            while let Ok(request) = ipc::read_frame::<ipc::ScanRequest>(&mut stream).await {
+                let response = core.handle_scan(request).await;
                 if ipc::write_frame(&mut stream, &response).await.is_err() {
                     break;
                 }

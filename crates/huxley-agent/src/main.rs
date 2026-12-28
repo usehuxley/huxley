@@ -1,4 +1,4 @@
-//! `huxley-agent core | net | exec | relay | status | verify-log`.
+//! `huxley-agent core | net | exec | relay | scan | setup | status | verify-log`.
 
 use std::path::PathBuf;
 
@@ -59,6 +59,40 @@ enum Command {
         #[arg(long)]
         service: bool,
     },
+    /// The network scanner (ADR-158): probes the networks the config's
+    /// `[discovery]` allows, when Huxley asks. Its own unprivileged account;
+    /// idle otherwise.
+    Scan {
+        /// The core's scan socket (a named pipe on Windows).
+        #[arg(long, default_value = huxley_agent::config::DEFAULT_SCAN_SOCKET)]
+        socket: PathBuf,
+        /// The network process's user: the scan process refuses to run as it.
+        #[arg(long, default_value = default_net_user())]
+        net_user: String,
+        /// The relay process's user: the scan process refuses to run as it.
+        #[arg(long, default_value = default_relay_user())]
+        relay_user: String,
+        /// Run under the Windows service manager (as `HuxleyAgentScan`).
+        #[arg(long)]
+        service: bool,
+    },
+    /// Writes local settings installers take (as root or an administrator):
+    /// `--discovery-allow` puts `[discovery]` in `discovery.toml` beside the
+    /// config, so Huxley may ask this device to scan those networks.
+    Setup {
+        #[arg(long, default_value = default_config())]
+        config: PathBuf,
+        /// Networks this device may scan, comma-separated (CIDR, /16 or
+        /// narrower). Empty: discovery off (`discovery.toml` removed).
+        #[arg(long, value_delimiter = ',')]
+        discovery_allow: Option<Vec<String>>,
+        /// Networks never scanned, comma-separated.
+        #[arg(long, value_delimiter = ',')]
+        discovery_exclude: Vec<String>,
+        /// Probes a second, every method together (default 50).
+        #[arg(long)]
+        discovery_max_rate: Option<u32>,
+    },
     /// What this device is: enrolment state, organization, certificate,
     /// ceiling, and the pinned CA's fingerprint, for checking out of band.
     Status {
@@ -96,6 +130,14 @@ const fn default_net_user() -> &'static str {
         "_huxleyagent"
     } else {
         "huxley-agent"
+    }
+}
+
+const fn default_relay_user() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "_huxleyagentrelay"
+    } else {
+        "huxley-agent-relay"
     }
 }
 
@@ -167,6 +209,10 @@ async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()
     core.prepare_relay_socket();
     let listener = huxley_agent::core::bind(&socket, core.net_uid(), core.net_gid())?;
     let exec_listener = huxley_agent::transport::bind_exec(&core.exec_socket())?;
+    let scan_listener = core
+        .scan_socket()
+        .map(|path| huxley_agent::transport::bind_scan(&path, core.scan_uid()))
+        .transpose()?;
     // Everything the core needs is open: from here, no network.
     huxley_agent::sandbox::forbid_network()?;
     tokio::spawn(huxley_agent::core::serve_exec(
@@ -174,6 +220,13 @@ async fn run_core(config: PathBuf, stop: CancellationToken) -> anyhow::Result<()
         exec_listener,
         stop.clone(),
     ));
+    if let Some(scan_listener) = scan_listener {
+        tokio::spawn(huxley_agent::core::serve_scan(
+            core.clone(),
+            scan_listener,
+            stop.clone(),
+        ));
+    }
     huxley_agent::core::serve(core, listener, stop).await;
     Ok(())
 }
@@ -232,6 +285,77 @@ async fn run_relay(
     huxley_agent::relay::run(socket, net_uid, stop).await
 }
 
+/// The scan process refuses root and the other processes' accounts
+/// (ADR-158), then confines itself and scans when the core says.
+async fn run_scan(
+    socket: PathBuf,
+    net_user: String,
+    relay_user: String,
+    stop: CancellationToken,
+) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    {
+        let me = rustix::process::geteuid();
+        if me.is_root() {
+            anyhow::bail!("the scan process must not run as root");
+        }
+        for (user, what) in [(&net_user, "network"), (&relay_user, "relay")] {
+            if huxley_agent::config::ids_of(user).is_some_and(|(uid, _)| uid == me.as_raw()) {
+                anyhow::bail!(
+                    "the scan process must not run as the {what} process's user ({user}): give it its own"
+                );
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (net_user, relay_user);
+    huxley_agent::sandbox::confine_scan()?;
+    huxley_agent::scan::run(socket, stop).await
+}
+
+/// `huxley-agent setup`: what installers pass on.
+fn setup(
+    config: &std::path::Path,
+    allow: Option<Vec<String>>,
+    exclude: Vec<String>,
+    max_rate: Option<u32>,
+) -> anyhow::Result<()> {
+    let Some(allow) = allow else {
+        anyhow::bail!("nothing to set: pass --discovery-allow");
+    };
+    let allow: Vec<String> = allow
+        .into_iter()
+        .map(|a| a.trim().to_owned())
+        .filter(|a| !a.is_empty())
+        .collect();
+    let exclude: Vec<String> = exclude
+        .into_iter()
+        .map(|a| a.trim().to_owned())
+        .filter(|a| !a.is_empty())
+        .collect();
+    let settings = (!allow.is_empty()).then(|| {
+        let mut s = huxley_agent::config::DiscoverySettings::new(allow, exclude);
+        if let Some(rate) = max_rate {
+            s.max_rate_pps = rate;
+        }
+        s
+    });
+    let on = settings.is_some();
+    let path = huxley_agent::config::write_discovery_file(config, settings)?;
+    if on {
+        println!(
+            "{}: discovery on for these networks; restart the agent's core to apply it",
+            path.display()
+        );
+    } else {
+        println!(
+            "{}: removed; discovery off once the core restarts",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 async fn run_exec(
     socket: PathBuf,
     work_dir: PathBuf,
@@ -283,6 +407,45 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Status { config } => status(&config),
+        Command::Setup {
+            config,
+            discovery_allow,
+            discovery_exclude,
+            discovery_max_rate,
+        } => setup(
+            &config,
+            discovery_allow,
+            discovery_exclude,
+            discovery_max_rate,
+        ),
+        Command::Scan {
+            socket,
+            net_user,
+            relay_user,
+            service,
+        } => {
+            logging();
+            if service {
+                as_service(huxley_agent::transport::SCAN_SERVICE, move |stop| {
+                    run_scan(socket.clone(), net_user.clone(), relay_user.clone(), stop)
+                })
+            } else {
+                // One thread: Landlock confines the thread that asks and
+                // the ones it starts, so none may start before it.
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                runtime.block_on(async {
+                    let stop = CancellationToken::new();
+                    let on_signal = stop.clone();
+                    tokio::spawn(async move {
+                        let _ = tokio::signal::ctrl_c().await;
+                        on_signal.cancel();
+                    });
+                    run_scan(socket, net_user, relay_user, stop).await
+                })
+            }
+        }
         #[cfg(target_os = "macos")]
         Command::PacEval { url } => huxley_agent::pac::eval_main(&url),
         Command::VerifyLog { config } => {
@@ -343,6 +506,22 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
+/// `[discovery]`'s networks, for whoever runs `status` on the device.
+fn print_discovery(config: &huxley_agent::config::AgentConfig) {
+    if let Some(d) = &config.discovery {
+        println!(
+            "discovery: may scan {} (excluding {}), at most {} probes a second, in the scan service",
+            d.allow.join(", "),
+            if d.exclude.is_empty() {
+                "nothing".to_owned()
+            } else {
+                d.exclude.join(", ")
+            },
+            d.max_rate_pps
+        );
+    }
+}
+
 fn status(config: &std::path::Path) -> anyhow::Result<()> {
     let config = huxley_agent::config::AgentConfig::load(config)?;
     let state = huxley_agent::state::Store::open(&config.state_dir)?.load()?;
@@ -387,6 +566,7 @@ fn status(config: &std::path::Path) -> anyhow::Result<()> {
             relay.listen
         );
     }
+    print_discovery(&config);
     println!(
         "ceiling:   {}{}",
         config.ceiling.as_str(),
