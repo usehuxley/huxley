@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import EmailSettingsForm from '#lib/email/EmailSettingsForm.svelte';
 	import type { EmailFormResult } from '#lib/email/form.ts';
@@ -10,6 +11,7 @@
 
 	type DnsCheck = components['schemas']['MarketingDnsCheck'];
 	type DnsRecord = components['schemas']['MarketingDnsRecord'];
+	type PlusStatus = components['schemas']['MarketingPlusCheckStatus'];
 
 	let { data, form }: PageProps = $props();
 	let s = $derived(data.settings);
@@ -22,6 +24,28 @@
 			: undefined
 	);
 	let checking = $state(false);
+
+	// The plus-addressing check (sc-376): refreshed while it waits.
+	let plus = $derived(data.plusCheck);
+	let plusError = $derived(
+		form && 'plus' in form ? (form.plus as { error?: string }).error : undefined
+	);
+	let probing = $state(false);
+	const plusTones: Record<PlusStatus, BadgeTone> = {
+		waiting: 'neutral',
+		passed: 'success',
+		failed: 'danger'
+	};
+	const plusLabels: Record<PlusStatus, string> = {
+		waiting: 'Waiting',
+		passed: 'Works',
+		failed: 'Failed'
+	};
+	$effect(() => {
+		if (plus?.status !== 'waiting') return;
+		const timer = setInterval(() => void invalidateAll(), 10_000);
+		return () => clearInterval(timer);
+	});
 
 	const tones: Record<DnsRecord['status'], BadgeTone> = {
 		ok: 'success',
@@ -205,6 +229,32 @@
 							{#each record.found as found (found)}
 								<code class="ml-16 block text-xs break-all text-fg">{found}</code>
 							{/each}
+							{#if record.lookups != null}
+								<p class="ml-16 text-xs text-fg-muted" data-testid="spf-lookups">
+									{record.lookups > 10 ? 'More than 10' : record.lookups} of 10 DNS lookups.
+								</p>
+							{/if}
+							{#if record.followed.length}
+								<details class="ml-16 text-xs text-fg-muted">
+									<summary class="cursor-pointer">
+										Includes ({record.followed.length})
+									</summary>
+									<ul class="mt-1 flex flex-col gap-1">
+										{#each record.followed as followed, i (i)}
+											<li><code class="break-all text-fg">{followed}</code></li>
+										{/each}
+									</ul>
+								</details>
+							{/if}
+							{#if record.keyType}
+								<p class="ml-16 text-xs text-fg-muted" data-testid="dkim-key">
+									{record.keyType === 'ed25519'
+										? 'Ed25519 key.'
+										: record.keyBits
+											? `${record.keyBits}-bit RSA key.`
+											: 'RSA key.'}
+								</p>
+							{/if}
 							{#if record.advice}
 								<p class="ml-16 text-xs text-fg-muted">{record.advice}</p>
 							{/if}
@@ -212,6 +262,51 @@
 					</li>
 				{/each}
 			</ul>
+		{/if}
+	</section>
+
+	<section
+		class="mt-6 flex flex-col gap-3 border-t border-border pt-4"
+		aria-labelledby="plus-check-title"
+	>
+		<h3 id="plus-check-title" class="text-sm font-semibold text-fg">Check Plus Addressing</h3>
+		<p class="-mt-2 text-xs text-fg-muted">
+			Bounce reports for each campaign email go to the bounce mailbox’s address with a code after a
+			+, such as bounces+3f9c…@yourmsp.com, so the mailbox must take plus addresses. This sends a
+			test message to such an address and watches the bounce mailbox for it. Save the bounce mailbox
+			first.
+		</p>
+		<form
+			method="POST"
+			action="?/plusCheck"
+			use:enhance={() => {
+				probing = true;
+				return async ({ update }) => {
+					await update({ reset: false });
+					probing = false;
+				};
+			}}
+		>
+			<Button type="submit" disabled={probing || !s.bounceMailboxId}>
+				{probing ? 'Sending…' : 'Check Plus Addressing'}
+			</Button>
+		</form>
+		{#if plusError}
+			<p role="alert" class="text-sm text-danger">{plusError}</p>
+		{/if}
+		{#if plus}
+			<div class="flex flex-col gap-1 text-sm" data-testid="plus-check">
+				<div class="flex flex-wrap items-center gap-2">
+					<Badge tone={plusTones[plus.status]}>{plusLabels[plus.status]}</Badge>
+					<code class="text-xs break-all text-fg-muted">{plus.address}</code>
+					<span class="text-xs text-fg-muted">
+						Sent {new Date(plus.sentAt).toLocaleString()}
+					</span>
+				</div>
+				<p class="text-xs text-fg-muted" role={plus.status === 'failed' ? 'alert' : undefined}>
+					{plus.advice}
+				</p>
+			</div>
 		{/if}
 	</section>
 </Card>

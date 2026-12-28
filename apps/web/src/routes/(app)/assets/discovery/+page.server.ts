@@ -6,6 +6,9 @@ import type { Actions, PageServerLoad } from './$types';
 
 const REVIEW_LIMIT = 200;
 const DEVICES_LIMIT = 500;
+const SCANS_LIMIT = 100;
+const TABS = ['review', 'devices', 'scans', 'profiles'] as const;
+type Tab = (typeof TABS)[number];
 
 export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
@@ -14,9 +17,10 @@ export const load: PageServerLoad = async (event) => {
 	const status = params.get('status') ?? '';
 	const type = params.get('type') ?? '';
 	const missing = params.get('missing') === '1';
-	const tab = params.get('tab') === 'devices' ? 'devices' : 'review';
+	const asked = params.get('tab') ?? '';
+	const tab: Tab = (TABS as readonly string[]).includes(asked) ? (asked as Tab) : 'review';
 	const client = api(event);
-	const [review, devices, types, orgs] = await Promise.all([
+	const [review, devices, types, orgs, scans, profiles] = await Promise.all([
 		client.GET('/api/v1/discovery/devices', {
 			params: { query: { status: 'new', orgId: orgId || undefined, limit: REVIEW_LIMIT } }
 		}),
@@ -33,13 +37,31 @@ export const load: PageServerLoad = async (event) => {
 			}
 		}),
 		client.GET('/api/v1/asset-types'),
-		client.GET('/api/v1/orgs')
+		client.GET('/api/v1/orgs'),
+		client.GET('/api/v1/discovery/scans', {
+			params: { query: { orgId: orgId || undefined, limit: SCANS_LIMIT } }
+		}),
+		client.GET('/api/v1/discovery/profiles', {
+			params: { query: { orgId: orgId || undefined } }
+		})
 	]);
 	if (review.response.status === 404) error(404, 'Assets are turned off.');
 	if (review.response.status === 403)
 		error(403, 'You can’t see discovered devices. Ask an administrator for discovery:read.');
 	if (!review.data || !devices.data) error(503, 'Could not load the discovered devices.');
 	const { user } = await event.parent();
+	// Whether each profile's client is opted in, and hasn't switched it off.
+	const profileOrgs = [...new Set((profiles.data ?? []).map((p) => p.orgId))];
+	const settings = Object.fromEntries(
+		await Promise.all(
+			profileOrgs.map(async (org) => {
+				const { data } = await client.GET('/api/v1/discovery/settings/{org_id}', {
+					params: { path: { org_id: org } }
+				});
+				return [org, data ?? null] as const;
+			})
+		)
+	);
 	return {
 		tab,
 		q,
@@ -54,7 +76,11 @@ export const load: PageServerLoad = async (event) => {
 			.filter((t) => !t.archived)
 			.map((t) => ({ value: t.key, label: t.name })),
 		orgs: (orgs.data ?? []).map((o) => ({ value: o.id, label: o.name })),
-		canReview: user.grantedPermissions.includes('discovery:review')
+		scans: scans.data ?? [],
+		profiles: profiles.data ?? [],
+		settings,
+		canReview: user.grantedPermissions.includes('discovery:review'),
+		canManage: user.grantedPermissions.includes('discovery:manage')
 	};
 };
 
@@ -63,7 +89,94 @@ const versionOf = (form: FormData) => {
 	return Number.isInteger(v) && v > 0 ? v : undefined;
 };
 
+const lines = (form: FormData, key: string) =>
+	formString(form, key)
+		.split(/[\s,]+/)
+		.map((s) => s.trim())
+		.filter(Boolean);
+
+const whole = (form: FormData, key: string) => {
+	const text = formString(form, key).trim();
+	const n = Number(text);
+	return text && Number.isInteger(n) ? n : undefined;
+};
+
+/** A profile from the editor's form. */
+const profileBody = (form: FormData) => {
+	const minutes = whole(form, 'maxDurationMinutes');
+	return {
+		orgId: formString(form, 'orgId') || undefined,
+		siteId: formString(form, 'siteId') || undefined,
+		name: formString(form, 'name'),
+		ranges: lines(form, 'ranges'),
+		exclude: lines(form, 'exclude'),
+		methods: form.getAll('methods').map(String),
+		tcpPorts: lines(form, 'tcpPorts').map(Number),
+		httpHead: formString(form, 'httpHead') === 'on',
+		ratePps: whole(form, 'ratePps'),
+		maxDurationSecs: minutes === undefined ? undefined : minutes * 60,
+		pickupSecs: whole(form, 'pickupSecs'),
+		collectors: form.getAll('collectors').map(String).filter(Boolean),
+		createMissing: formString(form, 'createMissing') || undefined,
+		enabled: formString(form, 'enabled') === 'on',
+		version: versionOf(form)
+	};
+};
+
 export const actions: Actions = {
+	saveProfile: async (event) => {
+		const form = await event.request.formData();
+		const id = formString(form, 'id');
+		const body = profileBody(form);
+		if (body.tcpPorts.some((p) => !Number.isInteger(p) || p < 1 || p > 65535))
+			return fail(422, { message: 'Ports are whole numbers from 1 to 65535.' });
+		const client = api(event);
+		const {
+			data,
+			error: problem,
+			response
+		} = id
+			? await client.PUT('/api/v1/discovery/profiles/{id}', {
+					params: { path: { id } },
+					body
+				})
+			: await client.POST('/api/v1/discovery/profiles', { body });
+		if (!data)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not save the profile.')
+			});
+		return { message: `${data.name} saved.` };
+	},
+	deleteProfile: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).DELETE(
+			'/api/v1/discovery/profiles/{id}',
+			{ params: { path: { id: formString(form, 'id') } } }
+		);
+		if (response.status !== 204)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not delete the profile.')
+			});
+		return { message: 'Profile deleted. Its scans are kept.' };
+	},
+	scanProfile: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/discovery/profiles/{id}/scan', {
+			params: { path: { id: formString(form, 'id') } },
+			body: { collector: formString(form, 'collector') || undefined }
+		});
+		if (!data)
+			return fail(response.status, { message: problemMessage(problem, 'Could not start a scan.') });
+		return {
+			message: `Scan sent to ${data.deviceHostname ?? 'the collector'}.`,
+			scanId: data.id
+		};
+	},
+
 	approve: async (event) => {
 		const form = await event.request.formData();
 		const id = formString(form, 'id');

@@ -651,8 +651,9 @@ pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Jso
     let result = tokio::time::timeout(timeout, run)
         .await
         .unwrap_or_else(|_| Err(error("timeout", "the database didn't answer in time")));
-    if socks.is_none() {
-        engine.databases.http.put(target.pool_key(), http);
+    match &socks {
+        None => engine.databases.http.put(target.pool_key(), http),
+        Some(s) => engine.put_routed_http(target, http, s.clone()),
     }
     result.map_err(|f| super::seam::or_route_failure(socks.as_deref(), f))
 }
@@ -662,6 +663,7 @@ impl Engine {
     pub(crate) async fn nosql_step(
         &self,
         run_id: Uuid,
+        step_id: &str,
         org_id: Uuid,
         operation: Operation,
         input: &Json,
@@ -675,6 +677,7 @@ impl Engine {
         let target = match self
             .database_target(
                 Some(run_id),
+                Some(step_id),
                 org_id,
                 DatabaseFamily::Nosql,
                 database,
@@ -735,8 +738,9 @@ impl Engine {
                     ),
                 ))
             });
-        if socks.is_none() {
-            self.databases.http.put(target.pool_key(), http);
+        match &socks {
+            None => self.databases.http.put(target.pool_key(), http),
+            Some(s) => self.put_routed_http(&target, http, s.clone()),
         }
         Ok(result.map_err(|f| super::seam::or_route_failure(socks.as_deref(), f)))
     }
@@ -891,6 +895,7 @@ mod tests {
             connection_id: Uuid::nil(),
             connection_key: "c".into(),
             run_id: None,
+            step_id: None,
             for_org: Uuid::nil(),
             profile: huxley_integrations::database::Profile {
                 engine: DbEngine::Dynamodb,

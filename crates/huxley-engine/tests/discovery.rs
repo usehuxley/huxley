@@ -321,3 +321,192 @@ async fn ingested_devices_are_found_listed_and_kept_to_their_organization() {
     assert_eq!(out["devices"], json!([]));
     assert_eq!(out["problems"][0]["reason"], "there's no such device here");
 }
+
+/// A profile at `org` with no collectors yet.
+async fn profile(pools: &TestPools, org: Uuid, name: &str, enabled: bool) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO discovery_profiles (id, org_id, name, ranges, enabled) \
+         VALUES ($1, $2, $3, '{192.168.10.0/24}', $4)",
+    )
+    .bind(id)
+    .bind(org)
+    .bind(name)
+    .bind(enabled)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    id
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the profile steps, each in turn
+async fn profiles_are_listed_scanned_only_through_their_gates_and_missing_devices_announced_once() {
+    let Some(db) = isolated("discovery_profile_steps").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_modules::set_enabled(&mut tx, &ctx, "cmdb", true, true)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let acme = client(&pools, root).await;
+    let other = client(&pools, root).await;
+    let h = H {
+        engine: Engine::new(
+            pools.app.clone(),
+            huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring()),
+        ),
+        pools,
+    };
+    let office = profile(&h.pools, acme, "Office", true).await;
+    profile(&h.pools, acme, "Lab", false).await;
+    let elsewhere = profile(&h.pools, other, "Elsewhere", true).await;
+
+    // At the client: its own profiles only; `enabled` and `allowed` narrow
+    // them (allowed: the MSP opted it in and the client didn't object).
+    let names = |out: &Json| -> Vec<String> {
+        out["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (status, out, error) = h
+        .step(acme, "core.discovery.list_profiles", &json!({}))
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(names(&out), ["Lab", "Office"]);
+    let (_, out, _) = h
+        .step(
+            acme,
+            "core.discovery.list_profiles",
+            &json!({ "enabled": true }),
+        )
+        .await;
+    assert_eq!(names(&out), ["Office"]);
+    let (_, out, _) = h
+        .step(
+            root,
+            "core.discovery.list_profiles",
+            &json!({ "enabled": true, "allowed": true }),
+        )
+        .await;
+    assert!(names(&out).is_empty(), "nobody opted in yet: {out}");
+    for (org, on) in [(acme, true), (other, true)] {
+        sqlx::query("INSERT INTO discovery_settings (org_id, enabled) VALUES ($1, $2)")
+            .bind(org)
+            .bind(on)
+            .execute(&h.pools.owner)
+            .await
+            .unwrap();
+    }
+    // The client's own off switch wins over the MSP's opt-in.
+    sqlx::query("INSERT INTO agent_client_controls (org_id, discovery_allowed) VALUES ($1, false)")
+        .bind(other)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    let (_, out, _) = h
+        .step(
+            root,
+            "core.discovery.list_profiles",
+            &json!({ "enabled": true, "allowed": true }),
+        )
+        .await;
+    assert_eq!(names(&out), ["Office"]);
+
+    // Scanning: another client's profile is out of reach, and one with no
+    // collectors (or switched off) says why.
+    let (status, _, error) = h
+        .step(
+            acme,
+            "core.discovery.scan",
+            &json!({ "profile_id": elsewhere }),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(error.unwrap()["kind"], "not_found");
+    let (status, _, error) = h
+        .step(
+            acme,
+            "core.discovery.scan",
+            &json!({ "profile_id": office, "wait": false }),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    let error = error.unwrap();
+    assert_eq!(error["kind"], "discovery", "{error}");
+    assert!(error.to_string().contains("no collectors"), "{error}");
+
+    // Missing devices: once each, only those not seen for `days`.
+    let mut ids = Vec::new();
+    for (name, status, days) in [
+        ("old printer", "approved", 30),
+        ("old guest", "ignored", 30),
+        ("fresh switch", "approved", 1),
+        ("old new one", "new", 20),
+    ] {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO discovered_devices (id, org_id, status, display_name, last_seen) \
+             VALUES ($1, $2, $3, $4, now() - make_interval(days => $5))",
+        )
+        .bind(id)
+        .bind(acme)
+        .bind(status)
+        .bind(name)
+        .bind(days)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let (status, _, error) = h
+        .step(
+            acme,
+            "core.discovery.missing_devices",
+            &json!({ "days": 0 }),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(error.unwrap()["kind"], "input");
+    let (status, out, error) = h
+        .step(
+            acme,
+            "core.discovery.missing_devices",
+            &json!({ "days": 14 }),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(out["count"], 2, "{out}");
+    let (_, again, _) = h
+        .step(
+            acme,
+            "core.discovery.missing_devices",
+            &json!({ "days": 14 }),
+        )
+        .await;
+    assert_eq!(again["count"], 0, "announced once");
+    let announced: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events_outbox WHERE event_type = 'discovery.device_missing' AND org_id = $1",
+    )
+    .bind(acme)
+    .fetch_one(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(announced, 2);
+    let (status, _, error) = h
+        .step(
+            other,
+            "core.discovery.missing_devices",
+            &json!({ "org_id": acme }),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(error.unwrap()["kind"], "not_found");
+}

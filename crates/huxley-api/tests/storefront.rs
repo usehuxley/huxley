@@ -971,6 +971,28 @@ async fn a_workflow_cant_widen_who_approves_a_storefront_request() {
         .await
         .unwrap();
     assert_eq!(closed, "cancelled");
+
+    // Decided by another workflow while the approval waits: the approval
+    // closes as cancelled, and its run stops, rather than waiting on a
+    // decision already made (sc-373).
+    let fourth = ask().await;
+    let waits = support::start_on_latest_event(&engine, s.acme, APPROVE, fourth, owner)
+        .await
+        .unwrap();
+    support::waiting(&engine, owner, waits).await;
+    let auto = support::start_on_latest_event(&engine, s.acme, &globex, fourth, owner)
+        .await
+        .unwrap();
+    support::finish(&engine, owner, auto).await;
+    assert_eq!(seen(fourth).await["approvalStatus"], "approved");
+    let (status, _) = support::settle(&engine, owner, waits).await;
+    assert_eq!(status, RunStatus::Cancelled);
+    let closed: String = sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
+        .bind(waits)
+        .fetch_one(owner)
+        .await
+        .unwrap();
+    assert_eq!(closed, "cancelled");
 }
 
 #[tokio::test]

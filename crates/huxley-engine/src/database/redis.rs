@@ -74,6 +74,9 @@ pub(crate) struct RedisConn {
     cluster: bool,
     /// When the token it signed in with expires (`auth: entra`).
     expires: Option<std::time::Instant>,
+    /// The agent device its tunnel goes through, when routed: it's
+    /// pooled for that device only.
+    device: Option<Uuid>,
 }
 
 /// How many `MOVED` or `ASK` redirects a step follows.
@@ -790,6 +793,7 @@ async fn open(engine: &Engine, target: &Target, node: &Node) -> Result<RedisConn
     at.host.clone_from(&node.host);
     at.port = node.port;
     let tcp = super::connect_stream(engine, target, &at).await?;
+    let device = tcp.device();
     let tls_name = if node.host.parse::<std::net::IpAddr>().is_ok() {
         target.at.host.clone()
     } else {
@@ -825,6 +829,7 @@ async fn open(engine: &Engine, target: &Target, node: &Node) -> Result<RedisConn
         server: "Redis".into(),
         cluster: false,
         expires: None,
+        device,
     })
 }
 
@@ -1038,6 +1043,7 @@ impl Engine {
     pub(crate) async fn redis_step(
         &self,
         run_id: Uuid,
+        step_id: &str,
         org_id: Uuid,
         input: &Json,
     ) -> EngineResult<Result<Json, Json>> {
@@ -1070,6 +1076,7 @@ impl Engine {
         let target = match self
             .database_target(
                 Some(run_id),
+                Some(step_id),
                 org_id,
                 DatabaseFamily::Redis,
                 database,
@@ -1135,11 +1142,11 @@ impl Engine {
         Ok(match outcome {
             Ok(Ok(Reply::Error(e))) => {
                 // An error reply leaves the connection usable.
-                self.databases.redis.put(key, conn);
+                self.put_redis(&key, conn);
                 Err(reply_error(&e, &target))
             }
             Ok(Ok(reply)) => {
-                self.databases.redis.put(key, conn);
+                self.put_redis(&key, conn);
                 let result = match command.reply {
                     RedisReply::Pairs => pairs(reply),
                     RedisReply::Plain => to_json(reply),
@@ -1255,7 +1262,7 @@ impl Engine {
                 "a SCAN across a cluster needs its slot map, and this user may not run CLUSTER SLOTS",
             ));
         };
-        self.databases.redis.put(node_key(target, &start), conn);
+        self.put_redis(&node_key(target, &start), conn);
         let nodes = masters(&map);
         let text = parts
             .get(1)
@@ -1458,7 +1465,7 @@ impl Engine {
         };
         match chosen {
             Some(chosen) if chosen != start => {
-                self.databases.redis.put(node_key(target, &start), conn);
+                self.put_redis(&node_key(target, &start), conn);
                 let conn = self.redis_conn(target, &chosen).await?;
                 Ok((chosen, conn))
             }
@@ -1503,7 +1510,7 @@ impl Engine {
                 && let Some(to) = redirect(e, &Node::seed(target))
             {
                 hops += 1;
-                self.databases.redis.put(node_key(target, &node), conn);
+                self.put_redis(&node_key(target, &node), conn);
                 (node, asking) = match to {
                     Redirect::Moved(to) => {
                         // The map is out of date: read it again next time.
@@ -1521,12 +1528,20 @@ impl Engine {
         }
     }
 
+    /// Keeps a connection to a node for the next step, under its device
+    /// when routed.
+    fn put_redis(&self, key: &super::PoolKey, conn: RedisConn) {
+        self.databases.redis.put(key.through(conn.device), conn);
+    }
+
     /// A pooled connection to `node` of the target, or a new one.
     async fn redis_conn(&self, target: &Target, node: &Node) -> Result<RedisConn, Json> {
         match self
             .databases
             .redis
-            .take(&node_key(target, node))
+            .take_for(self, target, &node_key(target, node))
+            .await
+            .map(|(c, _)| c)
             .filter(RedisConn::usable)
         {
             Some(conn) => Ok(conn),

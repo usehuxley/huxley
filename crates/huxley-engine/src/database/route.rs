@@ -170,13 +170,45 @@ pub(crate) fn via(target: &Target) -> Result<Option<Via>, Json> {
     Via::from_settings(&target.settings).map_err(|m| error("definition", format!("via: {m}")))
 }
 
+/// The run and step a tunnel is opened for (none for Test Connection).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct StepTag {
+    pub(crate) run_id: Option<Uuid>,
+    pub(crate) step_id: Option<String>,
+}
+
+impl StepTag {
+    fn of(target: &Target) -> Self {
+        Self {
+            run_id: target.run_id,
+            step_id: target.step_id.as_deref().and_then(signable_step),
+        }
+    }
+}
+
+/// A step ID as the tunnel request carries it: at most 200 bytes (cut at
+/// a character), without control characters, which the gateway and the
+/// device refuse.
+fn signable_step(step: &str) -> Option<String> {
+    let mut out = String::new();
+    for c in step.chars().filter(|c| !c.is_control()) {
+        if out.len() + c.len_utf8() > 200 {
+            break;
+        }
+        out.push(c);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// What a tunnel is opened for: the route, and the step's organization,
-/// run and connection (in the signed request and the audit).
-#[derive(Debug, Clone, Copy)]
+/// run, step and connection (in the signed request and the audit).
+#[derive(Debug, Clone)]
 pub(crate) struct Route {
     pub(crate) via: Via,
     pub(crate) for_org: Uuid,
-    pub(crate) run_id: Option<Uuid>,
+    /// Shared with the clones a SOCKS proxy holds: a pooled client's
+    /// proxy is retagged for each step that takes it ([`Route::retag`]).
+    step: Arc<Mutex<StepTag>>,
     pub(crate) connection_id: Uuid,
     /// The connection's TLS, for the audit: `verify` unless it opted in
     /// to less (`unverified_tls`).
@@ -197,11 +229,24 @@ impl Route {
         Ok(Some(Self {
             via,
             for_org: target.for_org,
-            run_id: target.run_id,
+            step: Arc::new(Mutex::new(StepTag::of(target))),
             connection_id: target.connection_id,
             tls: target.profile.tls,
             unverified_tls: target.profile.tls != huxley_integrations::database::TlsMode::Verify,
         }))
+    }
+
+    /// The run and step tunnels along this route are for now.
+    pub(crate) fn step(&self) -> StepTag {
+        self.step.lock().map_or_default(|t| t.clone())
+    }
+
+    /// Tunnels opened from now on are for `target`'s run and step (a
+    /// pooled client, taken by another step).
+    pub(crate) fn retag(&self, target: &Target) {
+        if let Ok(mut tag) = self.step.lock() {
+            *tag = StepTag::of(target);
+        }
     }
 }
 
@@ -272,6 +317,20 @@ impl Engine {
             });
         }
         Ok(found)
+    }
+
+    /// The devices `route` may use now, best first: the checks made before
+    /// each tunnel, without asking whether the device is connected. A
+    /// pooled connection through a device that's no longer one of these
+    /// isn't reused.
+    pub(crate) async fn usable_devices(&self, route: &Route) -> Result<Vec<Uuid>, Json> {
+        Ok(self
+            .candidates(route.via, route.for_org)
+            .await?
+            .into_iter()
+            .filter(|d| d.allowed && d.status == "active" && d.reported && d.enabled)
+            .map(|d| d.id)
+            .collect())
     }
 
     /// Opens a tunnel to `host:port` along `route`, within
@@ -372,6 +431,7 @@ impl Engine {
             ));
         };
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let tag = target.step();
         let request = TunnelRequest {
             v: 1,
             tunnel_id: Uuid::now_v7(),
@@ -379,8 +439,8 @@ impl Engine {
             org_id: device.org_id,
             device_id: device.id,
             for_org_id: target.for_org,
-            run_id: target.run_id,
-            step_id: None,
+            run_id: tag.run_id,
+            step_id: tag.step_id.clone(),
             connection_id: target.connection_id,
             target: endpoint.to_owned(),
             not_before: now,
@@ -404,12 +464,13 @@ impl Engine {
         let opened = outcome.map_err(|f| failure_of(&f, name, endpoint))?;
         // Audit the close when it comes.
         let engine = self.clone();
-        let (org, connection, tunnel_id, device_id, run_id) = (
+        let (org, connection, tunnel_id, device_id, run_id, step_id) = (
             target.for_org,
             target.connection_id,
             request.tunnel_id,
             device.id,
-            target.run_id,
+            request.run_id,
+            request.step_id.clone(),
         );
         let endpoint_owned = endpoint.to_owned();
         let closed = opened.closed;
@@ -424,6 +485,7 @@ impl Engine {
                             "tunnelId": tunnel_id,
                             "device": device_id,
                             "run": run_id,
+                            "step": step_id,
                             "target": endpoint_owned,
                             "bytesIn": closed.bytes_in,
                             "bytesOut": closed.bytes_out,
@@ -466,7 +528,8 @@ impl Engine {
                     "tunnelId": request.tunnel_id,
                     "device": device.id,
                     "deviceName": device.hostname,
-                    "run": target.run_id,
+                    "run": request.run_id,
+                    "step": request.step_id,
                     "target": request.target,
                     "tls": format!("{:?}", target.tls).to_lowercase(),
                     "unverifiedTlsOverTunnel": target.unverified_tls,
@@ -521,6 +584,17 @@ mod tests {
             "connection"
         );
         assert_eq!(failure_of(&f(Code::Timeout), "a", "b")["kind"], "timeout");
+    }
+
+    #[test]
+    fn step_ids_are_cut_to_what_the_request_may_carry() {
+        assert_eq!(signable_step("query"), Some("query".into()));
+        assert_eq!(signable_step("a\nb\u{7}"), Some("ab".into()));
+        assert_eq!(signable_step("\n"), None);
+        let long = "é".repeat(150);
+        let cut = signable_step(&long).unwrap();
+        assert_eq!(cut.len(), 200);
+        assert!(long.starts_with(&cut));
     }
 
     #[test]

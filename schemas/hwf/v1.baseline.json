@@ -851,6 +851,26 @@
       },
       "type": "object"
     },
+    "DiscoveryListProfiles": {
+      "additionalProperties": false,
+      "description": "Discovery profiles (`core.discovery.list_profiles`) at the run's\norganization and below (or `org_id` and below), optionally only\n`enabled` ones, at `site_id`, or `allowed` ones (where scans may run\nnow: the MSP opted the client in and the client hasn't switched\ndiscovery off). Output: `{ profiles: [{ id, orgId, siteId, name,\nranges, methods, collectors, createMissing, enabled, lastScan, ... }]\n}`.",
+      "properties": {
+        "allowed": true,
+        "enabled": true,
+        "org_id": true,
+        "site_id": true
+      },
+      "type": "object"
+    },
+    "DiscoveryMissingDevices": {
+      "additionalProperties": false,
+      "description": "Discovered devices no scan has seen for `days` (1 to 365, default 14)\nmarked missing (`core.discovery.missing_devices`), at the run's\norganization and below (or `org_id` and below). Each one is announced\nonce, as `discovery.device_missing`; a device seen again is no longer\nmissing. Ignored devices and agents' own are left out. Output: `{\ncount, devices: [{ id, orgId, siteId, status, assetId, displayName,\nips, lastSeen }] }`.",
+      "properties": {
+        "days": true,
+        "org_id": true
+      },
+      "type": "object"
+    },
     "DiscoveryReconcile": {
       "additionalProperties": false,
       "description": "A discovery scan's devices matched to assets again\n(`core.discovery.reconcile`), from the results it kept. `create_missing`\nas for `core.discovery.ingest` (default: the scan's profile's, or\n`review`). A scan at the run's organization or below. Output: as\n`core.discovery.ingest`'s.",
@@ -860,6 +880,23 @@
       },
       "required": [
         "scan_id"
+      ],
+      "type": "object"
+    },
+    "DiscoveryScan": {
+      "additionalProperties": false,
+      "description": "A discovery profile's scan (`core.discovery.scan`) with its first\ncollector that's ready: one of the profile's organization's own agent\ndevices, online, with `[discovery]` in its local config and no scan\nopen. A collector that doesn't take the scan within the profile's\n`pickupSecs` hands it to the next. The profile must be at the run's\norganization or below. Optionally only some of the profile's `ranges`\n(each inside one of its own) or `methods`, or a `collector` of its to\ntry first. The scan needs every gate open: the MSP's opt-in for the\nclient, the client not having switched discovery off, and the signed\nagent policy. With `wait` (the default) the step waits until the scan\nhas finished and its results are in, up to the step's `timeout`.\nOutput: `{ scanId, profileId, deviceId, status, succeeded, reason,\nfound, refusedRanges, stats }`. The `huxley/network-discovery` pack\nmatches what it found when `discovery.scan_finished` is raised.",
+      "properties": {
+        "collector": true,
+        "methods": true,
+        "profile_id": true,
+        "ranges": true,
+        "wait": {
+          "description": "Wait for the scan to finish (default true)."
+        }
+      },
+      "required": [
+        "profile_id"
       ],
       "type": "object"
     },
@@ -11177,6 +11214,207 @@
             "type",
             "id",
             "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Scan a discovery profile's networks with one of its collectors.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.discovery.scan",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/DiscoveryScan"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Discovery profiles.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.discovery.list_profiles",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/DiscoveryListProfiles",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mark discovered devices not seen lately as missing.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.discovery.missing_devices",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/DiscoveryMissingDevices",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
           ],
           "type": "object"
         },
