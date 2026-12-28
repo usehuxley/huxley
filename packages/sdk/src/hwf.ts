@@ -6899,7 +6899,8 @@ export interface AgentSyncInventory {
  * `review` (default: new devices wait for review), `auto` (sure ones
  * become assets) or `never`. Raises `discovery.device_found`,
  * `discovery.device_changed` and `discovery.review_needed`. Output: `{
- * scanId, found, new, changed, linked, created, review, deviceIds }`.
+ * scanId, found, new, changed, linked, created, review, links, deviceIds
+ * }` (`links`: how many links between devices the hosts show).
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "DiscoveryIngest".
