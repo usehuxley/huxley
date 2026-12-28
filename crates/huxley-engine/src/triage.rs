@@ -813,7 +813,7 @@ impl Engine {
     }
 
     /// The projects module, on at the run's organization.
-    async fn require_projects(&self, org_id: Uuid) -> Result<(), Json> {
+    pub(crate) async fn require_projects(&self, org_id: Uuid) -> Result<(), Json> {
         self.require_desk(org_id).await?;
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await

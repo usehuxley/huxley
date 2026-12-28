@@ -437,6 +437,21 @@ impl Engine {
             Step::SignVoid(_) => self.sign_void(org_id, input).await.into(),
             Step::SignGet(_) => self.sign_get(org_id, input).await.into(),
             Step::SignRemind(_) => self.sign_remind(org_id, input).await.into(),
+            Step::StoryCreate(_) => self.story_create(org_id, input).await.into(),
+            Step::StoryGet(_) => self.story_get(org_id, input).await.into(),
+            Step::StoryFind(_) => self.story_find(org_id, input).await.into(),
+            Step::StoryComment(_) => self.story_comment(org_id, input).await.into(),
+            Step::AdvisoryReviewUpdate(_) => {
+                self.advisory_review_update(org_id, input).await.into()
+            }
+            Step::AdvisoryRecommendationConvert(_) => self
+                .advisory_recommendation_convert(org_id, input)
+                .await
+                .into(),
+            Step::ProjectCreate(_) => self.project_create(org_id, input).await.into(),
+            Step::ProjectGet(_) => self.project_get(org_id, input).await.into(),
+            Step::ProjectUpdate(_) => self.project_update(org_id, input).await.into(),
+            Step::ProjectMilestone(_) => self.project_milestone(org_id, input).await.into(),
             Step::VendorFind(_) => self.vendor_find(org_id, input).await.into(),
             Step::VendorUpsert(_) => self.vendor_upsert(org_id, input).await.into(),
             Step::SecretRequestCreate(_) => self.secret_request_create(org_id, input).await.into(),

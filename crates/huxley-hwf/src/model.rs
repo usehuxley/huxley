@@ -969,6 +969,36 @@ pub enum Step {
     /// Remind an envelope's signers (the `sign` module).
     #[serde(rename = "core.sign.remind")]
     SignRemind(SignRemindStep),
+    /// Make a story (the `development` module).
+    #[serde(rename = "core.story.create")]
+    StoryCreate(StoryCreateStep),
+    /// Get a story (the `development` module).
+    #[serde(rename = "core.story.get")]
+    StoryGet(StoryGetStep),
+    /// Find stories (the `development` module).
+    #[serde(rename = "core.story.find")]
+    StoryFind(StoryFindStep),
+    /// Comment on a story (the `development` module).
+    #[serde(rename = "core.story.comment")]
+    StoryComment(StoryCommentStep),
+    /// Change a business review (the `advisory` module).
+    #[serde(rename = "core.advisory.review.update")]
+    AdvisoryReviewUpdate(AdvisoryReviewUpdateStep),
+    /// Turn an approved recommendation into work (the `advisory` module).
+    #[serde(rename = "core.advisory.recommendation.convert")]
+    AdvisoryRecommendationConvert(AdvisoryRecommendationConvertStep),
+    /// Make a project, from a template if given (the `projects` module).
+    #[serde(rename = "core.project.create")]
+    ProjectCreate(ProjectCreateStep),
+    /// Get a project (the `projects` module).
+    #[serde(rename = "core.project.get")]
+    ProjectGet(ProjectGetStep),
+    /// Change a project (the `projects` module).
+    #[serde(rename = "core.project.update")]
+    ProjectUpdate(ProjectUpdateStep),
+    /// Mark a project milestone reached (the `projects` module).
+    #[serde(rename = "core.project.milestone")]
+    ProjectMilestone(ProjectMilestoneStep),
     /// Ask the organization's AI provider; the answer is text.
     #[serde(rename = "ai.prompt")]
     AiPrompt(AiPromptStep),
@@ -2053,6 +2083,56 @@ step!(SignRemindStep {
     pub remind: SignRemind,
 });
 
+step!(StoryCreateStep {
+    #[serde(rename = "with")]
+    pub story: StoryCreate,
+});
+
+step!(StoryGetStep {
+    #[serde(default, rename = "with")]
+    pub story: StoryGet,
+});
+
+step!(StoryFindStep {
+    #[serde(default, rename = "with")]
+    pub find: StoryFind,
+});
+
+step!(StoryCommentStep {
+    #[serde(rename = "with")]
+    pub comment: StoryComment,
+});
+
+step!(AdvisoryReviewUpdateStep {
+    #[serde(rename = "with")]
+    pub review: AdvisoryReviewUpdate,
+});
+
+step!(AdvisoryRecommendationConvertStep {
+    #[serde(rename = "with")]
+    pub convert: AdvisoryRecommendationConvert,
+});
+
+step!(ProjectCreateStep {
+    #[serde(rename = "with")]
+    pub project: ProjectCreate,
+});
+
+step!(ProjectGetStep {
+    #[serde(rename = "with")]
+    pub project: ProjectRef,
+});
+
+step!(ProjectUpdateStep {
+    #[serde(rename = "with")]
+    pub project: ProjectUpdate,
+});
+
+step!(ProjectMilestoneStep {
+    #[serde(rename = "with")]
+    pub milestone: ProjectMilestone,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -2301,6 +2381,16 @@ impl Step {
             StoryUpdate,
             SalesOrderFromQuote,
             MarketingProcessBounce,
+            ProjectMilestone,
+            ProjectUpdate,
+            ProjectGet,
+            ProjectCreate,
+            AdvisoryRecommendationConvert,
+            AdvisoryReviewUpdate,
+            StoryComment,
+            StoryFind,
+            StoryGet,
+            StoryCreate,
             SignRemind,
             AgentQuarantineDevice,
             AgentRevokeDevice,
@@ -2474,6 +2564,16 @@ impl Step {
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
             Self::MarketingProcessBounce(_) => "core.marketing.process_bounce",
+            Self::ProjectMilestone(_) => "core.project.milestone",
+            Self::ProjectUpdate(_) => "core.project.update",
+            Self::ProjectGet(_) => "core.project.get",
+            Self::ProjectCreate(_) => "core.project.create",
+            Self::AdvisoryRecommendationConvert(_) => "core.advisory.recommendation.convert",
+            Self::AdvisoryReviewUpdate(_) => "core.advisory.review.update",
+            Self::StoryComment(_) => "core.story.comment",
+            Self::StoryFind(_) => "core.story.find",
+            Self::StoryGet(_) => "core.story.get",
+            Self::StoryCreate(_) => "core.story.create",
             Self::SignRemind(_) => "core.sign.remind",
             Self::AgentQuarantineDevice(_) => "core.agent.quarantine_device",
             Self::AgentRevokeDevice(_) => "core.agent.revoke_device",
@@ -5283,6 +5383,243 @@ pub struct SignRemind {
     pub envelope_id: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipient_id: Option<Value>,
+}
+
+/// A story to make (`core.story.create`) at the run's organization (or
+/// `org_id` below it): `title`, and optionally `description` (markdown),
+/// `story_type` (`feature`, `bug` or `chore`), `state_id` (default: the
+/// first not-started state), `epic_id`, `iteration_id`, `owner_ids`,
+/// `label_ids`, `estimate` (points), `deadline` (YYYY-MM-DD) and
+/// `billable`. Raises `story.created`. Output: the story.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryCreate {
+    pub title: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_type: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteration_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billable: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+}
+
+/// A story to read (`core.story.get`), by `story_id` or `number` (`42` or
+/// `DEV-42`), at the run's organization or below. Output: the story.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryGet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<Value>,
+}
+
+/// Stories to find (`core.story.find`) at the run's organization or
+/// below: by `search` (title words, or a number such as `DEV-42`),
+/// `org_id`, `state_id`, `epic_id`, `iteration_id`, `owner_id`,
+/// `label_id`, `story_type` and `archived`; at most `limit` (default 100,
+/// at most 500). Output: `{ stories }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryFind {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteration_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_type: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Value>,
+}
+
+/// A comment on a story (`core.story.comment`), at the run's organization
+/// or below: `body` (markdown, up to 10,000 characters), optionally a
+/// reply to `parent_id`, telling `mentions` (user ids). Raises
+/// `story.commented`. Output: the comment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryComment {
+    pub story_id: Value,
+    pub body: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Value>,
+}
+
+/// A business review to change (`core.advisory.review.update`), at the
+/// run's organization or below: what's given of `title`, `period_start`,
+/// `period_end` (YYYY-MM-DD), `owner_id`, `due_on`, `meeting_at` (RFC
+/// 3339), `location`, `summary`, `talking_points`, `notes` and `shared`
+/// replaces the review's; the rest stays. Once delivered, only its notes
+/// and sharing change. Output: the review.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdvisoryReviewUpdate {
+    pub review_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_start: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_end: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting_at: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talking_points: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<Value>,
+}
+
+/// An approved recommendation to turn into work
+/// (`core.advisory.recommendation.convert`), at the run's organization or
+/// below: `into` a `ticket`, a `project` (from `template_id`, starting
+/// `start_on`, YYYY-MM-DD, default today) or an `opportunity`, with that
+/// module on at the client. Output: `{ into, id, link }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdvisoryRecommendationConvert {
+    pub recommendation_id: Value,
+    pub into: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_on: Option<Value>,
+}
+
+/// A project to make (`core.project.create`) for a client company
+/// (`org_id`, the run's organization or below; default the run's):
+/// `name`, `start_on` (YYYY-MM-DD), and optionally `description`,
+/// `manager_user_id`, `end_on`, `budget_hours`, `billing_method`,
+/// `template_id` (its phases, milestones and task tickets),
+/// `assignees` (a template task's key → a user id), `thresholds` and
+/// `agreement_id`. Output: the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectCreate {
+    pub name: Value,
+    pub start_on: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager_user_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_hours: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_method: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignees: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thresholds: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreement_id: Option<Value>,
+}
+
+/// A project (`core.project.get`) at the run's organization or below, by
+/// `project_id`. Output: the project, with its budget burn, health,
+/// progress, phases, milestones and tasks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectRef {
+    pub project_id: Value,
+}
+
+/// A project to change (`core.project.update`), at the run's organization
+/// or below: what's given of `name`, `description`, `manager_user_id`,
+/// `status` (`planned`, `active`, `on_hold`, `completed` or `cancelled`),
+/// `end_on`, `budget_hours`, `billing_method`, `thresholds`,
+/// `portal_visible`, `agreement_id`, `fee_amount`, `cost_budget` and
+/// `qc_required` changes; the rest stays. Output: the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectUpdate {
+    pub project_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager_user_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_hours: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_method: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thresholds: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portal_visible: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreement_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_amount: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_budget: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qc_required: Option<Value>,
+}
+
+/// A project milestone to mark (`core.project.milestone`): `milestone_id`,
+/// or the `milestone`'s name, on `project_id` (at the run's organization
+/// or below), reached, or not with `reached: false`. Reaching one raises
+/// `project.milestone_reached`. Output: the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectMilestone {
+    pub project_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub milestone_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub milestone: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<Value>,
 }
 
 /// An email to send (`core.email`).

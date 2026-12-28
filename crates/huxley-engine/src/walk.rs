@@ -565,6 +565,16 @@ impl<'a> Walker<'a> {
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
             | Step::MarketingProcessBounce(_)
+            | Step::ProjectMilestone(_)
+            | Step::ProjectUpdate(_)
+            | Step::ProjectGet(_)
+            | Step::ProjectCreate(_)
+            | Step::AdvisoryRecommendationConvert(_)
+            | Step::AdvisoryReviewUpdate(_)
+            | Step::StoryComment(_)
+            | Step::StoryFind(_)
+            | Step::StoryGet(_)
+            | Step::StoryCreate(_)
             | Step::SignRemind(_)
             | Step::AgentQuarantineDevice(_)
             | Step::AgentRevokeDevice(_)
@@ -1276,6 +1286,16 @@ fn with_block(step: &Step) -> Json {
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),
         Step::MarketingProcessBounce(s) => serde_json::to_value(&s.bounce),
+        Step::ProjectMilestone(s) => serde_json::to_value(&s.milestone),
+        Step::ProjectUpdate(s) => serde_json::to_value(&s.project),
+        Step::ProjectGet(s) => serde_json::to_value(&s.project),
+        Step::ProjectCreate(s) => serde_json::to_value(&s.project),
+        Step::AdvisoryRecommendationConvert(s) => serde_json::to_value(&s.convert),
+        Step::AdvisoryReviewUpdate(s) => serde_json::to_value(&s.review),
+        Step::StoryComment(s) => serde_json::to_value(&s.comment),
+        Step::StoryFind(s) => serde_json::to_value(&s.find),
+        Step::StoryGet(s) => serde_json::to_value(&s.story),
+        Step::StoryCreate(s) => serde_json::to_value(&s.story),
         Step::SignRemind(s) => serde_json::to_value(&s.remind),
         Step::AgentQuarantineDevice(s) => serde_json::to_value(&s.device),
         Step::AgentRevokeDevice(s) => serde_json::to_value(&s.device),
