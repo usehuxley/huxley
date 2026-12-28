@@ -11,7 +11,11 @@
 //! They talk over a local channel only they can open ([`transport`],
 //! [`ipc`]): a Unix socket with peer credentials checked, or a Windows
 //! named pipe restricted to SYSTEM and the network service's SID.
-//! This slice (A1) enrols, checks in and renews; nothing runs code.
+//!
+//! Three more do one job each, apart from those two: `exec` runs the
+//! scripts the core verified ([`exec`]), `relay` forwards other agents'
+//! connections ([`relay`]), and `scan` probes the networks the local config
+//! allows when Huxley asks ([`scan`], ADR-158).
 
 pub mod audit;
 pub mod config;
@@ -29,6 +33,7 @@ pub mod proxy;
 pub mod proxy_auth;
 pub mod relay;
 pub mod sandbox;
+pub mod scan;
 pub mod signer;
 pub mod state;
 pub mod tpm;

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Huxley agent's network scanner (ADR-158): probes the networks the
+  config's [discovery] section allows, when Huxley asks, and idles
+  otherwise. Its own account (_huxleyagentscan), apart from the network and
+  relay processes; it takes verified jobs from the core's scan socket and
+  hands results to the network process.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.usehuxley.agent.scan</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/libexec/huxley-agent</string>
+    <string>scan</string>
+    <string>--socket</string>
+    <string>/var/run/huxley-agent/scan.sock</string>
+  </array>
+  <key>UserName</key>
+  <string>_huxleyagentscan</string>
+  <key>GroupName</key>
+  <string>_huxleyagentscan</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/var/log/huxley-agent/scan.log</string>
+</dict>
+</plist>

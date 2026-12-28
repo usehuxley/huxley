@@ -606,10 +606,16 @@ const SOURCES: &[Source] = &[
     },
     Source {
         manifest: include_str!("../builtin/network-discovery/pack.yaml"),
-        files: &[(
-            "workflows/notify-review.yaml",
-            include_str!("../builtin/network-discovery/workflows/notify-review.yaml"),
-        )],
+        files: &[
+            (
+                "workflows/reconcile-scan.yaml",
+                include_str!("../builtin/network-discovery/workflows/reconcile-scan.yaml"),
+            ),
+            (
+                "workflows/notify-review.yaml",
+                include_str!("../builtin/network-discovery/workflows/notify-review.yaml"),
+            ),
+        ],
     },
     Source {
         manifest: include_str!("../builtin/sales-fulfilment/pack.yaml"),

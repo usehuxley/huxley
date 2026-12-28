@@ -78,6 +78,8 @@ The config file goes here:
 
 You can do these in either order: the agent waits until the config arrives. Without the MSI, `packaging\windows\install.ps1 -Binary .\huxley-agent.exe -Config .\huxley-agent.toml` (as Administrator) does the same.
 
+To let this device scan its network for Huxley, add `DISCOVERY_ALLOW=192.168.10.0/24,10.20.0.0/16` (and optionally `DISCOVERY_EXCLUDE=…`) to the `msiexec` command, or `-DiscoveryAllow` to `install.ps1`. See [Network discovery from a device](#network-discovery-from-a-device).
+
 ### macOS
 
 1. Install the `.pkg`, for example `sudo installer -pkg huxley-agent.pkg -target /`.
@@ -95,6 +97,8 @@ If you install the package first, start the agent once the config is in place:
 ```sh
 sudo systemctl start huxley-agent-core huxley-agent-net huxley-agent-exec
 ```
+
+To let this device scan its network for Huxley, install with `HUXLEY_AGENT_DISCOVERY_ALLOW="192.168.10.0/24"` in the environment (`sudo HUXLEY_AGENT_DISCOVERY_ALLOW=… apt install …`), or run `sudo huxley-agent setup --discovery-allow=192.168.10.0/24` afterwards. See [Network discovery from a device](#network-discovery-from-a-device).
 
 ### Check the install
 
@@ -501,6 +505,55 @@ A device's tunnels serve **only its own organization's** database steps. Being a
 
 The details are in the [threat model](agent-threat-model.md#tunnels-to-the-lan-adr-151) and ADR-151.
 
+## Network discovery from a device
+
+An agent can scan the network it's on for Huxley's [network discovery](discovery.md), so you find the printers, switches and cameras that will never run an agent. It's off unless the device's own config names the networks it may scan. Huxley can never switch it on, or widen what's allowed.
+
+### Turn discovery on for a device
+
+Add a `[discovery]` section to the device's config (before any `[relay]` section):
+
+```toml
+[discovery]
+allow = ["192.168.10.0/24", "10.20.0.0/16"]   # the networks Huxley may ask this device to scan
+# exclude = ["192.168.10.0/28"]              # never these, even inside allow
+# max_hosts = 4096                           # the most addresses one scan covers
+# max_rate_pps = 50                          # probes a second, every method together
+# max_concurrency = 64                       # probes waiting for an answer at once
+# max_duration_secs = 1800                   # a scan stops after this long
+# snmp = true                                # may Huxley ask for SNMP (comes in a later release)
+# allow_public = false                       # true to allow public addresses in allow
+```
+
+Or, at install time, `huxley-agent setup --discovery-allow=192.168.10.0/24,10.20.0.0/16 [--discovery-exclude=…] [--discovery-max-rate=50]` writes the same section to `discovery.toml` beside the config (the installers' `DISCOVERY_ALLOW` options run it). The config's own `[discovery]` section wins over the file. `huxley-agent setup --discovery-allow=` (empty) removes it. Restart the agent's core afterwards.
+
+The rules for `allow`:
+
+- Each entry is a network in CIDR form (`192.168.10.0/24`) or a single address. IPv4 networks must be `/16` or narrower and IPv6 `/112` or narrower, and no scan covers more than `max_hosts` addresses.
+- Public addresses need `allow_public = true`. Loopback, link-local, multicast and the device's own addresses are never scanned, whatever the list says.
+- At most 256 entries.
+
+Then switch discovery on in Huxley too, for the provider's policy and for the client: see [Scanning through an agent](discovery.md#scanning-through-an-agent). The device's heartbeat tells Huxley that discovery is configured, and how many entries `allow` and `exclude` have, never the entries themselves.
+
+### What a scan does
+
+The scan runs in its own process, `huxley-agent scan` (see [The agent's processes](#the-agents-processes)). For each scan it:
+
+1. reads the device's ARP and neighbour tables (Linux: netlink, or `/proc/net/arp`; macOS: `arp -an` and `ndp -an`; Windows: `MSFT_NetNeighbor`);
+2. sends one UDP datagram to port 9 (discard) of each address on the subnets the device is attached to, so the neighbour tables fill in, and reads them again;
+3. pings each address (Linux and macOS, where the system lets unprivileged programs ping: on Linux, `net.ipv4.ping_group_range` must include the scan user's group. Otherwise the scan says ICMP is unavailable and goes on without it. Not on Windows yet);
+4. tries a TCP connection to each port asked for, closing it at once: no banners are read. With `httpHead`, it sends `HEAD /` to the web ports it found open and keeps the `Server` header. Addresses off the attached subnets that haven't answered get the first four ports only, unless one answers.
+
+It never sends exploits, guesses passwords or changes anything. Every probe shares one rate limit, the lower of the scan's `ratePps` and `max_rate_pps`. The scan stops at `max_duration_secs` and reports what it found by then. One scan runs at a time.
+
+### What a scan can and can't do
+
+- It runs only for a job signed by your dispatch key, for that device and organization, valid for at most an hour and used once. The core checks the signature, the policy's discovery switch and the client's, and cuts the ranges down to what `[discovery]` allows. It reports the rest as **refused**, never probes them, and logs the job (accepted or refused) in the local audit log.
+- The scan process holds no keys and reads no config. It gets the job from the core and hands its results to the network process, which sends them to the gateway in pieces. It can't reach the gateway, the core's main socket or the relay.
+- On Linux it confines itself further: seccomp lets it open only IP, netlink and Unix sockets (no raw or packet sockets) and never run a program, and Landlock lets it read only `/proc/net`.
+
+The details are in the [threat model](agent-threat-model.md#network-discovery-adr-158) and ADR-158.
+
 ## What clients see and control
 
 In the client portal, under **Huxley Agent**, a client's administrators (`portal.agent:read`) see:
@@ -672,7 +725,9 @@ The gateway's login lives in PostgreSQL's roles, not in the database, so `pg_dum
 | `pushed_relays` | `true` (the default) to also try the relay list Huxley pushes for the device's organization, after `relays`; `false` to ignore it. See [Push a relay list from Huxley](#push-a-relay-list-from-huxley). |
 | `direct` | `true` (the default) to try the gateway directly after the relays and the proxies; `false` to never connect directly. |
 | `[relay]` | Makes this device a relay for others: see [Make a device a relay](#make-a-device-a-relay). |
-| `socket`, `exec_socket`, `relay_socket`, `net_user`, `net_uid`, `relay_user` | The local sockets and the network and relay processes' accounts. Leave them at their defaults. |
+| `[tunnels]` | Lets Huxley reach databases through this device: see [Databases on a client's network: tunnels](#databases-on-a-clients-network-tunnels). |
+| `[discovery]` | Lets Huxley ask this device to scan networks: see [Network discovery from a device](#network-discovery-from-a-device). Also read from `discovery.toml` beside the config. |
+| `socket`, `exec_socket`, `relay_socket`, `scan_socket`, `scan_results_socket`, `net_user`, `net_uid`, `relay_user`, `scan_user` | The local sockets and the network, relay and scan processes' accounts. Leave them at their defaults. |
 
 ```toml
 gateway = "agents.example.com:8444"
@@ -688,18 +743,20 @@ ca_pem = """
 
 ### The agent's processes
 
-The agent is one binary, `huxley-agent`, run as four services:
+The agent is one binary, `huxley-agent`, run as five services:
 
-| | Core | Network | Exec | Relay |
-|---|---|---|---|---|
-| Does | Holds the identity key, the key for sealed secrets, the state and the local audit log. Checks every task. **No network.** | Talks to the gateway. Holds no keys: the core signs its TLS handshakes. | Runs the scripts the core has verified, with the device's network. Holds no keys. | Only on a relay: takes other devices' connections on the LAN and passes them to the gateway. Holds no keys and can't reach the core. Idle otherwise. |
-| Linux (systemd) | `huxley-agent-core`, root; seccomp and Landlock (Linux 6.7+) refuse IP sockets, and the unit adds `IPAddressDeny=any` | `huxley-agent-net`, user `huxley-agent`; refuses to run as root | `huxley-agent-exec`, root; runs from `/run/huxley-agent/exec.sock` (0600), each run in `/var/lib/huxley-agent-exec` | `huxley-agent-relay`, user `huxley-agent-relay`; refuses to run as root or as `huxley-agent` |
-| macOS (launchd) | `com.usehuxley.agent.core`, root, under a launchd sandbox profile that refuses IP traffic | `com.usehuxley.agent.net`, user `_huxleyagent` | `com.usehuxley.agent.exec`, root; runs from `/var/run/huxley-agent/exec.sock` | `com.usehuxley.agent.relay`, user `_huxleyagentrelay` |
-| Windows (services) | `HuxleyAgentCore`, LocalSystem; Windows Firewall blocks its service SID both ways; keys encrypted with DPAPI | `HuxleyAgentNet`, `NT SERVICE\HuxleyAgentNet` | `HuxleyAgentExec`, LocalSystem; runs from the pipe `\\.\pipe\huxley-agent-exec`, which admits only SYSTEM; each run in `C:\ProgramData\Huxley\Agent\runs` | `HuxleyAgentRelay`, `NT SERVICE\HuxleyAgentRelay` |
+| | Core | Network | Exec | Relay | Scan |
+|---|---|---|---|---|---|
+| Does | Holds the identity key, the key for sealed secrets, the state and the local audit log. Checks every task. **No network.** | Talks to the gateway. Holds no keys: the core signs its TLS handshakes. | Runs the scripts the core has verified, with the device's network. Holds no keys. | Only on a relay: takes other devices' connections on the LAN and passes them to the gateway. Holds no keys and can't reach the core. Idle otherwise. | Only with `[discovery]`: scans the networks the core has checked a job for. Holds no keys, reads no config, and can't reach the gateway. Idle otherwise. |
+| Linux (systemd) | `huxley-agent-core`, root; seccomp and Landlock (Linux 6.7+) refuse IP sockets, and the unit adds `IPAddressDeny=any` | `huxley-agent-net`, user `huxley-agent`; refuses to run as root | `huxley-agent-exec`, root; runs from `/run/huxley-agent/exec.sock` (0600), each run in `/var/lib/huxley-agent-exec` | `huxley-agent-relay`, user `huxley-agent-relay`; refuses to run as root or as `huxley-agent` | `huxley-agent-scan`, user `huxley-agent-scan`; refuses to run as root, `huxley-agent` or `huxley-agent-relay`; seccomp (IP, netlink and Unix sockets only; no programs) and Landlock (`/proc/net` only) |
+| macOS (launchd) | `com.usehuxley.agent.core`, root, under a launchd sandbox profile that refuses IP traffic | `com.usehuxley.agent.net`, user `_huxleyagent` | `com.usehuxley.agent.exec`, root; runs from `/var/run/huxley-agent/exec.sock` | `com.usehuxley.agent.relay`, user `_huxleyagentrelay` | `com.usehuxley.agent.scan`, user `_huxleyagentscan` |
+| Windows (services) | `HuxleyAgentCore`, LocalSystem; Windows Firewall blocks its service SID both ways; keys encrypted with DPAPI | `HuxleyAgentNet`, `NT SERVICE\HuxleyAgentNet` | `HuxleyAgentExec`, LocalSystem; runs from the pipe `\\.\pipe\huxley-agent-exec`, which admits only SYSTEM; each run in `C:\ProgramData\Huxley\Agent\runs` | `HuxleyAgentRelay`, `NT SERVICE\HuxleyAgentRelay` | `HuxleyAgentScan`, `NT SERVICE\HuxleyAgentScan` |
 
 The core and the network process talk over `/run/huxley-agent/core.sock` (macOS: `/var/run/huxley-agent/core.sock`; Windows: `\\.\pipe\huxley-agent-core`), and each checks who's on the other end. On Windows the network and exec processes also check that the pipe's server is the core: the `HuxleyAgentCore` service's process, or a pipe owned by SYSTEM or Administrators. The core checks everything the network process brings back: a certificate must chain to a pinned CA, carry this device's key and name this device. Why a third process? Anything the core started would inherit its no-network sandbox, which can't be undone. A compromised exec process can run code as root on its own device, but can't sign anything, open secrets or approve a script.
 
 Why a fourth? The relay is the only part that takes connections from the LAN. It runs under its own account, which can't open the core's socket, and talks only to the network process, over `/run/huxley-agent-relay/relay.sock` (macOS: `/var/run/huxley-agent-relay/relay.sock`; Windows: `\\.\pipe\huxley-agent-relay`). The network process tells it where to listen and whether the gateway lets it forward, and passes its connection counts on in the heartbeat. A bug in the relay's listener can't get the device's TLS handshakes signed.
+
+Why a fifth? The scanner sends probes to whole networks and parses what comes back, so it gets its own account too. It takes jobs the core has already verified from `/run/huxley-agent/scan.sock` (0600, owned by the scan user; Windows: `\\.\pipe\huxley-agent-scan`, which admits only the scan service), and hands its results to the network process over `/run/huxley-agent-scan/results.sock` (Windows: `\\.\pipe\huxley-agent-scan-results`). It checks that each socket's server is the core or the network process. A bug in its parsers can't reach a key, the gateway or the relay.
 
 **The identity key** is ECDSA P-256:
 
@@ -738,14 +795,14 @@ The root's private key is **never on the Huxley server**. You keep it offline; H
 To set it up:
 
 1. **Register the root** under your provider organization: in **Settings → Huxley Agent → Signing Root and Policy**, paste the public key `huxley-root init` printed, choose how it's kept, and select **Register Root**. Compare the fingerprint shown with the one `huxley-root` printed. Or use `POST /api/v1/agents/root` with `orgId`, `publicKey` and `custody` (`offline` or `kms`). This needs `agent:manage` and works once; after that, changing the root takes a rotation.
-2. **Sign the policy.** Select **Download Policy for Signing** (or save the JSON from `GET /api/v1/agents/policy?orgId=…`) as `policy.json`. It holds the current policy and a draft of the next one: dispatch keys, approvers and their rules, revoked approvals and per-client limits. `huxley-root sign` checks the current policy against the root and prints what the draft changes. Security-relevant changes are marked `!`: a new dispatch key or approver, approvals without their post-quantum half, a new approval origin, a lower quorum, ad-hoc scripts turned on, CLI-only rules loosened, and so on. Type `sign`, then touch a key.
+2. **Sign the policy.** Select **Download Policy for Signing** (or save the JSON from `GET /api/v1/agents/policy?orgId=…`) as `policy.json`. It holds the current policy and a draft of the next one: dispatch keys, approvers and their rules, revoked approvals and per-client limits. `huxley-root sign` checks the current policy against the root and prints what the draft changes. Security-relevant changes are marked `!`: a new dispatch key or approver, approvals without their post-quantum half, a new approval origin, a lower quorum, ad-hoc scripts or network discovery turned on, CLI-only rules loosened, and so on. Type `sign`, then touch a key.
 3. **Upload** `upload.json` under **Upload Signed Policy**, or with `POST /api/v1/agents/policy`. The card then shows the policy version devices get.
 
 The server checks an uploaded policy as devices do, and devices check it again: it must be signed by the pinned root, be newer than the one held, and list only suites the agent supports. Devices ask for a new policy every five minutes. The policy's quorum rules decide whether authors may approve their own versions; the default allows it, so one person can run an MSP.
 
 **Rotating the root:** run `huxley-root sign` with `--next-root next.json`, so the policy names the next root and both sign it. Devices then pin the new root.
 
-**Other rules,** set with `PUT /api/v1/agents/policy-rules` (`adhocEnabled`, `cliOnlyAdhoc`, `cliOnlyScripts`), are the same switches as in **Settings → Huxley Agent**, and like them change only the next draft.
+**Other rules,** set with `PUT /api/v1/agents/policy-rules` (`adhocEnabled`, `cliOnlyAdhoc`, `cliOnlyScripts`, `discoveryEnabled`), are the same switches as in **Settings → Huxley Agent**, and like them change only the next draft.
 
 ### What a device checks before running anything
 

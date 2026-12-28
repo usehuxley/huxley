@@ -220,6 +220,7 @@ pub async fn run_upkeep(db: PgPool, crypto: Crypto, shutdown: CancellationToken)
                 .await
                 .map_err(|e| RegistryError::Invalid(e.to_string()))?;
             let n = registry::mark_offline(&mut tx).await?;
+            crate::scans::expire(&mut tx).await?;
             tx.commit().await?;
             Ok::<_, RegistryError>(n)
         }

@@ -723,6 +723,14 @@
 							<input type="checkbox" name="cliOnlyAdhoc" checked={provider.rules.cliOnlyAdhoc} />
 							Ad-hoc runs need approvals from the CLI (<code>huxley agent approve</code>)
 						</label>
+						<label class="flex items-center gap-2 text-fg">
+							<input
+								type="checkbox"
+								name="discoveryEnabled"
+								checked={provider.rules.discoveryEnabled}
+							/>
+							Allow network discovery (devices scan only the networks their own config allows)
+						</label>
 						{#if data.scripts.length}
 							<fieldset class="flex w-full flex-col gap-1">
 								<legend class="text-fg">Scripts that need approvals from the CLI</legend>
