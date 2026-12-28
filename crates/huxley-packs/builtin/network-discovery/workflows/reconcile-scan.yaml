@@ -1,0 +1,22 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: reconcile-scan
+  name: Match what a network scan found
+  description: >-
+    When a collector's network scan finishes with hosts found, matches them
+    to devices found before and to assets. New devices wait in the review
+    queue (or, with a profile set to auto, sure ones become assets).
+spec:
+  triggers:
+    - type: event
+      event: discovery.scan_finished
+      filter: "{{ event.payload.found > 0 }}"
+  steps:
+    - id: reconcile
+      type: core.discovery.reconcile
+      with:
+        scan_id: "{{ trigger.subject_id }}"
+  outputs:
+    found: "{{ steps.reconcile.output.found }}"
+    new: "{{ steps.reconcile.output.new }}"

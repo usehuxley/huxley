@@ -1435,6 +1435,8 @@ pub struct Heartbeat {
     pub via_relay: String,
     /// Set when the device's local config has `[tunnels]` (ADR-151).
     pub tunnels: Option<TunnelReport>,
+    /// Set when the device's local config has `[discovery]` (ADR-158).
+    pub discovery: Option<crate::scans::DiscoveryReport>,
 }
 
 /// What a device with `[tunnels]` reports in its heartbeat (ADR-151):
@@ -1635,6 +1637,9 @@ pub struct HeartbeatOutcome {
     pub tunnels_enabled: bool,
     /// The newest signed tunnel allowlist for its organization (0: none).
     pub tunnel_allowlist_version: u64,
+    /// Whether it may take discovery jobs (false unless it reported
+    /// `[discovery]`).
+    pub discovery_enabled: bool,
 }
 
 /// Records that the device checked in, and what it reports about itself.
@@ -1690,6 +1695,10 @@ pub async fn heartbeat(
         ),
         None => (false, 0),
     };
+    let discovery_enabled = match &beat.discovery {
+        Some(d) => crate::scans::record_discovery(&mut *conn, device, d).await?,
+        None => false,
+    };
     if let Some(since) = was_offline {
         announce(
             &mut *conn,
@@ -1706,6 +1715,7 @@ pub async fn heartbeat(
         relays,
         tunnels_enabled,
         tunnel_allowlist_version,
+        discovery_enabled,
     })
 }
 

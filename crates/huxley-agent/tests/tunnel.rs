@@ -994,6 +994,7 @@ async fn the_core_takes_a_tunnel_request_once() {
         revoked_approvals: Vec::new(),
         ceilings: Ceilings::default(),
         adhoc: AdHoc::default(),
+        discovery: huxley_agent_proto::policy::Discovery::default(),
     };
     let store = Store::open(&config.state_dir).unwrap();
     store

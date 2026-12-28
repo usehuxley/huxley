@@ -628,6 +628,8 @@ async fn check_in(
                 relay: relay.map(relay_status),
                 via_relay: connection.relay().unwrap_or_default(),
                 tunnels: tunnels.as_ref().map(|t| t.status()),
+                // The scan process reports here once it exists (D3 part b).
+                discovery: None,
             })
             .await
         {

@@ -18638,6 +18638,174 @@
 				}
 			}
 		},
+		"/api/v1/discovery/scans": {
+			"post": {
+				"tags": ["discovery"],
+				"summary": "Asks a collector to scan now (`discovery:manage` at the device's\norganization). The device scans only the parts of `ranges` its own\nconfig allows, and reports the rest as refused. Once it has finished,\n`discovery.scan_finished` is raised and the results are reconciled.",
+				"operationId": "create_discovery_scan",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NewDiscoveryScan"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveryScan"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/scans/{id}": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "One scan (`discovery:read` at its organization).",
+				"operationId": "get_discovery_scan",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveryScan"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/settings/{org_id}": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "Whether a client is opted in to network discovery (`discovery:read`).",
+				"operationId": "get_discovery_settings",
+				"parameters": [
+					{
+						"name": "org_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoverySettings"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["discovery"],
+				"summary": "Opts a client in to network discovery, or out (`discovery:manage`).\nDevices still scan only what their own config allows, and only when the\nsigned agent policy turns discovery on.",
+				"operationId": "set_discovery_settings",
+				"parameters": [
+					{
+						"name": "org_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetDiscoverySettings"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoverySettings"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
@@ -55350,6 +55518,10 @@
 							"format": "uuid"
 						},
 						"description": "Scripts whose approvals must come from `huxley agent approve`."
+					},
+					"discoveryEnabled": {
+						"type": "boolean",
+						"description": "Network discovery at all (ADR-158; off by default). Devices still\nscan only what their own config allows."
 					}
 				},
 				"additionalProperties": false
@@ -68186,6 +68358,130 @@
 				},
 				"additionalProperties": false
 			},
+			"DiscoveryScan": {
+				"type": "object",
+				"description": "A scan, as the API shows it.",
+				"required": [
+					"id",
+					"orgId",
+					"source",
+					"status",
+					"ranges",
+					"methods",
+					"refusedRanges",
+					"stats",
+					"chunks",
+					"hosts",
+					"createdAt"
+				],
+				"properties": {
+					"chunks": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"deviceId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"expiresAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"finishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"hosts": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"methods": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"pickedUpAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"profileId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ranges": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"reason": {
+						"type": ["string", "null"]
+					},
+					"reconciledAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"refusedRanges": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"result": {
+						"type": ["object", "null"]
+					},
+					"siteId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"source": {
+						"type": "string"
+					},
+					"stats": {
+						"type": "object"
+					},
+					"status": {
+						"type": "string",
+						"description": "queued, delivered, accepted, running, succeeded, failed,\n`timed_out`, rejected or expired."
+					}
+				}
+			},
+			"DiscoverySettings": {
+				"type": "object",
+				"description": "Whether the MSP has opted a client in to network discovery.",
+				"required": ["orgId", "enabled", "clientAllowed"],
+				"properties": {
+					"changedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"clientAllowed": {
+						"type": "boolean",
+						"description": "Whether the client allows it (its portal admins can switch it off)."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Off by default."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
 			"DisqualifyRequest": {
 				"type": "object",
 				"required": ["reason", "version"],
@@ -78783,6 +79079,68 @@
 					},
 					"story": {
 						"$ref": "#/components/schemas/DevStoryInput"
+					}
+				},
+				"additionalProperties": false
+			},
+			"NewDiscoveryScan": {
+				"type": "object",
+				"description": "A scan for one collector, from the API (and, from D4, a profile).",
+				"required": ["deviceId", "ranges"],
+				"properties": {
+					"deviceId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The collector: an agent device with `[discovery]` in its config."
+					},
+					"exclude": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"httpHead": {
+						"type": "boolean",
+						"description": "Read the `Server` header and page title of open web ports."
+					},
+					"maxDurationSecs": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Default 900.",
+						"minimum": 0
+					},
+					"methods": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Default: neighbours, nudge, icmp and tcp."
+					},
+					"profileId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ranges": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Networks to scan (CIDR). The device scans only the parts its own\nconfig allows, and reports the rest as refused."
+					},
+					"ratePps": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Default 25.",
+						"minimum": 0
+					},
+					"tcpPorts": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"format": "int32",
+							"minimum": 0
+						},
+						"description": "Default: the usual 14 (remote access, web, file sharing, printing)."
 					}
 				},
 				"additionalProperties": false
@@ -93190,6 +93548,16 @@
 					"version": {
 						"type": "integer",
 						"format": "int32"
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetDiscoverySettings": {
+				"type": "object",
+				"required": ["enabled"],
+				"properties": {
+					"enabled": {
+						"type": "boolean"
 					}
 				},
 				"additionalProperties": false
