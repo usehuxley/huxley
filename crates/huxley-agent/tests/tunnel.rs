@@ -8,6 +8,10 @@
 //! request, another organization's device, a request signed by a key the
 //! policy doesn't list, tunnels switched off in Huxley, a device that's
 //! gone offline, and a caller without the server's broker certificate.
+//!
+//! And more than one replica (sc-371): two gateways on one database behind
+//! a load balancer, as the Helm chart runs them, with tunnels brokered by
+//! whichever holds the device's control stream, from more than one server.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -212,6 +216,61 @@ async fn echo_on(ip: &str) -> u16 {
     port
 }
 
+/// A TCP load balancer in front of the gateways: sends new connections to
+/// one of them, and [`Front::switch`] drops the ones it's carrying (as a
+/// replica going away does) and sends new ones elsewhere.
+#[derive(Clone)]
+struct Front {
+    to: Arc<std::sync::Mutex<(String, CancellationToken)>>,
+}
+
+impl Front {
+    async fn start(to: String, stop: CancellationToken) -> (String, Self) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let front = Self {
+            to: Arc::new(std::sync::Mutex::new((to, CancellationToken::new()))),
+        };
+        let held = front.clone();
+        tokio::spawn(async move {
+            loop {
+                let accepted = tokio::select! {
+                    () = stop.cancelled() => return,
+                    a = listener.accept() => a,
+                };
+                let Ok((mut inbound, _)) = accepted else {
+                    continue;
+                };
+                let (to, cut) = held.to.lock().unwrap().clone();
+                tokio::spawn(async move {
+                    let Ok(mut outbound) = tokio::net::TcpStream::connect(&to).await else {
+                        return;
+                    };
+                    tokio::select! {
+                        () = cut.cancelled() => {}
+                        _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound) => {}
+                    }
+                });
+            }
+        });
+        (address, front)
+    }
+
+    fn switch(&self, to: String) {
+        let mut held = self.to.lock().unwrap();
+        held.1.cancel();
+        *held = (to, CancellationToken::new());
+    }
+}
+
+/// One gateway replica: its agent-facing address, its broker's, and what
+/// stops it.
+struct Replica {
+    address: String,
+    broker: String,
+    stop: CancellationToken,
+}
+
 struct World {
     pools: TestPools,
     crypto: Crypto,
@@ -224,6 +283,10 @@ struct World {
     stop: CancellationToken,
     net_stop: CancellationToken,
     root: SigningKey,
+    /// With [`world_of`] and more than one replica: each replica, and the
+    /// load balancer the agent connects through.
+    replicas: Vec<Replica>,
+    front: Option<Front>,
 }
 
 impl World {
@@ -257,8 +320,14 @@ impl World {
     }
 }
 
-#[allow(clippy::too_many_lines)] // the whole world a tunnel lives in
 async fn world(tunnels_section: impl FnOnce(u16) -> String) -> Option<World> {
+    world_of(1, tunnels_section).await
+}
+
+/// The world with `replicas` gateways on the one database. With more than
+/// one, the agent connects through a [`Front`] sending it to the first.
+#[allow(clippy::too_many_lines)] // the whole world a tunnel lives in
+async fn world_of(replicas: usize, tunnels_section: impl FnOnce(u16) -> String) -> Option<World> {
     let pools = pools().await?;
     let root_org = ensure_root(&pools).await;
     let ctx = RequestContext::system(Via::System);
@@ -320,7 +389,25 @@ async fn world(tunnels_section: impl FnOnce(u16) -> String) -> Option<World> {
     tx.commit().await.unwrap();
 
     let stop = CancellationToken::new();
-    let (address, ca_pem, broker) = gateway(&pools, &stop).await;
+    let mut started = Vec::new();
+    let mut ca_pem = String::new();
+    for _ in 0..replicas.max(1) {
+        let replica_stop = stop.child_token();
+        let (address, ca, broker) = gateway(&pools, &replica_stop).await;
+        ca_pem = ca;
+        started.push(Replica {
+            address,
+            broker,
+            stop: replica_stop,
+        });
+    }
+    let broker = started[0].broker.clone();
+    let (address, front) = if started.len() > 1 {
+        let (address, front) = Front::start(started[0].address.clone(), stop.clone()).await;
+        (address, Some(front))
+    } else {
+        (started[0].address.clone(), None)
+    };
     let echo_port = echo().await;
     let (token_id, secret) = token(&pools, client).await;
     let dir = tempfile::tempdir().unwrap();
@@ -369,6 +456,8 @@ async fn world(tunnels_section: impl FnOnce(u16) -> String) -> Option<World> {
         stop,
         net_stop,
         root,
+        replicas: started,
+        front,
     })
 }
 
@@ -1176,4 +1265,101 @@ async fn a_wiped_device_takes_no_allowlist_older_than_huxley_serves() {
     let log = std::fs::read_to_string(h.store.path("audit.log")).unwrap();
     assert_eq!(log.matches("tunnels.allowlist_floor").count(), 1, "{log}");
     assert_eq!(log.matches("tunnels.allowlist_refused").count(), 1, "{log}");
+}
+
+/// Where the device's control stream is, as the server reads it.
+async fn presence_of(w: &World) -> Option<String> {
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    let replica = tunnels::presence(&mut tx, w.device).await.unwrap();
+    tx.commit().await.unwrap();
+    replica
+}
+
+/// Opens a tunnel to the echo server through `replica` and sends a few
+/// bytes there and back.
+async fn echo_through(w: &World, client: &BrokerClient, replica: &str) {
+    let target = format!("127.0.0.1:{}", w.echo_port);
+    let opened = client
+        .open(replica, &w.sign(&w.request(&target)).await)
+        .await
+        .unwrap();
+    let mut stream = opened.stream;
+    stream.write_all(b"ping").await.unwrap();
+    let mut back = [0u8; 4];
+    stream.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"ping");
+}
+
+/// sc-371: the Helm chart runs several API replicas, each with its
+/// gateway, behind one load balancer. A device's control stream lands on
+/// one of them; a step on any server finds that replica in the presence
+/// table and opens the tunnel on its broker. When the replica goes, the
+/// device reconnects to another, and tunnels follow it there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tunnels_are_brokered_by_whichever_replica_holds_the_device() {
+    let Some(w) = world_of(2, |port| {
+        format!("[tunnels]\nallow = [\"127.0.0.1:{port}\"]\n")
+    })
+    .await
+    else {
+        return;
+    };
+    let (first, second) = (&w.replicas[0], &w.replicas[1]);
+    assert_ne!(first.broker, second.broker);
+    wait_for(
+        "the device's tunnels, and its control stream on replica A",
+        || async {
+            let reported: Option<bool> =
+                sqlx::query_scalar("SELECT allows_any FROM agent_tunnels WHERE device_id = $1")
+                    .bind(w.device)
+                    .fetch_optional(&w.pools.owner)
+                    .await
+                    .unwrap();
+            (reported == Some(true)
+                && presence_of(&w).await.as_deref() == Some(first.broker.as_str()))
+            .then_some(())
+        },
+    )
+    .await;
+
+    // Two servers (two API replicas, each with its own broker client)
+    // open tunnels at once, both brokered by replica A.
+    let (one, two) = (
+        broker_client(cas(&w.pools).await),
+        broker_client(cas(&w.pools).await),
+    );
+    let replica = presence_of(&w).await.unwrap();
+    tokio::join!(
+        echo_through(&w, &one, &replica),
+        echo_through(&w, &two, &replica)
+    );
+    // Replica B doesn't hold the stream: it refuses, it doesn't hang.
+    let target = format!("127.0.0.1:{}", w.echo_port);
+    let r = one
+        .open(&second.broker, &w.sign(&w.request(&target)).await)
+        .await;
+    assert!(matches!(&r, Err(f) if f.code == Code::Offline), "{r:?}");
+
+    // Replica A goes away: its connections drop and the load balancer
+    // sends the device to B.
+    w.front.as_ref().unwrap().switch(second.address.clone());
+    first.stop.cancel();
+    wait_for("the device's control stream on replica B", || async {
+        (presence_of(&w).await.as_deref() == Some(second.broker.as_str())).then_some(())
+    })
+    .await;
+    let replica = presence_of(&w).await.unwrap();
+    tokio::join!(
+        echo_through(&w, &one, &replica),
+        echo_through(&w, &two, &replica)
+    );
+    // The old replica's broker is gone: a server that still dials it
+    // (a stale presence row) gets offline quickly.
+    let started = std::time::Instant::now();
+    let r = one
+        .open(&first.broker, &w.sign(&w.request(&target)).await)
+        .await;
+    assert!(matches!(&r, Err(f) if f.code == Code::Offline), "{r:?}");
+    assert!(started.elapsed() < Duration::from_secs(15));
+    w.stop.cancel();
 }
