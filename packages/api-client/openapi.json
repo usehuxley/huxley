@@ -77534,11 +77534,18 @@
 			"MarketingDnsRecord": {
 				"type": "object",
 				"description": "One record checked.",
-				"required": ["name", "status", "found"],
+				"required": ["name", "status", "found", "followed"],
 				"properties": {
 					"advice": {
 						"type": ["string", "null"],
 						"description": "What to do, when it isn't `ok`."
+					},
+					"followed": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "SPF: the records it points to (`include:` and `redirect=`), as\n`name: record` (or what went wrong), in the order looked up."
 					},
 					"found": {
 						"type": "array",
@@ -77546,6 +77553,22 @@
 							"type": "string"
 						},
 						"description": "The matching TXT records found."
+					},
+					"keyBits": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "DKIM: an RSA key's size in bits (the weakest, if there are several).",
+						"minimum": 0
+					},
+					"keyType": {
+						"type": ["string", "null"],
+						"description": "DKIM: the key's type, `rsa` or `ed25519`."
+					},
+					"lookups": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "SPF: the DNS lookups a receiver makes to check it, counting the\nrecords it includes (at most 10 are allowed). Over 10, it says 11\nand stops counting.",
+						"minimum": 0
 					},
 					"name": {
 						"type": "string",

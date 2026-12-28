@@ -248,6 +248,10 @@ pub async fn check_sender_dns(
         .with_detail("Wait a minute and try again."));
     }
     Ok(Json(
-        dns::check(&state.dns_check.dns, &domain, selector.as_deref()).await,
+        state
+            .dns_check
+            .dns
+            .check(&domain, selector.as_deref())
+            .await,
     ))
 }

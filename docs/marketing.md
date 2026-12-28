@@ -85,7 +85,12 @@ Before you use a new address, set up its domain so receiving servers trust the m
 3. **DMARC.** Publish a DMARC record (`_dmarc.yourdomain`), starting with `p=none` and a report address, then tighten it once reports show the mail passes.
 4. **Send a test** and check the headers at the receiving end: `spf=pass`, `dkim=pass` and `dmarc=pass`.
 
-**Check DNS**, under the sender in **Settings → Marketing**, looks the saved From address's domain up for you: its SPF record, its DKIM key (type the **DKIM Selector** your mail service gave you, such as `selector1`; leave it blank to skip DKIM) and its DMARC record. It shows each record it found, and says what's missing or worth fixing, such as a second SPF record, an SPF record ending in `+all`, a revoked DKIM key or a DMARC policy of `p=none`. It only reads public DNS (TXT records), only for a domain Huxley sends or receives for, and each person can run it 10 times a minute. It needs **Set up marketing**.
+**Check DNS**, under the sender in **Settings → Marketing**, looks the saved From address's domain up for you: its SPF record, its DKIM key (type the **DKIM Selector** your mail service gave you, such as `selector1`; leave it blank to skip DKIM) and its DMARC record. It shows each record it found, and says what's missing or worth fixing, such as a second SPF record, an SPF record ending in `+all`, a revoked DKIM key or a DMARC policy of `p=none`. It also:
+
+- **Follows the SPF record's includes.** It looks up each `include:` and `redirect=` (and the records they include in turn), lists them under **Includes**, and counts the DNS lookups a receiving server makes to check SPF (`include`, `a`, `mx`, `ptr`, `exists` and `redirect`). Receiving servers allow 10: at 10 it warns that one more include breaks SPF, and over 10 that SPF already fails. An include with no SPF record is an error too, because receiving servers then treat SPF as broken.
+- **Checks the DKIM key's strength.** An RSA key of 1024 bits or fewer is an error, and one under 2048 bits a warning: ask your mail service for a 2048-bit key. Ed25519 keys are fine.
+
+It only reads public DNS (TXT records): the domain's own records, and the at most 20 SPF records its SPF record points to. It only checks a domain Huxley sends or receives for, and each person can run it 10 times a minute. It needs **Set up marketing**.
 
 Your mail service must also let Huxley's account send as the address: with Microsoft Graph, give the app **Send As** on that mailbox (or use a shared mailbox it can send as); with SMTP, the login must be allowed to send from it. If it isn't, sends fail and show under **Delivery**.
 

@@ -30145,8 +30145,27 @@ export interface components {
 		MarketingDnsRecord: {
 			/** @description What to do, when it isn't `ok`. */
 			advice?: string | null;
+			/**
+			 * @description SPF: the records it points to (`include:` and `redirect=`), as
+			 *     `name: record` (or what went wrong), in the order looked up.
+			 */
+			followed: string[];
 			/** @description The matching TXT records found. */
 			found: string[];
+			/**
+			 * Format: int32
+			 * @description DKIM: an RSA key's size in bits (the weakest, if there are several).
+			 */
+			keyBits?: number | null;
+			/** @description DKIM: the key's type, `rsa` or `ed25519`. */
+			keyType?: string | null;
+			/**
+			 * Format: int32
+			 * @description SPF: the DNS lookups a receiver makes to check it, counting the
+			 *     records it includes (at most 10 are allowed). Over 10, it says 11
+			 *     and stops counting.
+			 */
+			lookups?: number | null;
 			/** @description The name looked up, e.g. `_dmarc.example.com`. */
 			name: string;
 			status: components['schemas']['MarketingDnsStatus'];

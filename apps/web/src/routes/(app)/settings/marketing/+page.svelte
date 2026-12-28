@@ -205,6 +205,32 @@
 							{#each record.found as found (found)}
 								<code class="ml-16 block text-xs break-all text-fg">{found}</code>
 							{/each}
+							{#if record.lookups != null}
+								<p class="ml-16 text-xs text-fg-muted" data-testid="spf-lookups">
+									{record.lookups > 10 ? 'More than 10' : record.lookups} of 10 DNS lookups.
+								</p>
+							{/if}
+							{#if record.followed.length}
+								<details class="ml-16 text-xs text-fg-muted">
+									<summary class="cursor-pointer">
+										Includes ({record.followed.length})
+									</summary>
+									<ul class="mt-1 flex flex-col gap-1">
+										{#each record.followed as followed, i (i)}
+											<li><code class="break-all text-fg">{followed}</code></li>
+										{/each}
+									</ul>
+								</details>
+							{/if}
+							{#if record.keyType}
+								<p class="ml-16 text-xs text-fg-muted" data-testid="dkim-key">
+									{record.keyType === 'ed25519'
+										? 'Ed25519 key.'
+										: record.keyBits
+											? `${record.keyBits}-bit RSA key.`
+											: 'RSA key.'}
+								</p>
+							{/if}
 							{#if record.advice}
 								<p class="ml-16 text-xs text-fg-muted">{record.advice}</p>
 							{/if}
