@@ -522,7 +522,7 @@ allow = ["192.168.10.0/24", "10.20.0.0/16"]   # the networks Huxley may ask this
 # max_rate_pps = 50                          # probes a second, every method together
 # max_concurrency = 64                       # probes waiting for an answer at once
 # max_duration_secs = 1800                   # a scan stops after this long
-# snmp = true                                # may Huxley ask for SNMP (comes in a later release)
+# snmp = true                                # false: never send SNMP, even with credentials
 # allow_public = false                       # true to allow public addresses in allow
 ```
 
@@ -544,12 +544,14 @@ The scan runs in its own process, `huxley-agent scan` (see [The agent's processe
 2. sends one UDP datagram to port 9 (discard) of each address on the subnets the device is attached to, so the neighbour tables fill in, and reads them again;
 3. pings each address (Linux and macOS, where the system lets unprivileged programs ping: on Linux, `net.ipv4.ping_group_range` must include the scan user's group. Otherwise the scan says ICMP is unavailable and goes on without it. Not on Windows yet);
 4. tries a TCP connection to each port asked for, closing it at once: no banners are read. With `httpHead`, it sends `HEAD /` to the web ports it found open and keeps the `Server` header. Addresses off the attached subnets that haven't answered get the first four ports only, unless one answers.
+5. with SNMP in the scan (a [profile's SNMP credentials](discovery.md#snmp)) and `snmp` not `false`, asks each host it found, and each address that answered SNMP before, over UDP port 161: GET and GETBULK of a fixed list of read-only tables (the system group, interfaces, ARP, ENTITY, LLDP, CDP, the bridge tables, printer, UPS and storage), with each credential in turn until one answers. At most 25 rows a request, one request at a time per host and 10,000 values a host. It never sends SNMP `SET`.
 
 It never sends exploits, guesses passwords or changes anything. Every probe shares one rate limit, the lower of the scan's `ratePps` and `max_rate_pps`. The scan stops at `max_duration_secs` and reports what it found by then. One scan runs at a time.
 
 ### What a scan can and can't do
 
 - It runs only for a job signed by your dispatch key, for that device and organization, valid for at most an hour and used once. The core checks the signature, the policy's discovery switch and the client's, and cuts the ranges down to what `[discovery]` allows. It reports the rest as **refused**, never probes them, and logs the job (accepted or refused) in the local audit log.
+- SNMP credentials reach the device sealed to its own key for that scan. Only the core opens them; it hands them to the scan process for that scan, and keeps them in memory only. They're never logged (the local log names their slots only) or sent back.
 - The scan process holds no keys and reads no config. It gets the job from the core and hands its results to the network process, which sends them to the gateway in pieces. It can't reach the gateway, the core's main socket or the relay.
 - On Linux it confines itself further: seccomp lets it open only IP, netlink and Unix sockets (no raw or packet sockets) and never run a program, and Landlock lets it read only `/proc/net`.
 

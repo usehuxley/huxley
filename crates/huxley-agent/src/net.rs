@@ -729,7 +729,14 @@ fn discovery_status(
         max_hosts: d.max_hosts,
         max_rate_pps: d.max_rate_pps,
         icmp: scanner.is_some_and(|s| s.icmp),
-        methods: scanner.map_or_default(|s| s.methods.clone()),
+        // SNMP only where the config allows it.
+        methods: scanner.map_or_default(|s| {
+            s.methods
+                .iter()
+                .filter(|m| d.snmp || m.as_str() != "snmp")
+                .cloned()
+                .collect()
+        }),
         running_scan_id: scanner
             .and_then(|s| s.running)
             .map_or_default(|id| id.to_string()),
@@ -749,34 +756,45 @@ async fn scans(
         return Ok(());
     }
     let job_json = String::from_utf8(reply.job_json)?;
-    let (scan_id, status, reason, refused_ranges) =
-        match core.call(&Request::ScanJob { job_json }).await? {
-            Response::ScanAccepted {
-                scan_id,
-                refused_ranges,
-            } => {
-                tracing::info!(%scan_id, "discovery job accepted");
-                (scan_id, "accepted", String::new(), refused_ranges)
-            }
-            Response::ScanRefused {
-                scan_id: Some(scan_id),
+    // Sealed to this device's key: only the core can open them.
+    let secrets_json = if reply.secrets_json.is_empty() {
+        None
+    } else {
+        Some(String::from_utf8(reply.secrets_json)?)
+    };
+    let (scan_id, status, reason, refused_ranges) = match core
+        .call(&Request::ScanJob {
+            job_json,
+            secrets_json,
+        })
+        .await?
+    {
+        Response::ScanAccepted {
+            scan_id,
+            refused_ranges,
+        } => {
+            tracing::info!(%scan_id, "discovery job accepted");
+            (scan_id, "accepted", String::new(), refused_ranges)
+        }
+        Response::ScanRefused {
+            scan_id: Some(scan_id),
+            reason,
+        } => {
+            tracing::warn!(%scan_id, reason, "discovery job refused");
+            (scan_id, "rejected", reason, Vec::new())
+        }
+        Response::ScanRefused {
+            scan_id: None,
+            reason,
+        } => {
+            tracing::warn!(
                 reason,
-            } => {
-                tracing::warn!(%scan_id, reason, "discovery job refused");
-                (scan_id, "rejected", reason, Vec::new())
-            }
-            Response::ScanRefused {
-                scan_id: None,
-                reason,
-            } => {
-                tracing::warn!(
-                    reason,
-                    "refused a discovery job that doesn't say which it is"
-                );
-                return Ok(());
-            }
-            other => anyhow::bail!("the core answered a discovery job with {other:?}"),
-        };
+                "refused a discovery job that doesn't say which it is"
+            );
+            return Ok(());
+        }
+        other => anyhow::bail!("the core answered a discovery job with {other:?}"),
+    };
     gateway
         .report_scan(ReportScanRequest {
             scan_id: scan_id.to_string(),

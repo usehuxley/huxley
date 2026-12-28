@@ -207,10 +207,33 @@ jobs:
       - run: cargo test --workspace --locked --doc
       # Network discovery against a LAN of namespaces (ADR-158), rootless;
       # Ubuntu's AppArmor stops unprivileged user namespaces unless told.
+      # With snmpsim as the lab's SNMP switches (v2c, and v3 SHA-256/AES-128).
       - name: Discovery lab
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          scripts/discovery-lab.sh
+          python3 -m venv "$RUNNER_TEMP/snmpsim"
+          "$RUNNER_TEMP/snmpsim/bin/pip" install -q snmpsim==1.3.0 cryptography
+          SNMPSIM="$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
+            HUXLEY_DISCOVERY_LAB_SNMP_REQUIRED=1 scripts/discovery-lab.sh
+
+  # The scan process's SNMP response parsing (ADR-158), fuzzed for a
+  # couple of minutes from the seeds: hostile LAN input.
+  fuzz:
+    name: Fuzz (SNMP responses)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: nightly
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-fuzz
+      - name: Fuzz snmp_response
+        working-directory: crates/huxley-agent
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus"
+          cargo +nightly fuzz run snmp_response "$RUNNER_TEMP/corpus" fuzz/seeds -- -max_total_time=120
 
   cargo-deny:
     name: Licenses and advisories

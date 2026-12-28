@@ -100,8 +100,13 @@ pub enum Request {
     TunnelAllowlistFloor { version: u64 },
     /// A discovery job from the gateway (ADR-158): the core verifies it,
     /// cuts its ranges down to the local config's, and hands it to the
-    /// scan process.
-    ScanJob { job_json: String },
+    /// scan process. `secrets_json`: its SNMP credentials, sealed to this
+    /// device's key for this scan, when it has any.
+    ScanJob {
+        job_json: String,
+        #[serde(default)]
+        secrets_json: Option<String>,
+    },
 }
 
 const fn yes() -> bool {
@@ -302,6 +307,9 @@ pub struct DiscoveryHello {
     pub exclude_count: u32,
     pub max_hosts: u32,
     pub max_rate_pps: u32,
+    /// `[discovery] snmp`: `false` means never send SNMP.
+    #[serde(default)]
+    pub snmp: bool,
     /// Where to listen for the scan process.
     pub results_socket: std::path::PathBuf,
     /// The scan process's uid (Unix): the one other uid that may connect.
@@ -362,6 +370,14 @@ pub struct ScanJob {
     pub rate_pps: u32,
     pub max_duration_secs: u32,
     pub max_concurrency: u32,
+    /// The job's SNMP credentials, opened by the core, in the job's
+    /// order: for this scan only, never logged (their `Debug` leaves the
+    /// community and keys out) and never in results.
+    #[serde(default)]
+    pub snmp: Vec<(String, huxley_agent_proto::scan::SnmpCredential)>,
+    /// Which slot answered at an address before: tried first there.
+    #[serde(default)]
+    pub snmp_known: std::collections::BTreeMap<String, String>,
 }
 
 /// What the scan process can do, for the heartbeat.
