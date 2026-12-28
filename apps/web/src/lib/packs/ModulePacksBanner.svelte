@@ -51,7 +51,14 @@
 		'huxley/marketing-bounces':
 			'Bounce reports aren’t read, so addresses that bounce keep getting campaign email.',
 		'huxley/client-health':
-			'Client health isn’t scored, and nobody is told when a client is declining.'
+			'Client health isn’t scored, and nobody is told when a client is declining.',
+		// sc-374
+		'huxley/contract-renewals':
+			'Nobody is reminded when an agreement is due to renew, or told when it renews.',
+		'huxley/project-budget-alerts':
+			'Project managers aren’t told when a project reaches a budget threshold or a milestone.',
+		'huxley/knowledge-reviews':
+			'Nobody is told when an article is submitted for review, or when it’s sent back.'
 	};
 	let missing = $derived(packs.filter((p) => !p.active));
 </script>
