@@ -159,6 +159,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Knowledge base reviews (`huxley/knowledge-reviews`) | Tells publishers when an article is submitted for review, and its author when it's sent back |
 | Development Git (`huxley/dev-git`) | Moves a story to done when its pull request merges; optionally starts it when a pull request opens |
 | Agent inventory (`huxley/agent-inventory`) | Keeps Huxley Agent devices' assets up to date from their inventory, making assets for new devices |
+| Network discovery (`huxley/network-discovery`) | Tells the people who review discovered devices when a scan finds new ones waiting |
 | Sales fulfilment (`huxley/sales-fulfilment`) | Makes the sales order when a client accepts a quote |
 | Marketing bounces (`huxley/marketing-bounces`) | Reads bounce reports, and stops emailing addresses that bounce for good |
 | Compliance requests (`huxley/compliance-requests`) | Emails clients asked for evidence, a matrix sign-off, a risk acceptance or a policy attestation, and tells the program or risk owner when a client sends evidence or declines a risk |
