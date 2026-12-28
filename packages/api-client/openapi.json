@@ -25599,6 +25599,142 @@
 				}
 			}
 		},
+		"/api/v1/integrations/graphql": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Adds a GraphQL API as an integration (`integration:manage` there). Its\nconnections then hold the credentials, as for any integration;\n`graphql.request` steps call it with `api: <key>`.",
+				"operationId": "create_graphql_api",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/GraphqlApiRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/IntegrationDetail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/graphql/apis": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The GraphQL APIs workflows in an organization can call (the nearest\nintegration with each key, when it's a GraphQL API), with the\nconnections it can use. For the workflow editor.",
+				"operationId": "list_available_graphql_apis",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a workflow belongs to.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/GraphqlApiOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/graphql/schema": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "A GraphQL API's queries and mutations, introspected now through the\nconnection a workflow in the organization would use, each with a\ntemplate to start from. It calls the API with the connection's\ncredentials, so it needs `workflow:write` there, as a test run would.\nNever cached: what a schema shows can depend on the connection.",
+				"operationId": "read_graphql_schema",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a workflow belongs to.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "api",
+						"in": "query",
+						"description": "The GraphQL API's integration key.",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "connection",
+						"in": "query",
+						"description": "A connection key; default the nearest the organization can use.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GraphqlSchema"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/integrations/mcp": {
 			"post": {
 				"tags": ["integrations"],
@@ -70898,6 +71034,245 @@
 				},
 				"additionalProperties": false
 			},
+			"GraphqlApiOption": {
+				"type": "object",
+				"description": "A GraphQL API a workflow in some organization can call: for pickers.",
+				"required": ["id", "orgId", "key", "name", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/McpConnectionOption"
+						},
+						"description": "The connections the organization can use: its own, then shared\nones above it. The first is what a step without `connection` uses."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "What a step's `api` says."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "Its endpoint (connections may use another)."
+					}
+				}
+			},
+			"GraphqlApiRequest": {
+				"type": "object",
+				"description": "A new GraphQL API: written as a GraphQL API document and imported like\na spec.",
+				"required": ["orgId", "name", "url", "auth"],
+				"properties": {
+					"auth": {
+						"$ref": "#/components/schemas/GraphqlAuth",
+						"description": "How its connections authenticate."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "Defaults to one made from the name."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"url": {
+						"type": "string",
+						"description": "The API's endpoint, e.g. `https://api.example.com/graphql`."
+					}
+				},
+				"additionalProperties": false
+			},
+			"GraphqlArgument": {
+				"type": "object",
+				"required": ["name", "type", "required"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"required": {
+						"type": "boolean"
+					},
+					"type": {
+						"type": "string",
+						"description": "In GraphQL notation, e.g. `ID!`."
+					}
+				}
+			},
+			"GraphqlAuth": {
+				"oneOf": [
+					{
+						"type": "object",
+						"description": "No credentials.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["none"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "`Authorization: Bearer <token>`.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["bearer"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A key in a header, e.g. `X-API-Key`.",
+						"required": ["name", "type"],
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["header"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "HTTP Basic: a username and password.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["basic"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "OAuth 2.0 client credentials: Huxley gets tokens itself.",
+						"required": ["tokenUrl", "type"],
+						"properties": {
+							"scopes": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"tokenUrl": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["oauth2ClientCredentials"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "OAuth 2.0 authorization code with PKCE: someone signs in.",
+						"required": ["authorizationUrl", "tokenUrl", "type"],
+						"properties": {
+							"authorizationUrl": {
+								"type": "string"
+							},
+							"scopes": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"tokenUrl": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["oauth2"]
+							}
+						}
+					}
+				],
+				"description": "How a new GraphQL API's connections authenticate (Add GraphQL API)."
+			},
+			"GraphqlOperation": {
+				"type": "object",
+				"description": "One root field: a query or a mutation.",
+				"required": ["name", "args", "returns", "template", "variables"],
+				"properties": {
+					"args": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GraphqlArgument"
+						}
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"returns": {
+						"type": "string",
+						"description": "What it returns, in GraphQL notation, e.g. `[Issue!]!`."
+					},
+					"template": {
+						"type": "string",
+						"description": "A query (or mutation) that calls it, with a variable per argument\nand a selection of the returned type's simple fields."
+					},
+					"variables": {
+						"type": "object",
+						"description": "The template's variables: each argument, `null` to fill in."
+					}
+				}
+			},
+			"GraphqlSchema": {
+				"type": "object",
+				"description": "A schema's operations, for the editor.",
+				"required": ["connectionId", "queries", "mutations", "truncated"],
+				"properties": {
+					"connectionId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The connection it was read through."
+					},
+					"mutations": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GraphqlOperation"
+						}
+					},
+					"queries": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GraphqlOperation"
+						}
+					},
+					"truncated": {
+						"type": "boolean",
+						"description": "More operations than were kept."
+					}
+				}
+			},
 			"GrcVendor": {
 				"type": "object",
 				"required": [
@@ -72333,7 +72708,7 @@
 							},
 							"kind": {
 								"type": "string",
-								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),\n`ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,\nADR-142) or `database` (ADR-143)."
+								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),\n`graphql` (a GraphQL API, ADR-159),\n`ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,\nADR-142) or `database` (ADR-143)."
 							}
 						}
 					}

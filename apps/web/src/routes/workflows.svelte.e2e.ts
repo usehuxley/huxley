@@ -1068,7 +1068,9 @@ paths:
 		await page.getByRole('button', { name: 'Add a step after greet' }).click();
 		await page.getByRole('menuitem', { name: /^GraphQL request/ }).click();
 		const settings = page.getByLabel('Step settings');
-		await expect(settings).toContainText('Query or change data through a GraphQL API.');
+		await expect(settings).toContainText(
+			'Query or change data through a GraphQL API: one added under Integrations'
+		);
 		const replace = async (name: string, text: string) => {
 			const field = settings.getByRole('textbox', { name });
 			await field.click();

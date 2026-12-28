@@ -527,6 +527,38 @@ fn mcp_call_steps_are_checked() {
 }
 
 #[test]
+fn graphql_steps_name_an_api_or_a_url() {
+    let ok = with_steps(
+        "    - { id: a, type: graphql.request, with: { url: \"https://api.example.com/graphql\", query: \"{ viewer { login } }\" } }\n    - { id: b, type: graphql.request, api: github, connection: acme, with: { query: \"query($n: Int!) { x(n: $n) { id } }\", variables: { n: 3 } } }\n    - { id: c, type: graphql.request, api: github, with: { query: \"{ a }\" }, paginate: { style: relay, page_info: data.a.pageInfo, items: data.a.nodes } }\n",
+    );
+    let workflow = parse_yaml(&ok).unwrap();
+    let huxley_hwf::Step::GraphqlRequest(s) = &workflow.spec.steps[1] else {
+        panic!("not a graphql.request");
+    };
+    assert_eq!(
+        (
+            s.api.as_deref(),
+            s.connection.as_deref(),
+            s.request.url.as_str()
+        ),
+        (Some("github"), Some("acme"), "")
+    );
+    let bad = with_steps(
+        "    - { id: a, type: graphql.request, with: { query: \"{ a }\" } }\n    - { id: b, type: graphql.request, api: github, with: { url: \"https://evil.example/graphql\", query: \"{ a }\" } }\n    - { id: c, type: graphql.request, api: \"{{ x }}\", connection: Bad, with: { query: \"{ a }\" } }\n    - { id: d, type: graphql.request, connection: acme, with: { url: \"https://x.example\", query: \"{ a }\" } }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in [
+        "steps[0].with.url: is required",
+        "steps[1].with.url: leave it out",
+        "steps[2].api",
+        "steps[2].connection",
+        "steps[3].connection: only with api",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}
+
+#[test]
 fn storage_steps_are_checked() {
     let ok = with_steps(
         "    - { id: a, type: storage.list, storage: backups }\n    - { id: b, type: storage.put, storage: backups, connection: acme, with: { key: \"x/{{ run.id }}.txt\", text: hi, overwrite: false } }\n    - { id: c, type: storage.get, storage: backups, with: { key: k, as: json, max_bytes: 1024 } }\n    - { id: d, type: storage.presign, storage: backups, with: { key: k, method: put, expires: 2h } }\n    - { id: e, type: storage.copy, storage: backups, with: { key: a, to_key: b } }\n    - { id: f, type: storage.head, storage: backups, with: { key: k } }\n    - { id: g, type: storage.delete, storage: backups, with: { key: k } }\n    - { id: h, type: storage.list, storage: backups, with: { limit: \"{{ inputs.n }}\" } }\n    - { id: i, type: storage.put, storage: backups, with: { key: big.zip, from_url: \"{{ steps.d.output.url }}\", headers: { x-a: b } } }\n",

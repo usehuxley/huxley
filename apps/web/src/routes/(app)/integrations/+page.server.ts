@@ -70,6 +70,36 @@ function mcpAuth(form: FormData) {
 	}
 }
 
+/** How a new GraphQL API's connections sign in, from the Add GraphQL API form (sc-356). */
+function graphqlAuth(form: FormData) {
+	const scopes = formString(form, 'scopes')
+		.split(/[\s,]+/)
+		.filter(Boolean);
+	switch (formString(form, 'auth')) {
+		case 'bearer':
+			return { type: 'bearer' as const };
+		case 'basic':
+			return { type: 'basic' as const };
+		case 'header':
+			return { type: 'header' as const, name: formString(form, 'headerName').trim() };
+		case 'oauth2ClientCredentials':
+			return {
+				type: 'oauth2ClientCredentials' as const,
+				tokenUrl: formString(form, 'tokenUrl').trim(),
+				scopes
+			};
+		case 'oauth2':
+			return {
+				type: 'oauth2' as const,
+				authorizationUrl: formString(form, 'authorizationUrl').trim(),
+				tokenUrl: formString(form, 'tokenUrl').trim(),
+				scopes
+			};
+		default:
+			return { type: 'none' as const };
+	}
+}
+
 const AI_PROVIDERS = [
 	'anthropic',
 	'openai',
@@ -259,6 +289,37 @@ export const actions: Actions = {
 		if (!data) {
 			return fail(response.status, {
 				mcpMessage: problemMessage(problem, 'Could not add the MCP server.')
+			});
+		}
+		redirect(303, `/integrations/${data.id}`);
+	},
+	addGraphql: async (event) => {
+		const form = await event.request.formData();
+		const orgId = formString(form, 'orgId');
+		const name = formString(form, 'name').trim();
+		const url = formString(form, 'url').trim();
+		if (!orgId || !name || !url) {
+			return fail(400, { graphqlMessage: 'Give the API a name and its URL.' });
+		}
+		const key = formString(form, 'key').trim();
+		const description = formString(form, 'description').trim();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/integrations/graphql', {
+			body: {
+				orgId,
+				name,
+				url,
+				key: key || null,
+				description: description || null,
+				auth: graphqlAuth(form)
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				graphqlMessage: problemMessage(problem, 'Could not add the GraphQL API.')
 			});
 		}
 		redirect(303, `/integrations/${data.id}`);

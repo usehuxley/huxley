@@ -421,6 +421,7 @@ pub struct IntegrationOverview {
     /// `oAuth2ClientCredentials`, … (none: the API needs no credentials).
     pub auth_kinds: Vec<String>,
     /// `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),
+    /// `graphql` (a GraphQL API, ADR-159),
     /// `ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,
     /// ADR-142) or `database` (ADR-143).
     pub kind: String,
@@ -436,7 +437,8 @@ pub async fn overview(conn: &mut PgConnection) -> StoreResult<Vec<IntegrationOve
                 ARRAY(SELECT DISTINCT s->>'type' \
                         FROM jsonb_array_elements(coalesce(v.definition->'authSchemes', '[]')) s \
                        WHERE s->>'type' IS NOT NULL ORDER BY 1) AS auth_kinds, \
-                CASE v.source_format WHEN 'mcp' THEN 'mcp' WHEN 'ai' THEN 'ai' \
+                CASE v.source_format WHEN 'mcp' THEN 'mcp' WHEN 'graphql' THEN 'graphql' \
+                     WHEN 'ai' THEN 'ai' \
                      WHEN 'storage' THEN 'storage' WHEN 'database' THEN 'database' ELSE 'api' END AS kind \
            FROM integrations i \
            LEFT JOIN integration_versions v \

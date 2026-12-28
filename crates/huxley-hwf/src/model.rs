@@ -942,6 +942,16 @@ step!(FeedReadStep {
 });
 
 step!(GraphqlRequestStep {
+    /// A GraphQL API added under Integrations, by its key, e.g. `github`
+    /// (this organization's or the nearest one above that has it): the
+    /// request goes to its endpoint with a connection's credentials, and
+    /// `with.url` is left out (sc-356).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<String>,
+    /// With `api`: a connection key. Default: the nearest connection to the
+    /// API that the run's organization can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
     #[serde(rename = "with")]
     pub request: GraphqlRequest,
     /// Follow the response's pages, e.g. `{ style: relay, page_info:
@@ -2309,7 +2319,9 @@ pub struct HttpRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GraphqlRequest {
-    /// The GraphQL endpoint, e.g. `https://api.github.com/graphql`.
+    /// The GraphQL endpoint, e.g. `https://api.github.com/graphql`. Left out
+    /// when the step names an `api`: its connection gives the URL.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url: String,
     /// The query or mutation, in GraphQL.
     pub query: String,
