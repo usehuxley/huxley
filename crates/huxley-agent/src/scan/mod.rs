@@ -1,0 +1,866 @@
+//! `huxley-agent scan` (ADR-158): the fifth process. It probes the
+//! networks the device's own `[discovery]` config allows, when Huxley asks,
+//! and nothing else.
+//!
+//! - Its own unprivileged account, apart from the network and relay
+//!   processes'. It never reads the config or the state: it takes verified
+//!   jobs from the core's scan socket ([`crate::core::serve_scan`]), already
+//!   cut down to the local allow list.
+//! - It hands results to the network process over the results socket, which
+//!   passes them to the gateway as they are. It never talks to the gateway
+//!   itself, and holds no keys.
+//! - On Linux it confines itself first ([`crate::sandbox::confine_scan`]):
+//!   files under `/proc/net` only, and sockets of the IP, netlink and Unix
+//!   families only.
+//!
+//! Methods ([`METHODS`]): the neighbour tables ([`neighbours`]), the nudge
+//! and TCP connects ([`probe`]), and ICMP echo where the system allows it
+//! ([`icmp`]). Every probe takes a turn from one budget ([`rate`]).
+
+pub mod icmp;
+pub mod link;
+pub mod neighbours;
+pub mod probe;
+pub mod rate;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use huxley_agent_proto::discovery::{self, Host, Http, MacSeen, MacVia, ScanResults};
+use huxley_agent_proto::scan::{Method, Plan};
+use ipnet::IpNet;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::ipc::{
+    self, NetToScan, ScanCounts, ScanItem, ScanJob, ScanRequest, ScanResponse, ScanToNet,
+    ScannerStatus,
+};
+
+/// The methods this release runs.
+pub const METHODS: &[Method] = &[Method::Neighbours, Method::Nudge, Method::Icmp, Method::Tcp];
+/// Hosts in one piece of results.
+const HOSTS_PER_CHUNK: usize = 200;
+/// Ports tried first on an address nothing else has heard from (off the
+/// device's own subnets); the rest only once one answers.
+const LIVENESS_PORTS: usize = 4;
+/// How long to keep trying to hand a scan's results over.
+const DELIVERY_PATIENCE: Duration = Duration::from_hours(6);
+
+/// A connection to the core's scan socket.
+struct Core {
+    stream: crate::transport::Stream,
+}
+
+impl Core {
+    async fn connect(path: &Path) -> anyhow::Result<Self> {
+        let stream = crate::transport::connect(path).await?;
+        crate::transport::check_server_is_core(&stream)?;
+        Ok(Self { stream })
+    }
+
+    async fn call(&mut self, request: &ScanRequest) -> anyhow::Result<ScanResponse> {
+        ipc::write_frame(&mut self.stream, request).await?;
+        Ok(ipc::read_frame(&mut self.stream).await?)
+    }
+}
+
+/// The network process's results socket: a connection per message, so
+/// either side can restart.
+#[derive(Debug, Clone)]
+struct Net {
+    path: PathBuf,
+    uid: Option<u32>,
+}
+
+impl Net {
+    async fn send(&self, message: &ScanToNet) -> anyhow::Result<NetToScan> {
+        let mut stream = crate::transport::connect(&self.path).await?;
+        crate::transport::check_server_is_net(&stream, self.uid)?;
+        ipc::write_frame(&mut stream, message).await?;
+        Ok(ipc::read_frame(&mut stream).await?)
+    }
+
+    /// Hands `item` over until the gateway has it (or refuses it for good,
+    /// or `patience` runs out). Whether it got there.
+    async fn deliver(&self, item: ScanItem, patience: Duration, stop: &CancellationToken) -> bool {
+        let start = Instant::now();
+        let mut wait = Duration::from_secs(2);
+        let message = ScanToNet::Deliver { item };
+        loop {
+            match self.send(&message).await {
+                Ok(NetToScan::Delivered) => return true,
+                Ok(NetToScan::Refused { reason }) => {
+                    tracing::warn!(reason, "the gateway refused part of a scan's results");
+                    return false;
+                }
+                Ok(NetToScan::Retry { reason }) => tracing::debug!(reason, "results wait"),
+                Ok(NetToScan::Ok) => {}
+                Err(e) => tracing::debug!(error = %e, "the network process isn't there"),
+            }
+            if start.elapsed() > patience || crate::net::sleep_or_stop(wait, stop).await {
+                return false;
+            }
+            wait = (wait * 2).min(Duration::from_secs(60));
+        }
+    }
+}
+
+/// What the scan process can do, shared with the status reports.
+#[derive(Debug, Clone)]
+struct Abilities {
+    icmp: bool,
+    icmp_note: Option<String>,
+    running: Arc<Mutex<Option<Uuid>>>,
+}
+
+impl Abilities {
+    fn status(&self) -> ScannerStatus {
+        ScannerStatus {
+            icmp: self.icmp,
+            methods: METHODS
+                .iter()
+                .filter(|m| **m != Method::Icmp || self.icmp)
+                .map(|m| m.as_str().to_owned())
+                .collect(),
+            running: self.running.lock().ok().and_then(|r| *r),
+        }
+    }
+}
+
+/// Runs until `stop`: takes jobs from the core and scans. Without
+/// `[discovery]` the core has no scan socket, and this waits quietly.
+pub async fn run(socket: PathBuf, stop: CancellationToken) -> anyhow::Result<()> {
+    let pinger = icmp::Pinger::new();
+    let abilities = Abilities {
+        icmp: pinger.available(),
+        icmp_note: pinger.unavailable.clone(),
+        running: Arc::default(),
+    };
+    drop(pinger);
+    if let Some(note) = &abilities.icmp_note {
+        tracing::info!("{note}");
+    }
+    let mut said_waiting = false;
+    while !stop.is_cancelled() {
+        let outcome = async {
+            let mut core = Core::connect(&socket).await?;
+            said_waiting = false;
+            let ScanResponse::Hello {
+                results_socket,
+                net_uid,
+            } = core.call(&ScanRequest::Hello).await?
+            else {
+                anyhow::bail!("the core didn't say where results go");
+            };
+            let net = Net {
+                path: results_socket,
+                uid: net_uid,
+            };
+            let status_stop = stop.child_token();
+            let _status_guard = status_stop.clone().drop_guard();
+            tokio::spawn(report_status(net.clone(), abilities.clone(), status_stop));
+            tracing::info!("ready for discovery jobs");
+            loop {
+                let response = tokio::select! {
+                    () = stop.cancelled() => return Ok(()),
+                    r = core.call(&ScanRequest::Next) => r?,
+                };
+                match response {
+                    ScanResponse::Job { job } => {
+                        let finished = scan(*job, &net, &abilities, &stop).await;
+                        if let Err(e) = core.call(&finished).await {
+                            tracing::warn!(error = %e, "couldn't tell the core a scan ended");
+                        }
+                    }
+                    ScanResponse::Idle => {}
+                    ScanResponse::Error { message } => anyhow::bail!("the core said: {message}"),
+                    other => anyhow::bail!("unexpected answer from the core: {other:?}"),
+                }
+            }
+        }
+        .await;
+        if let Err(e) = outcome {
+            if said_waiting {
+                tracing::debug!(error = %e, "no scan socket yet");
+            } else {
+                tracing::info!(
+                    error = %e,
+                    "waiting for the core's scan socket (there's none without [discovery] in agent.toml)"
+                );
+                said_waiting = true;
+            }
+        }
+        if crate::net::sleep_or_stop(Duration::from_secs(30), &stop).await {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Tells the network process what this process can do, every 30 seconds,
+/// for the heartbeat.
+async fn report_status(net: Net, abilities: Abilities, stop: CancellationToken) {
+    loop {
+        let status = abilities.status();
+        if let Err(e) = net.send(&ScanToNet::Status { status }).await {
+            tracing::debug!(error = %e, "couldn't reach the network process");
+        }
+        if crate::net::sleep_or_stop(Duration::from_secs(30), &stop).await {
+            return;
+        }
+    }
+}
+
+/// What's known about one address.
+#[derive(Debug, Default, Clone)]
+struct Seen {
+    macs: BTreeSet<String>,
+    rtt_ms: Option<u32>,
+    open: BTreeSet<u16>,
+    /// Refused a connection: something's there.
+    answered: bool,
+    server: Option<(u16, String)>,
+}
+
+impl Seen {
+    fn alive(&self) -> bool {
+        !self.macs.is_empty() || self.rtt_ms.is_some() || !self.open.is_empty() || self.answered
+    }
+}
+
+/// Everything a scan found, shared by its probes.
+#[derive(Debug, Default)]
+struct Found {
+    seen: BTreeMap<IpAddr, Seen>,
+    capped: bool,
+}
+
+impl Found {
+    fn with(&mut self, ip: IpAddr, f: impl FnOnce(&mut Seen)) {
+        let new = !self.seen.contains_key(&ip);
+        if new && self.seen.len() >= discovery::MAX_HOSTS {
+            self.capped = true;
+            return;
+        }
+        f(self.seen.entry(ip).or_default());
+    }
+}
+
+/// Runs one verified job and hands its results over. What to tell the core.
+#[allow(clippy::too_many_lines)] // the methods in order, then the hand-over
+async fn scan(
+    job: ScanJob,
+    net: &Net,
+    abilities: &Abilities,
+    stop: &CancellationToken,
+) -> ScanRequest {
+    let start = Instant::now();
+    let scan_id = job.scan_id;
+    if let Ok(mut r) = abilities.running.lock() {
+        *r = Some(scan_id);
+    }
+    tracing::info!(%scan_id, nets = ?job.nets, "scan started");
+    let patience = DELIVERY_PATIENCE;
+    net.deliver(
+        ScanItem::Report {
+            scan_id,
+            status: "running".into(),
+            reason: String::new(),
+            counts: ScanCounts::default(),
+        },
+        Duration::from_secs(120),
+        stop,
+    )
+    .await;
+    let mut notes: Vec<String> = Vec::new();
+    let limiter = Arc::new(rate::Limiter::new(
+        job.rate_pps,
+        Box::new(rate::SystemClock::default()),
+    ));
+    let nets: Vec<IpNet> = job.nets.iter().filter_map(|n| n.parse().ok()).collect();
+    let plan = Plan {
+        nets,
+        refused: job.refused_ranges.clone(),
+        addresses: 0,
+        allow_public: job.allow_public,
+    };
+    let methods: BTreeSet<Method> = job
+        .methods
+        .iter()
+        .filter_map(|m| Method::parse(m))
+        .collect();
+    let mut ran: Vec<String> = Vec::new();
+    let mut skipped: Vec<String> = Vec::new();
+    let found = Arc::new(Mutex::new(Found::default()));
+    let deadline =
+        tokio::time::Instant::now() + Duration::from_secs(u64::from(job.max_duration_secs));
+    let probe_stop = stop.child_token();
+    let _probe_guard = probe_stop.clone().drop_guard();
+
+    let tables = tokio::task::spawn_blocking(neighbours::read)
+        .await
+        .unwrap_or_default();
+    notes.extend(tables.notes.iter().cloned());
+    let own = tables.own_ips();
+    let attached = tables.attached();
+    let targets = plan.targets(&own, &attached);
+    let on_attached = |ip: &IpAddr| attached.iter().any(|n| n.contains(ip));
+    let take_neighbours = |t: &neighbours::Tables| {
+        if let Ok(mut f) = found.lock() {
+            for n in &t.neighbours {
+                if plan.permits(n.ip, &own, &attached) {
+                    let mac = n.mac.clone();
+                    f.with(n.ip, |s| {
+                        s.macs.insert(mac);
+                    });
+                }
+            }
+        }
+    };
+
+    let work = async {
+        if methods.contains(&Method::Neighbours) {
+            ran.push(Method::Neighbours.as_str().into());
+            take_neighbours(&tables);
+        }
+        if methods.contains(&Method::Nudge) {
+            ran.push(Method::Nudge.as_str().into());
+            let v4 = tokio::net::UdpSocket::bind("0.0.0.0:0").await.ok();
+            let v6 = tokio::net::UdpSocket::bind("[::]:0").await.ok();
+            for ip in targets.iter().filter(|ip| on_attached(ip)) {
+                if found.lock().is_ok_and(|f| f.seen.contains_key(ip)) {
+                    continue;
+                }
+                let socket = if ip.is_ipv4() {
+                    v4.as_ref()
+                } else {
+                    v6.as_ref()
+                };
+                if let Some(socket) = socket {
+                    limiter.take().await;
+                    probe::nudge(socket, *ip).await;
+                }
+            }
+        }
+        if methods.contains(&Method::Icmp) {
+            let pinger = icmp::Pinger::new();
+            if pinger.available() {
+                ran.push(Method::Icmp.as_str().into());
+                pinger.listen(&probe_stop);
+                for (i, ip) in targets.iter().enumerate() {
+                    limiter.take().await;
+                    pinger
+                        .send(*ip, u16::try_from(i % 65_536).unwrap_or(0))
+                        .await;
+                }
+                tokio::time::sleep(icmp::Pinger::GRACE).await;
+                if let Ok(mut f) = found.lock() {
+                    for (ip, ms) in pinger.replies() {
+                        if plan.permits(ip, &own, &attached) {
+                            f.with(ip, |s| s.rtt_ms = Some(ms));
+                        }
+                    }
+                }
+            } else {
+                skipped.push(Method::Icmp.as_str().into());
+                notes.extend(pinger.unavailable.clone());
+            }
+        }
+        if methods.contains(&Method::Nudge) || methods.contains(&Method::Icmp) {
+            // The nudges' and echoes' resolutions, now in the tables.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let again = tokio::task::spawn_blocking(neighbours::read)
+                .await
+                .unwrap_or_default();
+            take_neighbours(&again);
+        }
+        if methods.contains(&Method::Tcp) {
+            ran.push(Method::Tcp.as_str().into());
+            tcp_sweep(
+                &job,
+                &targets,
+                &attached,
+                &found,
+                &limiter,
+                !methods.contains(&Method::Nudge),
+            )
+            .await;
+        }
+    };
+    let timed_out = tokio::time::timeout_at(deadline, work).await.is_err();
+    probe_stop.cancel();
+    for m in &job.methods {
+        if Method::parse(m).is_none_or(|m| !METHODS.contains(&m)) {
+            skipped.push(m.clone());
+        }
+    }
+    if timed_out {
+        notes.push(format!(
+            "stopped after {} seconds (the job's or this device's max_duration_secs): these are the results so far",
+            job.max_duration_secs
+        ));
+    }
+    let (hosts, capped) = found
+        .lock()
+        .map_or_default(|f| (results(&f.seen, &attached, job.http_head), f.capped));
+    if capped {
+        notes.push(format!(
+            "stopped recording hosts at {}: narrow the ranges",
+            discovery::MAX_HOSTS
+        ));
+    }
+    let counts = ScanCounts {
+        addresses: u32::try_from(targets.len()).unwrap_or(u32::MAX),
+        probes: limiter.sent(),
+        hosts: u32::try_from(hosts.len()).unwrap_or(u32::MAX),
+        millis: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+        methods: ran,
+        skipped,
+    };
+    let status = if timed_out { "timed_out" } else { "succeeded" };
+    tracing::info!(%scan_id, status, hosts = counts.hosts, probes = counts.probes, "scan ended");
+    let mut delivered = true;
+    for item in chunks(scan_id, &hosts, &job.refused_ranges, &notes) {
+        delivered &= net.deliver(item, patience, stop).await;
+    }
+    let (status, reason) = if delivered {
+        (status.to_owned(), String::new())
+    } else {
+        (
+            "failed".to_owned(),
+            "some of the results couldn't be handed to the gateway".to_owned(),
+        )
+    };
+    net.deliver(
+        ScanItem::Report {
+            scan_id,
+            status: status.clone(),
+            reason,
+            counts: counts.clone(),
+        },
+        patience,
+        stop,
+    )
+    .await;
+    if let Ok(mut r) = abilities.running.lock() {
+        *r = None;
+    }
+    ScanRequest::Finished {
+        scan_id,
+        status,
+        hosts: counts.hosts,
+        probes: counts.probes,
+        notes,
+    }
+}
+
+/// TCP connects: every port of the job on addresses known to be there;
+/// on others, the first few ports, and the rest once one answers. Addresses
+/// on the device's own subnets that the neighbour tables didn't show are
+/// skipped when the nudge ran (nothing answered ARP or NDP).
+async fn tcp_sweep(
+    job: &ScanJob,
+    targets: &[IpAddr],
+    attached: &[IpNet],
+    found: &Arc<Mutex<Found>>,
+    limiter: &Arc<rate::Limiter>,
+    no_nudge: bool,
+) {
+    let slots = Arc::new(tokio::sync::Semaphore::new(
+        usize::try_from(job.max_concurrency.max(1)).unwrap_or(1),
+    ));
+    let mut tasks = tokio::task::JoinSet::new();
+    for ip in targets.iter().copied() {
+        let known = found
+            .lock()
+            .is_ok_and(|f| f.seen.get(&ip).is_some_and(Seen::alive));
+        let attached_here = attached.iter().any(|n| n.contains(&ip));
+        if !known && attached_here && !no_nudge {
+            continue;
+        }
+        let (first, rest): (Vec<u16>, Vec<u16>) = if known {
+            (job.tcp_ports.clone(), Vec::new())
+        } else {
+            let n = LIVENESS_PORTS.min(job.tcp_ports.len());
+            (job.tcp_ports[..n].to_vec(), job.tcp_ports[n..].to_vec())
+        };
+        let Ok(permit) = slots.clone().acquire_owned().await else {
+            return;
+        };
+        let (found, limiter, http_head) = (found.clone(), limiter.clone(), job.http_head);
+        tasks.spawn(async move {
+            let _permit = permit;
+            let mut alive = known;
+            for (i, port) in first.iter().chain(rest.iter()).enumerate() {
+                if i >= first.len() && !alive {
+                    break;
+                }
+                limiter.take().await;
+                let (result, stream) = probe::tcp(ip, *port).await;
+                match result {
+                    probe::Port::Open => {
+                        alive = true;
+                        let server = if http_head && probe::HTTP_PORTS.contains(port) {
+                            if let Some(stream) = stream {
+                                limiter.take().await;
+                                probe::http_server(stream, ip).await
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        if let Ok(mut f) = found.lock() {
+                            f.with(ip, |s| {
+                                s.open.insert(*port);
+                                if let Some(server) = server {
+                                    s.server.get_or_insert((*port, server));
+                                }
+                            });
+                        }
+                    }
+                    probe::Port::Closed => {
+                        alive = true;
+                        if let Ok(mut f) = found.lock() {
+                            f.with(ip, |s| s.answered = true);
+                        }
+                    }
+                    probe::Port::Silent => {}
+                }
+            }
+        });
+        while tasks.try_join_next().is_some() {}
+    }
+    while tasks.join_next().await.is_some() {}
+}
+
+/// The hosts that showed themselves, as the results schema has them.
+fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -> Vec<Host> {
+    seen.iter()
+        .filter(|(_, s)| s.alive())
+        .map(|(ip, s)| Host {
+            ip: ip.to_string(),
+            macs: s
+                .macs
+                .iter()
+                .take(32)
+                .map(|m| MacSeen {
+                    mac: m.clone(),
+                    via: MacVia::Neighbour,
+                })
+                .collect(),
+            l2_adjacent: attached.iter().any(|n| n.contains(ip)),
+            rtt_ms: s.rtt_ms,
+            open_tcp: s.open.iter().copied().take(64).collect(),
+            http: s
+                .server
+                .as_ref()
+                .filter(|_| http_head)
+                .map(|(port, server)| Http {
+                    port: Some(*port),
+                    server: Some(server.clone()),
+                    title: None,
+                }),
+            ..Host::default()
+        })
+        .collect()
+}
+
+/// The results in pieces the gateway takes: the first carries the refused
+/// ranges and notes, the last says it's the last. Never none.
+fn chunks(scan_id: Uuid, hosts: &[Host], refused: &[String], notes: &[String]) -> Vec<ScanItem> {
+    let mut groups: Vec<Vec<Host>> = hosts
+        .chunks(HOSTS_PER_CHUNK)
+        .map(<[Host]>::to_vec)
+        .collect();
+    if groups.is_empty() {
+        groups.push(Vec::new());
+    }
+    let n = groups.len();
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(i, hosts)| {
+            let piece = ScanResults {
+                version: discovery::VERSION,
+                hosts,
+                refused_ranges: if i == 0 {
+                    refused.iter().take(64).cloned().collect()
+                } else {
+                    Vec::new()
+                },
+                notes: if i == 0 {
+                    notes
+                        .iter()
+                        .take(64)
+                        .map(|n| n.chars().take(500).collect())
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+            };
+            ScanItem::Chunk {
+                scan_id,
+                seq: u32::try_from(i).unwrap_or(u32::MAX),
+                last: i + 1 == n,
+                json: serde_json::to_string(&piece).unwrap_or_default(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(ip: &str) -> Host {
+        Host {
+            ip: ip.into(),
+            open_tcp: vec![22, 80],
+            ..Host::default()
+        }
+    }
+
+    /// Results go in pieces the gateway's own check passes: in order, the
+    /// last marked, refused ranges and notes in the first only.
+    #[test]
+    fn results_are_cut_into_valid_pieces() {
+        let id = Uuid::now_v7();
+        let none = chunks(id, &[], &["10.0.0.0/24".into()], &["no ICMP".into()]);
+        assert_eq!(none.len(), 1);
+        let hosts: Vec<Host> = (0..450)
+            .map(|i| host(&format!("10.1.{}.{}", i / 250, i % 250 + 1)))
+            .collect();
+        let pieces = chunks(id, &hosts, &["10.0.0.0/24".into()], &["no ICMP".into()]);
+        assert_eq!(pieces.len(), 3);
+        for (i, piece) in pieces.iter().enumerate() {
+            let ScanItem::Chunk {
+                seq, last, json, ..
+            } = piece
+            else {
+                panic!("a report");
+            };
+            assert_eq!(*seq as usize, i);
+            assert_eq!(*last, i == 2);
+            assert!(json.len() <= discovery::MAX_CHUNK_BYTES);
+            let parsed = ScanResults::parse(json.as_bytes()).unwrap();
+            assert_eq!(parsed.refused_ranges.is_empty(), i != 0);
+            assert_eq!(parsed.notes.is_empty(), i != 0);
+        }
+    }
+
+    /// Only what showed itself becomes a host; MACs come from the
+    /// neighbour table; the attached subnet says it's on the same link.
+    #[test]
+    fn hosts_are_what_answered() {
+        let mut seen = BTreeMap::new();
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        seen.insert(
+            ip("192.168.10.1"),
+            Seen {
+                macs: ["00:11:22:33:44:55".to_owned()].into(),
+                ..Seen::default()
+            },
+        );
+        seen.insert(
+            ip("10.9.0.7"),
+            Seen {
+                open: [443].into(),
+                server: Some((80, "nginx".into())),
+                ..Seen::default()
+            },
+        );
+        seen.insert(ip("10.9.0.8"), Seen::default());
+        let attached = ["192.168.10.0/24".parse().unwrap()];
+        let hosts = results(&seen, &attached, false);
+        assert_eq!(
+            hosts.iter().map(|h| h.ip.as_str()).collect::<Vec<_>>(),
+            ["10.9.0.7", "192.168.10.1"]
+        );
+        assert!(!hosts[0].l2_adjacent);
+        assert!(hosts[0].http.is_none(), "no HEAD unless the job asked");
+        assert!(hosts[1].l2_adjacent);
+        assert_eq!(hosts[1].macs[0].via, MacVia::Neighbour);
+        assert!(results(&seen, &attached, true)[0].http.is_some());
+    }
+
+    /// A job as the core would hand it over, with a stand-in network
+    /// process: the reports and results arrive in order, and the core
+    /// hears it ended. (Its only network is loopback, which is never
+    /// probed: finding hosts is the lab's to test, `scripts/discovery-lab.sh`.)
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_scan_runs_and_hands_its_results_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("results.sock");
+        let mut results_listener = crate::transport::bind_scan_results(&path, None).unwrap();
+        let got = Arc::new(Mutex::new(Vec::new()));
+        {
+            let got = got.clone();
+            tokio::spawn(async move {
+                while let Ok((mut stream, _)) = results_listener.accept().await {
+                    let Ok(message) = ipc::read_frame::<ScanToNet>(&mut stream).await else {
+                        continue;
+                    };
+                    let answer = match message {
+                        ScanToNet::Deliver { item } => {
+                            got.lock().unwrap().push(item);
+                            NetToScan::Delivered
+                        }
+                        ScanToNet::Status { .. } => NetToScan::Ok,
+                    };
+                    let _ = ipc::write_frame(&mut stream, &answer).await;
+                }
+            });
+        }
+        let job = ScanJob {
+            scan_id: Uuid::now_v7(),
+            nets: vec!["127.0.0.1/32".into()],
+            refused_ranges: vec!["10.0.0.0/24".into()],
+            allow_public: true,
+            methods: vec!["tcp".into(), "snmp".into()],
+            tcp_ports: vec![22],
+            http_head: false,
+            rate_pps: 1000,
+            max_duration_secs: 30,
+            max_concurrency: 4,
+        };
+        let abilities = Abilities {
+            icmp: false,
+            icmp_note: None,
+            running: Arc::default(),
+        };
+        let net = Net { path, uid: None };
+        let stop = CancellationToken::new();
+        let finished = scan(job.clone(), &net, &abilities, &stop).await;
+        let ScanRequest::Finished { status, .. } = finished else {
+            panic!("not finished");
+        };
+        assert_eq!(status, "succeeded");
+        let got = got.lock().unwrap().clone();
+        assert!(matches!(&got[0], ScanItem::Report { status, .. } if status == "running"));
+        let ScanItem::Chunk { json, last, .. } = &got[1] else {
+            panic!("no results");
+        };
+        assert!(*last);
+        let parsed = ScanResults::parse(json.as_bytes()).unwrap();
+        assert_eq!(parsed.refused_ranges, ["10.0.0.0/24"]);
+        // Loopback is an address that's never probed: nothing is found.
+        assert_eq!(parsed.hosts, Vec::<Host>::new());
+        let ScanItem::Report { status, counts, .. } = &got[2] else {
+            panic!("no final report");
+        };
+        assert_eq!(status, "succeeded");
+        assert_eq!(counts.skipped, ["snmp"]);
+        assert_eq!(counts.probes, 0, "loopback is never probed");
+    }
+
+    /// The lab (`scripts/discovery-lab.sh`): run in a network namespace
+    /// with hosts on an attached subnet, every method, with the sandbox on.
+    /// `HUXLEY_DISCOVERY_LAB_NETS` is the job's networks (comma-separated)
+    /// and `HUXLEY_DISCOVERY_LAB_EXPECT` what must be found, as `ip` (any
+    /// answer), `ip:port` (that port open), `ip/mac` (seen with a MAC) or
+    /// `ip=Server` (that HTTP Server header); `!ip` must not be found.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs the lab's network namespaces: scripts/discovery-lab.sh"]
+    fn lab() {
+        let nets = std::env::var("HUXLEY_DISCOVERY_LAB_NETS").expect("HUXLEY_DISCOVERY_LAB_NETS");
+        let expect = std::env::var("HUXLEY_DISCOVERY_LAB_EXPECT").unwrap_or_default();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (got, finished) = runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("results.sock");
+            let mut listener = crate::transport::bind_scan_results(&path, None).unwrap();
+            // Confined as the scan process is, once the stand-in network
+            // process's socket is there (this thread, and the runtime runs
+            // on it).
+            crate::sandbox::confine_scan().unwrap();
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let sink = got.clone();
+            tokio::spawn(async move {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    let Ok(message) = ipc::read_frame::<ScanToNet>(&mut stream).await else {
+                        continue;
+                    };
+                    if let ScanToNet::Deliver { item } = message {
+                        sink.lock().unwrap().push(item);
+                    }
+                    let _ = ipc::write_frame(&mut stream, &NetToScan::Delivered).await;
+                }
+            });
+            let pinger = icmp::Pinger::new();
+            let abilities = Abilities {
+                icmp: pinger.available(),
+                icmp_note: pinger.unavailable.clone(),
+                running: Arc::default(),
+            };
+            drop(pinger);
+            let job = ScanJob {
+                scan_id: Uuid::now_v7(),
+                nets: nets.split(',').map(str::to_owned).collect(),
+                refused_ranges: vec![],
+                allow_public: false,
+                methods: METHODS.iter().map(|m| m.as_str().to_owned()).collect(),
+                tcp_ports: vec![22, 80, 443, 8080],
+                http_head: true,
+                rate_pps: 200,
+                max_duration_secs: 120,
+                max_concurrency: 32,
+            };
+            let net = Net { path, uid: None };
+            let finished = scan(job, &net, &abilities, &CancellationToken::new()).await;
+            let got = got.lock().unwrap().clone();
+            (got, finished)
+        });
+        let ScanRequest::Finished { status, notes, .. } = finished else {
+            panic!("not finished");
+        };
+        let mut hosts = Vec::new();
+        for item in &got {
+            if let ScanItem::Chunk { json, .. } = item {
+                hosts.extend(ScanResults::parse(json.as_bytes()).unwrap().hosts);
+            }
+        }
+        println!("lab: {status}, notes {notes:?}");
+        for h in &hosts {
+            println!(
+                "lab: {} macs {:?} adjacent {} tcp {:?} http {:?}",
+                h.ip,
+                h.macs.iter().map(|m| m.mac.as_str()).collect::<Vec<_>>(),
+                h.l2_adjacent,
+                h.open_tcp,
+                h.http.as_ref().and_then(|x| x.server.as_deref())
+            );
+        }
+        assert_eq!(status, "succeeded");
+        let find = |ip: &str| hosts.iter().find(|h| h.ip == ip);
+        for want in expect.split(',').map(str::trim).filter(|w| !w.is_empty()) {
+            if let Some(ip) = want.strip_prefix('!') {
+                assert!(find(ip).is_none(), "{ip} was found but must not be");
+            } else if let Some((ip, port)) = want.split_once(':') {
+                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
+                assert!(
+                    host.open_tcp.contains(&port.parse().unwrap()),
+                    "{want}: {host:?}"
+                );
+            } else if let Some((ip, _)) = want.split_once('/') {
+                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
+                assert!(!host.macs.is_empty(), "{want}: {host:?}");
+            } else if let Some((ip, server)) = want.split_once('=') {
+                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
+                let seen = host.http.as_ref().and_then(|x| x.server.as_deref());
+                assert!(seen.is_some_and(|s| s.contains(server)), "{want}: {host:?}");
+            } else {
+                assert!(find(want).is_some(), "{want} not found");
+            }
+        }
+    }
+}

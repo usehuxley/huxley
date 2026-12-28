@@ -16,9 +16,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use huxley_agent_proto::client::{Proxy, Route};
 use huxley_agent_proto::proto::agent_gateway_client::AgentGatewayClient;
 use huxley_agent_proto::proto::{
-    EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest, GetTunnelAllowlistRequest,
-    GetUpdateChunkRequest, GetUpdateRequest, HeartbeatRequest, InventoryRequest, NextTaskRequest,
-    RelayStatus, RenewRequest, ReportTaskRequest,
+    DiscoveryStatus, EnrollRequest, EnrollmentStatusRequest, GetPolicyRequest,
+    GetTunnelAllowlistRequest, GetUpdateChunkRequest, GetUpdateRequest, HeartbeatRequest,
+    InventoryRequest, NextScanRequest, NextTaskRequest, RelayStatus, RenewRequest,
+    ReportScanRequest, ReportTaskRequest,
 };
 use huxley_agent_proto::proxy_auth::ProxyAuth;
 use huxley_agent_proto::{client, tls};
@@ -112,6 +113,7 @@ struct Hello {
     relay_uid: Option<u32>,
     tunnels: Option<crate::config::TunnelSettings>,
     pushed_tunnels: Option<crate::ipc::PushedTunnels>,
+    discovery: Option<crate::ipc::DiscoveryHello>,
 }
 
 /// The config's relays first, then the pushed ones it doesn't list
@@ -214,6 +216,7 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
             relay_uid,
             tunnels,
             pushed_tunnels,
+            discovery,
         } => {
             let system = system_proxies(
                 &gateway,
@@ -255,6 +258,7 @@ async fn hello(core: &mut CoreClient) -> anyhow::Result<Hello> {
                 relay_uid,
                 tunnels,
                 pushed_tunnels,
+                discovery,
             })
         }
         other => anyhow::bail!("unexpected answer from the core: {other:?}"),
@@ -558,10 +562,15 @@ async fn check_in(
     socket: &std::path::Path,
     timing: Timing,
     relay: Option<&RelayLink>,
+    scan: Option<&crate::scan::link::ScanLink>,
     stop: &CancellationToken,
 ) -> anyhow::Result<()> {
     let connection = device_client(h, socket).await?;
     let mut gateway = connection.client.clone();
+    // The scan process's results go out on this connection while it lasts.
+    if let Some(scan) = scan {
+        scan.set_gateway(Some(gateway.clone())).await;
+    }
     // Tunnels (ADR-151) ride this connection while it lasts.
     let tunnels = h
         .tunnels
@@ -618,6 +627,11 @@ async fn check_in(
         else {
             anyhow::bail!("the core has no heartbeat");
         };
+        let scanner = scan.and_then(crate::scan::link::ScanLink::scanner);
+        let discovery = h
+            .discovery
+            .as_ref()
+            .map(|d| discovery_status(d, scanner.as_ref()));
         match gateway
             .heartbeat(HeartbeatRequest {
                 agent_version,
@@ -628,8 +642,7 @@ async fn check_in(
                 relay: relay.map(relay_status),
                 via_relay: connection.relay().unwrap_or_default(),
                 tunnels: tunnels.as_ref().map(|t| t.status()),
-                // The scan process reports here once it exists (D3 part b).
-                discovery: None,
+                discovery,
             })
             .await
         {
@@ -639,6 +652,14 @@ async fn check_in(
                     relay.set_enabled(reply.relay_enabled);
                 }
                 keep_pushed_relays(core, &mut pushed, reply.relays).await?;
+                // Jobs only while the gateway says so, and only for a scan
+                // process that's there and idle.
+                if reply.discovery_enabled
+                    && scanner.as_ref().is_some_and(|s| s.running.is_none())
+                    && let Err(e) = scans(core, &mut gateway).await
+                {
+                    tracing::warn!(error = %e, "couldn't take a discovery job");
+                }
                 if let Some(link) = &tunnels {
                     link.set_enabled(reply.tunnels_enabled);
                     if link.accepts_pushed()
@@ -687,6 +708,79 @@ async fn check_in(
             return Ok(());
         }
     }
+}
+
+/// The heartbeat's discovery status: the local config's sizes (never its
+/// networks) and what the scan process says it can do.
+fn discovery_status(
+    d: &crate::ipc::DiscoveryHello,
+    scanner: Option<&crate::ipc::ScannerStatus>,
+) -> DiscoveryStatus {
+    DiscoveryStatus {
+        enabled: d.allow_count > 0,
+        allow_count: d.allow_count,
+        exclude_count: d.exclude_count,
+        max_hosts: d.max_hosts,
+        max_rate_pps: d.max_rate_pps,
+        icmp: scanner.is_some_and(|s| s.icmp),
+        methods: scanner.map_or_default(|s| s.methods.clone()),
+        running_scan_id: scanner
+            .and_then(|s| s.running)
+            .map_or_default(|id| id.to_string()),
+        scanner: scanner.is_some(),
+    }
+}
+
+/// Takes a discovery job, if there's one, and hands it to the core, which
+/// verifies it and passes it to the scan process; tells the gateway what
+/// the core decided.
+async fn scans(
+    core: &mut CoreClient,
+    gateway: &mut AgentGatewayClient<Channel>,
+) -> anyhow::Result<()> {
+    let reply = gateway.next_scan(NextScanRequest {}).await?.into_inner();
+    if reply.job_json.is_empty() {
+        return Ok(());
+    }
+    let job_json = String::from_utf8(reply.job_json)?;
+    let (scan_id, status, reason, refused_ranges) =
+        match core.call(&Request::ScanJob { job_json }).await? {
+            Response::ScanAccepted {
+                scan_id,
+                refused_ranges,
+            } => {
+                tracing::info!(%scan_id, "discovery job accepted");
+                (scan_id, "accepted", String::new(), refused_ranges)
+            }
+            Response::ScanRefused {
+                scan_id: Some(scan_id),
+                reason,
+            } => {
+                tracing::warn!(%scan_id, reason, "discovery job refused");
+                (scan_id, "rejected", reason, Vec::new())
+            }
+            Response::ScanRefused {
+                scan_id: None,
+                reason,
+            } => {
+                tracing::warn!(
+                    reason,
+                    "refused a discovery job that doesn't say which it is"
+                );
+                return Ok(());
+            }
+            other => anyhow::bail!("the core answered a discovery job with {other:?}"),
+        };
+    gateway
+        .report_scan(ReportScanRequest {
+            scan_id: scan_id.to_string(),
+            status: status.into(),
+            reason,
+            stats: None,
+            refused_ranges,
+        })
+        .await?;
+    Ok(())
 }
 
 /// Asks for the client's newer tunnel allowlist and hands it to the core,
@@ -796,12 +890,16 @@ async fn update(
 pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> anyhow::Result<()> {
     let mut backoff = timing.backoff_min;
     let mut relay: Option<Arc<RelayLink>> = None;
+    let mut scan: Option<Arc<crate::scan::link::ScanLink>> = None;
     while !stop.is_cancelled() {
         let outcome = async {
             let mut core = CoreClient::connect(&socket).await?;
             let h = hello(&mut core).await?;
             if relay.is_none() {
                 relay = start_relay(&h, &stop);
+            }
+            if scan.is_none() {
+                scan = start_scan_link(&h, &stop);
             }
             if let Some(relay) = &relay {
                 relay.set_device(h.device_id);
@@ -813,9 +911,17 @@ pub async fn run(socket: PathBuf, timing: Timing, stop: CancellationToken) -> an
             match h.phase {
                 Phase::NeedsEnrolment => enrol(&mut core, &h).await.map(|()| Duration::ZERO),
                 Phase::Pending => poll(&mut core, &h).await.map(|()| timing.poll),
-                Phase::Active => check_in(&mut core, &h, &socket, timing, relay.as_deref(), &stop)
-                    .await
-                    .map(|()| Duration::ZERO),
+                Phase::Active => check_in(
+                    &mut core,
+                    &h,
+                    &socket,
+                    timing,
+                    relay.as_deref(),
+                    scan.as_deref(),
+                    &stop,
+                )
+                .await
+                .map(|()| Duration::ZERO),
                 // An administrator has to act; look again now and then.
                 Phase::Stopped => Ok(timing.poll * 10),
             }
@@ -857,6 +963,30 @@ fn start_relay(h: &Hello, stop: &CancellationToken) -> Option<Arc<RelayLink>> {
     tracing::info!(socket = %path.display(), listen = %settings.listen, "waiting for the relay process");
     let link = RelayLink::new(settings, h.gateway.clone());
     tokio::spawn(crate::relay::serve_link(
+        listener,
+        link.clone(),
+        stop.clone(),
+    ));
+    Some(link)
+}
+
+/// Opens the results socket for the scan process when the config has
+/// `[discovery]` (ADR-158). Tried again on the next round if it can't be.
+fn start_scan_link(
+    h: &Hello,
+    stop: &CancellationToken,
+) -> Option<Arc<crate::scan::link::ScanLink>> {
+    let d = h.discovery.as_ref()?;
+    let listener = match crate::transport::bind_scan_results(&d.results_socket, d.scan_uid) {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::error!(socket = %d.results_socket.display(), error = %e, "can't open the results socket");
+            return None;
+        }
+    };
+    tracing::info!(socket = %d.results_socket.display(), "waiting for the scan process");
+    let link = crate::scan::link::ScanLink::new();
+    tokio::spawn(crate::scan::link::serve(
         listener,
         link.clone(),
         stop.clone(),
