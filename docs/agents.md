@@ -469,7 +469,7 @@ You can also manage a client's allowlist centrally. It's signed **offline by you
 
 1. Draft it under **Settings → Huxley Agent → Tunnel Allowlists** (with `agent:manage` at the organization's provider, whose root signs it: a client's own staff can't draft or upload one): pick the organization under **Applies To** and type the **Entries**, then **Add Draft**. Later, change the entries and **Save Draft**; leave them empty to lift the list. (API: `PUT /api/v1/agents/tunnels/allowlists/{orgId}` with `{"allow": [...]}` or `null`.)
 2. Click **Download for Signing** to get `allowlist.json`, and sign it where your root lives: `huxley-root tunnel-sign --root root.json --state allowlist.json --out signed.json`. It shows every entry added or removed and asks you to type `sign`.
-3. Upload `signed.json` under **Signed Allowlist** and click **Upload Signed Allowlist** (API: `POST /api/v1/agents/tunnels/allowlists`). The client's devices fetch it within a minute and check the signature against the root they pinned at enrolment. Each new list must have a higher version, so an old one can't be replayed.
+3. Upload `signed.json` under **Signed Allowlist** and click **Upload Signed Allowlist** (API: `POST /api/v1/agents/tunnels/allowlists`). The client's devices fetch it within a minute and check the signature against the root they pinned at enrolment. Each new list must have a higher version, so an old one can't be replayed. A device that lost its state (reinstalled, or its state folder deleted) holds no list, so its gateway's newest version is its floor: at its first check-in it refuses any older list, and opens no tunnel until it holds one that new.
 
 How the two lists combine, on each device:
 
@@ -499,7 +499,8 @@ A device's tunnels serve **only its own organization's** database steps. Being a
 - It opens only for a request signed by your dispatch key, for that device, valid for at most a minute and used once. The gateway can't open one by itself, and a recorded request can't be replayed.
 - It opens only for a step in the device's own organization, or in an organization below it that you've shared the device with. Huxley and the device both check this. Client A's workflows never use client B's devices.
 - It reaches only what the allowlists allow.
-- The device logs each request (allowed or refused), the target, the bytes each way and how long it lasted, never the bytes. Huxley audits each tunnel (`database.tunnel_opened`, `database.tunnel_closed`) with the run, connection, device and target.
+- The device logs each request (allowed or refused), the target, the bytes each way and how long it lasted, never the bytes. Huxley audits each tunnel (`database.tunnel_opened`, `database.tunnel_closed`) with the run, step, connection, device and target. The step's ID is in the signed request, so the device's log and the gateway's `agent.tunnel_closed` carry it too.
+- A pooled database session through a device is reused only by a step on the same route, and only while that device may still be used: once its tunnels are switched off, or it's unshared or disabled, the next step opens a new tunnel or fails.
 - There's no approval quorum for tunnels: the allowlist is the client's consent, and the database's own login still applies. A server holding your dispatch key could reach any allowlisted database, so keep the lists narrow. A routed connection needs the database's TLS set to **Verify**, so the device carries only traffic it can't read.
 - Switching tunnels off closes the device's open tunnels too, within seconds.
 

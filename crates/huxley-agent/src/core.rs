@@ -706,6 +706,9 @@ impl Core {
             Request::TunnelAllowlist { signed_json } => {
                 self.accept_tunnel_allowlist(&signed_json).await
             }
+            Request::TunnelAllowlistFloor { version } => {
+                self.raise_tunnel_allowlist_floor(version).await
+            }
             Request::ScanJob { job_json } => self.check_scan_job(&job_json).await,
             Request::HeartbeatInfo => {
                 let facts = (self.facts)();
@@ -1044,7 +1047,25 @@ impl Core {
                     .is_some_and(|p| p.shares.contains(&org))
         };
         let allowed_org = request.for_org_id == org_id || shared(request.for_org_id);
+        // Huxley serves a newer pushed list than the one held (a new or
+        // wiped device, before it has fetched it): nothing opens until it
+        // has, so a stale or rolled-back list can't decide in between.
+        let waiting = self
+            .config
+            .tunnels
+            .as_ref()
+            .is_some_and(|t| t.accept_pushed)
+            .then(|| state.tunnel_allowlist_floor.unwrap_or(0))
+            .filter(|floor| *floor > state.pushed_tunnels.as_ref().map_or(0, |p| p.version));
         drop(state);
+        if let Some(floor) = waiting {
+            return refuse(
+                Some(request.tunnel_id),
+                Code::NotAllowed,
+                format!("waiting for the client's tunnel allowlist version {floor} from Huxley"),
+            )
+            .await;
+        }
         if !allowed_org {
             return refuse(
                 Some(request.tunnel_id),
@@ -1087,10 +1108,21 @@ impl Core {
             return error("no root is pinned, or not enrolled");
         };
         let held = state.pushed_tunnels.as_ref().map(|p| p.version);
+        let floor = state.tunnel_allowlist_floor.unwrap_or(0);
         let verified = serde_json::from_str::<huxley_agent_crypto::Signed>(signed_json)
             .map_err(|e| e.to_string())
             .and_then(|signed| {
                 huxley_agent_proto::tunnels::PushedAllowlist::verify(&signed, &pinned, org_id, held)
+            })
+            .and_then(|list| {
+                if list.version < floor {
+                    Err(format!(
+                        "allowlist version {} is older than version {floor}, which Huxley serves",
+                        list.version
+                    ))
+                } else {
+                    Ok(list)
+                }
             });
         let list = match verified {
             Ok(l) => l,
@@ -1119,6 +1151,27 @@ impl Core {
                 "lifted": list.allow.is_none(),
                 "sharedWith": list.shares.get(&device_id),
             }),
+        )
+        .await;
+        Response::Ok
+    }
+
+    /// Raises the pushed allowlist floor to `version`, the newest the
+    /// gateway serves (sc-370). It never goes down.
+    async fn raise_tunnel_allowlist_floor(&self, version: u64) -> Response {
+        let mut state = self.state.lock().await;
+        let floor = state.tunnel_allowlist_floor.unwrap_or(0);
+        if version <= floor {
+            return Response::Ok;
+        }
+        state.tunnel_allowlist_floor = Some(version);
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
+        self.record(
+            "tunnels.allowlist_floor",
+            json!({ "version": version, "was": floor }),
         )
         .await;
         Response::Ok

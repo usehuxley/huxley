@@ -94,6 +94,10 @@ pub enum Request {
     /// The client's tunnel allowlist Huxley pushed, signed by the org root:
     /// the core verifies it against its pinned root before keeping it.
     TunnelAllowlist { signed_json: String },
+    /// The newest pushed allowlist version the gateway serves for this
+    /// device's client (its heartbeat's): the core refuses older ones
+    /// from then on, and tunnels until it holds one this new.
+    TunnelAllowlistFloor { version: u64 },
     /// A discovery job from the gateway (ADR-158): the core verifies it,
     /// cuts its ranges down to the local config's, and hands it to the
     /// scan process.

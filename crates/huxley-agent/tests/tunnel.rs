@@ -945,9 +945,19 @@ async fn switching_tunnels_off_closes_open_ones_even_when_the_target_stops_readi
 
 /// The core's own checks, without a gateway: a request opens once, for
 /// this device, while its tunnels are on in the config.
-#[tokio::test]
-#[allow(clippy::too_many_lines)] // a policy to check against, then each case
-async fn the_core_takes_a_tunnel_request_once() {
+/// A core with `[tunnels]` (`tunnels`, the config's section), enrolled
+/// and active, holding a policy that lists `dispatch`; and its state.
+struct HeldCore {
+    core: Core,
+    store: huxley_agent::state::Store,
+    root: SigningKey,
+    dispatch: SigningKey,
+    device: Uuid,
+    org: Uuid,
+    _dir: tempfile::TempDir,
+}
+
+fn held_core(tunnels: &str) -> HeldCore {
     use huxley_agent::state::{State, Store};
     use huxley_agent_proto::policy::{
         AdHoc, ApprovalRules, Ceilings, DispatchKey, Policy, Quorum, Suites,
@@ -959,14 +969,7 @@ async fn the_core_takes_a_tunnel_request_once() {
         .unwrap()
         .cert
         .pem();
-    let config = config(
-        dir.path(),
-        "127.0.0.1:1",
-        &ca,
-        "t",
-        &root.public(),
-        "[tunnels]\nallow = [\"10.1.2.0/24:5432\"]",
-    );
+    let config = config(dir.path(), "127.0.0.1:1", &ca, "t", &root.public(), tunnels);
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let (device, org) = (Uuid::now_v7(), Uuid::now_v7());
     let policy = Policy {
@@ -1009,6 +1012,24 @@ async fn the_core_takes_a_tunnel_request_once() {
         })
         .unwrap();
     let core = Core::open(config).unwrap();
+    HeldCore {
+        core,
+        store,
+        root,
+        dispatch,
+        device,
+        org,
+        _dir: dir,
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // a policy to check against, then each case
+async fn the_core_takes_a_tunnel_request_once() {
+    let held = held_core("[tunnels]\nallow = [\"10.1.2.0/24:5432\"]");
+    let (core, store, dispatch) = (&held.core, &held.store, &held.dispatch);
+    let (device, org) = (held.device, held.org);
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let request = |device_id: Uuid| TunnelRequest {
         v: 1,
         tunnel_id: Uuid::now_v7(),
@@ -1017,13 +1038,13 @@ async fn the_core_takes_a_tunnel_request_once() {
         device_id,
         for_org_id: org,
         run_id: None,
-        step_id: None,
+        step_id: Some("query".into()),
         connection_id: Uuid::now_v7(),
         target: "10.1.2.3:5432".into(),
         not_before: now,
         expires_at: now + 60,
     };
-    let json = |r: &TunnelRequest| serde_json::to_string(&r.sign(&dispatch).unwrap()).unwrap();
+    let json = |r: &TunnelRequest| serde_json::to_string(&r.sign(dispatch).unwrap()).unwrap();
     let good = json(&request(device));
     let first = core
         .handle(Request::TunnelOpen {
@@ -1055,6 +1076,8 @@ async fn the_core_takes_a_tunnel_request_once() {
     // Each verdict is in the local log.
     let log = std::fs::read_to_string(store.path("audit.log")).unwrap();
     assert_eq!(log.matches("tunnel.allowed").count(), 1);
+    // With the step it's for, as signed.
+    assert!(log.contains(r#""stepId":"query""#), "{log}");
     assert_eq!(log.matches("tunnel.refused").count(), 2);
     // Malformed requests, each with a different parser error: one line a
     // minute between them, however they're made up.
@@ -1068,4 +1091,89 @@ async fn the_core_takes_a_tunnel_request_once() {
     }
     let log = std::fs::read_to_string(store.path("audit.log")).unwrap();
     assert_eq!(log.matches("tunnel.refused").count(), 3, "{log}");
+}
+
+/// sc-370: a device that lost its state (reinstalled, or wiped) holds no
+/// pushed allowlist, so any version the root ever signed would do. The
+/// gateway's newest version is a floor: older lists are refused, and no
+/// tunnel opens until one that new is held.
+#[tokio::test]
+async fn a_wiped_device_takes_no_allowlist_older_than_huxley_serves() {
+    use huxley_agent_proto::tunnels::{ALLOWLIST_KIND, PushedAllowlist};
+    let h = held_core("[tunnels]\nallow = [\"10.1.2.0/24:5432\"]");
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let open = || {
+        let request = TunnelRequest {
+            v: 1,
+            tunnel_id: Uuid::now_v7(),
+            nonce: Uuid::now_v7().simple().to_string(),
+            org_id: h.org,
+            device_id: h.device,
+            for_org_id: h.org,
+            run_id: Some(Uuid::now_v7()),
+            step_id: Some("query".into()),
+            connection_id: Uuid::now_v7(),
+            target: "10.1.2.3:5432".into(),
+            not_before: now,
+            expires_at: now + 60,
+        };
+        let request_json = serde_json::to_string(&request.sign(&h.dispatch).unwrap()).unwrap();
+        h.core.handle(Request::TunnelOpen { request_json })
+    };
+    let list = |version: u64| {
+        let signed = PushedAllowlist {
+            kind: ALLOWLIST_KIND.into(),
+            v: 1,
+            provider_org_id: Uuid::now_v7(),
+            org_id: h.org,
+            version,
+            issued_at: now,
+            allow: Some(vec!["10.1.0.0/16:5432".into()]),
+            shares: std::collections::BTreeMap::new(),
+        }
+        .sign(&[&h.root])
+        .unwrap();
+        Request::TunnelAllowlist {
+            signed_json: serde_json::to_string(&signed).unwrap(),
+        }
+    };
+    let floor = || h.store.load().unwrap().tunnel_allowlist_floor;
+    // No pushed list anywhere: the local one decides.
+    let r = open().await;
+    assert!(matches!(r, Response::TunnelVerified { .. }), "{r:?}");
+
+    // Huxley serves version 2: nothing opens until the device holds it.
+    let r = h
+        .core
+        .handle(Request::TunnelAllowlistFloor { version: 2 })
+        .await;
+    assert!(matches!(r, Response::Ok), "{r:?}");
+    assert_eq!(floor(), Some(2));
+    let r = open().await;
+    assert!(
+        matches!(&r, Response::TunnelRefused { code, reason, .. }
+            if code == "not_allowed" && reason.contains("version 2")),
+        "{r:?}"
+    );
+    // An older list, though root-signed and newer than none: refused.
+    let r = h.core.handle(list(1)).await;
+    assert!(
+        matches!(&r, Response::Error { message } if message.contains("older than version 2")),
+        "{r:?}"
+    );
+    // The one Huxley serves: taken, and tunnels open again.
+    let r = h.core.handle(list(2)).await;
+    assert!(matches!(r, Response::Ok), "{r:?}");
+    let r = open().await;
+    assert!(matches!(r, Response::TunnelVerified { .. }), "{r:?}");
+    // The floor never goes down.
+    let r = h
+        .core
+        .handle(Request::TunnelAllowlistFloor { version: 1 })
+        .await;
+    assert!(matches!(r, Response::Ok), "{r:?}");
+    assert_eq!(floor(), Some(2));
+    let log = std::fs::read_to_string(h.store.path("audit.log")).unwrap();
+    assert_eq!(log.matches("tunnels.allowlist_floor").count(), 1, "{log}");
+    assert_eq!(log.matches("tunnels.allowlist_refused").count(), 1, "{log}");
 }
