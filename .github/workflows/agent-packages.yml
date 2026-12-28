@@ -70,7 +70,7 @@ jobs:
             # The relay user must not be in the group that reaches the core.
             ! id -nG huxley-agent-relay | tr " " "\n" | grep -qx huxley-agent
             grep -q "User=huxley-agent-relay" /usr/lib/systemd/system/huxley-agent-relay.service
-            # The scanner: its own user, in neither of the others' groups.
+            # The scanner: its own user, in neither the network nor the relay group.
             id huxley-agent-scan
             ! id -nG huxley-agent-scan | tr " " "\n" | grep -qxE "huxley-agent|huxley-agent-relay"
             grep -q "User=huxley-agent-scan" /usr/lib/systemd/system/huxley-agent-scan.service
