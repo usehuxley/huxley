@@ -40,6 +40,7 @@ pub mod csat_routes;
 pub mod csrf;
 pub mod custom_css;
 mod database_routes;
+pub mod discovery_routes;
 mod portal_email_routes;
 /// Huxley's built-in dashboards (ADR-134), installed when the API starts.
 pub use huxley_reports::builtin_dashboards;

@@ -1,0 +1,22 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-review
+  name: Tell reviewers about new devices
+  description: >-
+    When a network scan finds new devices waiting for review, tells
+    everyone who can review discovered devices there.
+spec:
+  triggers:
+    - type: event
+      event: discovery.review_needed
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: permission:discovery:review
+        title: "{{ inputs.new }} new {{ 'device' if inputs.new == 1 else 'devices' }} found on the network"
+        message: Approve them as assets, merge them into assets you have, or ignore them.
+        url: /assets/discovery
+  outputs:
+    sent: "{{ steps.tell.output.sent }}"

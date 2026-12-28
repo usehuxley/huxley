@@ -11071,6 +11071,44 @@
 				}
 			}
 		},
+		"/api/v1/assets/{id}/network": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "An asset's network details: its discovered devices and the MAC\naddresses and SNMP engine IDs that recognise it (`asset:read`).",
+				"operationId": "asset_network",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AssetNetwork"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/assets/{id}/relationships": {
 			"post": {
 				"tags": ["cmdb"],
@@ -18273,6 +18311,326 @@
 									"items": {
 										"$ref": "#/components/schemas/WorkType"
 									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/devices": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "Devices network discovery found that you can see (`discovery:read`),\nmost recently seen first.",
+				"operationId": "list_discovered_devices",
+				"parameters": [
+					{
+						"name": "status",
+						"in": "query",
+						"description": "`new` (waiting for review), `approved`, `ignored` or `managed`.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "siteId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "type",
+						"in": "query",
+						"description": "A suggested asset type's key, e.g. `switch`.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
+						"name": "missing",
+						"in": "query",
+						"description": "Only devices not seen lately.",
+						"required": false,
+						"schema": {
+							"type": ["boolean", "null"]
+						}
+					},
+					{
+						"name": "q",
+						"in": "query",
+						"description": "Name, hostname, IP, MAC, vendor or model contains this.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "Default 200, at most 1000.",
+						"required": false,
+						"schema": {
+							"type": ["integer", "null"],
+							"format": "int64"
+						}
+					},
+					{
+						"name": "offset",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["integer", "null"],
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveredDevicePage"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/devices/bulk": {
+			"post": {
+				"tags": ["discovery"],
+				"summary": "Approves or ignores several found devices (`discovery:review` at each\none's organization). Each is its own change: one that can't be done is\nlisted in `problems`, and the rest go ahead.",
+				"operationId": "decide_discovered_devices",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DiscoveryBulkInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveryBulkResult"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/devices/{id}": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "A device network discovery found (`discovery:read`).",
+				"operationId": "get_discovered_device",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveredDevice"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/devices/{id}/approve": {
+			"post": {
+				"tags": ["discovery"],
+				"summary": "Keeps a found device as an asset (`discovery:review`): a new one of\n`typeKey` (default: the suggested type), or `mergeInto` an existing\nasset of its organization, whose values set by hand stay.",
+				"operationId": "approve_discovered_device",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DiscoveryApproveInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveredDevice"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/devices/{id}/ignore": {
+			"post": {
+				"tags": ["discovery"],
+				"summary": "Sets a found device aside (`discovery:review`): out of the review\nqueue, and scans stop updating its asset.",
+				"operationId": "ignore_discovered_device",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DiscoveryIgnoreInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveredDevice"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/devices/{id}/restore": {
+			"post": {
+				"tags": ["discovery"],
+				"summary": "Brings an ignored device back (`discovery:review`): to review, or kept\nas its asset again.",
+				"operationId": "restore_discovered_device",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveredDevice"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -42188,7 +42546,7 @@
 		"/api/v1/secret-requests/{id}/save": {
 			"post": {
 				"tags": ["secret-links"],
-				"summary": "Saves what the client sent to the vault, then deletes it from the\nrequest (which ends). Text becomes the item's secret; a file becomes\nthe item's file (sc-344), sealed the same way. A request made for a\nvault item replaces what that item holds; any other makes a new item\nat the request's organization. Takes `vault:manage` there, and a\nperson: workflows can't save answers.",
+				"summary": "Saves what the client sent to the vault, then deletes it from the\nrequest (which ends). Text becomes the item's secret; a file becomes\nthe item's file (sc-344), sealed the same way. A request made for a\nvault item replaces what that item holds; any other makes a new item\nat the request's organization. Takes `vault:manage` there, and a\nperson: workflows can't save answers. You must have revealed the answer\nyourself first (sc-378); someone else's reveal doesn't count.",
 				"operationId": "save_secret_request",
 				"parameters": [
 					{
@@ -42222,6 +42580,16 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "You haven't revealed the answer",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -57959,6 +58327,28 @@
 				},
 				"additionalProperties": false
 			},
+			"AssetIdentifier": {
+				"type": "object",
+				"description": "Something that identifies an asset on the network.",
+				"required": ["kind", "value", "source", "lastSeen"],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"description": "`mac` or `snmp_engine_id`."
+					},
+					"lastSeen": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"source": {
+						"type": "string",
+						"description": "Who saw it: `huxley_agent`, `huxley_discovery` or `manual`."
+					},
+					"value": {
+						"type": "string"
+					}
+				}
+			},
 			"AssetInput": {
 				"type": "object",
 				"description": "An asset's fields, for creating it or changing it (all of them).",
@@ -58342,6 +58732,26 @@
 				},
 				"additionalProperties": false
 			},
+			"AssetNetwork": {
+				"type": "object",
+				"description": "What network discovery knows of an asset.",
+				"required": ["devices", "identifiers"],
+				"properties": {
+					"devices": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveredDevice"
+						},
+						"description": "The discovered devices kept as this asset (usually one)."
+					},
+					"identifiers": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AssetIdentifier"
+						}
+					}
+				}
+			},
 			"AssetOrgMatch": {
 				"type": "object",
 				"description": "Which organization a row's asset belongs to: the one (at or below the\ndataset's) whose variable `variable` equals the row's `column`.",
@@ -58506,6 +58916,7 @@
 					"key",
 					"name",
 					"fields",
+					"icon",
 					"isSystem",
 					"position",
 					"archived",
@@ -58526,6 +58937,10 @@
 						"items": {
 							"$ref": "#/components/schemas/AssetTypeField"
 						}
+					},
+					"icon": {
+						"type": "string",
+						"description": "A Lucide icon name, e.g. `ethernet-port`."
 					},
 					"id": {
 						"type": "string",
@@ -58591,6 +59006,10 @@
 						"items": {
 							"$ref": "#/components/schemas/AssetTypeField"
 						}
+					},
+					"icon": {
+						"type": ["string", "null"],
+						"description": "A Lucide icon name (lowercase letters, digits and `-`); default\n`box`, or the type's current one."
 					},
 					"key": {
 						"type": ["string", "null"],
@@ -67442,6 +67861,330 @@
 			"Direction": {
 				"type": "string",
 				"enum": ["asc", "desc"]
+			},
+			"DiscoveredDevice": {
+				"type": "object",
+				"description": "A device network discovery found.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"status",
+					"displayName",
+					"ips",
+					"macs",
+					"suggestedType",
+					"confidence",
+					"evidence",
+					"services",
+					"firstSeen",
+					"lastSeen",
+					"version"
+				],
+				"properties": {
+					"assetId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"assetName": {
+						"type": ["string", "null"]
+					},
+					"confidence": {
+						"type": "integer",
+						"format": "int32",
+						"description": "0 to 100."
+					},
+					"displayName": {
+						"type": "string"
+					},
+					"evidence": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveryEvidence"
+						},
+						"description": "Why it looks like that type."
+					},
+					"firmware": {
+						"type": ["string", "null"]
+					},
+					"firstSeen": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"hostname": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ignoredReason": {
+						"type": ["string", "null"]
+					},
+					"ips": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"lastScanId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"lastSeen": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"macs": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveredDeviceMac"
+						}
+					},
+					"missingSince": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"model": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"possibleAssetId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "An asset with the same name, offered for review (never merged by\nitself)."
+					},
+					"possibleAssetName": {
+						"type": ["string", "null"]
+					},
+					"primaryMac": {
+						"type": ["string", "null"]
+					},
+					"serial": {
+						"type": ["string", "null"]
+					},
+					"services": {
+						"type": "object",
+						"description": "What it offers: `{ openTcp, http, mdns, ssdp, netbios, snmp }`."
+					},
+					"siteId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"siteName": {
+						"type": ["string", "null"]
+					},
+					"snmpEngineId": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"type": "string",
+						"description": "`new` (waiting for review), `approved` (kept as an asset),\n`ignored`, or `managed` (an agent's own asset)."
+					},
+					"suggestedType": {
+						"type": "string",
+						"description": "The asset type key it looks like, e.g. `switch`."
+					},
+					"suggestedTypeName": {
+						"type": ["string", "null"]
+					},
+					"sysDescr": {
+						"type": ["string", "null"]
+					},
+					"sysName": {
+						"type": ["string", "null"]
+					},
+					"sysObjectId": {
+						"type": ["string", "null"]
+					},
+					"vendor": {
+						"type": ["string", "null"]
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DiscoveredDeviceMac": {
+				"type": "object",
+				"description": "A MAC address seen on a device.",
+				"required": ["mac", "universal", "via"],
+				"properties": {
+					"mac": {
+						"type": "string"
+					},
+					"universal": {
+						"type": "boolean",
+						"description": "Assigned by its maker (randomised ones are never matched on)."
+					},
+					"via": {
+						"type": "string",
+						"description": "`neighbour`, `snmp_if`, `fdb`, `nbstat`, `dhcp` or `api`."
+					}
+				}
+			},
+			"DiscoveredDevicePage": {
+				"type": "object",
+				"required": ["items", "counts"],
+				"properties": {
+					"counts": {
+						"$ref": "#/components/schemas/DiscoveryCounts"
+					},
+					"items": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveredDevice"
+						}
+					}
+				}
+			},
+			"DiscoveryApproveInput": {
+				"type": "object",
+				"description": "How to keep a device.",
+				"properties": {
+					"mergeInto": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Keep it as this existing asset instead of making one."
+					},
+					"typeKey": {
+						"type": ["string", "null"],
+						"description": "The asset type to make (a key, e.g. `switch`); default: the\nsuggested one."
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read."
+					}
+				},
+				"additionalProperties": false
+			},
+			"DiscoveryBulkInput": {
+				"type": "object",
+				"description": "Several devices approved (each as its suggested type, or `typeKey`) or\nignored at once.",
+				"required": ["ids", "action"],
+				"properties": {
+					"action": {
+						"type": "string",
+						"description": "`approve` or `ignore`."
+					},
+					"ids": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "At most 200."
+					},
+					"reason": {
+						"type": ["string", "null"]
+					},
+					"typeKey": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
+			},
+			"DiscoveryBulkProblem": {
+				"type": "object",
+				"description": "A device a bulk decision skipped, and why.",
+				"required": ["id", "reason"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"reason": {
+						"type": "string"
+					}
+				}
+			},
+			"DiscoveryBulkResult": {
+				"type": "object",
+				"required": ["done", "problems"],
+				"properties": {
+					"done": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveredDevice"
+						}
+					},
+					"problems": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveryBulkProblem"
+						}
+					}
+				}
+			},
+			"DiscoveryCounts": {
+				"type": "object",
+				"description": "How many devices have each status (of those you can see).",
+				"required": ["new", "approved", "ignored", "managed"],
+				"properties": {
+					"approved": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"ignored": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"managed": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"new": {
+						"type": "integer",
+						"format": "int64"
+					}
+				}
+			},
+			"DiscoveryEvidence": {
+				"type": "object",
+				"description": "One reason for a type.",
+				"required": ["signal", "detail", "type", "weight"],
+				"properties": {
+					"detail": {
+						"type": "string",
+						"description": "What it said, e.g. \"LLDP capabilities: bridge, router\"."
+					},
+					"signal": {
+						"type": "string",
+						"description": "What was looked at: `lldp`, `sys_services`, `sys_object_id`,\n`snmp_mib`, `port`, `mdns`, `ssdp`, `http`, `vendor`, `interfaces`."
+					},
+					"type": {
+						"type": "string",
+						"description": "The asset type it points to."
+					},
+					"weight": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					}
+				}
+			},
+			"DiscoveryIgnoreInput": {
+				"type": "object",
+				"description": "Why a device is set aside.",
+				"properties": {
+					"reason": {
+						"type": ["string", "null"],
+						"description": "e.g. \"Guest phone\"."
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					}
+				},
+				"additionalProperties": false
 			},
 			"DisqualifyRequest": {
 				"type": "object",
@@ -92072,7 +92815,7 @@
 					},
 					{
 						"type": "object",
-						"required": ["canManage", "canSave"],
+						"required": ["canManage", "canSave", "revealedByYou"],
 						"properties": {
 							"canManage": {
 								"type": "boolean",
@@ -92081,6 +92824,10 @@
 							"canSave": {
 								"type": "boolean",
 								"description": "Whether you may save the answer to the vault (`vault:manage` there,\nthe `vault` module on)."
+							},
+							"revealedByYou": {
+								"type": "boolean",
+								"description": "Whether you have revealed the answer (sc-378). Saving it to the\nvault takes your own reveal first."
 							}
 						}
 					}
@@ -101018,6 +101765,10 @@
 		{
 			"name": "cmdb",
 			"description": "Assets, their types and relationships, and impact analysis (the cmdb module)"
+		},
+		{
+			"name": "discovery",
+			"description": "Devices network discovery found, and the review queue (the cmdb module)"
 		},
 		{
 			"name": "analytics",

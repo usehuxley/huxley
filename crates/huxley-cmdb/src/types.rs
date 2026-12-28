@@ -57,6 +57,8 @@ pub struct AssetType {
     pub name: String,
     #[schema(value_type = Vec<TypeField>)]
     pub fields: sqlx::types::Json<Vec<TypeField>>,
+    /// A Lucide icon name, e.g. `ethernet-port`.
+    pub icon: String,
     pub is_system: bool,
     pub position: i32,
     pub archived: bool,
@@ -96,7 +98,7 @@ impl AssetType {
     }
 }
 
-const SELECT: &str = "SELECT t.id, t.key, t.name, t.fields, t.is_system, t.position, t.archived_at IS NOT NULL AS archived, \
+const SELECT: &str = "SELECT t.id, t.key, t.name, t.fields, t.icon, t.is_system, t.position, t.archived_at IS NOT NULL AS archived, \
     (SELECT count(*) FROM assets a WHERE a.type_id = t.id) AS assets, t.version FROM cmdb_asset_types t";
 
 /// Every type, in order (archived ones last).
@@ -128,6 +130,10 @@ pub struct AssetTypeInput {
     pub fields: Vec<TypeField>,
     #[serde(default)]
     pub position: Option<i32>,
+    /// A Lucide icon name (lowercase letters, digits and `-`); default
+    /// `box`, or the type's current one.
+    #[serde(default)]
+    pub icon: Option<String>,
     /// The version you read (changes only).
     #[serde(default)]
     pub version: Option<i32>,
@@ -155,6 +161,23 @@ fn valid_key(key: &str) -> bool {
     key.len() <= 63
         && chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn check_icon(icon: Option<&str>) -> CmdbResult<Option<String>> {
+    let Some(icon) = icon.map(str::trim).filter(|i| !i.is_empty()) else {
+        return Ok(None);
+    };
+    if icon.len() > 40
+        || !icon
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
+        return Err(CmdbError::invalid(
+            "icon",
+            "a Lucide icon name: lowercase letters, digits and -",
+        ));
+    }
+    Ok(Some(icon.to_owned()))
 }
 
 fn check_fields(fields: &[TypeField]) -> CmdbResult<()> {
@@ -208,13 +231,15 @@ pub async fn create(
         ));
     }
     check_fields(&input.fields)?;
+    let icon = check_icon(input.icon.as_deref())?.unwrap_or_else(|| "box".into());
     let id = huxley_core::new_id();
-    sqlx::query("INSERT INTO cmdb_asset_types (id, key, name, fields, position) VALUES ($1, $2, $3, $4, $5)")
+    sqlx::query("INSERT INTO cmdb_asset_types (id, key, name, fields, position, icon) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(id)
         .bind(&key)
         .bind(&name)
         .bind(sqlx::types::Json(&input.fields))
         .bind(input.position.unwrap_or(500))
+        .bind(&icon)
         .execute(&mut *conn)
         .await
         .map_err(|e| match &e {
@@ -244,8 +269,9 @@ pub async fn update(
     let name = text("name", Some(&input.name), 100)?
         .ok_or_else(|| CmdbError::invalid("name", "a type needs a name"))?;
     check_fields(&input.fields)?;
+    let icon = check_icon(input.icon.as_deref())?.unwrap_or_else(|| before.icon.clone());
     let rows = sqlx::query(
-        "UPDATE cmdb_asset_types SET name = $3, fields = $4, position = $5, version = version + 1 \
+        "UPDATE cmdb_asset_types SET name = $3, fields = $4, position = $5, icon = $6, version = version + 1 \
           WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -253,6 +279,7 @@ pub async fn update(
     .bind(&name)
     .bind(sqlx::types::Json(&input.fields))
     .bind(input.position.unwrap_or(before.position))
+    .bind(&icon)
     .execute(&mut *conn)
     .await?
     .rows_affected();

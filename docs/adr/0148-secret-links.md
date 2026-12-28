@@ -99,7 +99,7 @@ The format is the same in Rust (`huxley_secret_links::requests::seal_for_request
 
 ### Who may do what
 
-The same as links: `secret_link:create` to make requests and see, reveal, close and delete your own; `secret_link:manage` for everyone's. Naming a vault item needs `vault:read`; saving an answer to the vault needs `vault:manage` (and the `vault` module). While impersonating, requests can be listed and viewed but not made, revealed, saved, closed or deleted, and a portal session viewing as a contact can't answer one. The asker is notified (`secret_request.answered`). *(sc-333: by the Secret links pack; see the amendment.)*
+The same as links: `secret_link:create` to make requests and see, reveal, close and delete your own; `secret_link:manage` for everyone's. Naming a vault item needs `vault:read`; saving an answer to the vault needs `vault:manage` (and the `vault` module). Saving also takes the saver's own reveal first (sc-378): the server checks for a `secret_request.revealed` audit record with them as the actor, and refuses with 409 otherwise; someone else's reveal doesn't count. While impersonating, requests can be listed and viewed but not made, revealed, saved, closed or deleted, and a portal session viewing as a contact can't answer one. The asker is notified (`secret_request.answered`). *(sc-333: by the Secret links pack; see the amendment.)*
 
 ## Amendment (2026-12-26, sc-333): the answered notice is a pack's
 

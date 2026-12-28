@@ -698,6 +698,25 @@ async fn event_notices_reach_the_right_people() {
     .await;
     assert_eq!(h.told(author).await, ["Changes requested: VPN setup"]);
 
+    // Newly discovered devices: whoever may review them there.
+    let found = Uuid::now_v7();
+    let waiting = json!({ "scanId": found, "siteId": null, "new": 3, "deviceIds": [] });
+    h.grant(reviewer, provider, &["discovery:review"]).await;
+    h.ok(
+        client,
+        shipped("network-discovery", "notify-review"),
+        event("discovery.review_needed", found, waiting.clone()),
+        waiting,
+    )
+    .await;
+    assert_eq!(
+        h.told(reviewer).await,
+        [
+            "Review requested: VPN setup",
+            "3 new devices found on the network"
+        ]
+    );
+
     // A failed control test (once its trigger is turned on): a ticket for
     // the client, and the program's owner told.
     let failed = json!({ "programId": Uuid::now_v7(), "programName": "Essential Eight", "controlRef": "E8-1",
