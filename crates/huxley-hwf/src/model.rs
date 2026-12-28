@@ -2389,7 +2389,36 @@ pub struct GraphqlRequest {
     /// Treat a response with `errors` as success (the output keeps them).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_errors: bool,
+    /// Run `query` as a subscription (sc-375): over a WebSocket
+    /// (graphql-transport-ws) to the same URL, collecting events until
+    /// `events` have come or `seconds` have passed. Output: `{ events,
+    /// count, ended, errors }`, `events` being each event's `data`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subscription: Option<GraphqlSubscription>,
 }
+
+/// How long a GraphQL subscription step listens (sc-375).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GraphqlSubscription {
+    /// Stop after this many events (default 1, at most 1000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<u32>,
+    /// Stop after this many seconds, with the events so far (default 30,
+    /// at most 120).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+    /// The `connection_init` message's payload, for servers that read
+    /// credentials there rather than from the headers (values may be
+    /// expressions, e.g. `{ authToken: "{{ secrets.token }}" }`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub init: Option<Value>,
+}
+
+/// The most events a GraphQL subscription step collects.
+pub const MAX_SUBSCRIPTION_EVENTS: u32 = 1000;
+/// The longest a GraphQL subscription step listens, in seconds.
+pub const MAX_SUBSCRIPTION_SECONDS: u32 = 120;
 
 /// A feed to read (`feed.read`): RSS 2.0, RSS 1.0 (RDF), Atom or JSON
 /// Feed, fetched with a GET like `http.request` (same egress policy and

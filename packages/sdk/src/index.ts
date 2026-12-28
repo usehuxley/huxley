@@ -131,7 +131,8 @@ export type GraphqlOptions = Omit<GraphqlRequest, 'url' | 'query'> &
  * `graphql.request`: `graphql('find', { api: 'github' }, 'query { viewer { login } }')`
  * sends the query to the GraphQL API `github` with a connection's
  * credentials (the URL comes from the API); `{ url }` sends it to any
- * endpoint, with credentials in `headers`.
+ * endpoint, with credentials in `headers`. `subscription: { events, seconds }`
+ * runs a subscription over a WebSocket, collecting events until either.
  */
 export function graphql(
 	id: string,
@@ -148,7 +149,8 @@ export function graphql(
 		variables: options?.variables,
 		operation_name: options?.operation_name,
 		headers: options?.headers,
-		allow_errors: options?.allow_errors
+		allow_errors: options?.allow_errors,
+		subscription: options?.subscription
 	};
 	return step(id, 'graphql.request', {
 		description,

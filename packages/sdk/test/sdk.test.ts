@@ -94,6 +94,10 @@ describe('builders', () => {
 			paginate: { style: 'relay' }
 		});
 		expect(paged).not.toHaveProperty('api');
+		const live = graphql('watch', { api: 'helpdesk' }, 'subscription { ticketCreated { id } }', {
+			subscription: { events: 5, seconds: 60 }
+		});
+		expect(live).toMatchObject({ with: { subscription: { events: 5, seconds: 60 } } });
 		// @ts-expect-error: an api or a url, not both
 		graphql('both', { api: 'github', url: 'https://x.example' }, '{ a }');
 	});

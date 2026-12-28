@@ -214,14 +214,14 @@ impl Harness {
 
     /// [`Self::add_api`], with persisted queries on or off.
     async fn add_api_with(&self, key: &str, host: &str, token: &str, persisted: bool) {
+        let url = format!("http://{host}:{}/graphql", self.port);
+        self.add_api_url(key, &url, token, persisted).await;
+    }
+
+    /// [`Self::add_api`] at `url`.
+    async fn add_api_url(&self, key: &str, url: &str, token: &str, persisted: bool) {
         let ctx = RequestContext::system(Via::System);
-        let doc = document(
-            &format!("http://{host}:{}/graphql", self.port),
-            "Helpdesk",
-            None,
-            &GraphqlAuth::Bearer,
-            persisted,
-        );
+        let doc = document(url, "Helpdesk", None, &GraphqlAuth::Bearer, persisted);
         let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
             .await
             .unwrap();
@@ -698,4 +698,279 @@ async fn a_read_schema_is_kept_per_organization_and_connection() {
             .unwrap()
             .is_none()
     );
+}
+
+// ------------------------------------------- subscriptions (sc-375)
+
+/// What the WebSocket server saw: each connection's `Authorization`, its
+/// `connection_init` payload, and the messages after.
+type WsSeen = Arc<Mutex<Vec<Json>>>;
+
+/// A graphql-transport-ws server on localhost: wants the bearer token,
+/// acks, then by the query: `ticketCreated` sends three events (the
+/// second with an error when it has `failing`), `once` one and then
+/// `complete`, `refused` an `error`, `quiet` nothing.
+#[allow(clippy::too_many_lines)]
+async fn ws_server() -> (u16, WsSeen) {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    let seen: WsSeen = Arc::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0u8; 1];
+                    if stream.read(&mut byte).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8_lossy(&head).to_string();
+                let header = |name: &str| {
+                    head.lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            k.eq_ignore_ascii_case(name).then(|| v.trim().to_owned())
+                        })
+                        .unwrap_or_default()
+                };
+                let auth = header("authorization");
+                if auth != TOKEN || !head.starts_with("GET ") {
+                    log.lock().unwrap().push(json!({ "refused": auth }));
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\n\r\n")
+                        .await;
+                    return;
+                }
+                let accept = {
+                    use base64::Engine as _;
+                    let digest = <sha1::Sha1 as sha1::Digest>::digest(
+                        format!(
+                            "{}258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+                            header("sec-websocket-key")
+                        )
+                        .as_bytes(),
+                    );
+                    base64::engine::general_purpose::STANDARD.encode(digest)
+                };
+                let reply = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+                     Sec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: graphql-transport-ws\r\n\r\n"
+                );
+                stream.write_all(reply.as_bytes()).await.unwrap();
+                let mut ws =
+                    tokio_tungstenite::WebSocketStream::from_raw_socket(stream, Role::Server, None)
+                        .await;
+                let send = |m: Json| Message::text(m.to_string());
+                while let Some(Ok(message)) = ws.next().await {
+                    let Message::Text(text) = message else {
+                        continue;
+                    };
+                    let message: Json = serde_json::from_str(text.as_str()).unwrap();
+                    log.lock()
+                        .unwrap()
+                        .push(json!({ "auth": auth, "message": message }));
+                    match message["type"].as_str() {
+                        Some("connection_init") => {
+                            ws.send(send(json!({ "type": "connection_ack" })))
+                                .await
+                                .unwrap();
+                        }
+                        Some("subscribe") => {
+                            let id = message["id"].clone();
+                            let query = message["payload"]["query"].as_str().unwrap_or_default();
+                            let event = |n: u32| {
+                                let mut payload = json!({ "data": { "ticketCreated": {
+                                    "id": n.to_string(),
+                                    "org": message["payload"]["variables"]["org"],
+                                } } });
+                                if n == 2 && query.contains("failing") {
+                                    payload["errors"] = json!([{ "message": "no subject" }]);
+                                }
+                                json!({ "id": id, "type": "next", "payload": payload })
+                            };
+                            if query.contains("ticketCreated") {
+                                for n in 1..=3 {
+                                    // The client may have gone after it had enough.
+                                    let _ = ws.send(send(event(n))).await;
+                                }
+                            } else if query.contains("once") {
+                                ws.send(send(event(1))).await.unwrap();
+                                ws.send(send(json!({ "id": id, "type": "complete" })))
+                                    .await
+                                    .unwrap();
+                            } else if query.contains("refused") {
+                                ws.send(send(json!({ "id": id, "type": "error",
+                                    "payload": [{ "message": "not allowed" }] })))
+                                    .await
+                                    .unwrap();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test]
+async fn a_subscription_collects_events_through_the_connection() {
+    let Some(h) = harness().await else { return };
+    let (port, seen) = ws_server().await;
+    let url = format!("http://localhost:{port}/graphql");
+    h.add_api_url("live", &url, "gql-123", true).await;
+    // At most two events: the server's third isn't waited for.
+    let (_, run) = h
+        .run(
+            h.client,
+            r#"    - id: watch
+      type: graphql.request
+      api: live
+      with:
+        query: "subscription($org: ID!) { ticketCreated(org: $org) { id } }"
+        variables: { org: "acme" }
+        subscription: { events: 2, seconds: 10 }
+  outputs:
+    out: "{{ steps.watch.output }}"
+"#,
+        )
+        .await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    let out = &run.outputs.unwrap()["out"];
+    assert_eq!(out["count"], 2, "{out}");
+    assert_eq!(out["ended"], "events");
+    assert_eq!(out["events"][1]["ticketCreated"]["id"], "2");
+    assert_eq!(out["events"][0]["ticketCreated"]["org"], "acme");
+    let log = std::mem::take(&mut *seen.lock().unwrap());
+    // The connection's credentials, in the handshake; no persisted query.
+    assert!(log.iter().all(|m| m["auth"] == TOKEN), "{log:?}");
+    let types: Vec<_> = log.iter().map(|m| m["message"]["type"].clone()).collect();
+    assert_eq!(
+        types[..2],
+        [json!("connection_init"), json!("subscribe")],
+        "{log:?}"
+    );
+    assert!(log[1]["message"]["payload"].get("extensions").is_none());
+
+    // The server ending it; the init payload; a URL of its own.
+    let (_, run) = h
+        .run(
+            h.client,
+            &format!(
+                r#"    - id: watch
+      type: graphql.request
+      with:
+        url: ws://localhost:{port}/graphql
+        headers: {{ Authorization: "{TOKEN}" }}
+        query: "subscription {{ once {{ id }} }}"
+        subscription: {{ events: 5, init: {{ authToken: secret }} }}
+  outputs:
+    out: "{{{{ steps.watch.output }}}}"
+"#
+            ),
+        )
+        .await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    let out = &run.outputs.unwrap()["out"];
+    assert_eq!(
+        (out["count"].clone(), out["ended"].clone()),
+        (json!(1), json!("complete"))
+    );
+    let log = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(
+        log[0]["message"]["payload"],
+        json!({ "authToken": "secret" })
+    );
+
+    // Nothing comes: the events so far, when the time's up.
+    let started = Instant::now();
+    let (_, run) = h
+        .run(
+            h.client,
+            "    - { id: watch, type: graphql.request, api: live, with: { query: \"subscription { quiet }\", subscription: { seconds: 1 } } }\n  outputs:\n    out: \"{{ steps.watch.output }}\"\n",
+        )
+        .await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    let out = &run.outputs.unwrap()["out"];
+    assert_eq!(
+        (out["count"].clone(), out["ended"].clone()),
+        (json!(0), json!("time"))
+    );
+    assert!(started.elapsed() < Duration::from_secs(8));
+}
+
+#[tokio::test]
+async fn subscription_errors_and_the_egress_policy_fail_the_step() {
+    let Some(h) = harness().await else { return };
+    let (port, seen) = ws_server().await;
+    h.add_api_url(
+        "live",
+        &format!("http://localhost:{port}/graphql"),
+        "gql-123",
+        false,
+    )
+    .await;
+    let step = |query: &str, extra: &str| {
+        format!(
+            "    - {{ id: watch, type: graphql.request, api: live, with: {{ query: \"{query}\", subscription: {{ events: 3{extra} }} }} }}\n"
+        )
+    };
+    // The server refusing it.
+    let (id, run) = h.run(h.client, &step("subscription { refused }", "")).await;
+    assert_eq!(run.status, RunStatus::Failed);
+    let error = h.step_error(id, "watch").await;
+    assert_eq!(error["kind"], "graphql", "{error}");
+    assert_eq!(error["errors"][0]["message"], "not allowed");
+    // An event with errors fails it, unless they're allowed.
+    let failing = "subscription failing { ticketCreated { id } }";
+    let (id, _) = h.run(h.client, &step(failing, "")).await;
+    let error = h.step_error(id, "watch").await;
+    assert_eq!(error["errors"][0]["message"], "no subject", "{error}");
+    let allowed = format!(
+        "    - {{ id: watch, type: graphql.request, api: live, with: {{ query: \"{failing}\", allow_errors: true, subscription: {{ events: 3 }} }} }}\n  outputs:\n    out: \"{{{{ steps.watch.output }}}}\"\n"
+    );
+    let (_, run) = h.run(h.client, &allowed).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(
+        run.outputs.unwrap()["out"]["errors"][0]["message"],
+        "no subject"
+    );
+    // The wrong credentials: the handshake is refused.
+    let (id, _) = h
+        .run(
+            h.client,
+            &format!(
+                "    - {{ id: watch, type: graphql.request, with: {{ url: \"ws://localhost:{port}/\", headers: {{ Authorization: nope }}, query: \"subscription {{ once }}\", subscription: {{}} }} }}\n"
+            ),
+        )
+        .await;
+    let error = h.step_error(id, "watch").await;
+    assert_eq!(
+        (error["kind"].clone(), error["status"].clone()),
+        (json!("http"), json!(401)),
+        "{error}"
+    );
+    // 127.0.0.1 isn't an allowed private host here: nothing is sent.
+    seen.lock().unwrap().clear();
+    let (id, _) = h
+        .run(
+            h.client,
+            &format!(
+                "    - {{ id: watch, type: graphql.request, with: {{ url: \"ws://127.0.0.1:{port}/\", query: \"subscription {{ once }}\", subscription: {{}} }} }}\n"
+            ),
+        )
+        .await;
+    assert_eq!(h.step_error(id, "watch").await["kind"], "egress");
+    assert!(seen.lock().unwrap().is_empty());
 }

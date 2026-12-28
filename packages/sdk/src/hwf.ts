@@ -5022,6 +5022,13 @@ export interface GraphqlRequest {
 	 */
 	query: string;
 	/**
+	 * Run `query` as a subscription (sc-375): over a WebSocket
+	 * (graphql-transport-ws) to the same URL, collecting events until
+	 * `events` have come or `seconds` have passed. Output: `{ events,
+	 * count, ended, errors }`, `events` being each event's `data`.
+	 */
+	subscription?: GraphqlSubscription | null;
+	/**
 	 * The GraphQL endpoint, e.g. `https://api.github.com/graphql`. Left out
 	 * when the step names an `api`: its connection gives the URL.
 	 */
@@ -5030,6 +5037,29 @@ export interface GraphqlRequest {
 	 * Its variables: an object (values may be expressions).
 	 */
 	variables?: unknown;
+}
+/**
+ * How long a GraphQL subscription step listens (sc-375).
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GraphqlSubscription".
+ */
+export interface GraphqlSubscription {
+	/**
+	 * Stop after this many events (default 1, at most 1000).
+	 */
+	events?: number | null;
+	/**
+	 * The `connection_init` message's payload, for servers that read
+	 * credentials there rather than from the headers (values may be
+	 * expressions, e.g. `{ authToken: "{{ secrets.token }}" }`).
+	 */
+	init?: unknown;
+	/**
+	 * Stop after this many seconds, with the events so far (default 30,
+	 * at most 120).
+	 */
+	seconds?: number | null;
 }
 /**
  * A feed to read (`feed.read`): RSS 2.0, RSS 1.0 (RDF), Atom or JSON

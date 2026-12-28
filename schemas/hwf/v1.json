@@ -938,6 +938,17 @@
           "description": "The query or mutation, in GraphQL.",
           "type": "string"
         },
+        "subscription": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphqlSubscription"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Run `query` as a subscription (sc-375): over a WebSocket\n(graphql-transport-ws) to the same URL, collecting events until\n`events` have come or `seconds` have passed. Output: `{ events,\ncount, ended, errors }`, `events` being each event's `data`."
+        },
         "url": {
           "description": "The GraphQL endpoint, e.g. `https://api.github.com/graphql`. Left out\nwhen the step names an `api`: its connection gives the URL.",
           "type": "string"
@@ -949,6 +960,34 @@
       "required": [
         "query"
       ],
+      "type": "object"
+    },
+    "GraphqlSubscription": {
+      "additionalProperties": false,
+      "description": "How long a GraphQL subscription step listens (sc-375).",
+      "properties": {
+        "events": {
+          "description": "Stop after this many events (default 1, at most 1000).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "init": {
+          "description": "The `connection_init` message's payload, for servers that read\ncredentials there rather than from the headers (values may be\nexpressions, e.g. `{ authToken: \"{{ secrets.token }}\" }`)."
+        },
+        "seconds": {
+          "description": "Stop after this many seconds, with the events so far (default 30,\nat most 120).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "GrcExpiringEvidence": {
