@@ -561,6 +561,9 @@ impl<'a> Walker<'a> {
             | Step::AgentListDevices(_)
             | Step::AgentGetInventory(_)
             | Step::AgentSyncInventory(_)
+            | Step::DiscoveryIngest(_)
+            | Step::DiscoveryReconcile(_)
+            | Step::DiscoveryListDevices(_)
             | Step::StoryMove(_)
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
@@ -1148,6 +1151,7 @@ fn graphql_with(step: &huxley_hwf::GraphqlRequestStep, mut request: Json) -> Jso
     request
 }
 
+#[allow(clippy::too_many_lines)] // one line per step
 fn with_block(step: &Step) -> Json {
     let value = match step {
         Step::HttpRequest(s) => serde_json::to_value(&s.request),
@@ -1229,6 +1233,9 @@ fn with_block(step: &Step) -> Json {
         Step::AgentListDevices(s) => serde_json::to_value(&s.devices),
         Step::AgentGetInventory(s) => serde_json::to_value(&s.inventory),
         Step::AgentSyncInventory(s) => serde_json::to_value(&s.sync),
+        Step::DiscoveryIngest(s) => serde_json::to_value(&s.ingest),
+        Step::DiscoveryReconcile(s) => serde_json::to_value(&s.reconcile),
+        Step::DiscoveryListDevices(s) => serde_json::to_value(&s.devices),
         Step::StoryMove(s) => serde_json::to_value(&s.story),
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),

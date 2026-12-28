@@ -228,6 +228,14 @@ impl Engine {
             Step::AgentListDevices(_) => self.agent_list_devices(org_id, input).await.into(),
             Step::AgentGetInventory(_) => self.agent_get_inventory(org_id, input).await.into(),
             Step::AgentSyncInventory(_) => self.agent_sync_inventory(org_id, input).await.into(),
+            Step::DiscoveryIngest(_) => self
+                .discovery_ingest(run_id, org_id, record, input)
+                .await
+                .into(),
+            Step::DiscoveryReconcile(_) => self.discovery_reconcile(org_id, input).await.into(),
+            Step::DiscoveryListDevices(_) => {
+                self.discovery_list_devices(org_id, input).await.into()
+            }
             Step::StoryMove(_) => self.story_move(org_id, input).await.into(),
             Step::StoryUpdate(_) => self.story_update(org_id, input).await.into(),
             Step::SalesOrderFromQuote(_) => self.sales_order_from_quote(org_id, input).await.into(),

@@ -1,0 +1,318 @@
+//! Network discovery in workflows (ADR-158): `core.discovery.*`, the
+//! `cmdb` module's. Each checks the run may touch the organization (its
+//! own or one below), then works in system scope: module settings live on
+//! the top organization, outside a client run's scope (sc-362).
+
+use huxley_agent_proto::discovery::{Host, MAX_HOSTS, ScanResults, VERSION};
+use huxley_core::{RequestContext, Via};
+use huxley_db::{OrgScope, begin_scoped};
+use huxley_discovery::reconcile::{self, CreateMissing, Reconciled, ScanRef};
+use serde_json::{Value as Json, json};
+use uuid::Uuid;
+
+use crate::Engine;
+use crate::journal::Record;
+use crate::triage::{id, internal};
+use crate::walk::error;
+
+fn discovery_error(e: huxley_discovery::DiscoveryError) -> Json {
+    match e {
+        huxley_discovery::DiscoveryError::NotFound => error("not_found", "not found here"),
+        huxley_discovery::DiscoveryError::Invalid(m) => error("input", m),
+        other => internal(other),
+    }
+}
+
+fn mode(input: &Json) -> Result<Option<CreateMissing>, Json> {
+    match &input["create_missing"] {
+        Json::Null => Ok(None),
+        Json::String(s) => CreateMissing::parse(s)
+            .map(Some)
+            .ok_or_else(|| error("input", "create_missing is review, auto or never")),
+        _ => Err(error("input", "create_missing is review, auto or never")),
+    }
+}
+
+fn source(input: &Json) -> Result<String, Json> {
+    let wrong = || {
+        error(
+            "input",
+            "source is lowercase letters, digits and _, e.g. dhcp",
+        )
+    };
+    match &input["source"] {
+        Json::Null => Ok("import".to_owned()),
+        Json::String(s) => {
+            let s = s.trim();
+            let mut chars = s.chars();
+            if s.len() > 32
+                || !chars.next().is_some_and(|c| c.is_ascii_lowercase())
+                || !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                // A collector's scans are `agent`.
+                || s == "agent"
+            {
+                return Err(wrong());
+            }
+            Ok(s.to_owned())
+        }
+        _ => Err(wrong()),
+    }
+}
+
+fn output(scan_id: Uuid, r: &Reconciled) -> Json {
+    let mut out = serde_json::to_value(r).unwrap_or_else(|_| json!({}));
+    out["scanId"] = json!(scan_id);
+    out
+}
+
+impl Engine {
+    /// The organization a step works on (`org_id`, default the run's),
+    /// once it's known to be in the run's subtree and to have Assets and
+    /// CMDB on.
+    async fn discovery_org(&self, org_id: Uuid, input: &Json) -> Result<(Uuid, Vec<Uuid>), Json> {
+        let target = id(input, "org_id")?.unwrap_or(org_id);
+        let subtree = self.subtree(org_id).await?;
+        if !subtree.contains(&target) {
+            return Err(error("not_found", "there's no such organization here"));
+        }
+        self.discovery_module_on(target).await?;
+        Ok((target, subtree))
+    }
+
+    async fn discovery_module_on(&self, org: Uuid) -> Result<(), Json> {
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let on = huxley_modules::is_active_at(&mut tx, huxley_cmdb::MODULE, org)
+            .await
+            .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        if on {
+            Ok(())
+        } else {
+            Err(error("module_disabled", "Assets and CMDB is turned off"))
+        }
+    }
+
+    /// `core.discovery.ingest`: the hosts kept as a scan and reconciled at
+    /// once. A retried attempt finds its scan instead of adding another.
+    pub(crate) async fn discovery_ingest(
+        &self,
+        run_id: Uuid,
+        org_id: Uuid,
+        record: &Record,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let hosts: Vec<Host> = match &input["hosts"] {
+            Json::Array(_) => serde_json::from_value(input["hosts"].clone()).map_err(|e| {
+                error(
+                    "input",
+                    format!("hosts isn't in the discovery results format: {e}"),
+                )
+            })?,
+            _ => return Err(error("input", "hosts is a list of hosts")),
+        };
+        if hosts.len() > MAX_HOSTS {
+            return Err(error("input", format!("at most {MAX_HOSTS} hosts at once")));
+        }
+        let results = ScanResults {
+            version: VERSION,
+            hosts,
+            ..ScanResults::default()
+        };
+        results.check().map_err(|e| error("input", e.to_string()))?;
+        let source = source(input)?;
+        let create_missing = mode(input)?.unwrap_or_default();
+        let site = id(input, "site_id")?;
+        let (org, _) = self.discovery_org(org_id, input).await?;
+
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let done: Option<(Uuid, Option<Json>)> = sqlx::query_as(
+            "SELECT id, result FROM discovery_scans WHERE run_id = $1 AND step_key = $2 AND attempt = $3",
+        )
+        .bind(run_id)
+        .bind(&record.step_key)
+        .bind(record.attempt)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?;
+        if let Some((scan, Some(result))) = done {
+            let mut out = result;
+            out["scanId"] = json!(scan);
+            return Ok(out);
+        }
+        if let Some(site) = site {
+            let ok: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM crm_sites WHERE id = $1 AND org_id = $2)",
+            )
+            .bind(site)
+            .bind(org)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal)?;
+            if !ok {
+                return Err(error("not_found", "the site isn't the organization's"));
+            }
+        }
+        let scan = huxley_core::new_id();
+        sqlx::query(
+            "INSERT INTO discovery_scans (id, org_id, site_id, source, status, run_id, step_key, attempt, \
+                    picked_up_at, finished_at, stats) \
+             VALUES ($1, $2, $3, $4, 'succeeded', $5, $6, $7, now(), now(), $8)",
+        )
+        .bind(scan)
+        .bind(org)
+        .bind(site)
+        .bind(&source)
+        .bind(run_id)
+        .bind(&record.step_key)
+        .bind(record.attempt)
+        .bind(json!({ "hosts": results.hosts.len() }))
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+        sqlx::query(
+            "INSERT INTO discovery_scan_chunks (scan_id, org_id, seq, data) VALUES ($1, $2, 0, $3)",
+        )
+        .bind(scan)
+        .bind(org)
+        .bind(serde_json::to_value(&results).map_err(internal)?)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+        let ctx = RequestContext::system(Via::Workflow);
+        let r = reconcile::reconcile(
+            &mut tx,
+            &ctx,
+            ScanRef {
+                id: scan,
+                org_id: org,
+                site_id: site,
+            },
+            &results.hosts,
+            create_missing,
+        )
+        .await
+        .map_err(discovery_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(output(scan, &r))
+    }
+
+    /// `core.discovery.reconcile`: a scan's kept results, matched again.
+    pub(crate) async fn discovery_reconcile(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let scan = id(input, "scan_id")?.ok_or_else(|| error("input", "scan_id is required"))?;
+        let requested = mode(input)?;
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let found: Option<(Uuid, Option<Uuid>, Option<String>)> = sqlx::query_as(
+            "SELECT s.org_id, s.site_id, p.create_missing FROM discovery_scans s \
+               LEFT JOIN discovery_profiles p ON p.id = s.profile_id WHERE s.id = $1",
+        )
+        .bind(scan)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        let Some((org, site, profile_mode)) = found.filter(|(o, ..)| subtree.contains(o)) else {
+            return Err(error("not_found", "there's no such scan here"));
+        };
+        self.discovery_module_on(org).await?;
+        let create_missing = requested
+            .or_else(|| profile_mode.as_deref().and_then(CreateMissing::parse))
+            .unwrap_or_default();
+
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let chunks: Vec<Json> = sqlx::query_scalar(
+            "SELECT data FROM discovery_scan_chunks WHERE scan_id = $1 ORDER BY seq",
+        )
+        .bind(scan)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(internal)?;
+        let mut hosts = Vec::new();
+        for chunk in chunks {
+            // Kept as received; checked again, as hostile input.
+            let results: ScanResults = serde_json::from_value(chunk)
+                .map_err(|e| error("invalid", format!("a results chunk isn't valid: {e}")))?;
+            results
+                .check()
+                .map_err(|e| error("invalid", e.to_string()))?;
+            hosts.extend(results.hosts);
+            if hosts.len() > MAX_HOSTS {
+                return Err(error("invalid", format!("more than {MAX_HOSTS} hosts")));
+            }
+        }
+        let ctx = RequestContext::system(Via::Workflow);
+        let r = reconcile::reconcile(
+            &mut tx,
+            &ctx,
+            ScanRef {
+                id: scan,
+                org_id: org,
+                site_id: site,
+            },
+            &hosts,
+            create_missing,
+        )
+        .await
+        .map_err(discovery_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(output(scan, &r))
+    }
+
+    /// `core.discovery.list_devices`.
+    pub(crate) async fn discovery_list_devices(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let text = |key: &str| match &input[key] {
+            Json::Null => Ok(None),
+            Json::String(s) if !s.trim().is_empty() => Ok(Some(s.trim().to_owned())),
+            _ => Err(error("input", format!("{key} is text"))),
+        };
+        let missing = match &input["missing"] {
+            Json::Null => None,
+            Json::Bool(b) => Some(*b),
+            Json::String(s) if s == "true" || s == "false" => Some(s == "true"),
+            _ => return Err(error("input", "missing is true or false")),
+        };
+        let limit = match &input["limit"] {
+            Json::Null => None,
+            v => Some(
+                v.as_i64()
+                    .filter(|n| (1..=huxley_discovery::devices::MAX_LIMIT).contains(n))
+                    .ok_or_else(|| error("input", "limit is a whole number from 1 to 1000"))?,
+            ),
+        };
+        let query = huxley_discovery::devices::DeviceQuery {
+            status: text("status")?,
+            org_id: id(input, "org_id")?,
+            site_id: id(input, "site_id")?,
+            type_key: text("suggested_type")?,
+            missing,
+            q: None,
+            limit,
+            offset: None,
+        };
+        let (_, subtree) = self.discovery_org(org_id, input).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let devices = huxley_discovery::devices::list(&mut tx, &query)
+            .await
+            .map_err(discovery_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!({ "devices": devices }))
+    }
+}
