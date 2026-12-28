@@ -1,11 +1,13 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { Badge, Card, EmptyState } from '@usehuxley/ui';
 	import WorkList from '#lib/advisory/WorkList.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+	let packMessage = $derived(form && 'packMessage' in form ? (form.packMessage ?? null) : null);
 	let o = $derived(data.overview);
 	const tone = (s: number | null | undefined) =>
 		s == null ? 'neutral' : s >= 80 ? 'success' : s >= 60 ? 'warning' : 'danger';
@@ -14,6 +16,14 @@
 <PageTitle title="Compliance Overview" />
 
 <div class="flex flex-col gap-5">
+	{#if packMessage || data.setup.packs.some((p) => !p.active)}
+		<ModulePacksBanner
+			module="grc"
+			packs={data.setup.packs}
+			canInstall={data.setup.canInstall}
+			message={packMessage}
+		/>
+	{/if}
 	<div>
 		<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">
 			Compliance Overview
