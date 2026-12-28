@@ -15835,7 +15835,8 @@ export interface paths {
 		 *     the item's file (sc-344), sealed the same way. A request made for a
 		 *     vault item replaces what that item holds; any other makes a new item
 		 *     at the request's organization. Takes `vault:manage` there, and a
-		 *     person: workflows can't save answers.
+		 *     person: workflows can't save answers. You must have revealed the answer
+		 *     yourself first (sc-378); someone else's reveal doesn't count.
 		 */
 		post: operations['save_secret_request'];
 		delete?: never;
@@ -36428,6 +36429,11 @@ export interface components {
 			 *     the `vault` module on).
 			 */
 			canSave: boolean;
+			/**
+			 * @description Whether you have revealed the answer (sc-378). Saving it to the
+			 *     vault takes your own reveal first.
+			 */
+			revealedByYou: boolean;
 		};
 		/** @description What the request's page shows. */
 		SecretRequestPublic: {
@@ -71193,6 +71199,15 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description You haven't revealed the answer */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

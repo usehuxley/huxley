@@ -42188,7 +42188,7 @@
 		"/api/v1/secret-requests/{id}/save": {
 			"post": {
 				"tags": ["secret-links"],
-				"summary": "Saves what the client sent to the vault, then deletes it from the\nrequest (which ends). Text becomes the item's secret; a file becomes\nthe item's file (sc-344), sealed the same way. A request made for a\nvault item replaces what that item holds; any other makes a new item\nat the request's organization. Takes `vault:manage` there, and a\nperson: workflows can't save answers.",
+				"summary": "Saves what the client sent to the vault, then deletes it from the\nrequest (which ends). Text becomes the item's secret; a file becomes\nthe item's file (sc-344), sealed the same way. A request made for a\nvault item replaces what that item holds; any other makes a new item\nat the request's organization. Takes `vault:manage` there, and a\nperson: workflows can't save answers. You must have revealed the answer\nyourself first (sc-378); someone else's reveal doesn't count.",
 				"operationId": "save_secret_request",
 				"parameters": [
 					{
@@ -42222,6 +42222,16 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "You haven't revealed the answer",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -92072,7 +92082,7 @@
 					},
 					{
 						"type": "object",
-						"required": ["canManage", "canSave"],
+						"required": ["canManage", "canSave", "revealedByYou"],
 						"properties": {
 							"canManage": {
 								"type": "boolean",
@@ -92081,6 +92091,10 @@
 							"canSave": {
 								"type": "boolean",
 								"description": "Whether you may save the answer to the vault (`vault:manage` there,\nthe `vault` module on)."
+							},
+							"revealedByYou": {
+								"type": "boolean",
+								"description": "Whether you have revealed the answer (sc-378). Saving it to the\nvault takes your own reveal first."
 							}
 						}
 					}
