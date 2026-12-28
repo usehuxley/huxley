@@ -436,30 +436,37 @@ impl Engine {
             Step::SignSend(_) => self.sign_send(org_id, run_id, input).await.into(),
             Step::SignVoid(_) => self.sign_void(org_id, input).await.into(),
             Step::SignGet(_) => self.sign_get(org_id, input).await.into(),
-            Step::SignRemind(_) => self.sign_remind(org_id, input).await.into(),
-            Step::StoryCreate(_) => self.story_create(org_id, input).await.into(),
-            Step::StoryGet(_) => self.story_get(org_id, input).await.into(),
-            Step::StoryFind(_) => self.story_find(org_id, input).await.into(),
-            Step::StoryComment(_) => self.story_comment(org_id, input).await.into(),
-            Step::AdvisoryReviewUpdate(_) => {
-                self.advisory_review_update(org_id, input).await.into()
-            }
-            Step::AdvisoryRecommendationConvert(_) => self
-                .advisory_recommendation_convert(org_id, input)
+            Step::SignRemind(_) => Box::pin(self.sign_remind(org_id, input)).await.into(),
+            Step::StoryCreate(_) => Box::pin(self.story_create(org_id, input)).await.into(),
+            Step::StoryGet(_) => Box::pin(self.story_get(org_id, input)).await.into(),
+            Step::StoryFind(_) => Box::pin(self.story_find(org_id, input)).await.into(),
+            Step::StoryComment(_) => Box::pin(self.story_comment(org_id, input)).await.into(),
+            Step::AdvisoryReviewUpdate(_) => Box::pin(self.advisory_review_update(org_id, input))
                 .await
                 .into(),
-            Step::ProjectCreate(_) => self.project_create(org_id, input).await.into(),
-            Step::ProjectGet(_) => self.project_get(org_id, input).await.into(),
-            Step::ProjectUpdate(_) => self.project_update(org_id, input).await.into(),
-            Step::ProjectMilestone(_) => self.project_milestone(org_id, input).await.into(),
-            Step::VendorFind(_) => self.vendor_find(org_id, input).await.into(),
-            Step::VendorUpsert(_) => self.vendor_upsert(org_id, input).await.into(),
-            Step::SecretRequestCreate(_) => self.secret_request_create(org_id, input).await.into(),
-            Step::AgentRevokeDevice(_) => {
-                self.agent_contain_device(org_id, input, true).await.into()
+            Step::AdvisoryRecommendationConvert(_) => {
+                Box::pin(self.advisory_recommendation_convert(org_id, input))
+                    .await
+                    .into()
             }
+            Step::ProjectCreate(_) => Box::pin(self.project_create(org_id, input)).await.into(),
+            Step::ProjectGet(_) => Box::pin(self.project_get(org_id, input)).await.into(),
+            Step::ProjectUpdate(_) => Box::pin(self.project_update(org_id, input)).await.into(),
+            Step::ProjectMilestone(_) => {
+                Box::pin(self.project_milestone(org_id, input)).await.into()
+            }
+            Step::VendorFind(_) => Box::pin(self.vendor_find(org_id, input)).await.into(),
+            Step::VendorUpsert(_) => Box::pin(self.vendor_upsert(org_id, input)).await.into(),
+            Step::SecretRequestCreate(_) => Box::pin(self.secret_request_create(org_id, input))
+                .await
+                .into(),
+            Step::AgentRevokeDevice(_) => Box::pin(self.agent_contain_device(org_id, input, true))
+                .await
+                .into(),
             Step::AgentQuarantineDevice(_) => {
-                self.agent_contain_device(org_id, input, false).await.into()
+                Box::pin(self.agent_contain_device(org_id, input, false))
+                    .await
+                    .into()
             }
             Step::SecretLinkCreate(_) => {
                 self.secret_link_create(run_id, org_id, input).await.into()
