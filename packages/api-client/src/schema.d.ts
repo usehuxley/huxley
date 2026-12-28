@@ -22043,6 +22043,8 @@ export interface components {
 			 */
 			assets: number;
 			fields: components['schemas']['AssetTypeField'][];
+			/** @description A Lucide icon name, e.g. `ethernet-port`. */
+			icon: string;
 			/** Format: uuid */
 			id: string;
 			isSystem: boolean;
@@ -22067,6 +22069,11 @@ export interface components {
 		/** @description A new type, or changes to one. */
 		AssetTypeInput: {
 			fields?: components['schemas']['AssetTypeField'][];
+			/**
+			 * @description A Lucide icon name (lowercase letters, digits and `-`); default
+			 *     `box`, or the type's current one.
+			 */
+			icon?: string | null;
 			/** @description Only for a new type; default: from the name. */
 			key?: string | null;
 			name: string;

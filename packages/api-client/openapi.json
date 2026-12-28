@@ -58516,6 +58516,7 @@
 					"key",
 					"name",
 					"fields",
+					"icon",
 					"isSystem",
 					"position",
 					"archived",
@@ -58536,6 +58537,10 @@
 						"items": {
 							"$ref": "#/components/schemas/AssetTypeField"
 						}
+					},
+					"icon": {
+						"type": "string",
+						"description": "A Lucide icon name, e.g. `ethernet-port`."
 					},
 					"id": {
 						"type": "string",
@@ -58601,6 +58606,10 @@
 						"items": {
 							"$ref": "#/components/schemas/AssetTypeField"
 						}
+					},
+					"icon": {
+						"type": ["string", "null"],
+						"description": "A Lucide icon name (lowercase letters, digits and `-`); default\n`box`, or the type's current one."
 					},
 					"key": {
 						"type": ["string", "null"],

@@ -4,6 +4,7 @@
 //! endpoint agent links only what it needs.
 
 pub mod client;
+pub mod discovery;
 pub mod inventory;
 pub mod policy;
 pub mod proxy_auth;
