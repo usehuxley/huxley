@@ -5,6 +5,7 @@ use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
 use huxley_db::testing::{TestPools, ensure_root, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_vault::snmp::{Secret, SnmpInput};
 use huxley_vault::{Filter, ItemChanges, ItemInput, NewFile, VaultError};
 use uuid::Uuid;
 
@@ -48,6 +49,7 @@ fn input(org_id: Uuid, name: &str, secret: Option<&str>) -> ItemInput {
         notes: Some("Break-glass account".into()),
         tags: Some(vec!["Entra".into(), "entra".into()]),
         secret: secret.map(str::to_owned),
+        snmp: None,
     }
 }
 
@@ -85,6 +87,7 @@ async fn secrets_are_sealed_revealed_with_a_trail_and_changed() {
         &Filter {
             q: Some("contoso".into()),
             org_id: Some(org),
+            kind: None,
             limit: 50,
         },
     )
@@ -378,4 +381,195 @@ async fn files_are_sealed_and_revealed_with_a_trail() {
     .unwrap();
     assert!(item.file_name.is_none() && item.file_size.is_none());
     tx.commit().await.unwrap();
+}
+
+/// SNMP credentials (ADR-158 §5): settings shown, the community or keys
+/// sealed as one secret; v3 keys must match the level; a new level needs
+/// the keys again; listed by kind.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // every shape of SNMP item, one story
+async fn snmp_credentials_are_checked_and_sealed() {
+    let Some(pools) = pools().await else { return };
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let org = client(&pools, &crypto).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let snmp_item = |name: &str, snmp: SnmpInput, user: Option<&str>| ItemInput {
+        org_id: org,
+        name: name.into(),
+        kind: Some("snmp".into()),
+        username: user.map(str::to_owned),
+        snmp: Some(snmp),
+        ..ItemInput::default()
+    };
+    let v3 = huxley_vault::create(
+        &mut tx,
+        &ctx,
+        &crypto,
+        &snmp_item(
+            "Core switches",
+            SnmpInput {
+                version: "v3".into(),
+                auth_key: Some("authpass-123".into()),
+                priv_key: Some("privpass-456".into()),
+                ..SnmpInput::default()
+            },
+            Some("huxley"),
+        ),
+    )
+    .await
+    .unwrap();
+    let settings = v3.snmp.clone().unwrap();
+    assert_eq!(
+        (
+            settings.level(),
+            settings.auth_protocol.as_deref(),
+            settings.priv_protocol.as_deref(),
+            v3.username.as_str()
+        ),
+        ("authPriv", Some("sha256"), Some("aes128"), "huxley")
+    );
+    let shown = serde_json::to_string(&v3).unwrap();
+    assert!(!shown.contains("authpass") && !shown.contains("privpass"));
+    let revealed = huxley_vault::reveal(&mut tx, &ctx, &crypto, v3.id, None)
+        .await
+        .unwrap();
+    let secret = Secret::parse(&revealed).unwrap();
+    assert_eq!(
+        (secret.auth_key.as_deref(), secret.priv_key.as_deref()),
+        (Some("authpass-123"), Some("privpass-456"))
+    );
+
+    // A v2c community, as the plain secret too (a secret request's answer).
+    let v2 = huxley_vault::create(
+        &mut tx,
+        &ctx,
+        &crypto,
+        &ItemInput {
+            secret: Some("n0t-public".into()),
+            ..snmp_item(
+                "Printers",
+                SnmpInput {
+                    version: "v2c".into(),
+                    ..SnmpInput::default()
+                },
+                Some("ignored"),
+            )
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(v2.username, "", "v2c has no user");
+    let revealed = huxley_vault::reveal(&mut tx, &ctx, &crypto, v2.id, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        Secret::parse(&revealed).unwrap().community.as_deref(),
+        Some("n0t-public")
+    );
+
+    // Refused: no keys, a short key, a v3 user missing, SNMP settings on a
+    // login.
+    for bad in [
+        snmp_item(
+            "No keys",
+            SnmpInput {
+                version: "v3".into(),
+                ..SnmpInput::default()
+            },
+            Some("u"),
+        ),
+        snmp_item(
+            "Short",
+            SnmpInput {
+                version: "v3".into(),
+                security_level: Some("authNoPriv".into()),
+                auth_key: Some("short".into()),
+                ..SnmpInput::default()
+            },
+            Some("u"),
+        ),
+        snmp_item(
+            "No user",
+            SnmpInput {
+                version: "v3".into(),
+                security_level: Some("authNoPriv".into()),
+                auth_key: Some("long-enough".into()),
+                ..SnmpInput::default()
+            },
+            None,
+        ),
+        ItemInput {
+            kind: Some("login".into()),
+            ..snmp_item(
+                "Login",
+                SnmpInput {
+                    version: "v2c".into(),
+                    community: Some("c".into()),
+                    ..SnmpInput::default()
+                },
+                None,
+            )
+        },
+    ] {
+        let err = huxley_vault::create(&mut tx, &ctx, &crypto, &bad).await;
+        assert!(
+            matches!(err, Err(VaultError::Invalid { .. })),
+            "{}: {err:?}",
+            bad.name
+        );
+    }
+
+    // A new protocol keeps the keys; a new level needs them again.
+    let v3 = huxley_vault::update(
+        &mut tx,
+        &ctx,
+        &crypto,
+        v3.id,
+        &ItemChanges {
+            version: v3.version,
+            snmp: Some(SnmpInput {
+                version: "v3".into(),
+                auth_protocol: Some("sha512".into()),
+                priv_protocol: Some("aes256".into()),
+                ..SnmpInput::default()
+            }),
+            ..ItemChanges::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        v3.snmp.as_ref().unwrap().auth_protocol.as_deref(),
+        Some("sha512")
+    );
+    assert!(v3.has_secret);
+    let level = ItemChanges {
+        version: v3.version,
+        snmp: Some(SnmpInput {
+            version: "v3".into(),
+            security_level: Some("authNoPriv".into()),
+            ..SnmpInput::default()
+        }),
+        ..ItemChanges::default()
+    };
+    assert!(matches!(
+        huxley_vault::update(&mut tx, &ctx, &crypto, v3.id, &level).await,
+        Err(VaultError::Invalid { .. })
+    ));
+
+    // Listed by kind.
+    let found = huxley_vault::list(
+        &mut tx,
+        &Filter {
+            q: None,
+            org_id: Some(org),
+            kind: Some("snmp".into()),
+            limit: 50,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(found.len(), 2);
+    tx.rollback().await.unwrap();
 }

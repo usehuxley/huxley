@@ -134,6 +134,10 @@ pub struct Http {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Snmp {
+    /// The job's credential slot that answered (e.g. `snmp-1`), so the
+    /// server can try it first next time.
+    #[serde(default)]
+    pub credential: Option<String>,
     /// snmpEngineID, as hex.
     #[serde(default)]
     pub engine_id: Option<String>,
@@ -505,6 +509,15 @@ impl Host {
 impl Snmp {
     #[allow(clippy::too_many_lines)] // one block per table
     fn check(&self) -> Result<(), DiscoveryError> {
+        if let Some(c) = &self.credential
+            && (c.is_empty()
+                || c.len() > 64
+                || !c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        {
+            return Err(DiscoveryError::Invalid(
+                "snmp.credential isn't a slot".into(),
+            ));
+        }
         if let Some(e) = &self.engine_id
             && (e.is_empty() || e.len() > 128 || !e.chars().all(|c| c.is_ascii_hexdigit()))
         {

@@ -58,9 +58,58 @@
 		{ value: 'api_key', label: 'API key' },
 		{ value: 'wifi', label: 'Wi-Fi' },
 		{ value: 'note', label: 'Secret note' },
+		{ value: 'snmp', label: 'SNMP' },
 		{ value: 'other', label: 'Other' }
 	];
 	const kindLabel = (k: string) => KINDS.find((x) => x.value === k)?.label ?? k;
+
+	// SNMP credentials (ADR-158): settings shown, community or keys sealed.
+	const SNMP_VERSIONS = [
+		{ value: 'v2c', label: 'v2c (community)' },
+		{ value: 'v3', label: 'v3 (user and keys)' }
+	];
+	const SNMP_LEVELS = [
+		{ value: 'authPriv', label: 'Authentication and privacy' },
+		{ value: 'authNoPriv', label: 'Authentication only' },
+		{ value: 'noAuthNoPriv', label: 'Neither' }
+	];
+	const SNMP_AUTH = ['sha1', 'sha224', 'sha256', 'sha384', 'sha512'].map((v) => ({
+		value: v,
+		label: v.replace('sha', 'SHA-').replace('SHA-1', 'SHA-1')
+	}));
+	const SNMP_PRIV = ['aes128', 'aes192', 'aes256'].map((v) => ({
+		value: v,
+		label: v.replace('aes', 'AES-')
+	}));
+	const snmpSummary = (s: NonNullable<Item['snmp']>) =>
+		s.version === 'v2c'
+			? 'SNMP v2c'
+			: [
+					'SNMP v3',
+					SNMP_LEVELS.find((l) => l.value === s.securityLevel)?.label,
+					SNMP_AUTH.find((a) => a.value === s.authProtocol)?.label,
+					SNMP_PRIV.find((a) => a.value === s.privProtocol)?.label
+				]
+					.filter(Boolean)
+					.join(' · ');
+	/** An SNMP item's revealed secret, for people. */
+	const snmpShown = (secret: string) => {
+		try {
+			const s = JSON.parse(secret) as { community?: string; authKey?: string; privKey?: string };
+			return [
+				s.community && `Community: ${s.community}`,
+				s.authKey && `Authentication key: ${s.authKey}`,
+				s.privKey && `Privacy key: ${s.privKey}`
+			]
+				.filter(Boolean)
+				.join('\n');
+		} catch {
+			return secret;
+		}
+	};
+	let kind = $state('login');
+	let snmpVersion = $state('v3');
+	let snmpLevel = $state('authPriv');
 
 	let editing: Item | null = $state(null);
 	let open = $state(false);
@@ -138,7 +187,7 @@
 			return;
 		}
 		clearTimeout(hideTimer);
-		shown = { id: item.id, secret: body.secret };
+		shown = { id: item.id, secret: item.kind === 'snmp' ? snmpShown(body.secret) : body.secret };
 		hideTimer = setTimeout(hide, 30_000);
 	}
 
@@ -181,6 +230,9 @@
 				onclick={() => {
 					editing = null;
 					errors = {};
+					kind = 'login';
+					snmpVersion = 'v3';
+					snmpLevel = 'authPriv';
 					open = true;
 				}}
 			>
@@ -278,6 +330,9 @@
 									onclick={() => {
 										editing = item;
 										errors = {};
+										kind = item.kind;
+										snmpVersion = item.snmp?.version ?? 'v3';
+										snmpLevel = item.snmp?.securityLevel ?? 'authPriv';
 										open = true;
 									}}
 									aria-label="Edit {item.name}"
@@ -288,6 +343,7 @@
 						</div>
 					</div>
 					<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
+						{#if item.snmp}<span>{snmpSummary(item.snmp)}</span>{/if}
 						{#if item.username}
 							<span class="flex items-center gap-1">
 								<span class="font-mono">{item.username}</span>
@@ -399,9 +455,14 @@
 				<Input id="vault-name" name="name" required maxlength={200} value={editing?.name ?? ''} />
 			</Field>
 			<Field label="Kind" for="vault-kind" error={errors.kind}>
-				<Select id="vault-kind" name="kind" options={KINDS} value={editing?.kind ?? 'login'} />
+				<Select id="vault-kind" name="kind" options={KINDS} bind:value={kind} />
 			</Field>
-			<Field label="Username" for="vault-username" error={errors.username}>
+			<Field
+				label={kind === 'snmp' ? 'SNMPv3 User' : 'Username'}
+				for="vault-username"
+				hint={kind === 'snmp' && snmpVersion === 'v2c' ? 'Not used by v2c' : undefined}
+				error={errors.username}
+			>
 				<Input
 					id="vault-username"
 					name="username"
@@ -413,17 +474,115 @@
 			<Field label="Address" for="vault-url" hint="A URL, host or IP" error={errors.url}>
 				<Input id="vault-url" name="url" maxlength={2000} value={editing?.url ?? ''} />
 			</Field>
-			<Field
-				label="Secret"
-				for="vault-secret"
-				class="sm:col-span-2"
-				hint={editing?.hasSecret
-					? 'Leave empty to keep the current secret'
-					: 'The password, key or secret note: stored encrypted'}
-				error={errors.secret}
-			>
-				<Input id="vault-secret" name="secret" type="password" autocomplete="new-password" />
-			</Field>
+			{#if kind === 'snmp'}
+				<Field label="SNMP Version" for="vault-snmp-version" error={errors['snmp/version']}>
+					<Select
+						id="vault-snmp-version"
+						name="snmpVersion"
+						options={SNMP_VERSIONS}
+						bind:value={snmpVersion}
+					/>
+				</Field>
+				{#if snmpVersion === 'v2c'}
+					<Field
+						label="Community"
+						for="vault-snmp-community"
+						hint={editing?.hasSecret
+							? 'Leave empty to keep the current one'
+							: 'Stored encrypted. Never public or private unless the device really uses it'}
+						error={errors['snmp/community'] ?? errors.secret}
+					>
+						<Input
+							id="vault-snmp-community"
+							name="snmpCommunity"
+							type="password"
+							autocomplete="new-password"
+						/>
+					</Field>
+				{:else}
+					<Field label="Security Level" for="vault-snmp-level" error={errors['snmp/securityLevel']}>
+						<Select
+							id="vault-snmp-level"
+							name="snmpLevel"
+							options={SNMP_LEVELS}
+							bind:value={snmpLevel}
+						/>
+					</Field>
+					<Field
+						label="Context"
+						for="vault-snmp-context"
+						hint="Optional"
+						error={errors['snmp/context']}
+					>
+						<Input
+							id="vault-snmp-context"
+							name="snmpContext"
+							maxlength={32}
+							value={editing?.snmp?.context ?? ''}
+						/>
+					</Field>
+					{#if snmpLevel !== 'noAuthNoPriv'}
+						<Field label="Authentication" for="vault-snmp-auth" error={errors['snmp/authProtocol']}>
+							<Select
+								id="vault-snmp-auth"
+								name="snmpAuthProtocol"
+								options={SNMP_AUTH}
+								value={editing?.snmp?.authProtocol ?? 'sha256'}
+							/>
+						</Field>
+						<Field
+							label="Authentication Key"
+							for="vault-snmp-auth-key"
+							hint={editing?.hasSecret
+								? 'Leave both keys empty to keep them'
+								: 'At least 8 characters, stored encrypted'}
+							error={errors['snmp/authKey']}
+						>
+							<Input
+								id="vault-snmp-auth-key"
+								name="snmpAuthKey"
+								type="password"
+								autocomplete="new-password"
+							/>
+						</Field>
+					{/if}
+					{#if snmpLevel === 'authPriv'}
+						<Field label="Privacy" for="vault-snmp-priv" error={errors['snmp/privProtocol']}>
+							<Select
+								id="vault-snmp-priv"
+								name="snmpPrivProtocol"
+								options={SNMP_PRIV}
+								value={editing?.snmp?.privProtocol ?? 'aes128'}
+							/>
+						</Field>
+						<Field
+							label="Privacy Key"
+							for="vault-snmp-priv-key"
+							hint="At least 8 characters, stored encrypted"
+							error={errors['snmp/privKey']}
+						>
+							<Input
+								id="vault-snmp-priv-key"
+								name="snmpPrivKey"
+								type="password"
+								autocomplete="new-password"
+							/>
+						</Field>
+					{/if}
+				{/if}
+			{:else}
+				<Field
+					label="Secret"
+					for="vault-secret"
+					class="sm:col-span-2"
+					hint={editing?.hasSecret
+						? 'Leave empty to keep the current secret'
+						: 'The password, key or secret note: stored encrypted'}
+					error={errors.secret}
+				>
+					<Input id="vault-secret" name="secret" type="password" autocomplete="new-password" />
+				</Field>
+			{/if}
 			{#if editing?.hasSecret}
 				<label class="flex items-center gap-2 text-sm text-fg sm:col-span-2">
 					<input type="checkbox" name="clearSecret" /> Remove the secret

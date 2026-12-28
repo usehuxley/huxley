@@ -602,6 +602,7 @@ async fn run_script_fills_secrets_from_the_vault_by_reference_only() {
             notes: None,
             tags: None,
             secret: Some("s3cret-wf-value".into()),
+            snmp: None,
         },
     )
     .await

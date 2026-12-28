@@ -9,11 +9,12 @@
 	import { ArrowDown, ArrowUp } from '@lucide/svelte';
 	import { Badge, Button, Dialog, Field, Input, Select, Switch } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
-	import { CREATE_MISSING, METHODS } from './scans.ts';
+	import { CREATE_MISSING, DEFAULT_METHODS, METHODS } from './scans.ts';
 
 	type Profile = components['schemas']['DiscoveryProfile'];
 	type Collector = components['schemas']['DiscoveryCollector'];
 	type Option = { value: string; label: string };
+	type Credential = { id: string; name: string; orgName: string; version: string };
 
 	let {
 		open = $bindable(false),
@@ -36,6 +37,9 @@
 	let org = $state(profile?.orgId ?? orgId ?? '');
 	let sites = $state<Option[]>([]);
 	let candidates = $state<Collector[]>([]);
+	let credentials = $state<Credential[]>([]);
+	// svelte-ignore state_referenced_locally
+	let snmpPicked = $state<string[]>(profile?.snmpItems ?? []);
 	// svelte-ignore state_referenced_locally
 	let picked = $state<string[]>(profile?.collectors ?? []);
 	let loading = $state(false);
@@ -45,19 +49,22 @@
 		if (!id) {
 			sites = [];
 			candidates = [];
+			credentials = [];
 			return;
 		}
 		loading = true;
 		fetch(`${resolve('/(app)/assets/discovery/org')}?org=${encodeURIComponent(id)}`)
 			.then((r) => r.json())
-			.then((body: { sites: Option[]; collectors: Collector[] }) => {
+			.then((body: { sites: Option[]; collectors: Collector[]; snmp: Credential[] }) => {
 				if (org !== id) return;
 				sites = body.sites;
 				candidates = body.collectors;
+				credentials = body.snmp ?? [];
 			})
 			.catch(() => {
 				sites = [];
 				candidates = [];
+				credentials = [];
 			})
 			.finally(() => (loading = false));
 	});
@@ -80,7 +87,16 @@
 					: c.runningScanId
 						? { label: 'Scanning', tone: 'info' as const }
 						: { label: 'Ready', tone: 'success' as const };
-	const methods = $derived(profile?.methods ?? METHODS.map((m) => m.value));
+	// svelte-ignore state_referenced_locally
+	let methods = $state<string[]>(profile?.methods ?? DEFAULT_METHODS);
+	const credential = (id: string) => credentials.find((c) => c.id === id);
+	let unpickedCredentials = $derived(credentials.filter((c) => !snmpPicked.includes(c.id)));
+	const moveCredential = (i: number, by: number) => {
+		const next = [...snmpPicked];
+		const [one] = next.splice(i, 1);
+		next.splice(i + by, 0, one);
+		snmpPicked = next;
+	};
 </script>
 
 <Dialog
@@ -159,7 +175,7 @@
 						class="size-4 accent-accent"
 						name="methods"
 						value={m.value}
-						checked={methods.includes(m.value)}
+						bind:group={methods}
 					/>
 					{m.label}
 				</label>
@@ -295,6 +311,81 @@
 				<p class="text-sm text-fg-muted">This client has no agent devices yet.</p>
 			{/if}
 		</fieldset>
+
+		{#if methods.includes('snmp')}
+			<fieldset class="sm:col-span-2">
+				<legend class="mb-1 text-sm font-semibold text-fg">SNMP Credentials</legend>
+				<p class="mb-2 text-xs text-fg-subtle">
+					SNMP items from the client's or your own vault, tried in order on each device (the one
+					that answered last time first). Each scan sends them, encrypted, to its collector only.
+					Adding one needs permission to reveal it.
+				</p>
+				{#each snmpPicked as id (id)}<input type="hidden" name="snmpItems" value={id} />{/each}
+				{#if snmpPicked.length}
+					<ol
+						class="mb-2 flex flex-col divide-y divide-border rounded-card border border-border"
+						aria-label="SNMP credentials in order"
+					>
+						{#each snmpPicked as id, i (id)}
+							{@const c = credential(id)}
+							<li class="flex items-center gap-2 px-3 py-2">
+								<span class="w-5 text-xs text-fg-subtle tabular-nums">{i + 1}.</span>
+								<span class="flex-1 text-sm text-fg">
+									{c?.name ?? (loading ? '…' : 'A vault item you can’t see')}
+									{#if c}<span class="text-xs text-fg-subtle">· {c.orgName}</span>{/if}
+								</span>
+								{#if c}<Badge>{c.version}</Badge>{/if}
+								<Button
+									size="sm"
+									variant="ghost"
+									aria-label="Move {c?.name ?? id} up"
+									disabled={i === 0}
+									onclick={() => moveCredential(i, -1)}
+								>
+									<ArrowUp size={14} />
+								</Button>
+								<Button
+									size="sm"
+									variant="ghost"
+									aria-label="Move {c?.name ?? id} down"
+									disabled={i === snmpPicked.length - 1}
+									onclick={() => moveCredential(i, 1)}
+								>
+									<ArrowDown size={14} />
+								</Button>
+								<Button
+									size="sm"
+									variant="ghost"
+									onclick={() => (snmpPicked = snmpPicked.filter((p) => p !== id))}
+								>
+									Remove
+								</Button>
+							</li>
+						{/each}
+					</ol>
+				{/if}
+				{#if unpickedCredentials.length}
+					<ul class="flex flex-wrap gap-2" aria-label="SNMP credentials to add">
+						{#each unpickedCredentials as c (c.id)}
+							<li>
+								<Button
+									size="sm"
+									variant="secondary"
+									disabled={snmpPicked.length >= 4}
+									onclick={() => (snmpPicked = [...snmpPicked, c.id])}
+								>
+									Add {c.name} ({c.version})
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				{:else if org && !loading && credentials.length === 0}
+					<p class="text-sm text-fg-muted">
+						No SNMP credentials yet: add one of the SNMP kind on the client's Passwords tab.
+					</p>
+				{/if}
+			</fieldset>
+		{/if}
 
 		<div class="flex justify-end gap-2 sm:col-span-2">
 			<Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>

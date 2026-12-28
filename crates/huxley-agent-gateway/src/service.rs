@@ -519,9 +519,10 @@ impl AgentGateway for Gateway {
             .await
             .map_err(status)?;
         tx.commit().await.map_err(db_status)?;
-        Ok(Response::new(NextScanResponse {
-            job_json: job.map_or_default(String::into_bytes),
-        }))
+        Ok(Response::new(job.map_or_default(|j| NextScanResponse {
+            job_json: j.job_json.into_bytes(),
+            secrets_json: j.secrets_json.map_or_default(String::into_bytes),
+        })))
     }
 
     async fn report_scan(

@@ -30,8 +30,12 @@ export const METHODS = [
 	{ value: 'neighbours', label: 'Neighbour tables (ARP and NDP)' },
 	{ value: 'nudge', label: 'ARP nudge on attached subnets' },
 	{ value: 'icmp', label: 'Ping' },
-	{ value: 'tcp', label: 'TCP ports' }
+	{ value: 'tcp', label: 'TCP ports' },
+	{ value: 'snmp', label: 'SNMP (with credentials from the vault)' }
 ];
+
+/** What a new profile uses: SNMP needs credentials, so it's added by choice. */
+export const DEFAULT_METHODS = ['neighbours', 'nudge', 'icmp', 'tcp'];
 
 export const CREATE_MISSING = [
 	{ value: 'review', label: 'Wait for review' },

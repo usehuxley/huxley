@@ -1099,6 +1099,7 @@ use crate::workforce_routes;
         crate::discovery_scan_routes::delete_discovery_profile,
         crate::discovery_scan_routes::scan_discovery_profile,
         crate::discovery_scan_routes::list_discovery_collectors,
+        crate::discovery_scan_routes::list_discovery_snmp_credentials,
         cmdb_routes::list_asset_types,
         cmdb_routes::create_asset_type,
         cmdb_routes::update_asset_type,

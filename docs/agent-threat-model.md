@@ -208,6 +208,8 @@ An agent with `[discovery]` in its config (or `discovery.toml` beside it, writte
 | | A compromised server holding the dispatch key | It can ask any device with discovery on to scan its allowed networks, at its local rate limit, as often as one scan at a time allows. It learns what's on those networks, which is what discovery is for. It can't widen the networks or the limits |
 | | A client's people scanning the provider's network | A profile's collectors must be its own organization's agent devices, checked when it's saved and again for every scan; a provider's device is never a client's collector, shared or not. Scanning with a device directly (`POST /api/v1/discovery/scans`) needs `discovery:manage` at the device's own organization. Profiles are made and changed with `discovery:manage` at their organization, and every change is audited |
 | | The MSP's schedule overriding a client that said no | The client's portal off switch (`portal.agent:manage`) is checked server-side before any job is signed, again when a device asks for one, and by the nightly workflow's profile list (`allowed: true`); switching it off rejects scans not yet started at once. The next signed policy then carries it to the devices, which refuse jobs themselves. A scan already running finishes |
+| **I**nformation disclosure | SNMP credentials leaking | A profile's credentials are vault items of the client or its provider; adding one to a profile needs `vault:reveal` where it is. Each scan reveals them (logged and audited, with the scan and the collector as the reason) and seals them to the collector's own KEM key, bound to the scan's id; the signed job names their slots and carries their digest, so a gateway can't swap them. The server forgets them once the device takes the job, and a job handed on is sealed afresh for the next collector. Only the core opens them; it hands them to the scan process over the scan socket for that scan only. They're never written to disk, logged, or put in results or events |
+| | SNMP credentials sent to a device | **They're exposed to that device's scan process**, and so to anyone who controls it or the core while it scans: it must present them to the hosts it asks. A v2c community crosses the LAN in the clear, as SNMP v2c always does; use v3 with privacy where the devices allow it. Give a profile credentials that are read-only on the devices (an SNMP view, a read-only community or user), and that the collector's own organization or its provider owns |
 | | A collector that never takes its job, stalling discovery | A profile's scan not taken within `pickupSecs` goes to the profile's next ready collector (signed afresh, for that device only), once per collector; the old job is marked expired and the gateway takes no reports or results for it. A device that already fetched the old job may still run it within its hour, so two collectors can scan the same networks once. Both are within their own allow lists and rate limits |
 
 ### Residual risks (stated, not solved)
@@ -373,7 +375,9 @@ A task is capped at 900 KiB and its source at 256 KiB. Core runs it only if ever
   "methods": ["neighbours", "nudge", "icmp", "tcp"],
   "tcpPorts": [22, 80, 443], "httpHead": false,
   "ratePps": 25, "maxDurationSecs": 900,        // capped again by the device's own config
-  "snmp": [], "secretsSha384": null,            // SNMP comes in a later slice
+  "snmp": [{ "slot": "snmp-1", "version": "v3" }],   // at most 4; needs "snmp" in methods
+  "snmpKnown": { "192.168.10.2": "snmp-1" },     // try this slot first there (at most 1024)
+  "secretsSha384": "<base64url>" | null,         // the sealed credentials' digest; with snmp only
   "notBefore": 1796000000, "expiresAt": 1796000600 }   // at most an hour apart
 ```
 

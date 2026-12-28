@@ -30,6 +30,7 @@ tokio-rustls.workspace = true
 tonic = { workspace = true, features = ["tls-connect-info"] }
 tonic-prost.workspace = true
 tower.workspace = true
+zeroize = { workspace = true, features = ["derive"] }
 
 [build-dependencies]
 protox.workspace = true

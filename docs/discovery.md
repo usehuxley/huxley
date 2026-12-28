@@ -123,11 +123,12 @@ A **profile** says what to scan for a client, usually at one of its sites. They'
 | Setting | What it does |
 |---|---|
 | **Ranges** | Up to 64 networks to scan, such as `192.168.10.0/24`. **Exclude** lists networks inside them to leave alone. |
-| **Methods** | Neighbour tables, the ARP nudge, ping and TCP ports (all by default). |
+| **Methods** | Neighbour tables, the ARP nudge, ping and TCP ports (by default), and SNMP (see [SNMP](#snmp)). |
 | **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports. |
 | **Rate** | Probes a second, 1 to 1000 (default 25). The device's own limit may be lower. |
 | **Longest run** | 30 seconds to a day (default 15 minutes). |
 | **Collectors** | Up to 8 of the client's own agent devices, in order. |
+| **SNMP credentials** | With SNMP on: up to 4 SNMP items from the vault, in order. |
 | **Hand on after** | How long a collector has to take a scan before the next one gets it (default 2 minutes). |
 | **New devices** | Wait for review (default), make assets when sure, or only update linked assets (see [Assets](#assets)). |
 | **On** | Off: the nightly scans skip it, and it can't be scanned now. |
@@ -139,6 +140,21 @@ The best collector is a server that's always on, at the site, with the site's ne
 **Assets → Discovery → Scans** lists the latest scans: the profile and client, the collector, the ranges and any the device refused, the status (a scan passed to the next collector shows **Handed On**), and how many hosts it found. While a scan is waiting or running the tab updates itself. An endpoint's page (**Endpoints → device**) has a **Discovery** card: whether its config allows scanning, how many networks and how fast, whether it can ping, and its latest scans.
 
 Every change to a profile is audited (`discovery.profile_created`, `discovery.profile_updated` with what changed, `discovery.profile_deleted`).
+
+### SNMP
+
+With **SNMP** ticked in a profile, its collector asks each host it found the read-only questions SNMP can answer: its name, maker's identifier, description and uptime, its interfaces and their MAC addresses, the serial number, model and firmware of its chassis, its LLDP and CDP neighbours, a switch's forwarding table and VLANs, a router's ARP table, a printer's page count and toner, a UPS's battery, and a NAS's volumes. It never changes anything on a device (no SNMP `SET`), and asks only those tables.
+
+SNMP needs credentials, and Huxley never guesses one (not even `public`):
+
+1. On the client's **Passwords** tab, click **Add**, choose the kind **SNMP**, and fill in either a **v2c** community, or a **v3** user, security level, authentication (SHA-1 or SHA-2) and privacy (AES) protocols and keys. Keep credentials the MSP uses everywhere in the MSP's own vault instead. See [SNMP credentials](vault.md#snmp-credentials).
+2. In the profile, tick **SNMP** and add up to 4 of them under **SNMP Credentials**, in the order to try them. You need `vault:reveal` where each one is, because every scan uses it.
+
+Each host is tried with the credentials in order. The one that answered is remembered for the device, and later scans try it first there.
+
+Each scan reveals the profile's credentials (each reveal is in the vault's reveal log, with the scan and the collector as the reason) and encrypts them for its collector's own key, bound to that scan. Huxley forgets them once the device has taken the job. On the device, only the core can decrypt them, and it hands them to the scan process for that scan only. They're never in the device's logs or the scan's results, and a collector that doesn't take the scan in time doesn't get them: the next one gets its own copy. A device whose config says `snmp = false` in `[discovery]` never sends SNMP.
+
+What SNMP says about a device makes its classification surer. A later scan that hears no SNMP from it (its credential stopped working, or the scan left SNMP out) doesn't make it less sure. A device's SNMP engine ID recognises it from scan to scan, whatever its addresses, unless it's one many devices share (all zeros, for example).
 
 ### Schedules
 
@@ -177,12 +193,13 @@ Client admins with `portal.agent:read` see whether discovery is on, which of the
 | `POST /api/v1/discovery/devices/{id}/restore` | Bring an ignored device back. |
 | `POST /api/v1/discovery/devices/bulk` | Approve or ignore up to 200 devices: `ids`, `action` (`approve` or `ignore`), `typeKey`, `reason`. |
 | `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices and identifiers (`asset:read`). |
-| `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
+| `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`; SNMP needs a profile), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
 | `GET /api/v1/discovery/scans` | Scans you can see, newest first. Filter by `orgId`, `profileId`, `deviceId` and `status`. |
 | `GET /api/v1/discovery/scans/{id}` | One scan: its status, stats, refused ranges, and what reconciling it did. `reissuedAs` names the scan it was handed on to. |
-| `GET`, `POST /api/v1/discovery/profiles` | List profiles (filter by `orgId`, `siteId`, `enabled`), or make one (`discovery:manage` at its `orgId`). |
+| `GET`, `POST /api/v1/discovery/profiles` | List profiles (filter by `orgId`, `siteId`, `enabled`), or make one (`discovery:manage` at its `orgId`; `snmpItems` also needs `vault:reveal` where each item is). |
 | `GET`, `PUT`, `DELETE /api/v1/discovery/profiles/{id}` | One profile. Send the `version` you read with `PUT`. |
 | `POST /api/v1/discovery/profiles/{id}/scan` | Scan a profile now (`discovery:manage`): optionally a `collector` of its to try first, and only some of its `ranges` or `methods`. |
+| `GET /api/v1/discovery/snmp-credentials?orgId=` | The SNMP vault items a client's profiles can use (its own and its provider's that you can see in the vault), never their secrets. |
 | `GET /api/v1/discovery/collectors?orgId=` | A client's agent devices as collectors to pick, best first, with whether each has discovery on, is online, can ping and is busy. |
 | `GET`, `PUT /api/v1/discovery/settings/{orgId}` | Whether a client is opted in to discovery (`PUT` needs `discovery:manage`). |
 

@@ -19257,6 +19257,47 @@
 				}
 			}
 		},
+		"/api/v1/discovery/snmp-credentials": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "The SNMP vault items a client's profiles can use: the client's own and\nits provider's (`discovery:read` at the client; only the items the\ncaller may see in the vault, never their secrets).",
+				"operationId": "list_discovery_snmp_credentials",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/VaultItem"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
@@ -50739,6 +50780,15 @@
 							"type": ["string", "null"],
 							"format": "uuid"
 						}
+					},
+					{
+						"name": "kind",
+						"in": "query",
+						"description": "Only items of this kind (e.g. `snmp`).",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
 					}
 				],
 				"responses": {
@@ -68967,6 +69017,7 @@
 					"maxDurationSecs",
 					"pickupSecs",
 					"collectors",
+					"snmpItems",
 					"createMissing",
 					"enabled",
 					"createdAt",
@@ -69027,7 +69078,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "`neighbours`, `nudge`, `icmp`, `tcp`."
+						"description": "`neighbours`, `nudge`, `icmp`, `tcp`, `snmp`."
 					},
 					"name": {
 						"type": "string"
@@ -69061,6 +69112,14 @@
 					},
 					"siteName": {
 						"type": ["string", "null"]
+					},
+					"snmpItems": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "SNMP vault items, tried in order on each host (the one that\nanswered last time first)."
 					},
 					"tcpPorts": {
 						"type": "array",
@@ -69154,6 +69213,14 @@
 						"type": ["string", "null"],
 						"format": "uuid",
 						"description": "One of the organization's sites."
+					},
+					"snmpItems": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Up to 4 SNMP vault items (kind `snmp`) of the organization or its\nprovider, tried in order. Needed for the `snmp` method. Saving them\nneeds `vault:reveal` where each one is."
 					},
 					"tcpPorts": {
 						"type": "array",
@@ -102108,6 +102175,17 @@
 						"type": ["string", "null"],
 						"format": "date-time"
 					},
+					"snmp": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/VaultSnmpSettings",
+								"description": "An `snmp` item's settings (none of them secret)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"tags": {
 						"type": "array",
 						"items": {
@@ -102160,6 +102238,17 @@
 						"type": ["string", "null"],
 						"description": "A new secret (leave out to keep the current one)."
 					},
+					"snmp": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/VaultSnmpInput",
+								"description": "Kind `snmp`: new settings, and a new community or keys (leave\nthose out to keep the current ones, if the version and level stay)."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"tags": {
 						"type": ["array", "null"],
 						"items": {
@@ -102187,7 +102276,7 @@
 				"properties": {
 					"kind": {
 						"type": ["string", "null"],
-						"description": "`login` (the default), `api_key`, `wifi`, `note` or `other`."
+						"description": "`login` (the default), `api_key`, `wifi`, `note`, `other` or `snmp`."
 					},
 					"name": {
 						"type": "string"
@@ -102202,7 +102291,18 @@
 					},
 					"secret": {
 						"type": ["string", "null"],
-						"description": "The password, key or secret note. Stored encrypted."
+						"description": "The password, key or secret note. Stored encrypted. For `snmp`,\nthe community (v2c) or keys (v3) go in `snmp` instead."
+					},
+					"snmp": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/VaultSnmpInput",
+								"description": "Kind `snmp`: the version, level, protocols and the community or\nkeys. The v3 user is `username`."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"tags": {
 						"type": ["array", "null"],
@@ -102266,6 +102366,73 @@
 						"description": "`secret` or `file` (a file downloaded)."
 					}
 				}
+			},
+			"VaultSnmpInput": {
+				"type": "object",
+				"description": "An `snmp` item's settings and, optionally, its community or keys, as\ngiven to create or change it.",
+				"required": ["version"],
+				"properties": {
+					"authKey": {
+						"type": ["string", "null"],
+						"description": "v3: the authentication key (at least 8 characters). Stored encrypted."
+					},
+					"authProtocol": {
+						"type": ["string", "null"],
+						"description": "v3 with authentication (default `sha256`)."
+					},
+					"community": {
+						"type": ["string", "null"],
+						"description": "v2c: the community. Stored encrypted."
+					},
+					"context": {
+						"type": ["string", "null"]
+					},
+					"privKey": {
+						"type": ["string", "null"],
+						"description": "v3: the privacy key (at least 8 characters). Stored encrypted."
+					},
+					"privProtocol": {
+						"type": ["string", "null"],
+						"description": "v3 with privacy (default `aes128`)."
+					},
+					"securityLevel": {
+						"type": ["string", "null"],
+						"description": "v3: `noAuthNoPriv`, `authNoPriv` or `authPriv` (default)."
+					},
+					"version": {
+						"type": "string",
+						"description": "`v2c` or `v3`."
+					}
+				},
+				"additionalProperties": false
+			},
+			"VaultSnmpSettings": {
+				"type": "object",
+				"description": "An `snmp` item's settings: none of them secret.",
+				"required": ["version"],
+				"properties": {
+					"authProtocol": {
+						"type": ["string", "null"],
+						"description": "v3 with authentication: `sha1`, `sha224`, `sha256`, `sha384` or\n`sha512`."
+					},
+					"context": {
+						"type": ["string", "null"],
+						"description": "v3: the context name, if the device needs one."
+					},
+					"privProtocol": {
+						"type": ["string", "null"],
+						"description": "v3 with privacy: `aes128`, `aes192` or `aes256`."
+					},
+					"securityLevel": {
+						"type": ["string", "null"],
+						"description": "v3: `noAuthNoPriv`, `authNoPriv` or `authPriv`."
+					},
+					"version": {
+						"type": "string",
+						"description": "`v2c` or `v3`."
+					}
+				},
+				"additionalProperties": false
 			},
 			"Vendor": {
 				"type": "object",

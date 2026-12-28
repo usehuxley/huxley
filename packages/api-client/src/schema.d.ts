@@ -7445,6 +7445,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/discovery/snmp-credentials': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The SNMP vault items a client's profiles can use: the client's own and
+		 *     its provider's (`discovery:read` at the client; only the items the
+		 *     caller may see in the vault, never their secrets).
+		 */
+		get: operations['list_discovery_snmp_credentials'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dispatch/board': {
 		parameters: {
 			query?: never;
@@ -26452,7 +26473,7 @@ export interface components {
 			lastScan?: components['schemas']['DiscoveryProfileLastScan'] | null;
 			/** Format: int32 */
 			maxDurationSecs: number;
-			/** @description `neighbours`, `nudge`, `icmp`, `tcp`. */
+			/** @description `neighbours`, `nudge`, `icmp`, `tcp`, `snmp`. */
 			methods: string[];
 			name: string;
 			/** Format: uuid */
@@ -26470,6 +26491,11 @@ export interface components {
 			/** Format: uuid */
 			siteId?: string | null;
 			siteName?: string | null;
+			/**
+			 * @description SNMP vault items, tried in order on each host (the one that
+			 *     answered last time first).
+			 */
+			snmpItems: string[];
 			/** @description Empty: the usual 14. */
 			tcpPorts: number[];
 			/** Format: date-time */
@@ -26517,6 +26543,12 @@ export interface components {
 			 * @description One of the organization's sites.
 			 */
 			siteId?: string | null;
+			/**
+			 * @description Up to 4 SNMP vault items (kind `snmp`) of the organization or its
+			 *     provider, tried in order. Needed for the `snmp` method. Saving them
+			 *     needs `vault:reveal` where each one is.
+			 */
+			snmpItems?: string[];
 			/** @description Default (empty): the usual 14. */
 			tcpPorts?: number[];
 			/**
@@ -40802,6 +40834,7 @@ export interface components {
 			orgName: string;
 			/** Format: date-time */
 			secretChangedAt?: string | null;
+			snmp?: components['schemas']['VaultSnmpSettings'] | null;
 			tags: string[];
 			/** Format: date-time */
 			updatedAt: string;
@@ -40825,6 +40858,7 @@ export interface components {
 			notes?: string | null;
 			/** @description A new secret (leave out to keep the current one). */
 			secret?: string | null;
+			snmp?: components['schemas']['VaultSnmpInput'] | null;
 			tags?: string[] | null;
 			url?: string | null;
 			username?: string | null;
@@ -40836,15 +40870,19 @@ export interface components {
 		};
 		/** @description A new item. */
 		VaultItemInput: {
-			/** @description `login` (the default), `api_key`, `wifi`, `note` or `other`. */
+			/** @description `login` (the default), `api_key`, `wifi`, `note`, `other` or `snmp`. */
 			kind?: string | null;
 			name: string;
 			/** @description Not secret: how to use it, who owns it. */
 			notes?: string | null;
 			/** Format: uuid */
 			orgId: string;
-			/** @description The password, key or secret note. Stored encrypted. */
+			/**
+			 * @description The password, key or secret note. Stored encrypted. For `snmp`,
+			 *     the community (v2c) or keys (v3) go in `snmp` instead.
+			 */
 			secret?: string | null;
+			snmp?: components['schemas']['VaultSnmpInput'] | null;
 			tags?: string[] | null;
 			url?: string | null;
 			username?: string | null;
@@ -40865,6 +40903,43 @@ export interface components {
 			userName?: string | null;
 			/** @description `secret` or `file` (a file downloaded). */
 			what: string;
+		};
+		/**
+		 * @description An `snmp` item's settings and, optionally, its community or keys, as
+		 *     given to create or change it.
+		 */
+		VaultSnmpInput: {
+			/** @description v3: the authentication key (at least 8 characters). Stored encrypted. */
+			authKey?: string | null;
+			/** @description v3 with authentication (default `sha256`). */
+			authProtocol?: string | null;
+			/** @description v2c: the community. Stored encrypted. */
+			community?: string | null;
+			context?: string | null;
+			/** @description v3: the privacy key (at least 8 characters). Stored encrypted. */
+			privKey?: string | null;
+			/** @description v3 with privacy (default `aes128`). */
+			privProtocol?: string | null;
+			/** @description v3: `noAuthNoPriv`, `authNoPriv` or `authPriv` (default). */
+			securityLevel?: string | null;
+			/** @description `v2c` or `v3`. */
+			version: string;
+		};
+		/** @description An `snmp` item's settings: none of them secret. */
+		VaultSnmpSettings: {
+			/**
+			 * @description v3 with authentication: `sha1`, `sha224`, `sha256`, `sha384` or
+			 *     `sha512`.
+			 */
+			authProtocol?: string | null;
+			/** @description v3: the context name, if the device needs one. */
+			context?: string | null;
+			/** @description v3 with privacy: `aes128`, `aes192` or `aes256`. */
+			privProtocol?: string | null;
+			/** @description v3: `noAuthNoPriv`, `authNoPriv` or `authPriv`. */
+			securityLevel?: string | null;
+			/** @description `v2c` or `v3`. */
+			version: string;
 		};
 		Vendor: {
 			accountNumber?: string | null;
@@ -55439,6 +55514,35 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['DiscoverySettings'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_discovery_snmp_credentials: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['VaultItem'][];
 				};
 			};
 			404: {
@@ -78442,6 +78546,8 @@ export interface operations {
 				q?: string | null;
 				/** @description Only this organization's items. */
 				orgId?: string | null;
+				/** @description Only items of this kind (e.g. `snmp`). */
+				kind?: string | null;
 			};
 			header?: never;
 			path?: never;
