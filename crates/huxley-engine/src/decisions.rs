@@ -289,6 +289,7 @@ impl Engine {
     /// step, the approver must be a client approver or client admin at the
     /// request's company, and not whoever asked: the same people the
     /// request's `approvers` names. Staff can't approve for the client.
+    /// Open approvals on the request in other runs close as cancelled.
     /// Output: the request.
     pub(crate) async fn storefront_decide(
         &self,
@@ -349,6 +350,11 @@ impl Engine {
                 }
                 other => internal(other),
             })?;
+        // Decided here, another run's approval waiting on it is moot: it
+        // closes as cancelled and its run stops (sc-373).
+        self.withdraw_approvals_except(&mut tx, "requestId", request, Some(run.0))
+            .await
+            .map_err(internal)?;
         tx.commit().await.map_err(internal)?;
         Ok(json!(out.request))
     }

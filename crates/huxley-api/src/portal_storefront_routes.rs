@@ -260,6 +260,9 @@ pub async fn decide_request(
         Ok(out)
     })
     .await?;
+    // Decided here: an approval workflow that started meanwhile has
+    // nothing left to decide (sc-373).
+    crate::approval_routes::withdraw(&state, "requestId", id).await?;
     Ok(Json(out.request))
 }
 

@@ -167,6 +167,22 @@ export async function loadCompany(
 			? client.GET('/api/v1/grc/programs', { params: { query: { orgId: id } } })
 			: Promise.resolve({ data: undefined })
 	]);
+	// Network discovery for a client (ADR-158): the MSP's opt-in, and
+	// whether the client switched it off in the portal.
+	const discoverySettings =
+		isClient && has('cmdb', 'discovery:read')
+			? await client
+					.GET('/api/v1/discovery/settings/{org_id}', { params: { path: { org_id: id } } })
+					.then((r) => r.data ?? null)
+					.catch(() => null)
+			: null;
+	const discoveryProfiles = discoverySettings
+		? ((
+				await client
+					.GET('/api/v1/discovery/profiles', { params: { query: { orgId: id } } })
+					.catch(() => ({ data: undefined }))
+			).data ?? [])
+		: [];
 	const showPortal = isClient && has('portal', 'crm:read');
 	const health =
 		isClient && has('cx', 'crm:read')
@@ -243,6 +259,13 @@ export async function loadCompany(
 		programs: programs.data ?? null,
 		documents: documents.data?.items ?? null,
 		assets: assets.data?.items ?? null,
+		discovery: discoverySettings
+			? {
+					settings: discoverySettings,
+					profiles: discoveryProfiles.length,
+					canManage: user.grantedPermissions.includes('discovery:manage')
+				}
+			: null,
 		portal: showPortal
 			? {
 					accounts: portalAccounts.data ?? [],
@@ -369,6 +392,29 @@ type ProviderInput = components['schemas']['PortalIdentityProviderInput'];
 
 export const companyActions = {
 	...recordPdfActions,
+	discovery: async (event) => {
+		const form = await event.request.formData();
+		const enabled = formString(form, 'enabled') === 'on';
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/discovery/settings/{org_id}', {
+			params: { path: { org_id: event.params.id } },
+			body: { enabled }
+		});
+		if (!data)
+			return fail(response.status, {
+				discovery: { message: problemMessage(problem, 'Could not change network discovery.') }
+			});
+		return {
+			discovery: {
+				done: data.enabled
+					? 'Network discovery is on for this client.'
+					: 'Network discovery is off for this client.'
+			}
+		};
+	},
 	teamAdd: async (event) => {
 		const form = await event.request.formData();
 		const { error: problem, response } = await api(event).POST('/api/v1/orgs/{id}/account-team', {

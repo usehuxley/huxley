@@ -745,3 +745,55 @@ async fn event_notices_reach_the_right_people() {
         ["Essential Eight: E8-1 failed its test"]
     );
 }
+
+#[tokio::test]
+async fn network_discovery_scans_nightly_and_tells_reviewers_about_missing_devices() {
+    let Some((_db, h)) = harness("default_packs_discovery").await else {
+        return;
+    };
+    let provider = h.org(h.root, "provider").await;
+    let client = h.org(provider, "client").await;
+    let reviewer = h.user("Rev").await;
+    h.grant(reviewer, provider, &["discovery:review"]).await;
+
+    // The nightly scan: nothing to do while no client is opted in, and a
+    // profile with no ready collector doesn't stop the rest.
+    sqlx::query(
+        "INSERT INTO discovery_profiles (id, org_id, name, ranges) VALUES ($1, $2, 'Office', '{192.168.10.0/24}')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(client)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let scan = shipped("network-discovery", "scan-sites");
+    let out = h.ok(provider, scan.clone(), Json::Null, json!({})).await;
+    assert_eq!(out["profiles"], 0, "{out}");
+    sqlx::query("INSERT INTO discovery_settings (org_id, enabled) VALUES ($1, true)")
+        .bind(client)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    let out = h.ok(provider, scan, Json::Null, json!({})).await;
+    assert_eq!(out["profiles"], 1, "{out}");
+
+    // Missing devices: told once.
+    sqlx::query(
+        "INSERT INTO discovered_devices (id, org_id, status, display_name, last_seen) \
+         VALUES ($1, $2, 'approved', 'Old printer', now() - interval '30 days')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(client)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let missing = shipped("network-discovery", "missing-devices");
+    let out = h.ok(provider, missing.clone(), Json::Null, json!({})).await;
+    assert_eq!(out["missing"], 1, "{out}");
+    let out = h.ok(provider, missing, Json::Null, json!({})).await;
+    assert_eq!(out["missing"], 0, "{out}");
+    assert_eq!(
+        h.told(reviewer).await,
+        ["1 device hasn’t been seen on the network for 14 days"]
+    );
+}

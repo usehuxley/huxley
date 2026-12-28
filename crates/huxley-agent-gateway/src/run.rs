@@ -194,7 +194,8 @@ pub async fn forward_events(db: &PgPool) -> Result<usize, RegistryError> {
 }
 
 /// The Huxley server's agent upkeep, while agents are enabled: makes and
-/// rotates the agent CA, and forwards gateway events to the audit log.
+/// rotates the agent CA, forwards gateway events to the audit log, and
+/// hands discovery scans a collector didn't take to the next one.
 pub async fn run_upkeep(db: PgPool, crypto: Crypto, shutdown: CancellationToken) {
     let mut last_ca: Option<std::time::Instant> = None;
     loop {
@@ -227,6 +228,19 @@ pub async fn run_upkeep(db: PgPool, crypto: Crypto, shutdown: CancellationToken)
         .await;
         if let Err(e) = offline {
             tracing::warn!(error = %e, "couldn't check for offline devices");
+        }
+        // Profile scans a collector didn't take go to the next one (ADR-158).
+        let handed = async {
+            let mut tx = begin_scoped(&db, &OrgScope::System)
+                .await
+                .map_err(|e| RegistryError::Invalid(e.to_string()))?;
+            let n = crate::scans::hand_on(&mut tx, &crypto).await?;
+            tx.commit().await?;
+            Ok::<_, RegistryError>(n)
+        }
+        .await;
+        if let Err(e) = handed {
+            tracing::warn!(error = %e, "couldn't hand discovery scans on");
         }
         loop {
             match forward_events(&db).await {

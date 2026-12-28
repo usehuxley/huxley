@@ -11,8 +11,8 @@
 //!   against `[engine.egress]`; drivers connect to a checked address while
 //!   TLS still verifies the host name.
 //! - **Pools:** a connection is only reused for the same connection, the
-//!   same organization, the same target and the same credentials; see
-//!   [`Pool`].
+//!   same organization, the same route and device, the same target and
+//!   the same credentials; see [`Pool`] and [`PoolKey`].
 //! - **Logs** never carry credentials, parameters or rows.
 
 pub(crate) mod aws;
@@ -61,9 +61,10 @@ pub(crate) struct Target {
     /// The organization the step runs for: pooled connections are never
     /// shared between organizations, even through a shared connection.
     pub(crate) for_org: Uuid,
-    /// The run the step is in (none for Test Connection), for a routed
+    /// The run and step (none for Test Connection), for a routed
     /// connection's tunnel request and audit.
     pub(crate) run_id: Option<Uuid>,
+    pub(crate) step_id: Option<String>,
     /// The document's settings, with the connection's TLS overrides.
     pub(crate) profile: Profile,
     pub(crate) url: String,
@@ -110,6 +111,9 @@ impl Target {
         PoolKey {
             connection_id: self.connection_id,
             for_org: self.for_org,
+            // A `via` that doesn't parse never connects: no key needed.
+            route: route::via(self).ok().flatten(),
+            device: None,
             fingerprint: hash.finalize().into(),
         }
     }
@@ -121,6 +125,14 @@ impl Target {
 pub(crate) struct PoolKey {
     connection_id: Uuid,
     for_org: Uuid,
+    /// The connection's route (ADR-151), if it has one: two routes to the
+    /// same target never share a connection.
+    route: Option<db::Via>,
+    /// The agent device a routed connection's tunnel goes through. Set
+    /// for connections that are one tunnel (SQL, Redis); none for direct
+    /// ones and for clients that open tunnels as they go (`MongoDB`, the
+    /// HTTP stores), which check each tunnel when it opens.
+    device: Option<Uuid>,
     /// SHA-256 of the URL, credentials and TLS settings.
     fingerprint: [u8; 32],
 }
@@ -133,9 +145,16 @@ impl PoolKey {
         hash.update(self.fingerprint);
         hash.update(part.as_bytes());
         Self {
-            connection_id: self.connection_id,
-            for_org: self.for_org,
             fingerprint: hash.finalize().into(),
+            ..self.clone()
+        }
+    }
+
+    /// This key for a connection through `device` (a tunnel's).
+    pub(crate) fn through(&self, device: Option<Uuid>) -> Self {
+        Self {
+            device,
+            ..self.clone()
         }
     }
 }
@@ -213,6 +232,32 @@ impl<T> Pool<T> {
             }
             count -= 1;
         }
+    }
+
+    /// Like [`Pool::take`], for a target: a routed one's connections are
+    /// pooled per device, and only a device the route may use now is
+    /// taken from (switched off, unshared or disabled since: not reused).
+    /// Returns the connection and its device.
+    pub(crate) async fn take_for(
+        &self,
+        engine: &Engine,
+        target: &Target,
+        key: &PoolKey,
+    ) -> Option<(T, Option<Uuid>)> {
+        let Ok(Some(route)) = route::Route::of(target) else {
+            return self.take(key).map(|c| (c, None));
+        };
+        if self.is_empty() {
+            return None;
+        }
+        let devices = engine.usable_devices(&route).await.ok()?;
+        devices
+            .into_iter()
+            .find_map(|d| self.take(&key.through(Some(d))).map(|c| (c, Some(d))))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.idle.lock().map_or(true, |idle| idle.is_empty())
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -321,6 +366,16 @@ impl tokio::io::AsyncWrite for DbStream {
     }
 }
 
+impl DbStream {
+    /// The agent device a tunnel goes through.
+    pub(crate) fn device(&self) -> Option<Uuid> {
+        match self {
+            Self::Tcp(_) => None,
+            Self::Tunnel(t) => Some(t.device_id),
+        }
+    }
+}
+
 /// Connects to `at` for `target`: through its route's agent when it has
 /// one (no egress check: the target is on the client's network, and the
 /// agent's allowlist plays that role), else directly to a checked address.
@@ -357,6 +412,7 @@ impl Engine {
     pub(crate) async fn database_target(
         &self,
         run_id: Option<Uuid>,
+        step_id: Option<&str>,
         org_id: Uuid,
         family: DatabaseFamily,
         database: &str,
@@ -494,6 +550,7 @@ impl Engine {
             connection_key: view.key,
             for_org: org_id,
             run_id,
+            step_id: step_id.map(str::to_owned),
             profile,
             url: resolved.base_url,
             at,
@@ -592,7 +649,7 @@ impl Engine {
             .and_then(|d| serde_json::from_value::<Profile>(d["database"].clone()).ok())
             .map_or(DatabaseFamily::Sql, |p| p.engine.family());
         let target = match self
-            .database_target(None, org_id, family, database, connection)
+            .database_target(None, None, org_id, family, database, connection)
             .await?
         {
             Ok(target) => target,
@@ -634,8 +691,66 @@ mod tests {
         PoolKey {
             connection_id: Uuid::nil(),
             for_org: Uuid::nil(),
+            route: None,
+            device: None,
             fingerprint: [n; 32],
         }
+    }
+
+    fn target(via: &str) -> Target {
+        Target {
+            connection_id: Uuid::nil(),
+            connection_key: "c".into(),
+            for_org: Uuid::nil(),
+            run_id: None,
+            step_id: None,
+            profile: Profile {
+                engine: DbEngine::Postgres,
+                tls: TlsMode::Verify,
+                tls_ca: None,
+                read_only: false,
+                max_rows: 10,
+                statement_timeout: 30,
+                redis: None,
+            },
+            url: "postgres://db.acme.local:5432/crm".into(),
+            at: db::parse_url(DbEngine::Postgres, "postgres://db.acme.local:5432/crm").unwrap(),
+            username: "u".into(),
+            password: Zeroizing::new("p".into()),
+            settings: json!({ "via": via }),
+            server_identity: false,
+        }
+    }
+
+    #[test]
+    fn pooled_connections_never_cross_routes_or_devices() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let site = Uuid::from_u128(3);
+        let direct = target("").pool_key();
+        let via_a = target(&format!("agent:{a}")).pool_key();
+        let via_b = target(&format!("agent:{b}")).pool_key();
+        let via_site = target(&format!("site:{site}")).pool_key();
+        assert_eq!(via_a.route, Some(db::Via::Agent(a)));
+        assert_eq!(via_site.route, Some(db::Via::Site(site)));
+        assert_eq!(direct.route, None);
+        let pool: Pool<&str> = Pool::default();
+        pool.put(direct.clone(), "direct");
+        pool.put(via_a.through(Some(a)), "a");
+        pool.put(via_site.through(Some(a)), "site via a");
+        // Same target and credentials, other routes: nothing shared.
+        assert_eq!(pool.take(&via_b.through(Some(b))), None);
+        assert_eq!(pool.take(&via_a), None, "a routed key without its device");
+        // A site's connection is only for that site, through that device.
+        assert_eq!(pool.take(&via_site.through(Some(b))), None);
+        assert_eq!(pool.take(&via_site.through(Some(a))), Some("site via a"));
+        assert_eq!(pool.take(&via_a.through(Some(a))), Some("a"));
+        assert_eq!(pool.take(&direct), Some("direct"));
+        // A cluster node's key keeps the route and device.
+        let node = via_site.through(Some(a)).with("10.0.0.2:6379");
+        assert_eq!(
+            (node.route, node.device),
+            (Some(db::Via::Site(site)), Some(a))
+        );
     }
 
     #[test]

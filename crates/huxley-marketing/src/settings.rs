@@ -103,6 +103,7 @@ pub fn sender(s: &Settings) -> Option<huxley_email::Sender> {
         from,
         reply_to: s.reply_to.clone(),
         return_path: s.bounce_mailbox_address.clone(),
+        bounce_token: None,
     })
 }
 

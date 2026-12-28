@@ -300,6 +300,35 @@ Diagnostic-Code: smtp; 550 no such user\r\n\
     )
 }
 
+/// A report whose returned headers carry only the bounce token header
+/// (sc-376): the Message-ID was replaced on the way, as a server may.
+fn dsn_header(addressed: &str, to: &str, token: &str) -> String {
+    format!(
+        "From: postmaster@outlook.example\r\n\
+To: {addressed}\r\n\
+Subject: Undeliverable: News\r\n\
+Message-ID: <{id}@outlook.example>\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/report; report-type=delivery-status; boundary=\"b\"\r\n\
+\r\n\
+--b\r\n\
+Content-Type: message/delivery-status\r\n\
+\r\n\
+Reporting-MTA: dns; outlook.example\r\n\
+\r\n\
+Final-Recipient: rfc822; {to}\r\n\
+Action: failed\r\n\
+Status: 5.1.10\r\n\
+--b\r\n\
+Content-Type: text/rfc822-headers\r\n\
+\r\n\
+From: news@other.example\r\nTo: {to}\r\nMessage-ID: <rewritten.{id}@outlook.example>\r\n\
+X-Huxley-Bounce-Token: {token}\r\nSubject: News\r\n\
+--b--\r\n",
+        id = Uuid::now_v7()
+    )
+}
+
 impl Setup {
     /// Installs the Marketing bounces pack at the top organization, as
     /// turning Marketing on does.
@@ -419,7 +448,9 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
     let bob = s.contact("Bob", Some(&bob_address)).await;
     let cy_address = format!("cy.{tag}@acme.example");
     let cy = s.contact("Cy", Some(&cy_address)).await;
-    let campaign = s.campaign(&[ada, bob, cy]).await;
+    let dee_address = format!("dee.{tag}@acme.example");
+    let dee = s.contact("Dee", Some(&dee_address)).await;
+    let campaign = s.campaign(&[ada, bob, cy, dee]).await;
     let e = s.draft(&campaign, "Hello {{contact.firstName}}.").await;
     let id = e["id"].as_str().unwrap().to_owned();
     s.ok(
@@ -438,6 +469,9 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
     let (local, domain) = address.split_once('@').unwrap();
     assert!(path.starts_with(&format!("{local}+")), "{path}");
     assert!(path.ends_with(&format!("@{domain}")), "{path}");
+    // The same token in a header, for servers that return headers (sc-376).
+    let token = sender.bounce_token.clone().unwrap();
+    assert!(path.contains(&format!("+{token}@")), "{path}");
     let message_id = mail.message_id.clone().unwrap();
     assert!(message_id.ends_with("@other.example"), "{message_id}");
     let bob_mail = out.iter().find(|m| m.to == bob_address).unwrap();
@@ -500,16 +534,32 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
         .await,
         StatusCode::ACCEPTED
     );
-    // Cy's went out without a token (as through Microsoft Graph): for
-    // such sends, an address emailed in the last 30 days still counts.
-    sqlx::query("UPDATE marketing_email_sends SET bounce_token_hash = NULL WHERE contact_id = $1")
-        .bind(cy)
+    // Cy's and Dee's went out without a VERP return path, only the token
+    // header (as through Microsoft Graph, sc-376): for such sends, an
+    // address emailed in the last 30 days still counts.
+    sqlx::query("UPDATE marketing_email_sends SET verp = false WHERE contact_id = ANY($1)")
+        .bind(vec![cy, dee])
         .execute(&s.pools.owner)
         .await
         .unwrap();
     assert_eq!(
         s.post_message(&mailbox_id, dsn(&cy_address, "5.1.1", "failed"))
             .await,
+        StatusCode::ACCEPTED
+    );
+    // Dee's report returns only the headers' token (its Message-ID was
+    // replaced): the header names the send.
+    let dee_token = out
+        .iter()
+        .find(|m| m.to == dee_address)
+        .and_then(|m| m.sender.as_ref()?.bounce_token.clone())
+        .unwrap();
+    assert_eq!(
+        s.post_message(
+            &mailbox_id,
+            dsn_header(&address, &dee_address, &dee_token.to_uppercase())
+        )
+        .await,
         StatusCode::ACCEPTED
     );
     let consent = s
@@ -530,7 +580,12 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
         .map(|m| m["contactId"].as_str().unwrap().to_owned())
         .collect();
     bounced.sort();
-    let mut expected = vec![ada.to_string(), bob.to_string(), cy.to_string()];
+    let mut expected = vec![
+        ada.to_string(),
+        bob.to_string(),
+        cy.to_string(),
+        dee.to_string(),
+    ];
     expected.sort();
     assert_eq!(bounced, expected);
     let outcomes: Vec<(String, Vec<String>)> = sqlx::query_as(
@@ -549,6 +604,7 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
             ("bounced".to_owned(), as_str(&["verp"])),
             ("bounced".to_owned(), as_str(&["message_id"])),
             ("bounced".to_owned(), as_str(&["recent_recipient"])),
+            ("bounced".to_owned(), as_str(&["header"])),
         ]
     );
     let announced: Vec<Value> = sqlx::query_scalar(
@@ -557,7 +613,7 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
     .fetch_all(&s.pools.owner)
     .await
     .unwrap();
-    assert_eq!(announced.len(), 3, "{announced:?}");
+    assert_eq!(announced.len(), 4, "{announced:?}");
     assert!(
         announced
             .iter()
@@ -568,7 +624,7 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
     let still: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM marketing_email_sends WHERE status = 'sent' AND contact_id = ANY($1)",
     )
-    .bind(vec![ada, bob, cy])
+    .bind(vec![ada, bob, cy, dee])
     .fetch_one(&s.pools.owner)
     .await
     .unwrap();
@@ -599,6 +655,131 @@ async fn campaign_email_uses_the_sender_and_bounce_reports_suppress() {
         .settings(json!({ "bounceMailboxId": tickets_box["id"] }))
         .await;
     assert_eq!(a.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", a.body);
+}
+
+/// The plus-addressing check (sc-376): a probe to the bounce mailbox's
+/// plus address, and whether it arrived. Instance settings: a database of
+/// its own.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_plus_addressing_check_watches_the_bounce_mailbox() {
+    let Some(db) = isolated("mkt_plus").await else {
+        return;
+    };
+    let s = setup(db.pools.clone()).await;
+    let tag = unique("p").replace(' ', "");
+    let check = "/api/v1/marketing/settings/plus-check";
+    let a = s.call(&s.owner, "GET", check, None).await;
+    assert_eq!(a.status, StatusCode::NOT_FOUND, "{}", a.body);
+    // No bounce mailbox yet.
+    let a = s.call(&s.owner, "POST", check, None).await;
+    assert_eq!(a.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", a.body);
+    assert!(a.body.contains("bounce mailbox"), "{}", a.body);
+
+    let address = format!("bounces.{tag}@msp.example");
+    let mailbox = s
+        .ok(
+            "POST",
+            "/api/v1/mailboxes",
+            Some(
+                json!({ "orgId": s.provider, "name": unique("Bounces"), "address": address,
+                "purpose": "marketing_bounces" }),
+            ),
+        )
+        .await;
+    let mailbox_id = mailbox["id"].as_str().unwrap().to_owned();
+    let a = s.settings(json!({ "bounceMailboxId": mailbox_id })).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+
+    // A probe to a plus address goes out, through the marketing mailer.
+    let started = s.ok("POST", check, None).await;
+    assert_eq!(started["status"], "waiting", "{started}");
+    assert_eq!(started["mailboxAddress"], address);
+    let plus = started["address"].as_str().unwrap().to_owned();
+    let (local, domain) = address.split_once('@').unwrap();
+    assert!(plus.starts_with(&format!("{local}+")), "{plus}");
+    assert!(plus.ends_with(&format!("@{domain}")), "{plus}");
+    let probe = s
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .rfind(|m| m.to == plus)
+        .cloned()
+        .expect("the probe");
+    let probe_id = probe.message_id.clone().unwrap();
+    assert_eq!(probe.subject, "Huxley Plus-Addressing Check");
+
+    // It arrives in the bounce mailbox: passed.
+    let raw = format!(
+        "From: huxley@example.com\r\nTo: {plus}\r\nDelivered-To: {address}\r\n\
+Subject: {}\r\nMessage-ID: <{probe_id}>\r\n\r\n{}\r\n",
+        probe.subject, probe.text
+    );
+    assert_eq!(s.post_message(&mailbox_id, raw).await, StatusCode::ACCEPTED);
+    let got = s.ok("GET", check, None).await;
+    assert_eq!(got["status"], "passed", "{got}");
+    assert_eq!(got["id"], started["id"]);
+    assert!(got["settledAt"].is_string(), "{got}");
+    assert!(
+        got["advice"]
+            .as_str()
+            .unwrap()
+            .contains("takes plus addresses"),
+        "{got}"
+    );
+
+    // Another: the server refuses the plus address, and the report comes
+    // back to the plain address.
+    let second = s.ok("POST", check, None).await;
+    assert_eq!(second["status"], "waiting", "{second}");
+    assert_ne!(second["id"], started["id"]);
+    let plus = second["address"].as_str().unwrap();
+    let refusal = format!(
+        "From: Mail Delivery System <MAILER-DAEMON@msp.example>\r\nTo: {address}\r\n\
+Subject: Undelivered Mail Returned to Sender\r\nMessage-ID: <{}@msp.example>\r\n\r\n\
+<{plus}>: 550 5.1.1 recipient address rejected: user unknown\r\n",
+        Uuid::now_v7()
+    );
+    assert_eq!(
+        s.post_message(&mailbox_id, refusal).await,
+        StatusCode::ACCEPTED
+    );
+    let got = s.ok("GET", check, None).await;
+    assert_eq!(got["status"], "failed", "{got}");
+    assert!(
+        got["advice"]
+            .as_str()
+            .unwrap()
+            .contains("doesn't take plus addresses"),
+        "{got}"
+    );
+
+    // A third that never arrives fails after 30 minutes.
+    let third = s.ok("POST", check, None).await;
+    assert_eq!(third["status"], "waiting", "{third}");
+    // (All of them sent 31 minutes earlier, so it's still the latest.)
+    sqlx::query("UPDATE marketing_bounce_probes SET sent_at = sent_at - interval '31 minutes'")
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    let got = s.ok("GET", check, None).await;
+    assert_eq!(got["id"], third["id"]);
+    assert_eq!(got["status"], "failed", "{got}");
+    assert!(
+        got["advice"].as_str().unwrap().contains("didn't arrive"),
+        "{got}"
+    );
+
+    // Three a minute per person.
+    let a = s.call(&s.owner, "POST", check, None).await;
+    assert_eq!(a.status, StatusCode::TOO_MANY_REQUESTS, "{}", a.body);
+
+    // It needs Set up marketing.
+    let (_, viewer) = user(&s.pools, Some(("technician", s.provider))).await;
+    let viewer = huxley_testkit::sign_in(&s.app, &viewer, PASSWORD).await;
+    let a = s.call(&viewer, "GET", check, None).await;
+    assert_eq!(a.status, StatusCode::FORBIDDEN, "{}", a.body);
 }
 
 /// The confirmation link in a sent email.
