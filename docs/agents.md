@@ -738,14 +738,14 @@ The root's private key is **never on the Huxley server**. You keep it offline; H
 To set it up:
 
 1. **Register the root** under your provider organization: in **Settings → Huxley Agent → Signing Root and Policy**, paste the public key `huxley-root init` printed, choose how it's kept, and select **Register Root**. Compare the fingerprint shown with the one `huxley-root` printed. Or use `POST /api/v1/agents/root` with `orgId`, `publicKey` and `custody` (`offline` or `kms`). This needs `agent:manage` and works once; after that, changing the root takes a rotation.
-2. **Sign the policy.** Select **Download Policy for Signing** (or save the JSON from `GET /api/v1/agents/policy?orgId=…`) as `policy.json`. It holds the current policy and a draft of the next one: dispatch keys, approvers and their rules, revoked approvals and per-client limits. `huxley-root sign` checks the current policy against the root and prints what the draft changes. Security-relevant changes are marked `!`: a new dispatch key or approver, approvals without their post-quantum half, a new approval origin, a lower quorum, ad-hoc scripts turned on, CLI-only rules loosened, and so on. Type `sign`, then touch a key.
+2. **Sign the policy.** Select **Download Policy for Signing** (or save the JSON from `GET /api/v1/agents/policy?orgId=…`) as `policy.json`. It holds the current policy and a draft of the next one: dispatch keys, approvers and their rules, revoked approvals and per-client limits. `huxley-root sign` checks the current policy against the root and prints what the draft changes. Security-relevant changes are marked `!`: a new dispatch key or approver, approvals without their post-quantum half, a new approval origin, a lower quorum, ad-hoc scripts or network discovery turned on, CLI-only rules loosened, and so on. Type `sign`, then touch a key.
 3. **Upload** `upload.json` under **Upload Signed Policy**, or with `POST /api/v1/agents/policy`. The card then shows the policy version devices get.
 
 The server checks an uploaded policy as devices do, and devices check it again: it must be signed by the pinned root, be newer than the one held, and list only suites the agent supports. Devices ask for a new policy every five minutes. The policy's quorum rules decide whether authors may approve their own versions; the default allows it, so one person can run an MSP.
 
 **Rotating the root:** run `huxley-root sign` with `--next-root next.json`, so the policy names the next root and both sign it. Devices then pin the new root.
 
-**Other rules,** set with `PUT /api/v1/agents/policy-rules` (`adhocEnabled`, `cliOnlyAdhoc`, `cliOnlyScripts`), are the same switches as in **Settings → Huxley Agent**, and like them change only the next draft.
+**Other rules,** set with `PUT /api/v1/agents/policy-rules` (`adhocEnabled`, `cliOnlyAdhoc`, `cliOnlyScripts`, `discoveryEnabled`), are the same switches as in **Settings → Huxley Agent**, and like them change only the next draft.
 
 ### What a device checks before running anything
 

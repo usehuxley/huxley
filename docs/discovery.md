@@ -6,7 +6,7 @@ Discovery is part of **Assets and CMDB**: it needs that module on.
 
 ## Where devices come from
 
-- **Agents' scans.** An agent whose local config allows it scans the ranges it's allowed to, when Huxley asks. Scanning from agents arrives in a later release. Huxley can never switch it on for a device: that takes the device's own config.
+- **Agents' scans.** An agent whose local config allows it scans the ranges it's allowed to, when Huxley asks (see [Scanning through an agent](#scanning-through-an-agent)). Huxley can never switch it on for a device: that takes the device's own config.
 - **Imports.** A workflow can feed in devices from elsewhere, such as a Windows DHCP server's leases or a vendor's API, with the `core.discovery.ingest` step.
 
 ## What Huxley does with them
@@ -97,6 +97,24 @@ Trigger events:
 | `discovery.device_approved` | A device was approved or merged. With `deviceId`, `displayName`, `siteId`, `assetId`, `merged` and `typeKey`. |
 | `discovery.device_ignored` | A device was ignored. With `deviceId`, `displayName`, `siteId` and `reason`. |
 
+## Scanning through an agent
+
+A scan runs on one of the client's agent devices, its **collector**, only when all of these are on:
+
+1. **The device's own config.** Its `agent.toml` has a `[discovery]` section with an `allow` list of the networks it may scan (see [the Huxley Agent](agents.md)). Huxley can't add to the list or switch it on.
+2. **The signed agent policy.** In **Settings → Huxley Agent**, tick **Allow network discovery** under the provider's policy rules, then sign the new policy with `huxley-root` and upload it. A client that switches discovery off is left out of the next policy.
+3. **The client's opt-in**, off by default: `PUT /api/v1/discovery/settings/{orgId}` with `{"enabled": true}` (`discovery:manage`). Profiles and a switch on the client's page come in a later release.
+
+Then ask the collector to scan with `POST /api/v1/discovery/scans`:
+
+```json
+{ "deviceId": "…", "ranges": ["192.168.10.0/24"], "tcpPorts": [22, 80, 443, 9100] }
+```
+
+The device scans only the parts of `ranges` its own config allows, and reports the rest as **refused** (never probed). It finds hosts in its ARP and neighbour tables, nudges the subnets it's attached to with one UDP datagram per address, pings (where the system lets unprivileged programs ping), and tries a TCP connection to each port. It never sends exploits, guesses passwords or changes anything. Each scan sends at most `ratePps` probes a second (never more than the device's own `max_rate_pps`), and stops after `maxDurationSecs`.
+
+When the scan has finished and its results are in, Huxley raises `discovery.scan_finished`, and the **Network discovery** pack's *Match what a network scan found* workflow matches what it found, as above. New devices wait in the review queue.
+
 ## Permissions
 
 | Permission | Allows |
@@ -116,6 +134,9 @@ Trigger events:
 | `POST /api/v1/discovery/devices/{id}/restore` | Bring an ignored device back. |
 | `POST /api/v1/discovery/devices/bulk` | Approve or ignore up to 200 devices: `ids`, `action` (`approve` or `ignore`), `typeKey`, `reason`. |
 | `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices and identifiers (`asset:read`). |
+| `POST /api/v1/discovery/scans` | Scan now with one collector (`discovery:manage`): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
+| `GET /api/v1/discovery/scans/{id}` | One scan: its status, stats, refused ranges, and what reconciling it did. |
+| `GET`, `PUT /api/v1/discovery/settings/{orgId}` | Whether a client is opted in to discovery (`PUT` needs `discovery:manage`). |
 
 ## For administrators
 

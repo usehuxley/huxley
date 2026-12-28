@@ -151,6 +151,7 @@ export const actions: Actions = {
 		const rules = {
 			adhocEnabled: formString(form, 'adhocEnabled') === 'on',
 			cliOnlyAdhoc: formString(form, 'cliOnlyAdhoc') === 'on',
+			discoveryEnabled: formString(form, 'discoveryEnabled') === 'on',
 			cliOnlyScripts: form.getAll('cliOnlyScripts').map(String)
 		};
 		const {

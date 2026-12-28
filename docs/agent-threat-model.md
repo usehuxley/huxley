@@ -219,7 +219,7 @@ The agent can reach the gateway through an HTTP `CONNECT` proxy (sc-248): one in
 ### Signed objects
 
 ```json
-{ "label": "policy v1" | "envelope v1" | "release v1" | "tuf root v1" | "tuf timestamp v1" | "tuf snapshot v1" | "tuf targets v1",
+{ "label": "policy v1" | "envelope v1" | "tunnel v1" | "discovery v1" | "release v1" | "tuf root v1" | "tuf timestamp v1" | "tuf snapshot v1" | "tuf targets v1",
   "payload": "<base64url of the exact signed bytes>",
   "signatures": [ { "key": "hxaf_…", "suite": "…", "sig": "<base64url>" } ] }
 ```
@@ -252,7 +252,8 @@ The verifier checks the label first, then that each **required** key has a valid
     "client_rp": { "rp_id": "portal.example.com", "origins": ["https://portal.example.com"] } | null },
   "revoked_approvals": ["<approval digest, base64url>"],
   "ceilings": { "default": "scripts+adhoc", "per_client": { "<org id>": "inventory" } },
-  "adhoc": { "enabled": false, "per_client": { "<org id>": false } } }
+  "adhoc": { "enabled": false, "per_client": { "<org id>": false } },
+  "discovery": { "enabled": false, "per_client": { "<org id>": false } } }   // absent when off everywhere
 ```
 
 An `ApproverKey` is `{"passkey": {"credentialId", "algorithm", "publicKey"}, "mlDsa87": "<base64url>"}`; `mlDsa87` is absent only for an approver the policy lets approve classically.
@@ -327,6 +328,24 @@ A task is capped at 900 KiB and its source at 256 KiB. Core runs it only if ever
   "target": "sql.acme.local:1433",
   "notBefore": 1796000000, "expiresAt": 1796000060 }   // at most 60 seconds apart
 ```
+
+### Discovery job (payload of a `discovery v1` object, signed by a dispatch key; ADR-158)
+
+```json
+{ "v": 1, "kind": "discovery",
+  "scanId": "…", "nonce": "<base64url>",        // single use; the core keeps it until expiresAt
+  "orgId": "…", "deviceId": "…",                // the device's own organization
+  "profileId": "…" | null,
+  "ranges": ["192.168.10.0/24"],                // at most 64; each /16 or narrower (IPv6: /112)
+  "exclude": [],
+  "methods": ["neighbours", "nudge", "icmp", "tcp"],
+  "tcpPorts": [22, 80, 443], "httpHead": false,
+  "ratePps": 25, "maxDurationSecs": 900,        // capped again by the device's own config
+  "snmp": [], "secretsSha384": null,            // SNMP comes in a later slice
+  "notBefore": 1796000000, "expiresAt": 1796000600 }   // at most an hour apart
+```
+
+The core accepts a job only if it's signed by a dispatch key the policy lists, for this device and its organization, within its validity, with a nonce it hasn't seen, and with discovery on in the policy for the organization (`discovery.enabled`, and not `false` in `per_client`). It then scans only where the job's ranges meet the device's own `[discovery] allow` list, minus both exclude lists, the device's own addresses, and addresses that are never scanned (loopback, multicast, link-local, broadcast, documentation). A public range needs `allow_public = true` in the device's config; the job can't ask for it. The parts it won't scan are reported back as refused ranges.
 
 ### Pushed tunnel allowlist (payload of a `tunnel-allowlist v1` object, signed by the org root)
 

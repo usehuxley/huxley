@@ -8,6 +8,7 @@ pub mod discovery;
 pub mod inventory;
 pub mod policy;
 pub mod proxy_auth;
+pub mod scan;
 pub mod task;
 pub mod tls;
 pub mod tunnel;

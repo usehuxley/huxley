@@ -956,6 +956,7 @@ mod tests {
             revoked_approvals: Vec::new(),
             ceilings: Ceilings::default(),
             adhoc: AdHoc::default(),
+            discovery: crate::policy::Discovery::default(),
         }
     }
 
