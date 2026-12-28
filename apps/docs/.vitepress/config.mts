@@ -72,6 +72,7 @@ export default defineConfig({
 					{ text: 'Service desk', link: '/servicedesk' },
 					{ text: 'Clients and contacts', link: '/crm' },
 					{ text: 'Assets', link: '/assets' },
+					{ text: 'Network discovery', link: '/discovery' },
 					{ text: 'Knowledge base', link: '/knowledge' },
 					{ text: 'Credential vault', link: '/vault' },
 					{ text: 'Secret links', link: '/secret-links' },

@@ -77,12 +77,13 @@ To ask a client for a password or a file, click **Request a Secret**: on **Desk 
 When they answer, you're told (a **Secret request answered** notification, from the built-in **Secret links** pack's workflow, installed when secret links are turned on; if it's been taken away, the Secret Links page says **Secret links isn't set up**, with an **Install** button), and the request shows as **Answered** under **Requests** on the Secret Links page. Open it to:
 
 - **Reveal** what they sent (logged), then **Copy** it or download the file.
-- **Save to Vault**: what they sent goes to the vault item the request was made for, or to a new item (type its name; it defaults to the label). Text becomes the item's secret, and a file becomes the item's file, encrypted the same way (see [Credential vault](vault.md#files)). It's then deleted from the request. Needs `vault:manage` there. Only a person can save an answer, never a workflow.
-A workflow can ask too, with **Ask for a secret** (`core.secret_request.create`): give the `message`, and optionally a `label`, `contact_id`, `ticket_id`, `allow_file` and `expires_in`. Its output's `url` (sealed in the run's history) is the link to send them. What they send never reaches the workflow: as for any request, only a person can reveal it or save it to the vault.
+- **Save to Vault**: what they sent goes to the vault item the request was made for, or to a new item (type its name; it defaults to the label). Text becomes the item's secret, and a file becomes the item's file, encrypted the same way (see [Credential vault](vault.md#files)). It's then deleted from the request. Needs `vault:manage` there. You have to **Reveal** it yourself first, so you check what they sent: until you do, **Save to Vault** is off ("Reveal the answer first"). Someone else's reveal doesn't count. Only a person can save an answer, never a workflow.
 - **Close Now**: the link stops working and anything they sent is deleted.
 - **Delete** the request.
 
 A request takes one answer. One no one answers ends when its time is up. An answer is deleted if no one saves it or closes the request in time: after 30 days, unless **Keep answered requests (days)** in Settings → Secret Links says otherwise. The request shows the date. You need `secret_link:create` to make requests and see your own, and `secret_link:manage` to see everyone's.
+
+A workflow can ask too, with **Ask for a secret** (`core.secret_request.create`): give the `message`, and optionally a `label`, `contact_id`, `ticket_id`, `allow_file` and `expires_in`. Its output's `url` (sealed in the run's history) is the link to send them. What they send never reaches the workflow: as for any request, only a person can reveal it or save it to the vault.
 
 ## Follow your links
 
@@ -164,7 +165,7 @@ Someone impersonating a staff member can see their links and requests but not ma
 | `POST /api/v1/secret-requests` | Makes a request. Returns its URL, once. |
 | `GET /api/v1/secret-requests/{id}` | A request (never what was sent). |
 | `POST /api/v1/secret-requests/{id}/reveal` | What the client sent. |
-| `POST /api/v1/secret-requests/{id}/save` | Saves what was sent to the vault (text as the item's secret, a file as its file), and ends the request. |
+| `POST /api/v1/secret-requests/{id}/save` | Saves what was sent to the vault (text as the item's secret, a file as its file), and ends the request. `409` until you've revealed it yourself (`revealedByYou` on the request). |
 | `POST /api/v1/secret-requests/{id}/close` | Ends a request and deletes anything sent. |
 | `DELETE /api/v1/secret-requests/{id}` | Deletes a request. |
 | `GET /api/portal/v1/secret-requests/{token}` | What the request's page shows, with its public key. |

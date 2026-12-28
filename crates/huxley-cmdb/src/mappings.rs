@@ -646,7 +646,7 @@ async fn sync_row(
         Err(why) => result.skip(n, why),
         Ok(Some(id)) => {
             let asset = assets::get(conn, id).await?;
-            match apply_row(conn, ctx, m, &asset, &incoming, external.as_deref()).await? {
+            match apply_row(conn, ctx, m, &[], &asset, &incoming, external.as_deref()).await? {
                 Ok(true) => result.updated += 1,
                 Ok(false) => result.unchanged += 1,
                 Err(why) => result.skip(n, why),
@@ -664,10 +664,13 @@ async fn sync_row(
 }
 
 /// Applies a row to an existing asset: `Ok(true)` if anything changed.
+/// Fields whose value came from one of `yields_to` (other automated
+/// sources ranked above this one) are left alone while they have a value.
 async fn apply_row(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     m: &Mapping,
+    yields_to: &[String],
     asset: &Asset,
     incoming: &Map<String, Json>,
     external: Option<&str>,
@@ -683,11 +686,19 @@ async fn apply_row(
         {
             continue;
         }
-        let manual = sources.get(field).and_then(Json::as_str) == Some("manual");
+        let from = sources.get(field).and_then(Json::as_str);
+        let manual = from == Some("manual");
         let has_value = current
             .get(field)
             .is_some_and(|v| !(v.is_null() || v.as_str() == Some("")));
         if m.conflict == "manual_wins" && manual && has_value {
+            continue;
+        }
+        if has_value
+            && from.is_some_and(|f| {
+                f != "manual" && f != m.source && yields_to.iter().any(|y| y == f || y == "*")
+            })
+        {
             continue;
         }
         if current.get(field) != Some(value) {
@@ -861,6 +872,10 @@ pub struct SourceRule {
     /// `manual_wins` or `source_wins`.
     pub conflict: String,
     pub create_missing: bool,
+    /// Automated sources ranked above this one: fields they filled are
+    /// never overwritten while they have a value. `*` is every other
+    /// automated source (discovery yields to all of them).
+    pub yields_to: Vec<String>,
 }
 
 /// What [`sync_record`] did.
@@ -894,13 +909,103 @@ pub async fn sync_record(
     row: &Map<String, Json>,
 ) -> CmdbResult<RecordOutcome> {
     let ty = types::get(conn, rule.type_id).await?;
-    let m = Mapping {
+    let m = rule_mapping(rule, &ty);
+    let incoming = values(&m, row);
+    let external = external_column(&m).and_then(|c| as_text(row.get(c)));
+    Ok(match find(conn, &m, org, row).await? {
+        Err(why) => RecordOutcome::Skipped(why),
+        Ok(Some(id)) => {
+            let asset = assets::get(conn, id).await?;
+            apply_outcome(
+                id,
+                apply_row(
+                    conn,
+                    ctx,
+                    &m,
+                    &rule.yields_to,
+                    &asset,
+                    &incoming,
+                    external.as_deref(),
+                )
+                .await?,
+            )
+        }
+        Ok(None) if m.create_missing => {
+            match create_asset(conn, ctx, &m, &ty, org, &incoming, external.as_deref()).await? {
+                Ok(id) => RecordOutcome::Created(id),
+                Err(why) => RecordOutcome::Skipped(why),
+            }
+        }
+        Ok(None) => RecordOutcome::NotFound,
+    })
+}
+
+fn apply_outcome(id: Uuid, applied: Result<bool, String>) -> RecordOutcome {
+    match applied {
+        Ok(true) => RecordOutcome::Updated(id),
+        Ok(false) => RecordOutcome::Unchanged(id),
+        Err(why) => RecordOutcome::Skipped(why),
+    }
+}
+
+/// Merges `row` into a known asset (one the caller matched itself, e.g. by
+/// a MAC address), as [`sync_record`] would. The asset keeps its own
+/// type: attributes that type doesn't have are left out.
+pub async fn apply_record(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    rule: &SourceRule,
+    asset_id: Uuid,
+    row: &Map<String, Json>,
+) -> CmdbResult<RecordOutcome> {
+    let asset = assets::get(conn, asset_id).await?;
+    let ty = types::get(conn, asset.type_id).await?;
+    let m = rule_mapping(rule, &ty);
+    let incoming = values(&m, row);
+    let external = external_column(&m).and_then(|c| as_text(row.get(c)));
+    Ok(apply_outcome(
+        asset_id,
+        apply_row(
+            conn,
+            ctx,
+            &m,
+            &rule.yields_to,
+            &asset,
+            &incoming,
+            external.as_deref(),
+        )
+        .await?,
+    ))
+}
+
+/// Makes a new asset of the rule's type from `row`, without matching.
+pub async fn create_record(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    rule: &SourceRule,
+    org: Uuid,
+    row: &Map<String, Json>,
+) -> CmdbResult<RecordOutcome> {
+    let ty = types::get(conn, rule.type_id).await?;
+    let m = rule_mapping(rule, &ty);
+    let incoming = values(&m, row);
+    let external = external_column(&m).and_then(|c| as_text(row.get(c)));
+    Ok(
+        match create_asset(conn, ctx, &m, &ty, org, &incoming, external.as_deref()).await? {
+            Ok(id) => RecordOutcome::Created(id),
+            Err(why) => RecordOutcome::Skipped(why),
+        },
+    )
+}
+
+fn rule_mapping(rule: &SourceRule, ty: &types::AssetType) -> Mapping {
+    Mapping {
         id: Uuid::nil(),
         dataset_id: Uuid::nil(),
         dataset_name: String::new(),
         name: rule.source.clone(),
         source: rule.source.clone(),
-        type_id: rule.type_id,
+        type_id: ty.id,
         type_name: ty.name.clone(),
         match_keys: sqlx::types::Json(rule.match_keys.clone()),
         fields: sqlx::types::Json(rule.fields.clone()),
@@ -911,25 +1016,5 @@ pub async fn sync_record(
         last_run_at: None,
         last_result: None,
         version: 0,
-    };
-    let incoming = values(&m, row);
-    let external = external_column(&m).and_then(|c| as_text(row.get(c)));
-    Ok(match find(conn, &m, org, row).await? {
-        Err(why) => RecordOutcome::Skipped(why),
-        Ok(Some(id)) => {
-            let asset = assets::get(conn, id).await?;
-            match apply_row(conn, ctx, &m, &asset, &incoming, external.as_deref()).await? {
-                Ok(true) => RecordOutcome::Updated(id),
-                Ok(false) => RecordOutcome::Unchanged(id),
-                Err(why) => RecordOutcome::Skipped(why),
-            }
-        }
-        Ok(None) if m.create_missing => {
-            match create_asset(conn, ctx, &m, &ty, org, &incoming, external.as_deref()).await? {
-                Ok(id) => RecordOutcome::Created(id),
-                Err(why) => RecordOutcome::Skipped(why),
-            }
-        }
-        Ok(None) => RecordOutcome::NotFound,
-    })
+    }
 }

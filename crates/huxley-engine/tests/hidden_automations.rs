@@ -265,6 +265,8 @@ async fn an_agent_devices_inventory_becomes_its_asset() {
         "version": 1, "role": "server", "hostname": "web-01",
         "os": { "family": "linux", "name": "Debian 13", "arch": "x86_64" },
         "hardware": { "serial": "SN-HIDDEN-1" },
+        "network": [{ "name": "eth0", "mac": "00-1B-2C-3D-4E-5F", "addresses": ["10.0.0.5"] },
+                    { "name": "wlan0", "mac": "da:a1:19:00:00:01", "addresses": [] }],
     });
     sqlx::query(
         "INSERT INTO agent_inventory (device_id, org_id, data, hash, collected_at) VALUES ($1, $2, $3, '\\x01', now())",
@@ -292,6 +294,19 @@ async fn an_agent_devices_inventory_becomes_its_asset() {
             .await
             .unwrap();
     assert_eq!(out["asset_id"], json!(asset.unwrap()));
+    // Its real MAC (not the randomised one) now recognises the asset, for
+    // network discovery (ADR-158).
+    let macs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT value, source FROM cmdb_asset_identifiers WHERE asset_id = $1 AND kind = 'mac'",
+    )
+    .bind(asset.unwrap())
+    .fetch_all(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        macs,
+        vec![("00:1b:2c:3d:4e:5f".to_owned(), "huxley_agent".to_owned())]
+    );
     let (status, out, _) = h
         .run(h.root, workflow, trigger, json!({ "deviceId": device }))
         .await;

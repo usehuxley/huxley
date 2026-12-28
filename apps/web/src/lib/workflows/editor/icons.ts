@@ -72,7 +72,11 @@ import {
 	FolderOpen,
 	Copy,
 	Trash2,
-	Link
+	Link,
+	Network,
+	Radar,
+	CircleCheck,
+	EyeOff
 } from '@lucide/svelte';
 
 const ICONS: Record<string, typeof Globe> = {
@@ -211,6 +215,11 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.agent.get_evidence': ShieldCheck,
 	// sc-333 slice 5.
 	'core.agent.sync_inventory': DatabaseZap,
+	'core.discovery.ingest': Radar,
+	'core.discovery.reconcile': Radar,
+	'core.discovery.list_devices': Network,
+	'core.discovery.approve': CircleCheck,
+	'core.discovery.ignore': EyeOff,
 	'core.story.move': GitBranch,
 	'core.story.update': FilePenLine,
 	'core.sales_order.from_quote': FilePlus,

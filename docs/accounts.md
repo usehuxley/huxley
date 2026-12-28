@@ -481,6 +481,9 @@ Every permission Huxley checks, grouped by area. **Per organization** permission
 | `asset:read` | View assets, their relationships and impact | Per organization |
 | `asset:write` | Add, change, relate and delete assets | Per organization |
 | `cmdb:configure` | Keep asset types and their fields | Whole instance |
+| `discovery:read` | See the devices [network discovery](discovery.md) found, and its scans and profiles | Per organization |
+| `discovery:review` | Approve, merge and ignore devices network discovery found | Per organization |
+| `discovery:manage` | Set up network discovery: profiles, collectors, a client's opt-in, and scanning now | Per organization |
 | `vault:manage` | Add, change and delete credential vault items and their secrets | Per organization |
 
 ### Huxley Agent

@@ -4143,6 +4143,161 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.discovery.ingest';
+			with: DiscoveryIngest;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.discovery.reconcile';
+			with: DiscoveryReconcile;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.discovery.list_devices';
+			with?: DiscoveryListDevices;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.discovery.approve';
+			with: DiscoveryApprove;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.discovery.ignore';
+			with: DiscoveryIgnore;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.story.move';
 			with: StoryMove;
 	  }
@@ -7767,6 +7922,91 @@ export interface AgentSyncInventory {
 	device_id: unknown;
 }
 /**
+ * Devices fed into network discovery (`core.discovery.ingest`) from
+ * somewhere other than a collector's scan: a DHCP server's leases, a
+ * vendor's API. `hosts` is a list in the discovery results format (each
+ * `{ ip, macs: [{ mac, via }], hostname, open_tcp, snmp, mdns, ssdp,
+ * netbios }`; `via` is `dhcp` or `api` for imports). They're kept as a
+ * scan of `org_id` (default: the run's organization, or one below it) at
+ * `site_id`, named by `source` (default `import`), and matched to
+ * devices found before and to assets at once. `create_missing` is
+ * `review` (default: new devices wait for review), `auto` (sure ones
+ * become assets) or `never`. Raises `discovery.device_found`,
+ * `discovery.device_changed` and `discovery.review_needed`. Output: `{
+ * scanId, found, new, changed, linked, created, review, deviceIds }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryIngest".
+ */
+export interface DiscoveryIngest {
+	create_missing?: unknown;
+	hosts: unknown;
+	org_id?: unknown;
+	site_id?: unknown;
+	source?: unknown;
+}
+/**
+ * A discovery scan's devices matched to assets again
+ * (`core.discovery.reconcile`), from the results it kept. `create_missing`
+ * as for `core.discovery.ingest` (default: the scan's profile's, or
+ * `review`). A scan at the run's organization or below. Output: as
+ * `core.discovery.ingest`'s.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryReconcile".
+ */
+export interface DiscoveryReconcile {
+	create_missing?: unknown;
+	scan_id: unknown;
+}
+/**
+ * Devices network discovery found (`core.discovery.list_devices`) at the
+ * run's organization and below, most recently seen first, optionally only
+ * those with a `status` (`new`, `approved`, `ignored` or `managed`), at
+ * `org_id` or `site_id`, of a `suggested_type` (an asset type's key), or
+ * `missing` (not seen lately). `limit` is 1 to 1000 (default 200).
+ * Output: `{ devices }`.
+ */
+export interface DiscoveryListDevices {
+	limit?: unknown;
+	missing?: unknown;
+	org_id?: unknown;
+	site_id?: unknown;
+	status?: unknown;
+	suggested_type?: unknown;
+}
+/**
+ * Discovered devices kept as assets (`core.discovery.approve`):
+ * `device_ids` (up to 200) each become a new asset of `type_key` (default:
+ * its suggested type), or one device is merged into the existing asset
+ * `merge_into`. The run's identity (the person who started it, or the
+ * workflow's run-as service account) needs `discovery:review` at each
+ * device's organization. Raises `discovery.device_approved`. Output: `{
+ * devices, problems: [{ id, reason }] }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryApprove".
+ */
+export interface DiscoveryApprove {
+	device_ids: unknown;
+	merge_into?: unknown;
+	type_key?: unknown;
+}
+/**
+ * Discovered devices set aside (`core.discovery.ignore`): `device_ids`
+ * (up to 200), with an optional `reason`. They leave the review queue,
+ * and scans stop updating their assets. The run's identity needs
+ * `discovery:review`, as for `core.discovery.approve`. Raises
+ * `discovery.device_ignored`. Output: `{ devices, problems }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryIgnore".
+ */
+export interface DiscoveryIgnore {
+	device_ids: unknown;
+	reason?: unknown;
+}
+/**
  * A story to move (`core.story.move`), to `state_id`, or to the first
  * state of a `category` (`unstarted`, `started` or `done`). It goes to the
  * bottom of that column, and raises `story.state_changed` if it moved.
@@ -8656,6 +8896,25 @@ export interface BillingRun1 {
  */
 export interface CompanyRef1 {
 	org_id?: string | null;
+}
+/**
+ * Devices network discovery found (`core.discovery.list_devices`) at the
+ * run's organization and below, most recently seen first, optionally only
+ * those with a `status` (`new`, `approved`, `ignored` or `managed`), at
+ * `org_id` or `site_id`, of a `suggested_type` (an asset type's key), or
+ * `missing` (not seen lately). `limit` is 1 to 1000 (default 200).
+ * Output: `{ devices }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryListDevices".
+ */
+export interface DiscoveryListDevices1 {
+	limit?: unknown;
+	missing?: unknown;
+	org_id?: unknown;
+	site_id?: unknown;
+	status?: unknown;
+	suggested_type?: unknown;
 }
 /**
  * Compliance evidence about to expire (`core.grc.expiring_evidence`), in

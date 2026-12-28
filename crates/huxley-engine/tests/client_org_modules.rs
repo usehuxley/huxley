@@ -31,6 +31,17 @@ fn gated(ids: &Ids) -> Vec<(&'static str, Json)> {
             "core.agent.sync_inventory",
             json!({ "device_id": ids.device }),
         ),
+        ("core.discovery.ingest", json!({ "hosts": [] })),
+        ("core.discovery.reconcile", json!({ "scan_id": ids.scan })),
+        ("core.discovery.list_devices", json!({})),
+        (
+            "core.discovery.approve",
+            json!({ "device_ids": [ids.found] }),
+        ),
+        (
+            "core.discovery.ignore",
+            json!({ "device_ids": [ids.found] }),
+        ),
         ("core.kb.draft", json!({ "title": "T", "body": "B" })),
         ("core.kb.template", json!({ "template": "t" })),
         (
@@ -174,6 +185,8 @@ struct Ids {
     quote: Uuid,
     device: Uuid,
     envelope: Uuid,
+    scan: Uuid,
+    found: Uuid,
 }
 
 struct H {
@@ -359,6 +372,8 @@ async fn fixtures(pools: &TestPools, client: Uuid) -> Ids {
         request: Uuid::now_v7(),
         device: Uuid::now_v7(),
         envelope: Uuid::now_v7(),
+        scan: Uuid::now_v7(),
+        found: Uuid::now_v7(),
     };
     insert(
         pools,
@@ -371,6 +386,18 @@ async fn fixtures(pools: &TestPools, client: Uuid) -> Ids {
         "INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint, identity_key_hash) \
          VALUES ($1, $2, 'active', 'web-01', 'linux', '\\x00', 'kem', '\\x00')",
         &[ids.device, client],
+    )
+    .await;
+    insert(
+        pools,
+        "INSERT INTO discovery_scans (id, org_id, source, status) VALUES ($1, $2, 'import', 'succeeded')",
+        &[ids.scan, client],
+    )
+    .await;
+    insert(
+        pools,
+        "INSERT INTO discovered_devices (id, org_id, display_name) VALUES ($1, $2, 'Found')",
+        &[ids.found, client],
     )
     .await;
     insert(

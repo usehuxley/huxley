@@ -640,6 +640,23 @@ pub async fn reveal(
     Ok(plain)
 }
 
+/// Whether `user` has revealed request `id`'s answer (sc-378): there's a
+/// `secret_request.revealed` record with them as the actor. Someone else's
+/// reveal doesn't count. A request takes one answer, so any reveal of it
+/// was of this answer.
+pub async fn revealed_by(conn: &mut PgConnection, id: Uuid, user: Uuid) -> LinkResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM audit_events \
+          WHERE target_type = 'secret_request' AND target_id = $1 \
+            AND action = 'secret_request.revealed' \
+            AND actor_type = 'user' AND actor_id = $2)",
+    )
+    .bind(id)
+    .bind(user)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The answer, for saving to the vault: the caller writes it there and
 /// then calls [`saved`] in the same transaction.
 pub async fn take(conn: &mut PgConnection, crypto: &Crypto, id: Uuid) -> LinkResult<Plain> {

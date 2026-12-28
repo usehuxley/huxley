@@ -58,6 +58,8 @@ pub const PACKS: &[(&str, &str)] = &[
     ("marketing", "huxley/marketing-bounces"),
     // sc-333 slice 6: client-facing compliance requests reach the client.
     ("grc", "huxley/compliance-requests"),
+    // sc-357: telling reviewers about newly discovered devices.
+    ("cmdb", "huxley/network-discovery"),
 ];
 
 /// Whether `key` is one of them.
