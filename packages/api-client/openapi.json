@@ -428,6 +428,87 @@
 				]
 			}
 		},
+		"/api/portal/v1/agents/discovery": {
+			"get": {
+				"tags": ["portal"],
+				"summary": "Network discovery on your company's networks (client admins with\n`portal.agent:read`). 404 while agents or Assets and CMDB are off.",
+				"operationId": "portal_agent_discovery",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PortalDiscovery"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			},
+			"put": {
+				"tags": ["portal"],
+				"summary": "Switches network discovery off for your company, or back on\n(`portal.agent:manage`). Off wins over your provider's setup: scans not\nyet started are cancelled at once, no new ones run, and your devices\nrefuse them themselves once your provider signs its next policy.",
+				"operationId": "portal_set_agent_discovery",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SetPortalDiscovery"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoverySettings"
+								}
+							}
+						}
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"portalSession": []
+					}
+				]
+			}
+		},
 		"/api/portal/v1/agents/runs": {
 			"get": {
 				"tags": ["portal"],
@@ -18318,6 +18399,47 @@
 				}
 			}
 		},
+		"/api/v1/discovery/collectors": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "An organization's own agent devices, as collectors to pick, best first\n(`discovery:read` there): whether each has `[discovery]` in its config,\nis online, can ping, and is busy.",
+				"operationId": "list_discovery_collectors",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DiscoveryCollector"
+									}
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/discovery/devices": {
 			"get": {
 				"tags": ["discovery"],
@@ -18638,7 +18760,336 @@
 				}
 			}
 		},
+		"/api/v1/discovery/profiles": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "Discovery profiles you can see (`discovery:read`).",
+				"operationId": "list_discovery_profiles",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "siteId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "enabled",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["boolean", "null"]
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DiscoveryProfile"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["discovery"],
+				"summary": "Makes a profile for a client (`discovery:manage` there). Its\ncollectors must be the client's own agent devices.",
+				"operationId": "create_discovery_profile",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DiscoveryProfileInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveryProfile"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/profiles/{id}": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "One profile (`discovery:read`).",
+				"operationId": "get_discovery_profile",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveryProfile"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["discovery"],
+				"summary": "Changes a profile (`discovery:manage`). Send the `version` you read.",
+				"operationId": "update_discovery_profile",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DiscoveryProfileInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveryProfile"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["discovery"],
+				"summary": "Deletes a profile (`discovery:manage`). Its scans stay.",
+				"operationId": "delete_discovery_profile",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/discovery/profiles/{id}/scan": {
+			"post": {
+				"tags": ["discovery"],
+				"summary": "Scans a profile now (`discovery:manage`), with its first collector\nthat's ready; one that doesn't take the scan in time hands it to the\nnext.",
+				"operationId": "scan_discovery_profile",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DiscoveryProfileScan"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveryScan"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/discovery/scans": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "Scans you can see (`discovery:read`), newest first.",
+				"operationId": "list_discovery_scans",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "profileId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "deviceId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"description": "queued, delivered, accepted, running, succeeded, failed,\n`timed_out`, rejected or expired.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "Default 100, at most 500.",
+						"required": false,
+						"schema": {
+							"type": ["integer", "null"],
+							"format": "int64"
+						}
+					},
+					{
+						"name": "offset",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": ["integer", "null"],
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/DiscoveryScan"
+									}
+								}
+							}
+						}
+					}
+				}
+			},
 			"post": {
 				"tags": ["discovery"],
 				"summary": "Asks a collector to scan now (`discovery:manage` at the device's\norganization). The device scans only the parts of `ranges` its own\nconfig allows, and reports the rest as refused. Once it has finished,\n`discovery.scan_finished` is raised and the results are reconciled.",
@@ -68357,6 +68808,86 @@
 					}
 				}
 			},
+			"DiscoveryCollector": {
+				"type": "object",
+				"description": "One of an organization's agent devices, as a collector to pick.",
+				"required": [
+					"deviceId",
+					"orgId",
+					"hostname",
+					"os",
+					"status",
+					"online",
+					"discovery",
+					"allowCount",
+					"maxRatePps",
+					"icmp",
+					"methods"
+				],
+				"properties": {
+					"allowCount": {
+						"type": "integer",
+						"format": "int32",
+						"description": "How many networks its config allows (never which)."
+					},
+					"assetType": {
+						"type": ["string", "null"]
+					},
+					"deviceId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"discovery": {
+						"type": "boolean",
+						"description": "Its local config has `[discovery]` (from its heartbeat)."
+					},
+					"hostname": {
+						"type": "string"
+					},
+					"icmp": {
+						"type": "boolean",
+						"description": "Whether it can ping."
+					},
+					"lastSeenAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"maxRatePps": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"methods": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"online": {
+						"type": "boolean",
+						"description": "Checked in within the last 3 minutes."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"os": {
+						"type": "string"
+					},
+					"runningScanId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"siteId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Its asset's site and type (a server makes the best collector)."
+					},
+					"status": {
+						"type": "string",
+						"description": "The device's status (`active` to scan)."
+					}
+				}
+			},
 			"DiscoveryCounts": {
 				"type": "object",
 				"description": "How many devices have each status (of those you can see).",
@@ -68419,12 +68950,291 @@
 				},
 				"additionalProperties": false
 			},
+			"DiscoveryProfile": {
+				"type": "object",
+				"description": "A discovery profile.",
+				"required": [
+					"id",
+					"orgId",
+					"orgName",
+					"name",
+					"ranges",
+					"exclude",
+					"methods",
+					"tcpPorts",
+					"httpHead",
+					"ratePps",
+					"maxDurationSecs",
+					"pickupSecs",
+					"collectors",
+					"createMissing",
+					"enabled",
+					"createdAt",
+					"updatedAt",
+					"version"
+				],
+				"properties": {
+					"collectors": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Agent devices of the organization, tried in order."
+					},
+					"createMissing": {
+						"type": "string",
+						"description": "New devices: `review`, `auto` or `never`."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Off: the scheduled scans skip it, and it can't be scanned now."
+					},
+					"exclude": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Networks inside them to leave alone."
+					},
+					"httpHead": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lastScan": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/DiscoveryProfileLastScan"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"maxDurationSecs": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"methods": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "`neighbours`, `nudge`, `icmp`, `tcp`."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
+						"type": "string"
+					},
+					"pickupSecs": {
+						"type": "integer",
+						"format": "int32",
+						"description": "How long a collector has to take a scan before the next one gets it."
+					},
+					"ranges": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Networks to scan (CIDR)."
+					},
+					"ratePps": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"siteId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"siteName": {
+						"type": ["string", "null"]
+					},
+					"tcpPorts": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"format": "int32"
+						},
+						"description": "Empty: the usual 14."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"version": {
+						"type": "integer",
+						"format": "int32"
+					}
+				}
+			},
+			"DiscoveryProfileInput": {
+				"type": "object",
+				"description": "A profile to save.",
+				"required": ["name", "ranges"],
+				"properties": {
+					"collectors": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Up to 8 of the organization's agent devices, in order."
+					},
+					"createMissing": {
+						"type": ["string", "null"],
+						"description": "`review` (default), `auto` or `never`."
+					},
+					"enabled": {
+						"type": ["boolean", "null"],
+						"description": "Default true."
+					},
+					"exclude": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"httpHead": {
+						"type": "boolean"
+					},
+					"maxDurationSecs": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Default 900, 30 to 86 400.",
+						"minimum": 0
+					},
+					"methods": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Default: neighbours, nudge, icmp and tcp."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The client it scans for (required to create; a profile can't move)."
+					},
+					"pickupSecs": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Default 120, 30 to 3600.",
+						"minimum": 0
+					},
+					"ranges": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "1 to 64 networks (CIDR, or one address)."
+					},
+					"ratePps": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Default 25, at most 1000 (the device's own limit may be lower).",
+						"minimum": 0
+					},
+					"siteId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "One of the organization's sites."
+					},
+					"tcpPorts": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"format": "int32",
+							"minimum": 0
+						},
+						"description": "Default (empty): the usual 14."
+					},
+					"version": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version you read (when changing one)."
+					}
+				},
+				"additionalProperties": false
+			},
+			"DiscoveryProfileLastScan": {
+				"type": "object",
+				"description": "The last scan of a profile.",
+				"required": ["id", "status", "hosts", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"deviceId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"finishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"hosts": {
+						"type": "integer",
+						"format": "int32"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"status": {
+						"type": "string"
+					}
+				}
+			},
+			"DiscoveryProfileScan": {
+				"type": "object",
+				"description": "A scan of a profile, from the API or `core.discovery.scan`.",
+				"properties": {
+					"collector": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "One of the profile's collectors to use first (default: its first\none that's ready)."
+					},
+					"methods": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Only these of the profile's methods."
+					},
+					"ranges": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Only these networks, each inside one of the profile's."
+					}
+				},
+				"additionalProperties": false
+			},
 			"DiscoveryScan": {
 				"type": "object",
 				"description": "A scan, as the API shows it.",
 				"required": [
 					"id",
 					"orgId",
+					"orgName",
 					"source",
 					"status",
 					"ranges",
@@ -68436,6 +69246,11 @@
 					"createdAt"
 				],
 				"properties": {
+					"announcedAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When it ended with every results piece in (`discovery.scan_finished`)."
+					},
 					"chunks": {
 						"type": "integer",
 						"format": "int32"
@@ -68443,6 +69258,14 @@
 					"createdAt": {
 						"type": "string",
 						"format": "date-time"
+					},
+					"createdBy": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"deviceHostname": {
+						"type": ["string", "null"],
+						"description": "The collector's hostname."
 					},
 					"deviceId": {
 						"type": ["string", "null"],
@@ -68464,6 +69287,10 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"maxDurationSecs": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
 					"methods": {
 						"type": "array",
 						"items": {
@@ -68474,6 +69301,9 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"orgName": {
+						"type": "string"
+					},
 					"pickedUpAt": {
 						"type": ["string", "null"],
 						"format": "date-time"
@@ -68481,6 +69311,9 @@
 					"profileId": {
 						"type": ["string", "null"],
 						"format": "uuid"
+					},
+					"profileName": {
+						"type": ["string", "null"]
 					},
 					"ranges": {
 						"type": "array",
@@ -68501,12 +69334,25 @@
 							"type": "string"
 						}
 					},
+					"reissuedAs": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The collector didn't take it in time, so this scan was handed to the\nnext one."
+					},
 					"result": {
 						"type": ["object", "null"]
+					},
+					"runId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The workflow run that asked for it, if any."
 					},
 					"siteId": {
 						"type": ["string", "null"],
 						"format": "uuid"
+					},
+					"siteName": {
+						"type": ["string", "null"]
 					},
 					"source": {
 						"type": "string"
@@ -82660,6 +83506,149 @@
 					}
 				}
 			},
+			"PortalDiscoveredDevice": {
+				"type": "object",
+				"description": "A device found on your network.",
+				"required": ["id", "displayName", "status", "ips", "lastSeen"],
+				"properties": {
+					"displayName": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ips": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"lastSeen": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"siteName": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"type": "string",
+						"description": "`new` (waiting for your provider's review), `approved`, `ignored`\nor `managed` (it runs the agent)."
+					},
+					"typeName": {
+						"type": ["string", "null"]
+					},
+					"vendor": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"PortalDiscovery": {
+				"type": "object",
+				"required": ["providerEnabled", "allowed", "canManage", "collectors", "scans", "devices"],
+				"properties": {
+					"allowed": {
+						"type": "boolean",
+						"description": "You allow it. Off: no scans run on your networks, whatever your\nprovider has set up."
+					},
+					"canManage": {
+						"type": "boolean",
+						"description": "Whether you may switch it off or on."
+					},
+					"collectors": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalDiscoveryCollector"
+						}
+					},
+					"devices": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalDiscoveredDevice"
+						},
+						"description": "The 500 devices seen most recently."
+					},
+					"providerEnabled": {
+						"type": "boolean",
+						"description": "Your provider has turned network discovery on for you."
+					},
+					"scans": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PortalDiscoveryScan"
+						},
+						"description": "The latest 50 scans."
+					}
+				}
+			},
+			"PortalDiscoveryCollector": {
+				"type": "object",
+				"description": "One of your devices that can scan your network.",
+				"required": ["deviceId", "hostname", "online", "allowCount"],
+				"properties": {
+					"allowCount": {
+						"type": "integer",
+						"format": "int32",
+						"description": "How many networks its own config lets it scan."
+					},
+					"deviceId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"hostname": {
+						"type": "string"
+					},
+					"online": {
+						"type": "boolean",
+						"description": "Checked in within the last 3 minutes."
+					}
+				}
+			},
+			"PortalDiscoveryScan": {
+				"type": "object",
+				"description": "A scan of your network.",
+				"required": ["id", "status", "ranges", "hosts", "createdAt"],
+				"properties": {
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"deviceHostname": {
+						"type": ["string", "null"]
+					},
+					"finishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"hosts": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Hosts it found."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"profileName": {
+						"type": ["string", "null"]
+					},
+					"ranges": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"reason": {
+						"type": ["string", "null"]
+					},
+					"siteName": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"type": "string"
+					}
+				}
+			},
 			"PortalEmailChoice": {
 				"type": "object",
 				"required": ["kind", "email"],
@@ -93805,6 +94794,16 @@
 					},
 					"packKey": {
 						"type": "string"
+					}
+				},
+				"additionalProperties": false
+			},
+			"SetPortalDiscovery": {
+				"type": "object",
+				"required": ["allowed"],
+				"properties": {
+					"allowed": {
+						"type": "boolean"
 					}
 				},
 				"additionalProperties": false

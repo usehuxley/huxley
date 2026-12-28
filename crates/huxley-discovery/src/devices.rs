@@ -189,3 +189,67 @@ pub async fn for_asset(
     .fetch_all(conn)
     .await?)
 }
+
+/// A device newly found missing.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = MissingDiscoveredDevice)]
+pub struct Missing {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub site_id: Option<Uuid>,
+    pub status: String,
+    pub asset_id: Option<Uuid>,
+    pub display_name: String,
+    pub ips: Vec<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_seen: OffsetDateTime,
+}
+
+/// Marks devices of `orgs` that no scan has seen for `days` as missing,
+/// and raises `discovery.device_missing` for each, once: a device seen
+/// again is no longer missing, and can go missing again later. Ignored
+/// devices and agents' own (which report going offline themselves) are
+/// left out. At most 1000 at a time; returns them.
+pub async fn mark_missing(
+    conn: &mut PgConnection,
+    orgs: &[Uuid],
+    days: i32,
+) -> DiscoveryResult<Vec<Missing>> {
+    if !(1..=365).contains(&days) {
+        return Err(DiscoveryError::Invalid("days is 1 to 365".into()));
+    }
+    let found: Vec<Missing> = sqlx::query_as(
+        "UPDATE discovered_devices d SET missing_since = now() \
+          WHERE d.id IN (SELECT id FROM discovered_devices \
+                          WHERE org_id = ANY($1) AND missing_since IS NULL \
+                            AND status IN ('new', 'approved') \
+                            AND last_seen < now() - make_interval(days => $2) \
+                          ORDER BY last_seen LIMIT 1000 FOR UPDATE SKIP LOCKED) \
+          RETURNING d.id, d.org_id, d.site_id, d.status, d.asset_id, d.display_name, \
+                    ARRAY(SELECT host(i) FROM unnest(d.ips) AS i) AS ips, d.last_seen",
+    )
+    .bind(orgs)
+    .bind(days)
+    .fetch_all(&mut *conn)
+    .await?;
+    for d in &found {
+        huxley_db::outbox::emit(
+            &mut *conn,
+            huxley_db::outbox::DomainEvent {
+                event_type: "discovery.device_missing",
+                org_id: Some(d.org_id),
+                subject_type: "discovered_device",
+                subject_id: d.id,
+                payload: serde_json::json!({
+                    "deviceId": d.id, "siteId": d.site_id, "displayName": d.display_name,
+                    "status": d.status, "assetId": d.asset_id, "ips": d.ips,
+                    "lastSeen": d.last_seen.format(&time::format_description::well_known::Rfc3339).ok(),
+                    "days": days,
+                }),
+            },
+        )
+        .await?;
+    }
+    Ok(found)
+}

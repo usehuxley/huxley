@@ -1,23 +1,27 @@
-//! Network discovery scans through agents (ADR-158, slice D3), part of
-//! the `cmdb` module, with agents on.
+//! Network discovery scans through agents (ADR-158, slices D3 and D4),
+//! part of the `cmdb` module, with agents on.
 //!
 //! - `discovery:manage` at a client: opt it in to discovery (off by
-//!   default), and scan now with one of its collectors.
-//! - `discovery:read`: see a scan and the client's opt-in.
+//!   default), set up its profiles and their collectors, and scan now.
+//! - `discovery:read`: see its scans, profiles, collectors and opt-in.
 //!
-//! Profiles, collector failover and schedules come with slice D4; this is
-//! enough to scan with one device and reconcile what it finds.
+//! A profile's collectors are always its own organization's agent
+//! devices, so nobody at a client can point a scan at a device of the
+//! provider's (and `POST /discovery/scans` needs `discovery:manage` at the
+//! device's own organization).
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use huxley_agent_gateway::scans::{self, NewScan, ScanView, Settings};
+use huxley_agent_gateway::scans::{self, NewScan, ProfileScan, ScanQuery, ScanView, Settings};
 use huxley_authz::permissions;
 use huxley_cmdb::MODULE;
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_discovery::DiscoveryError;
+use huxley_discovery::profiles::{self, Collector, Profile, ProfileInput, ProfileQuery};
 use serde::Deserialize;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::agent_routes::map_err;
@@ -27,8 +31,26 @@ use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/discovery/scans", post(create_discovery_scan))
+        .route(
+            "/discovery/scans",
+            get(list_discovery_scans).post(create_discovery_scan),
+        )
         .route("/discovery/scans/{id}", get(get_discovery_scan))
+        .route(
+            "/discovery/profiles",
+            get(list_discovery_profiles).post(create_discovery_profile),
+        )
+        .route(
+            "/discovery/profiles/{id}",
+            get(get_discovery_profile)
+                .put(update_discovery_profile)
+                .delete(delete_discovery_profile),
+        )
+        .route(
+            "/discovery/profiles/{id}/scan",
+            post(scan_discovery_profile),
+        )
+        .route("/discovery/collectors", get(list_discovery_collectors))
         .route(
             "/discovery/settings/{org_id}",
             get(get_discovery_settings).put(set_discovery_settings),
@@ -164,4 +186,263 @@ pub async fn set_discovery_settings(
         .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(settings))
+}
+
+fn map_discovery(e: DiscoveryError) -> ApiError {
+    match e {
+        DiscoveryError::NotFound => ApiError::not_found(),
+        DiscoveryError::Invalid(message) => ApiError::validation().with_field_error("/", message),
+        DiscoveryError::VersionConflict => ApiError::conflict(
+            "It was changed by someone else since you loaded it. Reload and try again.",
+        ),
+        other => ApiError::internal(&other),
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveryScanParams {
+    pub org_id: Option<Uuid>,
+    pub profile_id: Option<Uuid>,
+    pub device_id: Option<Uuid>,
+    /// queued, delivered, accepted, running, succeeded, failed,
+    /// `timed_out`, rejected or expired.
+    pub status: Option<String>,
+    /// Default 100, at most 500.
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+/// Scans you can see (`discovery:read`), newest first.
+#[utoipa::path(get, path = "/api/v1/discovery/scans", tag = "discovery", params(DiscoveryScanParams),
+    responses((status = 200, body = Vec<ScanView>)))]
+pub async fn list_discovery_scans(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(params): Query<DiscoveryScanParams>,
+) -> ApiResult<Json<Vec<ScanView>>> {
+    crate::module_routes::require_module(&state, MODULE).await?;
+    let scope = authed
+        .module_scope(&state, permissions::DISCOVERY_READ, MODULE)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let items = scans::list(
+        &mut tx,
+        &ScanQuery {
+            org_id: params.org_id,
+            profile_id: params.profile_id,
+            device_id: params.device_id,
+            status: params.status,
+            limit: params.limit,
+            offset: params.offset,
+        },
+    )
+    .await
+    .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(items))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveryProfileParams {
+    pub org_id: Option<Uuid>,
+    pub site_id: Option<Uuid>,
+    pub enabled: Option<bool>,
+}
+
+/// Discovery profiles you can see (`discovery:read`).
+#[utoipa::path(get, path = "/api/v1/discovery/profiles", tag = "discovery", params(DiscoveryProfileParams),
+    responses((status = 200, body = Vec<Profile>)))]
+pub async fn list_discovery_profiles(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(params): Query<DiscoveryProfileParams>,
+) -> ApiResult<Json<Vec<Profile>>> {
+    crate::module_routes::require_module(&state, MODULE).await?;
+    let scope = authed
+        .module_scope(&state, permissions::DISCOVERY_READ, MODULE)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let items = profiles::list(
+        &mut tx,
+        &ProfileQuery {
+            org_id: params.org_id,
+            site_id: params.site_id,
+            enabled: params.enabled,
+        },
+    )
+    .await
+    .map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(items))
+}
+
+/// The organization a profile belongs to, once Assets and CMDB is on there
+/// and the caller holds `permission` there (404 otherwise, for reading).
+async fn profile_access(
+    state: &AppState,
+    authed: &Authed,
+    id: Uuid,
+    permission: &str,
+) -> ApiResult<Uuid> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let org = scans::profile_org(&mut tx, id).await.map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    let org = org.ok_or_else(ApiError::not_found)?;
+    require_module_at(state, MODULE, org).await?;
+    if permission == permissions::DISCOVERY_READ {
+        authed
+            .require_at(state, permission, org)
+            .await
+            .map_err(|_| ApiError::not_found())?;
+    } else {
+        authed
+            .require_at(state, permissions::DISCOVERY_READ, org)
+            .await
+            .map_err(|_| ApiError::not_found())?;
+        authed.require_at(state, permission, org).await?;
+    }
+    Ok(org)
+}
+
+/// One profile (`discovery:read`).
+#[utoipa::path(get, path = "/api/v1/discovery/profiles/{id}", tag = "discovery", params(("id" = Uuid, Path)),
+    responses((status = 200, body = Profile), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn get_discovery_profile(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Profile>> {
+    profile_access(&state, &authed, id, permissions::DISCOVERY_READ).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let profile = profiles::get(&mut tx, id).await.map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(profile))
+}
+
+/// Makes a profile for a client (`discovery:manage` there). Its
+/// collectors must be the client's own agent devices.
+#[utoipa::path(post, path = "/api/v1/discovery/profiles", tag = "discovery", request_body = ProfileInput,
+    responses((status = 201, body = Profile), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn create_discovery_profile(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<ProfileInput>,
+) -> ApiResult<(StatusCode, Json<Profile>)> {
+    let org = body.org_id.ok_or_else(|| {
+        ApiError::validation().with_field_error("/orgId", "which client the profile scans for")
+    })?;
+    require_module_at(&state, MODULE, org).await?;
+    authed
+        .require_at(&state, permissions::DISCOVERY_MANAGE, org)
+        .await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let profile = profiles::create(&mut tx, &authed.user.ctx, &body)
+        .await
+        .map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(profile)))
+}
+
+/// Changes a profile (`discovery:manage`). Send the `version` you read.
+#[utoipa::path(put, path = "/api/v1/discovery/profiles/{id}", tag = "discovery", params(("id" = Uuid, Path)),
+    request_body = ProfileInput,
+    responses((status = 200, body = Profile), (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn update_discovery_profile(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ProfileInput>,
+) -> ApiResult<Json<Profile>> {
+    profile_access(&state, &authed, id, permissions::DISCOVERY_MANAGE).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let profile = profiles::update(&mut tx, &authed.user.ctx, id, &body)
+        .await
+        .map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(profile))
+}
+
+/// Deletes a profile (`discovery:manage`). Its scans stay.
+#[utoipa::path(delete, path = "/api/v1/discovery/profiles/{id}", tag = "discovery", params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn delete_discovery_profile(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    profile_access(&state, &authed, id, permissions::DISCOVERY_MANAGE).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    profiles::delete(&mut tx, &authed.user.ctx, id)
+        .await
+        .map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Scans a profile now (`discovery:manage`), with its first collector
+/// that's ready; one that doesn't take the scan in time hands it to the
+/// next.
+#[utoipa::path(post, path = "/api/v1/discovery/profiles/{id}/scan", tag = "discovery", params(("id" = Uuid, Path)),
+    request_body = ProfileScan,
+    responses((status = 201, body = ScanView), (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn scan_discovery_profile(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ProfileScan>,
+) -> ApiResult<(StatusCode, Json<ScanView>)> {
+    agents_on(&state)?;
+    profile_access(&state, &authed, id, permissions::DISCOVERY_MANAGE).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let scan = scans::start_profile(&mut tx, &state.crypto, &authed.user.ctx, id, &body, None)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok((StatusCode::CREATED, Json(scan)))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveryCollectorParams {
+    pub org_id: Uuid,
+}
+
+/// An organization's own agent devices, as collectors to pick, best first
+/// (`discovery:read` there): whether each has `[discovery]` in its config,
+/// is online, can ping, and is busy.
+#[utoipa::path(get, path = "/api/v1/discovery/collectors", tag = "discovery", params(DiscoveryCollectorParams),
+    responses((status = 200, body = Vec<Collector>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_discovery_collectors(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(params): Query<DiscoveryCollectorParams>,
+) -> ApiResult<Json<Vec<Collector>>> {
+    require_module_at(&state, MODULE, params.org_id).await?;
+    authed
+        .require_at(&state, permissions::DISCOVERY_READ, params.org_id)
+        .await
+        .map_err(|_| ApiError::not_found())?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let items = profiles::collectors(&mut tx, params.org_id)
+        .await
+        .map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(items))
 }

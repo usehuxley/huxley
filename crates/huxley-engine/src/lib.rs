@@ -31,6 +31,7 @@ mod decisions;
 mod desk;
 mod dev;
 mod discovery;
+mod discovery_scan;
 mod dispatch;
 mod egress;
 mod email;
