@@ -3083,6 +3083,7 @@ dependencies = [
  "huxley-datasets",
  "huxley-db",
  "huxley-dev",
+ "huxley-discovery",
  "huxley-email",
  "huxley-engine",
  "huxley-entity",
@@ -3403,6 +3404,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "huxley-discovery"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "huxley-agent-proto",
+ "huxley-cmdb",
+ "huxley-core",
+ "huxley-db",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.24",
+ "time",
+ "tokio",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "huxley-email"
 version = "0.1.0"
 dependencies = [
@@ -3454,6 +3474,7 @@ dependencies = [
  "huxley-datasets",
  "huxley-db",
  "huxley-dev",
+ "huxley-discovery",
  "huxley-email",
  "huxley-entity",
  "huxley-expenses",

@@ -11,6 +11,7 @@
 		CircleDot,
 		Plus,
 		Printer,
+		Radar,
 		Shapes
 	} from '@lucide/svelte';
 	import { Badge, Button, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
@@ -103,6 +104,11 @@
 				<Printer size={15} />
 				{pickedAssets.length ? `Print Tags (${pickedAssets.length})` : 'Print Tags'}
 			</Button>
+			{#if data.canDiscover}
+				<Button href={resolve('/(app)/assets/discovery')} variant="secondary">
+					<Radar size={15} /> Discovery
+				</Button>
+			{/if}
 			{#if data.canConfigure}
 				<Button href={resolve('/(app)/assets/types')} variant="secondary">
 					<Shapes size={15} /> Asset Types

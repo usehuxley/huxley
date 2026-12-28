@@ -63,6 +63,7 @@ huxley-knowledge = { path = "crates/huxley-knowledge" }
 huxley-links = { path = "crates/huxley-links" }
 huxley-vault = { path = "crates/huxley-vault" }
 huxley-cmdb = { path = "crates/huxley-cmdb" }
+huxley-discovery = { path = "crates/huxley-discovery" }
 huxley-analytics = { path = "crates/huxley-analytics" }
 huxley-pdf-fonts = { path = "crates/huxley-pdf-fonts" }
 huxley-reports = { path = "crates/huxley-reports" }

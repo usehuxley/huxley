@@ -100,6 +100,10 @@ api-client:
 deny:
     cargo deny check
 
+# Refresh the MAC vendor table (huxley-discovery) from the IEEE registry
+oui-update:
+    python3 -I scripts/update-oui.py
+
 # Build the container images locally
 images:
     docker build -f docker/huxley.Dockerfile -t ghcr.io/usehuxley/huxley:dev .

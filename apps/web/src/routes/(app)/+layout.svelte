@@ -110,6 +110,7 @@
 							...item(on('crm') && can('crm:read'), '/clients', 'Clients'),
 							...item(on('crm') && can('crm:read'), '/providers', 'Providers'),
 							...item(on('cmdb') && can('asset:read'), '/assets', 'Assets'),
+							...item(on('cmdb') && can('discovery:read'), '/assets/discovery', 'Discovery'),
 							...item(on('knowledge') && can('kb:read'), '/knowledge', 'Knowledge')
 						]
 					}

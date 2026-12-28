@@ -213,6 +213,13 @@ impl Engine {
         sqlx::query("DELETE FROM webhook_deliveries WHERE expires_at < now()")
             .execute(&mut *tx)
             .await?;
+        // Network discovery results as received, after 30 days (ADR-158):
+        // what they found stays on the discovered devices.
+        sqlx::query(
+            "DELETE FROM discovery_scan_chunks WHERE received_at < now() - interval '30 days'",
+        )
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "UPDATE retention_settings SET last_swept_at = now(), last_sweep = $1 WHERE id",
         )

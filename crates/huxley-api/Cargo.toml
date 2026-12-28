@@ -49,6 +49,7 @@ huxley-links.workspace = true
 huxley-secret-links.workspace = true
 huxley-vault.workspace = true
 huxley-cmdb.workspace = true
+huxley-discovery.workspace = true
 huxley-contracts.workspace = true
 huxley-sales.workspace = true
 huxley-marketing.workspace = true

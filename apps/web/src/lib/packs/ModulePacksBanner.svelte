@@ -44,6 +44,8 @@
 		'huxley/agent-inventory':
 			'Huxley Agent devices don’t update their assets, and new devices don’t get one.',
 		'huxley/asset-warranties': 'Nobody is told when an asset’s warranty is about to end.',
+		'huxley/network-discovery':
+			'Nobody is told when network discovery finds new devices waiting for review.',
 		'huxley/sales-fulfilment':
 			'Accepted quotes don’t become sales orders, because nothing makes them.',
 		'huxley/marketing-bounces':
