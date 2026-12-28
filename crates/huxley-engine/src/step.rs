@@ -330,7 +330,7 @@ impl Engine {
             Step::TimesheetCheck(_) => self.check_timesheets(input).await.into(),
             Step::CsatSurvey(_) => self.csat_survey(org_id, input).await.into(),
             Step::NpsSend(_) => self.nps_send(org_id, input).await.into(),
-            Step::HealthCompute(_) => self.health_compute(org_id).await.into(),
+            Step::HealthCompute(_) => self.health_compute(org_id, input).await.into(),
             Step::SentimentRecord(_) => self.sentiment_record(org_id, input).await.into(),
             Step::TriageOptions(_) => self.triage_options(org_id, input).await.into(),
             Step::TriageApply(_) => self.triage_apply(org_id, input).await.into(),
@@ -436,6 +436,16 @@ impl Engine {
             Step::SignSend(_) => self.sign_send(org_id, run_id, input).await.into(),
             Step::SignVoid(_) => self.sign_void(org_id, input).await.into(),
             Step::SignGet(_) => self.sign_get(org_id, input).await.into(),
+            Step::SignRemind(_) => self.sign_remind(org_id, input).await.into(),
+            Step::VendorFind(_) => self.vendor_find(org_id, input).await.into(),
+            Step::VendorUpsert(_) => self.vendor_upsert(org_id, input).await.into(),
+            Step::SecretRequestCreate(_) => self.secret_request_create(org_id, input).await.into(),
+            Step::AgentRevokeDevice(_) => {
+                self.agent_contain_device(org_id, input, true).await.into()
+            }
+            Step::AgentQuarantineDevice(_) => {
+                self.agent_contain_device(org_id, input, false).await.into()
+            }
             Step::SecretLinkCreate(_) => {
                 self.secret_link_create(run_id, org_id, input).await.into()
             }
@@ -656,7 +666,10 @@ impl Engine {
             }
             // A secret link's URL holds its key: sealed in the history,
             // like a secret's, for the steps that use it (ADR-148).
-            Executed::Done(output) if attempted.step_type == "core.secret_link.create" => {
+            Executed::Done(output)
+                if attempted.step_type == "core.secret_link.create"
+                    || attempted.step_type == "core.secret_request.create" =>
+            {
                 self.record_sealed(&mut tx, org_id, run_id, attempted, &output)
                     .await?;
             }

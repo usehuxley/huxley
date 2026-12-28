@@ -431,7 +431,7 @@ async fn send_as(
     .await?;
 
     audit::record(
-        conn,
+        &mut *conn,
         ctx,
         AuditRecord::new("announcement.sent")
             .target("announcement", id)
@@ -444,6 +444,25 @@ async fn send_as(
                 "clientRecipients": client_sent,
                 "runId": run.map(|r| r.run_id),
             })),
+    )
+    .await
+    .map_err(|e| NotifyError::Db(sqlx::Error::Protocol(e.to_string())))?;
+    // For workflows (sc-333). `runId` is set when a workflow sent it, so a
+    // workflow on this event can skip its own.
+    huxley_db::outbox::emit(
+        &mut *conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "announcement.sent",
+            org_id: None,
+            subject_type: "announcement",
+            subject_id: id,
+            payload: json!({
+                "announcementId": id, "title": title, "severity": new.severity.as_str(),
+                "email": new.email, "staffRecipients": staff_sent,
+                "clientRecipients": client_sent, "clientOrgIds": client_orgs,
+                "runId": run.map(|r| r.run_id), "link": format!("/notifications/announcements/{id}"),
+            }),
+        },
     )
     .await
     .map_err(|e| NotifyError::Db(sqlx::Error::Protocol(e.to_string())))?;

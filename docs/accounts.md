@@ -139,6 +139,7 @@ Owners, service accounts, disabled people and yourself can't be impersonated. If
 While impersonating, you can't change their password, passkeys, sessions, email or API tokens, manage people, roles or security settings, use the credential vault, see or change other secrets and tokens (such as webhook secrets and runner enrollment tokens), make approvals, decisions or signatures for them, use the Huxley Agent, or start another impersonation. Pages that would show secrets say so instead: a client's **Passwords** tab, **Settings → Development**'s git sources, and a connection's event **Setup** show "not available while impersonating".
 
 Everything you do is in the audit log as **yours, on their behalf**: the start (with your reason), each change you make, and the end. They get a security notice (in Huxley and by email) that you signed in as them. In **Settings → Audit Log**, such events carry an **Impersonating** badge and whom it was for: click the badge to see everything from that impersonation, or the name to see everything done on their behalf. Tick **While impersonating** to see only what was done while impersonating anyone. **Export** then downloads just what the page shows.
+Workflows can start on `impersonation.started` (`impersonationId`, `adminId`, `targetType`, `targetId`, `reason`, `expiresAt`) and `impersonation.ended` (with `endedById`), for example to tell a security channel. No workflow step starts an impersonation.
 
 #### See and end impersonations
 
@@ -158,6 +159,7 @@ To see the client portal as one of a client's contacts, use **Open Portal As The
 2. Type a **Name** (for example "Service desk") and an optional **Description**, then click **Create Team**. Huxley opens the new team.
 3. Under **Members**, pick someone in **Add member** and click **Add**. Repeat for each person.
 4. Under **Roles**, choose a **Role** and where it applies (**At**), leave **And below** ticked to include sub-organizations, and click **Assign Role**.
+Giving a role raises `role.granted` (`assignmentId`, `role`, `roleName`, `inherit`, `userId` or `teamId`, `grantedById`) at that organization, and adding someone to a team raises `team.member_added` (`teamId`, `userId`, `lead`, `addedById`): workflows can start on them to set new people up.
 
 A team member marked **Lead** reviews the other members' timesheets (see [Workforce](workforce.md)).
 
@@ -366,7 +368,7 @@ Staff see it in the bell. Client contacts see it as a banner in the portal until
 
 **Sent Notifications** (click the bell, then **Sent Notifications**) lists what's been sent, how many it reached and how many have read it. On an announcement's page, **End Banner Now** ends its portal banner early.
 
-Workflows can send announcements too, with the [`core.announce`](workflows.md#steps) step. The history shows those as from the workflow.
+Workflows can send announcements too, with the [`core.announce`](workflows.md#steps) step. The history shows those as from the workflow. Each announcement sent raises `announcement.sent` (`announcementId`, `title`, `severity`, `email`, `staffRecipients`, `clientRecipients`, `clientOrgIds`, `runId` and `link`) for workflows to start on.
 
 ## Permission reference
 

@@ -218,11 +218,27 @@ pub async fn add_member(
     }
     if added > 0 {
         audit::record(
-            conn,
+            &mut *conn,
             ctx,
             AuditRecord::new("team.member_added")
                 .target("team", team_id)
                 .details(json!({ "user": user_id })),
+        )
+        .await?;
+        // For workflows (sc-333). Teams belong to the instance, not an
+        // organization.
+        huxley_db::outbox::emit(
+            &mut *conn,
+            huxley_db::outbox::DomainEvent {
+                event_type: "team.member_added",
+                org_id: None,
+                subject_type: "team",
+                subject_id: team_id,
+                payload: json!({
+                    "teamId": team_id, "userId": user_id, "lead": lead.unwrap_or(false),
+                    "addedById": ctx.actor.id(),
+                }),
+            },
         )
         .await?;
         if ctx.actor.id() != Some(user_id) {

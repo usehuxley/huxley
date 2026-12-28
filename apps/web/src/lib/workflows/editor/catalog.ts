@@ -736,7 +736,37 @@ export const STEPS: StepSpec[] = [
 					{ value: 'macos', label: 'macOS' },
 					{ value: 'linux', label: 'Linux' }
 				]
+			},
+			{
+				path: 'with.offline_minutes',
+				label: 'Not seen for (minutes)',
+				kind: 'expression',
+				hint: 'Only devices that haven’t checked in for this long'
 			}
+		]
+	},
+	{
+		type: 'core.agent.revoke_device',
+		label: 'Revoke a device',
+		description:
+			'Stop trusting a Huxley Agent device, e.g. after a security alert; it must enrol again to come back.',
+		group: 'Actions',
+		template: { with: { device_id: '' } },
+		fields: [
+			{ path: 'with.device_id', label: 'Device', kind: 'expression', hint: 'The device’s ID' },
+			{ path: 'with.reason', label: 'Reason', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.agent.quarantine_device',
+		label: 'Quarantine a device',
+		description:
+			'Stop a Huxley Agent device until staff approve it again, e.g. while a security alert is looked at.',
+		group: 'Actions',
+		template: { with: { device_id: '' } },
+		fields: [
+			{ path: 'with.device_id', label: 'Device', kind: 'expression', hint: 'The device’s ID' },
+			{ path: 'with.reason', label: 'Reason', kind: 'expression' }
 		]
 	},
 	{
@@ -1432,6 +1462,62 @@ export const STEPS: StepSpec[] = [
 				label: 'Organization',
 				kind: 'expression',
 				hint: 'Default: the run’s organization'
+			}
+		]
+	},
+	{
+		type: 'core.vendor.find',
+		label: 'Find vendors',
+		description: 'Vendors in the directory by name, or those a client uses.',
+		group: 'Data',
+		module: 'inventory',
+		template: { with: { name: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression', hint: 'Exact, ignoring case' },
+			{ path: 'with.q', label: 'Name contains', kind: 'expression' },
+			{
+				path: 'with.client_id',
+				label: 'Used by client',
+				kind: 'expression',
+				hint: 'A client’s ID'
+			},
+			{
+				path: 'with.include_inactive',
+				label: 'Include inactive',
+				kind: 'expression',
+				hint: 'true or false'
+			}
+		]
+	},
+	{
+		type: 'core.vendor.upsert',
+		label: 'Add or update a vendor',
+		description:
+			'Add a vendor to the provider’s directory, or update the one with this name; what you leave empty stays as it is.',
+		group: 'Actions',
+		module: 'inventory',
+		template: { with: { name: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{ path: 'with.account_number', label: 'Account number', kind: 'expression' },
+			{ path: 'with.email', label: 'Email', kind: 'expression' },
+			{ path: 'with.phone', label: 'Phone', kind: 'expression' },
+			{ path: 'with.website', label: 'Website', kind: 'expression' },
+			{ path: 'with.address', label: 'Address', kind: 'expression', lines: 3 },
+			{
+				path: 'with.currency',
+				label: 'Currency',
+				kind: 'expression',
+				hint: 'Three letters, e.g. USD'
+			},
+			{ path: 'with.payment_terms', label: 'Payment terms', kind: 'expression' },
+			{ path: 'with.notes', label: 'Notes', kind: 'expression', lines: 3 },
+			{ path: 'with.active', label: 'Active', kind: 'expression', hint: 'true or false' },
+			{
+				path: 'with.client_id',
+				label: 'Used by client',
+				kind: 'expression',
+				hint: 'A client’s ID: marks it as using the vendor'
 			}
 		]
 	},
@@ -2248,6 +2334,29 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.envelope_id', label: 'Envelope', kind: 'expression' }]
 	},
 	{
+		type: 'core.sign.remind',
+		label: 'Remind signers',
+		description:
+			'Email an envelope’s signers who haven’t signed yet their link again (each at most once an hour).',
+		group: 'Actions',
+		module: 'signing',
+		template: { with: { envelope_id: '' } },
+		fields: [
+			{
+				path: 'with.envelope_id',
+				label: 'Envelope',
+				kind: 'expression',
+				hint: 'The envelope’s ID'
+			},
+			{
+				path: 'with.recipient_id',
+				label: 'Only this recipient',
+				kind: 'expression',
+				hint: 'A recipient’s ID'
+			}
+		]
+	},
+	{
 		type: 'core.secret_link.create',
 		label: 'Make a secret link',
 		description:
@@ -2301,6 +2410,35 @@ export const STEPS: StepSpec[] = [
 				kind: 'expression',
 				hint: 'Default: the run’s'
 			}
+		]
+	},
+	{
+		type: 'core.secret_request.create',
+		label: 'Ask for a secret',
+		description:
+			'Ask a client for a password or file through a one-time link in the client portal. Its URL is sealed in the run’s history; what they send stays with staff.',
+		group: 'Actions',
+		module: 'secret_links',
+		template: { with: { message: '' } },
+		fields: [
+			{
+				path: 'with.message',
+				label: 'What to send',
+				kind: 'expression',
+				lines: 3,
+				hint: 'Shown to them'
+			},
+			{ path: 'with.label', label: 'Label', kind: 'expression', hint: 'Only staff see it' },
+			{
+				path: 'with.contact_id',
+				label: 'Only this contact',
+				kind: 'expression',
+				hint: 'A contact’s ID'
+			},
+			{ path: 'with.ticket_id', label: 'Ticket', kind: 'expression', hint: 'A ticket’s ID' },
+			{ path: 'with.allow_file', label: 'Allow a file', kind: 'expression', hint: 'true or false' },
+			{ path: 'with.expires_in', label: 'Expires in', kind: 'expression', hint: 'e.g. 72h' },
+			{ path: 'with.org_id', label: 'Organization', kind: 'expression', hint: 'Default: the run’s' }
 		]
 	},
 	{
@@ -2706,7 +2844,20 @@ export const STEPS: StepSpec[] = [
 		group: 'Actions',
 		module: 'cx',
 		template: {},
-		fields: []
+		fields: [
+			{
+				path: 'with.decline_points',
+				label: 'Declining after a drop of',
+				kind: 'expression',
+				hint: 'Points, 1 to 100 (default 10)'
+			},
+			{
+				path: 'with.window_days',
+				label: 'Compared with (days before)',
+				kind: 'expression',
+				hint: '1 to 90 (default 7)'
+			}
+		]
 	},
 	{
 		type: 'core.ticket.email_reply',

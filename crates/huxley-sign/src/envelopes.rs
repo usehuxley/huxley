@@ -1321,6 +1321,19 @@ pub async fn remind(
             "they were reminded less than an hour ago, or don't need to sign now".into(),
         ));
     }
+    if !out.is_empty() {
+        // For workflows (sc-333): who was reminded (by hand, on schedule
+        // or by `core.sign.remind`).
+        let reminded: Vec<&str> = out.iter().map(|m| m.to.as_str()).collect();
+        emit(
+            conn,
+            &env,
+            "envelope.reminded",
+            None,
+            Some(json!({ "reminded": reminded.len(), "emails": reminded })),
+        )
+        .await?;
+    }
     Ok(out)
 }
 

@@ -114,6 +114,26 @@ async fn check<'a>(conn: &mut PgConnection, input: &'a EpicInput) -> DevResult<&
     Ok(n)
 }
 
+/// Raises an epic event for workflows (sc-333).
+async fn announce(conn: &mut PgConnection, event: &'static str, e: &Epic) -> DevResult<()> {
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: event,
+            org_id: Some(e.org_id),
+            subject_type: "dev_epic",
+            subject_id: e.id,
+            payload: json!({
+                "epicId": e.id, "name": e.name, "state": e.state, "ownerUserId": e.owner_user_id,
+                "deadline": e.deadline.map(|d| d.to_string()), "stories": e.stories,
+                "storiesDone": e.stories_done, "link": format!("/dev/epics/{}", e.id),
+            }),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -137,7 +157,7 @@ pub async fn create(
     .execute(&mut *conn)
     .await?;
     audit(
-        conn,
+        &mut *conn,
         ctx,
         AuditRecord::new("dev.epic.created")
             .org(org_id)
@@ -145,7 +165,9 @@ pub async fn create(
             .details(json!({ "name": n })),
     )
     .await?;
-    get(conn, id).await
+    let e = get(&mut *conn, id).await?;
+    announce(conn, "epic.created", &e).await?;
+    Ok(e)
 }
 
 pub async fn update(
@@ -174,7 +196,7 @@ pub async fn update(
         return Err(DevError::VersionConflict);
     };
     audit(
-        conn,
+        &mut *conn,
         ctx,
         AuditRecord::new("dev.epic.updated")
             .org(org)
@@ -182,7 +204,9 @@ pub async fn update(
             .details(json!({ "name": n })),
     )
     .await?;
-    get(conn, id).await
+    let e = get(&mut *conn, id).await?;
+    announce(conn, "epic.updated", &e).await?;
+    Ok(e)
 }
 
 /// Deletes an epic; its stories stay, in no epic.

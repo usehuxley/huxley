@@ -42,7 +42,7 @@ The **Status** card on **Settings → Git Sync** shows the **State**:
 
 - **Up to date:** everything published is in the repository.
 - **Syncing:** changes are on their way.
-- **Failing:** the last commit failed. **Problem** says why, for example an expired token or a protected branch. Huxley keeps retrying with growing pauses; saving the settings retries straight away.
+- **Failing:** the last commit failed. **Problem** says why, for example an expired token or a protected branch. Huxley keeps retrying with growing pauses; saving the settings retries straight away. Each new error raises `git_sync.failed` (`connectionId`, `error`, `link`), for a workflow to tell someone.
 - **Paused:** **Syncing** is unticked.
 
 **Recent Commits** links to each commit Huxley made. In pull request mode, **Pull request** links to the open one.

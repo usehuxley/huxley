@@ -42,6 +42,14 @@ pub async fn purge_expired(conn: &mut PgConnection) -> LinkResult<usize> {
                 .details(json!({ "reason": "time" })),
         )
         .await?;
+        crate::announce(
+            &mut *conn,
+            "secret_link.burned",
+            *id,
+            *org_id,
+            json!({ "reason": "time" }),
+        )
+        .await?;
     }
     Ok(expired.len())
 }

@@ -573,6 +573,22 @@ impl Engine {
                     .bind(&error)
                     .execute(&mut *tx)
                     .await?;
+                    // For workflows (sc-333), once per new error, as it's
+                    // logged: e.g. tell whoever looks after Git sync.
+                    huxley_db::outbox::emit(
+                        &mut tx,
+                        huxley_db::outbox::DomainEvent {
+                            event_type: "git_sync.failed",
+                            org_id: Some(c.org_id),
+                            subject_type: "git_connection",
+                            subject_id: id,
+                            payload: serde_json::json!({
+                                "connectionId": id, "error": error,
+                                "link": "/settings/git-sync",
+                            }),
+                        },
+                    )
+                    .await?;
                 }
                 sqlx::query(
                     "UPDATE git_connections SET failures = failures + 1, last_error = $2, \

@@ -142,6 +142,8 @@ Stories raise events that workflows can start on, as tickets do:
 
 The payload has `reference`, `title`, `storyType`, `stateId`, `state`, `category`, `epicId`, `iterationId`, `ownerIds`, `estimate`, `billable`, `actorId` and `change`. A mention also sends the `dev.mentioned` notification, in Huxley and by email unless the person has turned it off.
 
+Epics raise `epic.created` and `epic.updated` (`epicId`, `name`, `state`, `ownerUserId`, `deadline`, `stories`, `storiesDone`, `link`), and iterations `iteration.created` and `iteration.updated` (`iterationId`, `name`, `startsOn`, `endsOn`).
+
 Changes are audited (`dev.story.created`, `dev.story.updated`, `dev.story.moved`, `dev.story.deleted`, and the same for epics, iterations, states and labels).
 
 ### Webhook security

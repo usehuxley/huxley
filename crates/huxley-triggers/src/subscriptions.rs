@@ -635,6 +635,29 @@ async fn failed(engine: &Engine, row: &Row, status: &str, message: &str) -> Trig
     .bind(backoff.min(3600.0))
     .execute(&mut *tx)
     .await?;
+    // For workflows (sc-333): once, when a subscription first stops
+    // working (it's still retried), not on every retry.
+    if status != "removing" && row.attempts == 0 {
+        let org: Option<Uuid> = sqlx::query_scalar("SELECT org_id FROM connections WHERE id = $1")
+            .bind(row.connection_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        huxley_db::outbox::emit(
+            &mut tx,
+            huxley_db::outbox::DomainEvent {
+                event_type: "integration.subscription_failed",
+                org_id: org,
+                subject_type: "connection",
+                subject_id: row.connection_id,
+                payload: serde_json::json!({
+                    "connectionId": row.connection_id, "subscriptionId": row.id,
+                    "scope": row.scope, "eventTypes": row.event_types, "error": message,
+                    "renewing": row.status == "active",
+                }),
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
