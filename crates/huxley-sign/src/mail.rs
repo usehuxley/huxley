@@ -95,6 +95,7 @@ pub fn stopped(to: &str, name: &str, title: &str, why: &str) -> Email {
         attachments: Vec::new(),
         sender: None,
         list_unsubscribe: None,
+        message_id: None,
     }
 }
 
@@ -122,6 +123,7 @@ pub fn code(to: &str, name: &str, title: &str, code: &str) -> Email {
         attachments: Vec::new(),
         sender: None,
         list_unsubscribe: None,
+        message_id: None,
     }
 }
 

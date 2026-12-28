@@ -17,11 +17,11 @@ export const load: PageServerLoad = async (event) => {
 export const actions: Actions = {
 	default: async (event) => {
 		let answers: Record<string, unknown>;
+		const form = await event.request.formData();
+		// The marketing sign-up's box (links with one, sc-337).
+		const consent = form.get('consent') === 'yes';
 		try {
-			answers = JSON.parse(formString(await event.request.formData(), 'answers') || '{}') as Record<
-				string,
-				unknown
-			>;
+			answers = JSON.parse(formString(form, 'answers') || '{}') as Record<string, unknown>;
 		} catch {
 			return fail(400, { message: 'The answers couldn’t be read.' });
 		}
@@ -31,14 +31,14 @@ export const actions: Actions = {
 			response
 		} = await api(event).POST('/public/forms/{token}', {
 			params: { path: { token: event.params.token } },
-			body: { answers }
+			body: { answers, consent }
 		});
-		if (data) return { received: true };
+		if (data) return { received: true, confirmEmail: data.confirmEmail ?? false };
 		const errors: Record<string, string> = {};
 		const list = (problem as { errors?: { pointer?: string; message?: string }[] } | undefined)
 			?.errors;
 		for (const e of list ?? []) {
-			const name = e.pointer?.replace(/^answers\//, '');
+			const name = e.pointer?.replace(/^\/?answers\//, '');
 			if (name && e.message) errors[name] = e.message;
 		}
 		return fail(response.status, {

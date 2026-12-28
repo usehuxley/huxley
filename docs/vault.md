@@ -36,7 +36,7 @@ To get a new password from a client (a changed Wi-Fi password, say), click **Req
 
 ## Files
 
-An item can hold one file, such as a certificate or a key file a client sent with a [secret request](secret-links.md#request-a-secret) (**Save to Vault** puts it there). The item shows the file's name and size. To download it, click **File** on the item, give a reason as for a reveal, and click **Download**: it's recorded like a reveal (as a file, in the item's reveal log). To remove it, click **Edit**, tick **Remove the file**, and click **Save**. Files are at most 10 MiB, and are encrypted like secrets.
+An item can hold one file, such as a certificate, a key file or recovery codes. To add one, click **Edit** on the item (or **Add** for a new one), choose it under **File**, and click **Save**; a new file replaces the one it held. You need `vault:manage`. A file a client sends with a [secret request](secret-links.md#request-a-secret) gets there with **Save to Vault**. The item shows the file's name and size. To download it, click **File** on the item, give a reason as for a reveal, and click **Download**: it's recorded like a reveal (as a file, in the item's reveal log). To remove it, click **Edit**, tick **Remove the file**, and click **Save**. Files are at most 10 MiB, and are encrypted like secrets.
 
 ## Add a password
 
@@ -85,6 +85,7 @@ Audit events: `vault.item_created`, `vault.item_updated`, `vault.item_deleted`, 
 | `POST /api/v1/vault/items` | Add one (`orgId`, `name`, `kind`, `username`, `url`, `notes`, `tags`, `secret`) |
 | `GET`, `PATCH`, `DELETE /api/v1/vault/items/{id}` | Read (with `fileName`, `fileContentType` and `fileSize` when it holds a file), change (send the `version` you read; `secret` replaces it, `clearSecret` removes it, `clearFile` removes the file), delete |
 | `POST /api/v1/vault/items/{id}/reveal` | `{ secret }`, with an optional `reason`; recorded and audited |
+| `POST /api/v1/vault/items/{id}/file` | Puts a file on the item, replacing any it held (`vault:manage`): `multipart/form-data` with the file in `file`, at most 10 MiB. Audited with its name and size |
 | `POST /api/v1/vault/items/{id}/file/reveal` | `{ name, contentType, data }` (base64), with an optional `reason`; recorded and audited |
 | `GET /api/v1/vault/items/{id}/reveals`, `GET /api/v1/vault/reveals` | Who revealed what, newest first (deleted items included) |
 

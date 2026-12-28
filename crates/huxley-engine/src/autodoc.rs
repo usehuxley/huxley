@@ -481,6 +481,7 @@ async fn send_all(
                 }],
                 sender: None,
                 list_unsubscribe: None,
+                message_id: None,
             })
             .await
             .map_err(|e| error("email", e.to_string()))?;

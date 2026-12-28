@@ -978,7 +978,7 @@
           "type": "string"
         },
         "url": {
-          "description": "The GraphQL endpoint, e.g. `https://api.github.com/graphql`.",
+          "description": "The GraphQL endpoint, e.g. `https://api.github.com/graphql`. Left out\nwhen the step names an `api`: its connection gives the URL.",
           "type": "string"
         },
         "variables": {
@@ -986,7 +986,6 @@
         }
       },
       "required": [
-        "url",
         "query"
       ],
       "type": "object"
@@ -1399,7 +1398,7 @@
     },
     "MarketingProcessBounce": {
       "additionalProperties": false,
-      "description": "A message the marketing bounce mailbox received, read as a bounce\nreport (`core.marketing.process_bounce`; `email_id` from\n`email.received`, at the run's organization or below). A permanent\nfailure for an address a campaign email went to in the last 30 days\nsuppresses it and marks those members bounced (raising\n`marketing.email.bounced`); anything else changes nothing, so a forged\nreport can't suppress others. Each message is read once. Mail from\nanother mailbox fails with `input`. Output: `{ outcome: bounced |\ndelayed | unmatched | not_a_report, bounced: [addresses] }`.",
+      "description": "A message the marketing bounce mailbox received, read as a bounce\nreport (`core.marketing.process_bounce`; `email_id` from\n`email.received`, at the run's organization or below). A permanent\nfailure counts only if the report names a campaign email Huxley sent:\nits VERP return path token or its Message-ID (for emails sent without\na token, such as through Microsoft Graph, an address emailed in the\nlast 30 days). It suppresses the address and marks the member bounced\n(raising `marketing.email.bounced`); anything else changes nothing, so\na forged report can't suppress others. Each message is read once. Mail\nfrom another mailbox fails with `input`. Output: `{ outcome: bounced |\ndelayed | unmatched | not_a_report, bounced: [addresses], matched_by:\n[verp | message_id | recent_recipient] }`.",
       "properties": {
         "email_id": true
       },
@@ -2430,6 +2429,20 @@
           "additionalProperties": false,
           "description": "Send a GraphQL query or mutation.",
           "properties": {
+            "api": {
+              "description": "A GraphQL API added under Integrations, by its key, e.g. `github`\n(this organization's or the nearest one above that has it): the\nrequest goes to its endpoint with a connection's credentials, and\n`with.url` is left out (sc-356).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "connection": {
+              "description": "With `api`: a connection key. Default: the nearest connection to the\nAPI that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "continue_on_error": {
               "description": "Record the error as the step's output and carry on.",
               "type": "boolean"

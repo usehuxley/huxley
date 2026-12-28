@@ -3,11 +3,17 @@
 //! workflow's run-as service account (as webhooks do), never as a person.
 //! Forms that look choices up through integrations can't be public: the
 //! lookup would show integration data to anyone with the link.
+//!
+//! A link may also be a marketing sign-up (sc-337): it names a sign-up
+//! form and which answers are the email address and name. The public page
+//! then shows that form's consent text by a box to tick; ticked, the
+//! answers become a sign-up on it, with its double opt-in and record of
+//! consent (the API does that part, through huxley-marketing).
 
 use huxley_core::RequestContext;
 use huxley_db::audit::{self, AuditRecord};
 use ring::digest::{SHA256, digest};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -35,9 +41,74 @@ pub struct LinkView {
     pub last_used_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The marketing sign-up form people may also sign up on (sc-337).
+    pub signup_form_id: Option<Uuid>,
+    /// Which answers are the sign-up's fields.
+    #[schema(value_type = Option<SignupFields>)]
+    pub signup_fields: Option<serde_json::Value>,
 }
 
-const VIEW: &str = "id, form_id, org_id, name, expires_at, revoked_at, last_used_at, created_at";
+/// Which of the form's fields a sign-up takes its values from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SignupFields {
+    /// The email address (required).
+    pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company: Option<String>,
+}
+
+impl SignupFields {
+    /// The answer named by `field`, as text.
+    pub fn answer(answers: &serde_json::Value, field: Option<&str>) -> String {
+        field
+            .and_then(|f| answers.get(f))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    /// The link's fields, if it's a sign-up.
+    pub fn of(link: &LinkView) -> Option<(Uuid, Self)> {
+        let form = link.signup_form_id?;
+        let fields = serde_json::from_value(link.signup_fields.clone()?).ok()?;
+        Some((form, fields))
+    }
+}
+
+/// Checks the fields are the form's own text fields.
+fn check_signup_fields(form: &Form, fields: &SignupFields) -> FormResult<()> {
+    let props = form.schema["properties"].as_object();
+    let named = [
+        ("signup/fields/email", Some(fields.email.as_str())),
+        ("signup/fields/firstName", fields.first_name.as_deref()),
+        ("signup/fields/lastName", fields.last_name.as_deref()),
+        ("signup/fields/company", fields.company.as_deref()),
+    ];
+    for (at, name) in named {
+        let Some(name) = name else { continue };
+        let Some(prop) = props.and_then(|p| p.get(name)) else {
+            return Err(invalid(at, "a field of the form"));
+        };
+        let text = match &prop["type"] {
+            serde_json::Value::String(t) => t == "string",
+            serde_json::Value::Array(ts) => ts.iter().any(|t| t == "string"),
+            _ => false,
+        };
+        if !text {
+            return Err(invalid(at, "a text field"));
+        }
+    }
+    Ok(())
+}
+
+const VIEW: &str = "id, form_id, org_id, name, expires_at, revoked_at, last_used_at, created_at, \
+                    signup_form_id, signup_fields";
 
 fn hash(token: &str) -> Vec<u8> {
     digest(&SHA256, token.as_bytes()).as_ref().to_vec()
@@ -53,7 +124,9 @@ fn new_token() -> String {
 }
 
 /// Makes a public link to `form` for `org_id` (checked by the caller to be
-/// the form's organization or below it). Returns the token, shown once.
+/// the form's organization or below it), optionally a sign-up on a
+/// marketing sign-up form (checked by the caller to exist and be theirs
+/// to use). Returns the token, shown once.
 pub async fn create_link(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -61,6 +134,7 @@ pub async fn create_link(
     org_id: Uuid,
     name: &str,
     expires_at: Option<OffsetDateTime>,
+    signup: Option<(Uuid, &SignupFields)>,
 ) -> FormResult<(String, LinkView)> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 {
@@ -73,11 +147,15 @@ pub async fn create_link(
         return Err(FormError::Archived);
     }
     refuse_lookups(form)?;
+    if let Some((_, fields)) = signup {
+        check_signup_fields(form, fields)?;
+    }
     let token = new_token();
     let id = huxley_core::new_id();
     let view: LinkView = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO form_links (id, form_id, org_id, token_hash, name, expires_at, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {VIEW}"
+        "INSERT INTO form_links (id, form_id, org_id, token_hash, name, expires_at, created_by, \
+                                 signup_form_id, signup_fields) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {VIEW}"
     )))
     .bind(id)
     .bind(form.id)
@@ -86,6 +164,8 @@ pub async fn create_link(
     .bind(name)
     .bind(expires_at)
     .bind(ctx.actor.id())
+    .bind(signup.map(|(f, _)| f))
+    .bind(signup.map(|(_, fields)| json!(fields)))
     .fetch_one(&mut *conn)
     .await?;
     audit::record(
@@ -94,7 +174,7 @@ pub async fn create_link(
         AuditRecord::new("form.link_created")
             .org(org_id)
             .target("form", form.id)
-            .details(json!({ "link": id, "name": name })),
+            .details(json!({ "link": id, "name": name, "signupFormId": signup.map(|(f, _)| f) })),
     )
     .await
     .map_err(db)?;

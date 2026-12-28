@@ -60,6 +60,7 @@ pub mod expense_routes;
 mod folder_routes;
 mod form_routes;
 pub mod git_sync_routes;
+mod graphql_routes;
 mod grc_assessment_routes;
 mod grc_evidence_routes;
 mod grc_policy_routes;
@@ -82,6 +83,7 @@ pub mod link_routes;
 pub mod marketing_email_routes;
 pub mod marketing_form_routes;
 pub mod marketing_routes;
+pub mod marketing_sender_routes;
 pub mod mcp;
 pub mod metrics;
 pub mod mfa_routes;
@@ -264,6 +266,9 @@ pub struct AppState {
     pub oauth_limiter: Arc<RateLimiter>,
     /// Integration event callbacks, per connection (ADR-129).
     pub event_limiter: Arc<RateLimiter>,
+    /// The marketing sending-domain DNS check (sc-337): its rate limit
+    /// and where it looks TXT records up.
+    pub dns_check: Arc<marketing_sender_routes::DnsCheck>,
     /// Passkeys for portal accounts, bound to `portal_public_url` (ADR-124).
     /// `None` without a portal URL.
     pub portal_webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>,
@@ -286,6 +291,9 @@ pub const OAUTH_REQUESTS_PER_MINUTE: u32 = 30;
 /// (ADR-129). Microsoft Graph batches notifications, so this is requests,
 /// not events.
 pub const INTEGRATION_EVENTS_PER_MINUTE: u32 = 600;
+/// Marketing sending-domain DNS checks one user may run a minute (each is
+/// a few TXT lookups).
+pub const DNS_CHECKS_PER_MINUTE: u32 = 10;
 
 impl AppState {
     pub fn new(db: PgPool, auth: AuthService, crypto: Crypto, config: ApiConfig) -> Self {
@@ -295,7 +303,8 @@ impl AppState {
             config.login_attempts_per_minute,
             Duration::from_secs(60),
         ));
-        let (public_db, oauth_db, event_db) = (db.clone(), db.clone(), db.clone());
+        let (public_db, oauth_db, event_db, dns_db) =
+            (db.clone(), db.clone(), db.clone(), db.clone());
         // Workflows started from the API render callback URLs too.
         let engine = huxley_engine::Engine::new(db.clone(), crypto.clone())
             .with_public_url(auth.config().public_url.clone())
@@ -345,6 +354,10 @@ impl AppState {
                 "integration_events",
                 INTEGRATION_EVENTS_PER_MINUTE,
                 Duration::from_secs(60),
+            )),
+            dns_check: Arc::new(marketing_sender_routes::DnsCheck::new(
+                dns_db,
+                huxley_marketing::dns::Dns::System,
             )),
         }
     }

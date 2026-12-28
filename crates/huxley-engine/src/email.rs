@@ -238,6 +238,7 @@ impl Engine {
                 attachments: Vec::new(),
                 sender: None,
                 list_unsubscribe: None,
+                message_id: None,
             };
             if let Err(e) = mailer.send(email).await {
                 return Err(error("email", format!("sending to {address} failed: {e}")));

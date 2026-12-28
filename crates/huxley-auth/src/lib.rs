@@ -517,6 +517,10 @@ pub struct AuthService {
     mailer: huxley_email::Mailer,
     /// Where new email settings go once saved (ADR-121).
     live: Option<huxley_email::LiveMailer>,
+    /// Marketing email's mailer (its own account, falling back to
+    /// `mailer`; sc-337) and where its settings go once saved. None:
+    /// `mailer`. Boxed in an `Arc` to keep the service small.
+    marketing: Option<std::sync::Arc<(huxley_email::Mailer, huxley_email::LiveMailer)>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -543,6 +547,7 @@ impl AuthService {
             webauthn,
             mailer: huxley_email::Mailer::disabled(),
             live: None,
+            marketing: None,
         }
     }
 
@@ -556,6 +561,25 @@ impl AuthService {
     /// The mailer (disabled unless email is set up).
     pub fn mailer(&self) -> &huxley_email::Mailer {
         &self.mailer
+    }
+
+    /// Sends marketing email with `mailer` (its own account, falling back
+    /// to the system mailer: [`huxley_email::Mailer::or`]), whose account
+    /// `live` changes when it's saved (sc-337).
+    #[must_use]
+    pub fn with_marketing_mailer(
+        mut self,
+        mailer: huxley_email::Mailer,
+        live: huxley_email::LiveMailer,
+    ) -> Self {
+        self.marketing = Some(std::sync::Arc::new((mailer, live)));
+        self
+    }
+
+    /// What marketing email goes out through: its own account when one is
+    /// set up, else the system mailer.
+    pub fn marketing_mailer(&self) -> &huxley_email::Mailer {
+        self.marketing.as_ref().map_or(&self.mailer, |m| &m.0)
     }
 
     pub fn config(&self) -> &AuthConfig {

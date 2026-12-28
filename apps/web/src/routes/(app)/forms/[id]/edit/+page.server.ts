@@ -55,13 +55,16 @@ async function lookupActions(
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const params = { path: { id: event.params.id } };
-	const [found, submissions, links, tagging, versions, folders] = await Promise.all([
+	const [found, submissions, links, tagging, versions, folders, signupForms] = await Promise.all([
 		client.GET('/api/v1/forms/{id}', { params }),
 		client.GET('/api/v1/forms/{id}/submissions', { params }),
 		client.GET('/api/v1/forms/{id}/links', { params }),
 		loadItemTags(event, 'form', event.params.id),
 		client.GET('/api/v1/forms/{id}/versions', { params }),
-		loadFolders(event, 'form')
+		loadFolders(event, 'form'),
+		// Marketing sign-up forms a link may also sign people up on (none
+		// without Marketing, or without access to it).
+		client.GET('/api/v1/marketing/forms')
 	]);
 	if (found.response.status === 404) error(404, 'Form not found.');
 	if (!found.data) error(503, 'Could not load the form.');
@@ -70,6 +73,9 @@ export const load: PageServerLoad = async (event) => {
 		lookupActions: await lookupActions(event, found.data.orgId),
 		submissions: submissions.data ?? [],
 		links: links.data ?? [],
+		signupForms: (signupForms.data ?? [])
+			.filter((f) => f.active)
+			.map((f) => ({ value: f.id, label: f.name })),
 		versions: versions.data ?? [],
 		tagging,
 		folders: folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId ?? null })),
@@ -154,6 +160,7 @@ export const actions: Actions = {
 	link: async (event) => {
 		const form = await event.request.formData();
 		const expires = formString(form, 'expiresAt');
+		const signupFormId = formString(form, 'signupFormId');
 		const {
 			data,
 			error: problem,
@@ -162,7 +169,18 @@ export const actions: Actions = {
 			params: { path: { id: event.params.id } },
 			body: {
 				name: formString(form, 'name'),
-				expiresAt: expires ? new Date(expires).toISOString() : null
+				expiresAt: expires ? new Date(expires).toISOString() : null,
+				signup: signupFormId
+					? {
+							formId: signupFormId,
+							fields: {
+								email: formString(form, 'signupEmail'),
+								firstName: formString(form, 'signupFirstName') || undefined,
+								lastName: formString(form, 'signupLastName') || undefined,
+								company: formString(form, 'signupCompany') || undefined
+							}
+						}
+					: null
 			}
 		});
 		if (!data) {

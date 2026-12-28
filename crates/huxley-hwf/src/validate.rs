@@ -751,6 +751,43 @@ pub const MAX_RESOURCE_URI: usize = 2048;
 /// `server`, `connection`, `tool` and `prompt` are fixed, so publishing can
 /// check the server and the editor can show the inputs (ADR-137); exactly
 /// one of `tool`, `resource` and `prompt` (ADR-141).
+/// A `graphql.request` step's target (sc-356): an `api` (an integration
+/// key, with an optional connection) or a `with.url`, not both: an API's
+/// credentials go only to its own URL.
+fn graphql_target(c: &mut Checker, path: &str, s: &crate::GraphqlRequestStep) {
+    let url = !s.request.url.trim().is_empty();
+    match &s.api {
+        Some(api) => {
+            if !is_valid_key(api) {
+                c.error(
+                    format!("{path}.api"),
+                    "a GraphQL API's integration key, e.g. github (not an expression)",
+                );
+            }
+            if url {
+                c.error(
+                    format!("{path}.with.url"),
+                    "leave it out with api: the API's connection gives the URL",
+                );
+            }
+        }
+        None if !url => c.error(
+            format!("{path}.with.url"),
+            "is required, unless the step names an api",
+        ),
+        None => {}
+    }
+    if s.connection.as_deref().is_some_and(|k| !is_valid_key(k)) {
+        c.error(
+            format!("{path}.connection"),
+            "a connection key (not an expression)",
+        );
+    }
+    if s.connection.is_some() && s.api.is_none() {
+        c.error(format!("{path}.connection"), "only with api");
+    }
+}
+
 fn mcp_call(c: &mut Checker, path: &str, s: &crate::McpCallStep) {
     if !is_valid_key(&s.server) {
         c.error(
@@ -1044,7 +1081,10 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
         | Step::StorageCopy(_)
         | Step::StoragePresign(_) => storage(c, path, step),
         Step::HttpRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
-        Step::GraphqlRequest(s) => paging(c, path, s.paginate.as_ref(), s.max_pages, step),
+        Step::GraphqlRequest(s) => {
+            graphql_target(c, path, s);
+            paging(c, path, s.paginate.as_ref(), s.max_pages, step);
+        }
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),
         Step::Script(s) => script(c, path, s),
         Step::Approval(s) => {

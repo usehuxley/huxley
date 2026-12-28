@@ -45,7 +45,7 @@ Contacts already in the campaign stay as they are. Adding a list takes who's on 
 
 ## Campaign email
 
-Send email to a campaign's members from the campaign page. Huxley sends it through the system email set up in **Settings → Email**, at the rate set in **Settings → Marketing**. It comes from the system email address unless you set a [marketing sender](#sender).
+Send email to a campaign's members from the campaign page. Huxley sends it through the [marketing mailer](#mailer) if you set one up, or else the system email set up in **Settings → Email**, at the rate set in **Settings → Marketing**. It comes from the system email address unless you set a [marketing sender](#sender).
 
 **Write an email**
 
@@ -76,7 +76,7 @@ By default campaign email comes from the system email address (**Settings → Em
 
 - **From Name** and **From Address:** who it's from.
 - **Reply-To:** where replies go, if not to the From address.
-- **Sending Domains:** the From address must be on a domain Huxley already sends or receives for: the system email's domain or a mailbox's domain. To use another domain, add it here once its SPF and DKIM are set up.
+- **Sending Domains:** the From address must be on a domain Huxley already sends or receives for: the system email's or the marketing mailer's domain, or a mailbox's domain. To use another domain, add it here once its SPF and DKIM are set up.
 
 Before you use a new address, set up its domain so receiving servers trust the mail:
 
@@ -85,7 +85,15 @@ Before you use a new address, set up its domain so receiving servers trust the m
 3. **DMARC.** Publish a DMARC record (`_dmarc.yourdomain`), starting with `p=none` and a report address, then tighten it once reports show the mail passes.
 4. **Send a test** and check the headers at the receiving end: `spf=pass`, `dkim=pass` and `dmarc=pass`.
 
+**Check DNS**, under the sender in **Settings → Marketing**, looks the saved From address's domain up for you: its SPF record, its DKIM key (type the **DKIM Selector** your mail service gave you, such as `selector1`; leave it blank to skip DKIM) and its DMARC record. It shows each record it found, and says what's missing or worth fixing, such as a second SPF record, an SPF record ending in `+all`, a revoked DKIM key or a DMARC policy of `p=none`. It only reads public DNS (TXT records), only for a domain Huxley sends or receives for, and each person can run it 10 times a minute. It needs **Set up marketing**.
+
 Your mail service must also let Huxley's account send as the address: with Microsoft Graph, give the app **Send As** on that mailbox (or use a shared mailbox it can send as); with SMTP, the login must be allowed to send from it. If it isn't, sends fail and show under **Delivery**.
+
+### The marketing mailer {#mailer}
+
+Bulk email can hurt the reputation of the server that sends it, and with it the delivery of password resets and ticket replies. To keep them apart, give marketing email an account of its own under **Marketing Mailer** in **Settings → Marketing**: an SMTP server (for example a bulk email service's SMTP relay) or a Microsoft 365 app registration, set up the same way as **Settings → Email**. **Send Test Email** tries it without saving. Campaign email and sign-up confirmation emails then go through it; everything else still goes through the system email. **Remove** goes back to the system email. Its password or client secret is stored encrypted, like the system email's, and is never shown again. It needs **Set up marketing**.
+
+The [sender](#sender) still decides who campaign email is from. Without a sender, it comes from the marketing mailer's From address.
 
 ### Bounce reports {#bounces}
 
@@ -94,9 +102,9 @@ When a receiving server can't deliver an email after accepting it, it sends a bo
 1. Add a mailbox under **Settings → Mailboxes** for an address such as `bounces@yourmsp.com`, and set **What it's for** to **Bounce reports**. Huxley fetches it (IMAP or Microsoft Graph) or you forward to it like any mailbox.
 2. In **Settings → Marketing**, choose it as the **Bounce Mailbox**.
 
-Campaign email then goes out with that address as its return address (the envelope sender, over SMTP), so bounce reports arrive there. With Microsoft Graph the return address is always the sending mailbox; forward bounce reports from it to the bounce mailbox with a mail rule.
+Campaign email then goes out with a return address of its own for each recipient (the envelope sender, over SMTP): the bounce mailbox's address with a random code after a `+`, such as `bounces+3f9c…@yourmsp.com` (VERP). Bounce reports go to that address, so the mailbox must accept plus addresses (Microsoft 365, Google Workspace and most mail servers do). Each email also gets its own random Message-ID. With Microsoft Graph the return address is always the sending mailbox; forward bounce reports from it to the bounce mailbox with a mail rule.
 
-The built-in **Marketing bounces** pack reads them: its workflow, _Read bounce reports_, runs `core.marketing.process_bounce` on each message the bounce mailbox receives (`email.received`). Huxley installs it when **Marketing** is turned on. Each report is read once. A permanent failure (status 5.x.x) for an address a campaign email went to in the last 30 days suppresses the address, marks those members **Bounced**, and sets the email's recipient to **Bounced**. Temporary failures (4.x.x) change nothing. Reports about other addresses are ignored, so a forged report can only affect an address Huxley emailed recently. Each suppressed address raises `marketing.email.bounced` (with `address`, `status`, `diagnostic`, `campaignIds` and `contactIds`), for workflows that should also tell someone. Messages in a bounce mailbox never open tickets.
+The built-in **Marketing bounces** pack reads them: its workflow, _Read bounce reports_, runs `core.marketing.process_bounce` on each message the bounce mailbox receives (`email.received`). Huxley installs it when **Marketing** is turned on. Each report is read once. A permanent failure (status 5.x.x) counts only if the report names an email Huxley sent: it was sent to that email's own return address, or it carries that email's Message-ID (in the returned headers, which most servers include). It then suppresses the address, marks the member **Bounced**, and sets the email's recipient to **Bounced**. Temporary failures (4.x.x) change nothing. Other reports are ignored, so a forged report needs the code or the Message-ID, which only the recipient's mail system saw. Emails sent without a return address code (through Microsoft Graph, or before Huxley used them) can't be matched as surely: for those, a report for an address a campaign email went to in the last 30 days still counts. Each suppressed address raises `marketing.email.bounced` (with `address`, `status`, `diagnostic`, `campaignIds` and `contactIds`), for workflows that should also tell someone. Messages in a bounce mailbox never open tickets.
 
 ### Sign-up forms {#signup-forms}
 
@@ -111,7 +119,9 @@ People fill in their email (and name), tick the consent box and click **Sign Up*
 - every contact with that address in the form's organization (or below) is opted in, with the source **A form** and a note naming the form and the time. This also lifts their own earlier unsubscribe. If there's no such contact, one is made at the form's organization.
 - they're added to the form's list and campaign.
 
-**Sign-Ups** on the form's page is the record of consent: each address, what they agreed to as it was shown, when they signed up and confirmed, and the IP address and browser they used. The form's page needs `auth.public_url` set and email working (**Settings → Email**) for the confirmation link. Sign-ups are rate limited per client IP address, and a hidden field catches simple bots.
+A form's sign-up can also be offered on a form from **Engine → Forms**, through its [public link](forms.md#share-a-public-link): one form then captures consent and starts a workflow, with the same confirmation email and record of consent.
+
+**Sign-Ups** on the form's page is the record of consent: each address, what they agreed to as it was shown, when they signed up and confirmed, and the IP address and browser they used. The form's page needs `auth.public_url` set and email working (**Settings → Email**, or the [marketing mailer](#mailer)) for the confirmation link. Sign-ups are rate limited per client IP address, and a hidden field catches simple bots.
 
 ## Consent and unsubscribes
 
@@ -175,5 +185,6 @@ More steps for lists, campaigns and campaign email (all act at the run's organiz
 - **Emails a minute:** how fast campaign email goes out, at most.
 - **Count opens** and **Count clicks:** both off by default. Opens use a tracking image; clicks go through Huxley first. Only the first open and first click of each recipient are kept.
 - **Footer:** shown at the end of every campaign email, such as your postal address (anti-spam laws ask for one).
-- **Sender:** the From name and address, Reply-To and extra sending domains for campaign email (see [The sender](#sender)).
+- **Sender:** the From name and address, Reply-To and extra sending domains for campaign email, and **Check DNS** (see [The sender](#sender)).
+- **Marketing Mailer:** an SMTP or Microsoft 365 account just for marketing email (see [The marketing mailer](#mailer)).
 - **Bounce Mailbox:** the mailbox bounce reports arrive in (see [Bounce reports](#bounces)).

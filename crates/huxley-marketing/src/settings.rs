@@ -3,7 +3,8 @@
 //! marketing sender, and the mailbox bounce reports arrive in.
 //!
 //! The sender's address must be on a domain Huxley already sends or
-//! receives for (the system mailer's From, or a mailbox's address), or one
+//! receives for (the system or marketing mailer's From, or a mailbox's
+//! address), or one
 //! an administrator added to `senderDomains` after setting up SPF and DKIM
 //! for it (sc-330).
 
@@ -106,7 +107,7 @@ pub fn sender(s: &Settings) -> Option<huxley_email::Sender> {
 }
 
 /// The domain of an address, lower-cased.
-fn domain_of(address: &str) -> Option<String> {
+pub fn domain_of(address: &str) -> Option<String> {
     address
         .rsplit_once('@')
         .map(|(_, d)| d.trim().trim_end_matches('.').to_ascii_lowercase())
@@ -114,7 +115,7 @@ fn domain_of(address: &str) -> Option<String> {
 }
 
 /// A domain name: letters, digits and hyphens in dot-separated labels.
-fn valid_domain(d: &str) -> bool {
+pub fn valid_domain(d: &str) -> bool {
     d.len() <= 253
         && d.contains('.')
         && d.split('.').all(|l| {
@@ -126,11 +127,11 @@ fn valid_domain(d: &str) -> bool {
         })
 }
 
-/// The domains campaign email may come from: the system mailer's, the
-/// mailboxes', and those added.
+/// The domains campaign email may come from: the mailers' (`mailer_from`,
+/// their From addresses), the mailboxes', and those added.
 pub async fn sender_domains_allowed(
     conn: &mut PgConnection,
-    system_from: Option<&str>,
+    mailer_from: &[String],
     added: &[String],
 ) -> MarketingResult<Vec<String>> {
     let mailboxes: Vec<String> = sqlx::query_scalar(
@@ -139,9 +140,9 @@ pub async fn sender_domains_allowed(
     )
     .fetch_all(conn)
     .await?;
-    let mut out: Vec<String> = system_from
-        .and_then(domain_of)
-        .into_iter()
+    let mut out: Vec<String> = mailer_from
+        .iter()
+        .filter_map(|a| domain_of(a))
         .chain(mailboxes)
         .chain(added.iter().cloned())
         .filter(|d| !d.is_empty())
@@ -175,7 +176,7 @@ struct Sender {
 async fn check_sender(
     conn: &mut PgConnection,
     input: &SettingsInput,
-    system_from: Option<&str>,
+    mailer_from: &[String],
 ) -> MarketingResult<Sender> {
     let mut domains: Vec<String> = Vec::new();
     for d in &input.sender_domains {
@@ -212,7 +213,7 @@ async fn check_sender(
         return invalid("fromAddress", "set the From address too");
     }
     if let Some(address) = &from_address {
-        let allowed = sender_domains_allowed(&mut *conn, system_from, &domains).await?;
+        let allowed = sender_domains_allowed(&mut *conn, mailer_from, &domains).await?;
         let domain = domain_of(address).unwrap_or_default();
         if !allowed.contains(&domain) {
             return invalid(
@@ -254,13 +255,13 @@ async fn check_sender(
     })
 }
 
-/// Saves the settings. `system_from` is the system mailer's From address,
-/// whose domain the marketing sender may use.
+/// Saves the settings. `mailer_from` are the system and marketing
+/// mailers' From addresses, whose domains the marketing sender may use.
 pub async fn update(
     conn: &mut PgConnection,
     ctx: &RequestContext,
     input: &SettingsInput,
-    system_from: Option<&str>,
+    mailer_from: &[String],
 ) -> MarketingResult<Settings> {
     if !(1..=6000).contains(&input.send_rate) {
         return invalid("sendRate", "1 to 6000 a minute");
@@ -274,7 +275,7 @@ pub async fn update(
         from_address,
         reply_to,
         domains,
-    } = check_sender(&mut *conn, input, system_from).await?;
+    } = check_sender(&mut *conn, input, mailer_from).await?;
     let done = sqlx::query(
         "UPDATE marketing_settings SET consent_mode = $2, send_rate = $3, track_opens = $4, \
             track_clicks = $5, footer = $6, from_name = $8, from_address = $9, reply_to = $10, \

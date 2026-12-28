@@ -105,6 +105,26 @@ export async function reloadHydrated(
 	return response;
 }
 
+/** `page.goBack()`, then waits until the page is hydrated again. */
+export async function goBackHydrated(
+	page: Page,
+	options?: Parameters<Page["goBack"]>[0],
+): Promise<Awaited<ReturnType<Page["goBack"]>>> {
+	const response = await page.goBack(options);
+	await hydrated(page);
+	return response;
+}
+
+/** `page.goForward()`, then waits until the page is hydrated again. */
+export async function goForwardHydrated(
+	page: Page,
+	options?: Parameters<Page["goForward"]>[0],
+): Promise<Awaited<ReturnType<Page["goForward"]>>> {
+	const response = await page.goForward(options);
+	await hydrated(page);
+	return response;
+}
+
 // ---------------------------------------------------------------- encoding
 
 const b64url = (bytes: Buffer | string) =>
