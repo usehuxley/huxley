@@ -14,7 +14,13 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+mod support;
+
 const PASSWORD: &str = "analytics api passphrase";
+
+const APPROVE_DASHBOARD: &str = include_str!(
+    "../../huxley-packs/builtin/dashboard-publishing/workflows/approve-dashboard.yaml"
+);
 
 async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: &str) -> Uuid {
     let ctx = RequestContext::system(Via::System);
@@ -1378,4 +1384,73 @@ async fn organizations_have_their_own_versions_of_built_in_dashboards() {
             "dashboard.override_reset"
         ]
     );
+}
+
+/// sc-373: a submission withdrawn while the approval workflow waits on it:
+/// the approval is cancelled, and its run stops.
+#[tokio::test]
+async fn withdrawing_a_submission_cancels_its_approval() {
+    let Some(db) = isolated("dashboard_withdraw").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let app = app_for(&pools);
+    let (acme, _, [approver, author, ..]) = publishing_people(&app, &pools).await;
+    let widget = json!({ "id": "open", "x": 0, "y": 0, "w": 3, "h": 2, "title": "Tickets",
+                         "inline": { "query": { "source": "tickets", "measures": [{ "fn": "count" }] },
+                                     "visual": { "type": "number" } } });
+    let (status, board) = call(
+        &app,
+        &author,
+        "POST",
+        "/api/v1/dashboards",
+        json!({ "orgId": acme, "dashboard": { "name": "Ops board", "spec": { "cells": [widget] } } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{board}");
+    let dashboard: Uuid = board["id"].as_str().unwrap().parse().unwrap();
+    let (status, sub) = call(
+        &app,
+        &author,
+        "POST",
+        &format!("/api/v1/dashboards/{dashboard}/submit"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sub}");
+    let (engine, _) = support::engine(&pools);
+    let run =
+        support::start_on_latest_event(&engine, acme, APPROVE_DASHBOARD, dashboard, &pools.owner)
+            .await
+            .expect("dashboard.submitted");
+    support::waiting(&engine, &pools.owner, run).await;
+    let approval = async || -> String {
+        sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
+            .bind(run)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap()
+    };
+    assert_eq!(approval().await, "pending");
+
+    // Only its author withdraws it.
+    let withdraw = format!(
+        "/api/v1/dashboard-submissions/{}/withdraw",
+        sub["id"].as_str().unwrap()
+    );
+    let (status, _) = call(&app, &approver, "POST", &withdraw, Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(approval().await, "pending");
+    let (status, _) = call(&app, &author, "POST", &withdraw, Value::Null).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = support::settle(&engine, &pools.owner, run).await;
+    assert_eq!(status, huxley_engine::RunStatus::Cancelled);
+    assert_eq!(approval().await, "cancelled");
+    let withdrawn: String =
+        sqlx::query_scalar("SELECT status::text FROM dashboard_submissions WHERE id = $1")
+            .bind(sub["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(withdrawn, "withdrawn");
 }

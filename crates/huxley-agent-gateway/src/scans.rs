@@ -155,9 +155,14 @@ pub struct NewScan {
 pub struct ScanView {
     pub id: Uuid,
     pub org_id: Uuid,
+    pub org_name: String,
     pub site_id: Option<Uuid>,
+    pub site_name: Option<String>,
     pub profile_id: Option<Uuid>,
+    pub profile_name: Option<String>,
     pub device_id: Option<Uuid>,
+    /// The collector's hostname.
+    pub device_hostname: Option<String>,
     pub source: String,
     /// queued, delivered, accepted, running, succeeded, failed,
     /// `timed_out`, rejected or expired.
@@ -182,20 +187,80 @@ pub struct ScanView {
     pub finished_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub reconciled_at: Option<OffsetDateTime>,
+    /// When it ended with every results piece in (`discovery.scan_finished`).
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub announced_at: Option<OffsetDateTime>,
+    pub max_duration_secs: Option<i32>,
+    /// The collector didn't take it in time, so this scan was handed to the
+    /// next one.
+    pub reissued_as: Option<Uuid>,
+    /// The workflow run that asked for it, if any.
+    pub run_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
 }
 
-const VIEW: &str = "id, org_id, site_id, profile_id, device_id, source, status, reason, ranges, methods, \
-    refused_ranges, stats, result, chunks, hosts, created_at, expires_at, picked_up_at, finished_at, \
-    reconciled_at";
+const VIEW: &str = "SELECT s.id, s.org_id, o.name AS org_name, s.site_id, c.name AS site_name, s.profile_id, \
+    p.name AS profile_name, s.device_id, d.hostname AS device_hostname, s.source, s.status, s.reason, s.ranges, \
+    s.methods, s.refused_ranges, s.stats, s.result, s.chunks, s.hosts, s.created_at, s.expires_at, s.picked_up_at, \
+    s.finished_at, s.reconciled_at, s.announced_at, s.max_duration_secs, s.reissued_as, s.run_id, s.created_by \
+    FROM discovery_scans s JOIN organizations o ON o.id = s.org_id \
+    LEFT JOIN crm_sites c ON c.id = s.site_id \
+    LEFT JOIN discovery_profiles p ON p.id = s.profile_id \
+    LEFT JOIN agent_devices d ON d.id = s.device_id";
 
+/// One scan (in the caller's scope).
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> RegistryResult<ScanView> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {VIEW} FROM discovery_scans WHERE id = $1"
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{VIEW} WHERE s.id = $1")))
+        .bind(id)
+        .fetch_optional(conn)
+        .await?
+        .ok_or(RegistryError::NotFound)
+}
+
+/// Which scans to list.
+#[derive(Debug, Clone, Default)]
+pub struct ScanQuery {
+    pub org_id: Option<Uuid>,
+    pub profile_id: Option<Uuid>,
+    pub device_id: Option<Uuid>,
+    pub status: Option<String>,
+    /// Default 100, at most 500.
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+/// Scans in the caller's scope, newest first.
+pub async fn list(conn: &mut PgConnection, q: &ScanQuery) -> RegistryResult<Vec<ScanView>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{VIEW} WHERE ($1::uuid IS NULL OR s.org_id = $1) AND ($2::uuid IS NULL OR s.profile_id = $2) \
+           AND ($3::uuid IS NULL OR s.device_id = $3) AND ($4::text IS NULL OR s.status = $4) \
+         ORDER BY s.created_at DESC, s.id DESC LIMIT $5 OFFSET $6"
     )))
-    .bind(id)
+    .bind(q.org_id)
+    .bind(q.profile_id)
+    .bind(q.device_id)
+    .bind(&q.status)
+    .bind(q.limit.unwrap_or(100).clamp(1, 500))
+    .bind(q.offset.unwrap_or(0).max(0))
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The latest scan a workflow step attempt asked for (the last of its
+/// chain, when collectors handed it on).
+pub async fn for_step(
+    conn: &mut PgConnection,
+    link: &crate::dispatch::StepLink,
+) -> RegistryResult<Option<ScanView>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{VIEW} WHERE s.run_id = $1 AND s.step_key = $2 AND s.attempt = $3 \
+         ORDER BY s.created_at DESC, s.id DESC LIMIT 1"
+    )))
+    .bind(link.run_id)
+    .bind(&link.step_key)
+    .bind(link.attempt)
     .fetch_optional(conn)
-    .await?
-    .ok_or(RegistryError::NotFound)
+    .await?)
 }
 
 /// The methods a job runs when it names none (SNMP and the rest come with
@@ -219,12 +284,37 @@ pub async fn device_org(conn: &mut PgConnection, device_id: Uuid) -> RegistryRes
 /// # Errors
 /// `NotFound` for an unknown device; `Invalid` with the reason for each
 /// gate that's closed, a scan already open on the device, or a bad range.
-#[allow(clippy::too_many_lines)] // the gates, in the order a person reads them
 pub async fn create(
     conn: &mut PgConnection,
     crypto: &Crypto,
     ctx: &RequestContext,
     new: &NewScan,
+) -> RegistryResult<ScanView> {
+    create_with(conn, crypto, ctx, new, &Extra::default()).await
+}
+
+/// What a profile's scan adds to a scan.
+#[derive(Debug, Clone, Default)]
+pub struct Extra {
+    /// The profile's site (default: the collector's asset's).
+    pub site_id: Option<Uuid>,
+    /// Hand the scan to the next collector if it isn't taken by then.
+    pub pickup_by: Option<OffsetDateTime>,
+    /// The first scan of the chain this one continues.
+    pub chain_id: Option<Uuid>,
+    /// The workflow step attempt that asked for it.
+    pub link: Option<crate::dispatch::StepLink>,
+    /// Who asked (default: the context's actor).
+    pub created_by: Option<Uuid>,
+}
+
+#[allow(clippy::too_many_lines)] // the gates, in the order a person reads them
+async fn create_with(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    ctx: &RequestContext,
+    new: &NewScan,
+    extra: &Extra,
 ) -> RegistryResult<ScanView> {
     #[derive(sqlx::FromRow)]
     struct Device {
@@ -283,6 +373,11 @@ pub async fn create(
     if open {
         return Err(invalid("the device already has a scan queued or running"));
     }
+    if let Some(profile) = new.profile_id
+        && profile_org(&mut *conn, profile).await? != Some(device.org_id)
+    {
+        return Err(invalid("the profile isn't the device's organization's"));
+    }
     let methods = if new.methods.is_empty() {
         DEFAULT_METHODS.to_vec()
     } else {
@@ -321,14 +416,16 @@ pub async fn create(
     scan::check_signed(&signed, &policy.dispatch_keys_at(now), now)
         .map_err(|e| invalid(e.to_string()))?;
     let methods: Vec<&str> = job.methods.iter().map(|m| m.as_str()).collect();
+    let link = extra.link.as_ref();
     sqlx::query(
         "INSERT INTO discovery_scans (id, org_id, site_id, profile_id, device_id, source, status, \
-                job, ranges, methods, expires_at, max_duration_secs, created_by) \
-         VALUES ($1, $2, $3, $4, $5, 'agent', 'queued', $6, $7, $8, $9, $10, $11)",
+                job, ranges, methods, expires_at, max_duration_secs, created_by, request, pickup_by, \
+                chain_id, run_id, step_key, attempt) \
+         VALUES ($1, $2, $3, $4, $5, 'agent', 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(scan_id)
     .bind(device.org_id)
-    .bind(device.site_id)
+    .bind(extra.site_id.or(device.site_id))
     .bind(new.profile_id)
     .bind(new.device_id)
     .bind(sqlx::types::Json(&signed))
@@ -336,7 +433,13 @@ pub async fn create(
     .bind(&methods)
     .bind(OffsetDateTime::from_unix_timestamp(job.expires_at).ok())
     .bind(int(job.max_duration_secs))
-    .bind(ctx.actor.id())
+    .bind(extra.created_by.or_else(|| ctx.actor.id()))
+    .bind(sqlx::types::Json(new))
+    .bind(extra.pickup_by)
+    .bind(extra.chain_id.unwrap_or(scan_id))
+    .bind(link.map(|l| l.run_id))
+    .bind(link.map(|l| l.step_key.clone()))
+    .bind(link.map(|l| l.attempt))
     .execute(&mut *conn)
     .await?;
     audit::record(
@@ -347,6 +450,8 @@ pub async fn create(
             .details(json!({
                 "scanId": scan_id,
                 "deviceId": new.device_id,
+                "profileId": new.profile_id,
+                "handedOnFrom": extra.chain_id,
                 "ranges": job.ranges,
                 "exclude": job.exclude,
                 "methods": methods,
@@ -357,6 +462,309 @@ pub async fn create(
     .await
     .map_err(db)?;
     get(conn, scan_id).await
+}
+
+// ---------------------------------------------------------------------------
+// A profile's scans: collectors in order, and handing on (ADR-158 §2)
+
+/// A scan of a profile, from the API or `core.discovery.scan`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = DiscoveryProfileScan)]
+pub struct ProfileScan {
+    /// One of the profile's collectors to use first (default: its first
+    /// one that's ready).
+    #[serde(default)]
+    pub collector: Option<Uuid>,
+    /// Only these networks, each inside one of the profile's.
+    #[serde(default)]
+    pub ranges: Vec<String>,
+    /// Only these of the profile's methods.
+    #[serde(default)]
+    pub methods: Vec<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ProfileRow {
+    org_id: Uuid,
+    site_id: Option<Uuid>,
+    ranges: Vec<String>,
+    exclude: Vec<String>,
+    methods: Vec<String>,
+    tcp_ports: Vec<i32>,
+    http_head: bool,
+    rate_pps: i32,
+    max_duration_secs: i32,
+    pickup_secs: i32,
+    collectors: Vec<Uuid>,
+    enabled: bool,
+}
+
+async fn profile_row(conn: &mut PgConnection, id: Uuid) -> RegistryResult<ProfileRow> {
+    sqlx::query_as(
+        "SELECT org_id, site_id, ranges::text[] AS ranges, exclude::text[] AS exclude, methods, tcp_ports, \
+                http_head, rate_pps, max_duration_secs, pickup_secs, collectors, enabled \
+           FROM discovery_profiles WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(RegistryError::NotFound)
+}
+
+/// The organization a profile belongs to (none: not found).
+pub async fn profile_org(conn: &mut PgConnection, id: Uuid) -> RegistryResult<Option<Uuid>> {
+    Ok(
+        sqlx::query_scalar("SELECT org_id FROM discovery_profiles WHERE id = $1")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
+/// Of `candidates` (in order), the first that can take a scan now: one of
+/// the organization's own active devices, checked in within 3 minutes,
+/// with `[discovery]` on, and no scan open.
+async fn ready_collector(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    candidates: &[Uuid],
+) -> RegistryResult<Option<Uuid>> {
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    let ready: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT d.id FROM agent_devices d JOIN agent_discovery x ON x.device_id = d.id \
+          WHERE d.id = ANY($1) AND d.org_id = $2 AND d.status::text = 'active' AND x.enabled \
+            AND d.last_seen_at > now() - interval '3 minutes' \
+            AND NOT EXISTS (SELECT 1 FROM discovery_scans s WHERE s.device_id = d.id \
+                AND (s.status IN ('accepted', 'running') \
+                     OR (s.status IN ('queued', 'delivered') AND s.expires_at > now())))",
+    )
+    .bind(candidates)
+    .bind(org_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(candidates.iter().find(|c| ready.contains(c)).copied())
+}
+
+fn new_scan(
+    p: &ProfileRow,
+    profile_id: Uuid,
+    device_id: Uuid,
+    ranges: Vec<String>,
+    methods: Vec<String>,
+) -> NewScan {
+    NewScan {
+        device_id,
+        ranges,
+        exclude: p.exclude.clone(),
+        methods,
+        tcp_ports: p
+            .tcp_ports
+            .iter()
+            .filter_map(|n| u16::try_from(*n).ok())
+            .collect(),
+        http_head: p.http_head,
+        rate_pps: u32::try_from(p.rate_pps).ok(),
+        max_duration_secs: u32::try_from(p.max_duration_secs).ok(),
+        profile_id: Some(profile_id),
+    }
+}
+
+fn pickup_by(p: &ProfileRow) -> OffsetDateTime {
+    OffsetDateTime::now_utc() + time::Duration::seconds(i64::from(p.pickup_secs))
+}
+
+/// Starts a scan of a profile with its first collector that's ready, after
+/// the same gates as any scan. If that collector doesn't take it within
+/// the profile's `pickupSecs`, [`hand_on`] gives it to the next. Run in
+/// system scope after the caller's permissions are checked.
+///
+/// # Errors
+/// `NotFound` for an unknown profile; `Invalid` when it's off, the asked-
+/// for ranges or methods aren't the profile's, or no collector is ready.
+pub async fn start_profile(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    ctx: &RequestContext,
+    profile_id: Uuid,
+    ask: &ProfileScan,
+    link: Option<crate::dispatch::StepLink>,
+) -> RegistryResult<ScanView> {
+    let p = profile_row(&mut *conn, profile_id).await?;
+    if !p.enabled {
+        return Err(invalid("the profile is turned off"));
+    }
+    let ranges = if ask.ranges.is_empty() {
+        p.ranges.clone()
+    } else {
+        let profile: Vec<_> = p
+            .ranges
+            .iter()
+            .filter_map(|r| scan::parse_net(r).ok())
+            .collect();
+        let mut out = Vec::new();
+        for r in &ask.ranges {
+            let net = scan::parse_net(r).map_err(invalid)?;
+            if !profile.iter().any(|outer| outer.contains(&net)) {
+                return Err(invalid(format!("{net} isn't inside the profile's ranges")));
+            }
+            out.push(net.to_string());
+        }
+        out
+    };
+    let methods = if ask.methods.is_empty() {
+        p.methods.clone()
+    } else {
+        for m in &ask.methods {
+            if !p.methods.contains(m) {
+                return Err(invalid(format!("the profile doesn't use {m:?}")));
+            }
+        }
+        ask.methods.clone()
+    };
+    if p.collectors.is_empty() {
+        return Err(invalid(
+            "the profile has no collectors: pick one of the organization's agent devices with [discovery] in its config",
+        ));
+    }
+    let mut order = Vec::with_capacity(p.collectors.len());
+    if let Some(first) = ask.collector {
+        if !p.collectors.contains(&first) {
+            return Err(invalid("that device isn't one of the profile's collectors"));
+        }
+        order.push(first);
+    }
+    order.extend(p.collectors.iter().filter(|c| Some(**c) != ask.collector));
+    let device = ready_collector(&mut *conn, p.org_id, &order)
+        .await?
+        .ok_or_else(|| {
+            invalid(
+                "no collector is ready: each one is offline, has no [discovery] section in its config, or is busy with another scan",
+            )
+        })?;
+    let new = new_scan(&p, profile_id, device, ranges, methods);
+    create_with(
+        conn,
+        crypto,
+        ctx,
+        &new,
+        &Extra {
+            site_id: p.site_id,
+            pickup_by: Some(pickup_by(&p)),
+            chain_id: None,
+            link,
+            created_by: None,
+        },
+    )
+    .await
+}
+
+/// Profile scans their collector didn't take in time go to the profile's
+/// next collector that's ready and hasn't had this scan yet. The old one
+/// ends `expired` (without being announced: the chain goes on). A scan
+/// with no collector left is left alone, to be taken or to expire. Run in
+/// system scope by the server's upkeep, which can sign jobs.
+pub async fn hand_on(conn: &mut PgConnection, crypto: &Crypto) -> RegistryResult<usize> {
+    #[derive(sqlx::FromRow)]
+    struct Due {
+        id: Uuid,
+        profile_id: Uuid,
+        chain_id: Option<Uuid>,
+        request: Option<sqlx::types::Json<NewScan>>,
+        run_id: Option<Uuid>,
+        step_key: Option<String>,
+        attempt: Option<i32>,
+        created_by: Option<Uuid>,
+    }
+    let due: Vec<Due> = sqlx::query_as(
+        "SELECT id, profile_id, chain_id, request, run_id, step_key, attempt, created_by \
+           FROM discovery_scans \
+          WHERE pickup_by < now() AND status IN ('queued', 'delivered') AND profile_id IS NOT NULL \
+          ORDER BY pickup_by LIMIT 20 FOR UPDATE SKIP LOCKED",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut handed = 0;
+    for d in due {
+        sqlx::query("UPDATE discovery_scans SET pickup_by = NULL WHERE id = $1")
+            .bind(d.id)
+            .execute(&mut *conn)
+            .await?;
+        let (Some(request), Ok(p)) = (d.request, profile_row(&mut *conn, d.profile_id).await)
+        else {
+            continue;
+        };
+        if !p.enabled {
+            continue;
+        }
+        let chain = d.chain_id.unwrap_or(d.id);
+        let tried: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT device_id FROM discovery_scans WHERE (chain_id = $1 OR id = $1) AND device_id IS NOT NULL",
+        )
+        .bind(chain)
+        .fetch_all(&mut *conn)
+        .await?;
+        let rest: Vec<Uuid> = p
+            .collectors
+            .iter()
+            .filter(|c| !tried.contains(c))
+            .copied()
+            .collect();
+        let Some(device) = ready_collector(&mut *conn, p.org_id, &rest).await? else {
+            continue;
+        };
+        let mut new = request.0;
+        new.device_id = device;
+        let link = match (d.run_id, d.step_key, d.attempt) {
+            (Some(run_id), Some(step_key), Some(attempt)) => Some(crate::dispatch::StepLink {
+                run_id,
+                step_key,
+                attempt,
+            }),
+            _ => None,
+        };
+        let ctx = RequestContext::system(huxley_core::Via::System);
+        let next = match create_with(
+            &mut *conn,
+            crypto,
+            &ctx,
+            &new,
+            &Extra {
+                site_id: p.site_id,
+                pickup_by: Some(pickup_by(&p)),
+                chain_id: Some(chain),
+                link,
+                created_by: d.created_by,
+            },
+        )
+        .await
+        {
+            Ok(next) => next,
+            // A gate closed since (the client switched discovery off, the
+            // policy changed): the scan stays as it is, and expires.
+            Err(RegistryError::Invalid(why)) => {
+                tracing::info!(scan = %d.id, %why, "couldn't hand a discovery scan on");
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        sqlx::query(
+            "UPDATE discovery_scans SET status = 'expired', finished_at = now(), announced_at = now(), \
+                    reissued_as = $2, reason = $3 WHERE id = $1",
+        )
+        .bind(d.id)
+        .bind(next.id)
+        .bind(format!(
+            "the collector didn't take it within {} seconds, so it went to the next one",
+            p.pickup_secs
+        ))
+        .execute(&mut *conn)
+        .await?;
+        handed += 1;
+    }
+    Ok(handed)
 }
 
 /// Scans whose device never took them, or never finished, end as
@@ -784,4 +1192,77 @@ pub async fn set_settings(
     .await
     .map_err(db)?;
     settings(conn, org_id).await
+}
+
+// ---------------------------------------------------------------------------
+// The client's own off switch (ADR-158 §8, the portal)
+
+/// Switches network discovery off for the client's organization, or back
+/// on (its portal admin, `by`; audited). Off wins over everything the MSP
+/// sets up: no new scans are made, scans not yet started are rejected at
+/// once, devices stop asking for jobs, and the next signed policy refuses
+/// them on the devices too. A scan already running finishes.
+///
+/// Switching it back on only lifts the client's own veto: the MSP's
+/// opt-in still decides.
+pub async fn set_client_allowed(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+    allowed: bool,
+    by: Option<Uuid>,
+) -> RegistryResult<Settings> {
+    let before = settings(&mut *conn, org_id).await?;
+    sqlx::query(
+        "INSERT INTO agent_client_controls (org_id, discovery_allowed, updated_by, updated_at) \
+         VALUES ($1, $2, $3, now()) \
+         ON CONFLICT (org_id) DO UPDATE SET discovery_allowed = EXCLUDED.discovery_allowed, \
+             updated_by = EXCLUDED.updated_by, updated_at = now()",
+    )
+    .bind(org_id)
+    .bind(allowed)
+    .bind(by)
+    .execute(&mut *conn)
+    .await?;
+    let mut rejected = 0;
+    if !allowed {
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE discovery_scans SET status = 'rejected', finished_at = now(), pickup_by = NULL, \
+                    reason = 'the client switched network discovery off' \
+              WHERE org_id = $1 AND status IN ('queued', 'delivered') RETURNING id",
+        )
+        .bind(org_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        for id in &ids {
+            finish_if_done(&mut *conn, *id, false).await?;
+        }
+        rejected = ids.len();
+    }
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("discovery.client_allowed_changed")
+            .org(org_id)
+            .details(json!({
+                "allowed": { "from": before.client_allowed, "to": allowed },
+                "scansRejected": rejected,
+            })),
+    )
+    .await
+    .map_err(db)?;
+    settings(conn, org_id).await
+}
+
+/// Organizations of `orgs` where scans may run now: opted in by the MSP
+/// and not switched off by the client.
+pub async fn allowed_orgs(conn: &mut PgConnection, orgs: &[Uuid]) -> RegistryResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT s.org_id FROM discovery_settings s \
+          WHERE s.org_id = ANY($1) AND s.enabled \
+            AND coalesce((SELECT discovery_allowed FROM agent_client_controls c WHERE c.org_id = s.org_id), true)",
+    )
+    .bind(orgs)
+    .fetch_all(conn)
+    .await?)
 }

@@ -2,7 +2,8 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Button, Dialog, Field, Input } from '@usehuxley/ui';
+	import { Badge, Button, Dialog, Field, Input } from '@usehuxley/ui';
+	import { scanStatus } from '#lib/discovery/scans.ts';
 	import { ChevronRight, Lock, LockOpen, Search } from '@lucide/svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import {
@@ -384,6 +385,55 @@
 					{/each}
 				</dl>
 			</section>
+			{#if data.discovery}
+				{@const c = data.discovery.collector}
+				<section class="rounded-card border border-border bg-surface p-4" aria-label="Discovery">
+					<h2 class="mb-3 font-bold text-fg">Discovery</h2>
+					{#if !c.discovery}
+						<p class="text-[13px] text-fg-muted">
+							Off. Add a <code>[discovery]</code> section with an <code>allow</code> list to its agent
+							config to let it scan its networks.
+						</p>
+					{:else}
+						<dl class="flex flex-col gap-2 text-[13px]">
+							<div class="flex flex-col">
+								<dt class="text-xs text-fg-subtle">Its config allows</dt>
+								<dd class="text-fg">
+									{c.allowCount}
+									{c.allowCount === 1 ? 'network' : 'networks'}, at most {c.maxRatePps} probes a second
+								</dd>
+							</div>
+							<div class="flex flex-col">
+								<dt class="text-xs text-fg-subtle">Ping</dt>
+								<dd class="text-fg">
+									{c.icmp ? 'Available' : 'Not available (the system doesn’t let it ping)'}
+								</dd>
+							</div>
+							<div class="flex flex-col">
+								<dt class="text-xs text-fg-subtle">Now</dt>
+								<dd class="text-fg">
+									{c.runningScanId ? 'Scanning' : c.online ? 'Ready' : 'Offline'}
+								</dd>
+							</div>
+						</dl>
+					{/if}
+					{#if data.discovery.scans.length}
+						<h3 class="mt-3 mb-1 text-xs font-bold text-fg-subtle">Latest Scans</h3>
+						<ul class="flex flex-col gap-1 text-[13px]" aria-label="Latest scans">
+							{#each data.discovery.scans as s (s.id)}
+								{@const st = scanStatus(s)}
+								<li class="flex items-center justify-between gap-2">
+									<span class="text-fg-muted">{when(s.createdAt)}</span>
+									<span class="flex items-center gap-1.5">
+										<Badge tone={st.tone}>{st.label}</Badge>
+										<span class="text-fg tabular-nums">{s.hosts}</span>
+									</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</section>
+			{/if}
 			<section class="rounded-card border border-border bg-surface p-4" aria-label="Connection">
 				<h2 class="mb-3 font-bold text-fg">Connection</h2>
 				<dl class="flex flex-col gap-2 text-[13px]">

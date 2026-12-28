@@ -26,6 +26,7 @@
 		Field,
 		Input,
 		Select,
+		Switch,
 		Tabs,
 		toast,
 		tray
@@ -532,6 +533,51 @@
 							{/each}
 						</ul>
 					{/if}
+				</Card>
+			{/if}
+			{#if value === 'assets' && data.discovery}
+				{@const d = data.discovery}
+				<Card
+					title="Network Discovery"
+					description="Scans of this client's networks through its own agent devices find the devices that can't run the agent."
+				>
+					<div class="flex flex-col gap-3">
+						<form
+							method="POST"
+							action="?/discovery"
+							use:enhance={saved(
+								d.settings.enabled
+									? 'Network discovery is off for this client.'
+									: 'Network discovery is on for this client.'
+							)}
+							class="flex flex-wrap items-center gap-3"
+						>
+							<label class="flex items-center gap-2 text-sm text-fg">
+								<Switch
+									name="enabled"
+									checked={d.settings.enabled}
+									disabled={!d.canManage}
+									aria-label="Network discovery for this client"
+									onchange={(e: Event) =>
+										(e.currentTarget as HTMLInputElement).form?.requestSubmit()}
+								/>
+								{d.settings.enabled ? 'On' : 'Off'}
+							</label>
+							{#if !d.settings.clientAllowed}
+								<Badge tone="warning">The client switched it off in the portal</Badge>
+							{/if}
+						</form>
+						<p class="text-[13px] text-fg-muted">
+							{d.profiles}
+							{d.profiles === 1 ? 'profile' : 'profiles'}.
+							<a
+								class="font-semibold text-accent hover:underline"
+								href="{resolve('/(app)/assets/discovery')}?tab=profiles&org={data.org.id}"
+							>
+								{d.canManage ? 'Set Up Profiles' : 'See Profiles'}
+							</a>
+						</p>
+					</div>
 				</Card>
 			{/if}
 			{#if value === 'documentation' && data.documents}

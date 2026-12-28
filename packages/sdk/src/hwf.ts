@@ -4298,6 +4298,99 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.discovery.scan';
+			with: DiscoveryScan;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.discovery.list_profiles';
+			with?: DiscoveryListProfiles;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.discovery.missing_devices';
+			with?: DiscoveryMissingDevices;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.story.move';
 			with: StoryMove;
 	  }
@@ -7348,6 +7441,63 @@ export interface DiscoveryIgnore {
 	reason?: unknown;
 }
 /**
+ * A discovery profile's scan (`core.discovery.scan`) with its first
+ * collector that's ready: one of the profile's organization's own agent
+ * devices, online, with `[discovery]` in its local config and no scan
+ * open. A collector that doesn't take the scan within the profile's
+ * `pickupSecs` hands it to the next. The profile must be at the run's
+ * organization or below. Optionally only some of the profile's `ranges`
+ * (each inside one of its own) or `methods`, or a `collector` of its to
+ * try first. The scan needs every gate open: the MSP's opt-in for the
+ * client, the client not having switched discovery off, and the signed
+ * agent policy. With `wait` (the default) the step waits until the scan
+ * has finished and its results are in, up to the step's `timeout`.
+ * Output: `{ scanId, profileId, deviceId, status, succeeded, reason,
+ * found, refusedRanges, stats }`. The `huxley/network-discovery` pack
+ * matches what it found when `discovery.scan_finished` is raised.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryScan".
+ */
+export interface DiscoveryScan {
+	collector?: unknown;
+	methods?: unknown;
+	profile_id: unknown;
+	ranges?: unknown;
+	/**
+	 * Wait for the scan to finish (default true).
+	 */
+	wait?: unknown;
+}
+/**
+ * Discovery profiles (`core.discovery.list_profiles`) at the run's
+ * organization and below (or `org_id` and below), optionally only
+ * `enabled` ones, at `site_id`, or `allowed` ones (where scans may run
+ * now: the MSP opted the client in and the client hasn't switched
+ * discovery off). Output: `{ profiles: [{ id, orgId, siteId, name,
+ * ranges, methods, collectors, createMissing, enabled, lastScan, ... }]
+ * }`.
+ */
+export interface DiscoveryListProfiles {
+	allowed?: unknown;
+	enabled?: unknown;
+	org_id?: unknown;
+	site_id?: unknown;
+}
+/**
+ * Discovered devices no scan has seen for `days` (1 to 365, default 14)
+ * marked missing (`core.discovery.missing_devices`), at the run's
+ * organization and below (or `org_id` and below). Each one is announced
+ * once, as `discovery.device_missing`; a device seen again is no longer
+ * missing. Ignored devices and agents' own are left out. Output: `{
+ * count, devices: [{ id, orgId, siteId, status, assetId, displayName,
+ * ips, lastSeen }] }`.
+ */
+export interface DiscoveryMissingDevices {
+	days?: unknown;
+	org_id?: unknown;
+}
+/**
  * A story to move (`core.story.move`), to `state_id`, or to the first
  * state of a `category` (`unstarted`, `started` or `done`). It goes to the
  * bottom of that column, and raises `story.state_changed` if it moved.
@@ -7933,6 +8083,40 @@ export interface DiscoveryListDevices1 {
 	site_id?: unknown;
 	status?: unknown;
 	suggested_type?: unknown;
+}
+/**
+ * Discovery profiles (`core.discovery.list_profiles`) at the run's
+ * organization and below (or `org_id` and below), optionally only
+ * `enabled` ones, at `site_id`, or `allowed` ones (where scans may run
+ * now: the MSP opted the client in and the client hasn't switched
+ * discovery off). Output: `{ profiles: [{ id, orgId, siteId, name,
+ * ranges, methods, collectors, createMissing, enabled, lastScan, ... }]
+ * }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryListProfiles".
+ */
+export interface DiscoveryListProfiles1 {
+	allowed?: unknown;
+	enabled?: unknown;
+	org_id?: unknown;
+	site_id?: unknown;
+}
+/**
+ * Discovered devices no scan has seen for `days` (1 to 365, default 14)
+ * marked missing (`core.discovery.missing_devices`), at the run's
+ * organization and below (or `org_id` and below). Each one is announced
+ * once, as `discovery.device_missing`; a device seen again is no longer
+ * missing. Ignored devices and agents' own are left out. Output: `{
+ * count, devices: [{ id, orgId, siteId, status, assetId, displayName,
+ * ips, lastSeen }] }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryMissingDevices".
+ */
+export interface DiscoveryMissingDevices1 {
+	days?: unknown;
+	org_id?: unknown;
 }
 /**
  * Compliance evidence about to expire (`core.grc.expiring_evidence`), in

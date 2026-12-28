@@ -432,16 +432,14 @@ async fn reopening_and_payroll(
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
-/// sc-364: a timesheet withdrawn while a workflow waits on its approval:
-/// the approval is cancelled, and its run stops.
-#[tokio::test]
-async fn withdrawing_a_timesheet_cancels_its_approval() {
-    let Some(db) = isolated("timesheet_withdraw").await else {
-        return;
-    };
-    let s = setup(&db.pools).await;
+/// A submitted timesheet's id, and the run of a workflow waiting on its
+/// approval.
+async fn waiting_on_approval(
+    db: &huxley_db::testing::IsolatedDb,
+    s: &Setup,
+) -> (Uuid, Uuid, huxley_engine::Engine) {
     let monday = last_monday().to_string();
-    let (_, ticket, remote) = fixtures(&s).await;
+    let (_, ticket, remote) = fixtures(s).await;
     s.log(&s.tech, &ticket, &remote, &monday, 60).await;
     let (status, sheet) = s
         .call(
@@ -475,6 +473,18 @@ async fn withdrawing_a_timesheet_cancels_its_approval() {
         .await
         .expect("timesheet.submitted");
     support::waiting(&engine, &db.pools.owner, run).await;
+    (id, run, engine)
+}
+
+/// sc-364: a timesheet withdrawn while a workflow waits on its approval:
+/// the approval is cancelled, and its run stops.
+#[tokio::test]
+async fn withdrawing_a_timesheet_cancels_its_approval() {
+    let Some(db) = isolated("timesheet_withdraw").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let (id, run, engine) = Box::pin(waiting_on_approval(&db, &s)).await;
     let (status, open) = s
         .call(
             &s.tech,
@@ -485,13 +495,59 @@ async fn withdrawing_a_timesheet_cancels_its_approval() {
         .await;
     assert_eq!(status, StatusCode::OK, "{open}");
     assert_eq!(open["status"], "open");
-    let (status, _) = support::settle(&engine, &db.pools.owner, run).await;
+    assert_cancelled(&db, &engine, run).await;
+}
+
+/// sc-373: a run cancelled from the Runs page while it waits on an
+/// approval: the approval is cancelled too, not left waiting.
+#[tokio::test]
+async fn cancelling_a_run_cancels_its_approval() {
+    let Some(db) = isolated("timesheet_run_cancel").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let (id, run, engine) = Box::pin(waiting_on_approval(&db, &s)).await;
+    let (status, body) = s
+        .call(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/runs/{run}/cancel"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["cancelled"], true);
+    // Closed straight away, before the run winds down.
+    assert_eq!(approval_status(&db, run).await, "cancelled");
+    assert_cancelled(&db, &engine, run).await;
+    // The timesheet is still submitted, for deciding in the app.
+    let (status, sheet) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/timesheets/{id}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sheet}");
+    assert_eq!(sheet["status"], "submitted");
+}
+
+async fn approval_status(db: &huxley_db::testing::IsolatedDb, run: Uuid) -> String {
+    sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
+        .bind(run)
+        .fetch_one(&db.pools.owner)
+        .await
+        .unwrap()
+}
+
+/// The run ends cancelled, and its approval with it.
+async fn assert_cancelled(
+    db: &huxley_db::testing::IsolatedDb,
+    engine: &huxley_engine::Engine,
+    run: Uuid,
+) {
+    let (status, _) = support::settle(engine, &db.pools.owner, run).await;
     assert_eq!(status, huxley_engine::RunStatus::Cancelled);
-    let approval: String =
-        sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
-            .bind(run)
-            .fetch_one(&db.pools.owner)
-            .await
-            .unwrap();
-    assert_eq!(approval, "cancelled");
+    assert_eq!(approval_status(db, run).await, "cancelled");
 }

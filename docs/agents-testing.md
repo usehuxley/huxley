@@ -1,12 +1,13 @@
 # Huxley Agent: manual test plan
 
-Some agent behaviour can't be tested in CI. It needs a real Windows device with the services installed, an Active Directory domain, or a proxy joined to one. This page lists those tests, so they can be run by hand before a release and after changes to the code they cover. Record each run (date, agent commit, OS build, result) in the release checklist.
+Some agent behaviour can't be tested in CI. It needs a real Windows device with the services installed, an Active Directory domain, a proxy joined to one, a Kubernetes cluster, or a cloud account. This page lists those tests, so they can be run by hand before a release and after changes to the code they cover. Record each run (date, agent commit, OS build, result) in the release checklist.
 
 What CI covers already:
 
 - **Windows pipes:** the `Agent (windows-2025)` job runs the pipe checks in `crates/huxley-agent/src/transport.rs`, with the server and the client in one process.
 - **Squid with Basic:** `through_a_real_squid_proxy` in the main Rust job.
 - **NTLM and Kerberos:** the **Agent proxy interop** workflow (`.github/workflows/agent-proxy-interop.yml`), which runs when the agent's crates change. It tests the agent's NTLMv2 against pyspnego's acceptor, and Kerberos through Squid with a throwaway MIT KDC, with a keytab and with a password.
+- **Database tunnels (ADR-151):** `crates/huxley-engine/tests/database_tunnels.rs` (a real gateway and agent in front of the CI databases), the two-replica broker test in `crates/huxley-agent/tests/tunnel.rs`, and the Route setting in `apps/web/src/routes/database-routes.svelte.e2e.ts`. Section 4 lists what needs a cluster or a cloud account.
 
 ## 1. Windows pipe squatting (sc-288, sc-300)
 
@@ -116,6 +117,22 @@ Squid's user needs access to winbind's privileged pipe: add `proxy` to the `winb
 | 3g | Linux | as 3a, and the domain requires NTLMv2 only (Group Policy "LAN Manager authentication level" = "Send NTLMv2 response only. Refuse LM & NTLM") | Enrols. The agent sends NTLMv2 only. |
 
 Then offer both schemes: add `auth_param negotiate ...` from section 2, above the NTLM lines. Re-run 3a. **Expect:** with a username, the agent picks Negotiate (Kerberos with the password, sc-335), and the proxy's log shows `proxyuser@CORP.EXAMPLE.COM` through `negotiate_kerberos_auth`. Move `krb5.conf` away (or point `KRB5_CONFIG` at an empty file) and re-run: the agent falls back to NTLM, and the agent's log names the Kerberos failure only if NTLM fails too. Without a username, it picks Negotiate, on a device that has a keytab.
+
+## 4. Database tunnels: Helm replicas and real cloud targets (sc-371)
+
+Tunnels (ADR-151) are tested end to end in CI against local stand-ins: `crates/huxley-engine/tests/database_tunnels.rs` runs a real gateway and agent in front of the CI databases (PostgreSQL, MySQL, SQL Server, Redis, MongoDB, DynamoDB Local). `tunnels_are_brokered_by_whichever_replica_holds_the_device` in `crates/huxley-agent/tests/tunnel.rs` runs two gateway replicas on one database behind a TCP load balancer, with two servers opening tunnels, and moves the device from one replica to the other. `apps/web/src/routes/database-routes.svelte.e2e.ts` covers the **Route** setting in a browser. What's left needs a real cluster or a cloud account.
+
+**Setup:** a Huxley install, a provider and a client organization, and an agent on a VM in the client's cloud network (or behind its VPN) with `[tunnels]` and an `allow` list naming the targets below. Give each connection **Route** `agent:<device ID>`, or `site:<site ID>` for 4g, with TLS **verify**. Run **Test Connection**, then a workflow with a step for the store (`sql.query`, `nosql.find`, `redis.command`). Each test passes only if both succeed, a `database.tunnel_opened` audit record names the run, step, device and target, and the device's local log has a `tunnel.allowed` line with the same `stepId`.
+
+| # | Target | How | Expect |
+| --- | --- | --- | --- |
+| 4a | Helm, 3 API replicas | Install the chart with `replicaCount: 3` and the gateway behind its LoadBalancer Service. Enrol the agent, then run a workflow with 20 steps in a loop, with `kubectl delete pod` on the replica in `agent_tunnel_presence.replica` partway through | Steps before and after the delete succeed. The device's control stream moves to another replica within a minute (`agent_tunnel_presence`), and steps that ran meanwhile fail `route`/`offline`, not with a hang |
+| 4b | Azure Cosmos DB, private endpoint | A Cosmos account with public network access off and a private endpoint in the agent's VNet. Connection URL `https://<account>.documents.azure.com`, with a key or `auth: entra` | Works. The TLS name is the account's, so **verify** passes over the private address |
+| 4c | Amazon RDS for PostgreSQL over PrivateLink | An RDS instance reachable only through an interface endpoint (or RDS Proxy) in the agent's VPC. Connection to the endpoint's DNS name, TLS verify with the RDS CA bundle in **CA certificate** | Works. `auth: iam` works too (the token is made on the server, and the agent sees ciphertext) |
+| 4d | Azure SQL Database, private endpoint | A private endpoint and the `privatelink.database.windows.net` zone resolving in the agent's network | Works, including a redirect to the gateway's private address, which opens a second tunnel. The allowlist needs both names |
+| 4e | AWS DynamoDB, VPC interface endpoint | A `com.amazonaws.<region>.dynamodb` interface endpoint with private DNS | Works with the regional name |
+| 4f | Azure Cache for Redis, private endpoint | Cluster mode on | Works. `MOVED` to another shard opens a tunnel to that node's address, which the allowlist must cover (a CIDR entry) |
+| 4g | MongoDB replica set behind a site | 3 members on the client's LAN, listed in a `mongodb://a,b,c/?replicaSet=rs0` URL; a site with two agents | Finds, inserts and a primary step-down (`rs.stepDown()`) mid-run all work. With the first agent stopped, steps go through the second |
 
 ## Reporting
 

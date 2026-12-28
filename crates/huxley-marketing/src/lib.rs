@@ -18,6 +18,7 @@ pub mod email;
 pub mod forms;
 pub mod lists;
 pub mod members;
+pub mod plus_check;
 pub mod settings;
 
 use std::str::FromStr;

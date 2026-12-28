@@ -244,8 +244,9 @@ impl Engine {
         Ok(values)
     }
 
-    /// Asks a queued or running run to stop. Returns false if it had
-    /// already finished.
+    /// Asks a queued or running run to stop, and closes its approvals still
+    /// waiting for a decision as cancelled: nobody can decide them now
+    /// (sc-373). Returns false if it had already finished.
     pub async fn cancel_run(&self, conn: &mut PgConnection, run_id: Uuid) -> EngineResult<bool> {
         let org: Option<(Uuid,)> = sqlx::query_as(
             "UPDATE runs SET cancel_requested = true \
@@ -256,6 +257,13 @@ impl Engine {
         .await?;
         match org {
             Some((org_id,)) => {
+                sqlx::query(
+                    "UPDATE approvals SET status = 'cancelled', decided_at = now() \
+                      WHERE run_id = $1 AND status = 'pending'",
+                )
+                .bind(run_id)
+                .execute(&mut *conn)
+                .await?;
                 queue::enqueue_advance(conn, org_id, run_id).await?;
                 Ok(true)
             }

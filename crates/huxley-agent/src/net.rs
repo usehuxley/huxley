@@ -664,7 +664,13 @@ async fn check_in(
                     link.set_enabled(reply.tunnels_enabled);
                     if link.accepts_pushed()
                         && reply.tunnel_allowlist_version > link.pushed_version()
-                        && let Err(e) = fetch_tunnel_allowlist(core, &mut gateway, link).await
+                        && let Err(e) = fetch_tunnel_allowlist(
+                            core,
+                            &mut gateway,
+                            link,
+                            reply.tunnel_allowlist_version,
+                        )
+                        .await
                     {
                         tracing::warn!(error = %e, "couldn't update the tunnel allowlist");
                     }
@@ -785,12 +791,19 @@ async fn scans(
 
 /// Asks for the client's newer tunnel allowlist and hands it to the core,
 /// which verifies it against the pinned root; then takes what the core
-/// holds (never the gateway's copy).
+/// holds (never the gateway's copy). `newest` (the heartbeat's) is the
+/// floor first: the core refuses anything older, and tunnels until it
+/// holds a list that new.
 async fn fetch_tunnel_allowlist(
     core: &mut CoreClient,
     gateway: &mut AgentGatewayClient<Channel>,
     link: &crate::tunnels::TunnelLink,
+    newest: u64,
 ) -> anyhow::Result<()> {
+    expect_ok(
+        core.call(&Request::TunnelAllowlistFloor { version: newest })
+            .await?,
+    )?;
     let reply = gateway
         .get_tunnel_allowlist(GetTunnelAllowlistRequest {
             known_version: link.pushed_version(),

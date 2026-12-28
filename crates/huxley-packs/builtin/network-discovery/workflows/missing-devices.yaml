@@ -1,0 +1,29 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: missing-devices
+  name: Tell reviewers about missing devices
+  description: >-
+    Every Monday at 7:00, marks discovered devices that no scan has seen
+    for 14 days as missing (each one once), and tells everyone who can
+    review discovered devices how many there are.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 7 * * 1"
+    - type: manual
+  steps:
+    - id: find
+      type: core.discovery.missing_devices
+      with:
+        days: 14
+    - id: tell
+      type: core.notify
+      if: "{{ steps.find.output.count > 0 }}"
+      with:
+        to: permission:discovery:review
+        title: "{{ steps.find.output.count }} {{ 'device hasn' if steps.find.output.count == 1 else 'devices haven' }}’t been seen on the network for 14 days"
+        message: Check whether they were moved, replaced or retired.
+        url: /assets/discovery?tab=devices&missing=1
+  outputs:
+    missing: "{{ steps.find.output.count }}"
