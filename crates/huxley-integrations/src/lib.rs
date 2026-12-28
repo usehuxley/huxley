@@ -99,6 +99,10 @@ pub struct Definition {
     /// or Azure Blob, and how to reach it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage: Option<storage::Profile>,
+    /// For a GraphQL API (`source_format: graphql`, ADR-159): how its
+    /// requests are sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphql: Option<graphql::Profile>,
 }
 
 /// How a connection's tenant is chosen (`x-huxley-tenant`): a read-only

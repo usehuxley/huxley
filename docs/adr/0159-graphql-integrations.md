@@ -50,3 +50,21 @@ The editor's **Browse Operations** asks the API for its schema (`GET /api/v1/int
 - `api`/`connection` are additions to the HWF model: older documents stay valid, and the schema only grows.
 - Usage, dependency lists, pack bindings and Git sync see the API like an integration an action step names.
 - Not done, as options: subscriptions (GraphQL over WebSocket), persisted queries, a cached schema for autocomplete, per-operation actions generated from the schema, and a test button on the integration page.
+
+## Addendum (sc-375, 2026-12-28): follow-ups
+
+### Test Connection
+
+The API's page has **Test Connection** (`POST /api/v1/integrations/graphql/test`). It sends `{ __typename }`, which every GraphQL server answers without a schema, through the connection a workflow in the organization would use. It takes the same path as a `graphql.request` step with `api`: the connection's credentials, the egress policy, and persisted queries when they're on. It calls the API with the connection's credentials, so it needs `workflow:write` or `connection:manage` there, like the database test (ADR-143).
+
+### Automatic persisted queries, per integration
+
+A GraphQL API document takes `persisted_queries: true` (the definition's `graphql.persistedQueries`). With it on, every request from a step, a Relay page or Test is first sent with only `extensions.persistedQuery: { version: 1, sha256Hash }`. When the answer's errors say `PersistedQueryNotFound` or `PersistedQueryNotSupported` (by message or `extensions.code`), it's sent again with the query and the hash, and the server registers it. It's set on the integration, not the step, because it's a property of the server. Managers turn it on or off from the page (`PUT /api/v1/integrations/{id}/graphql/settings`), which imports the stored document again with the flag as the next version, so packs, Git sync and rollback carry it.
+
+### SDK
+
+`graphql(id, target, query, options?)` in `@usehuxley/sdk` makes the step. `target` is `{ api, connection? }` or `{ url }`, and the types refuse both at once, like validation does.
+
+### A step's own `url` with `api`: still refused
+
+We considered letting a step with `api` give a path under the API's base URL. We decided against it. GraphQL APIs have one endpoint, so a path has no real use. Any URL a workflow (or an expression in one) can choose weakens the guarantee that a connection's credentials go only to the address the integration's managers set. Normalisation, `..` segments, encoded slashes and redirects under a shared prefix are the usual ways such checks fail. An API that really serves GraphQL on two paths can be added twice. `with.url` stays refused when `api` is set.

@@ -10,6 +10,7 @@
 //!   description: Tickets and customers
 //!   auth:                       # OpenAPI security schemes
 //!     token: { type: http, scheme: bearer }
+//!   persisted_queries: true     # automatic persisted queries (sc-375)
 //! ```
 //!
 //! It becomes a [`Definition`] with `source_format: graphql`, the URL as
@@ -35,6 +36,18 @@ pub const SOURCE_FORMAT: &str = "graphql";
 /// Whether a definition is a GraphQL API's.
 pub fn is_graphql(definition: &Definition) -> bool {
     definition.source_format == SOURCE_FORMAT
+}
+
+/// How a GraphQL API's requests are sent (`Definition::graphql`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = GraphqlProfile)]
+pub struct Profile {
+    /// Automatic persisted queries (sc-375): each request first sends only
+    /// the query's SHA-256 hash, and the query itself only when the server
+    /// hasn't seen it yet (Apollo's `persistedQuery` extension).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub persisted_queries: bool,
 }
 
 /// Whether a parsed document is a GraphQL API document.
@@ -86,9 +99,19 @@ pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
         "components": { "securitySchemes": auth },
         "paths": {},
     });
+    let persisted_queries = match &graphql["persisted_queries"] {
+        Json::Null => false,
+        Json::Bool(on) => *on,
+        _ => {
+            return Err(ImportError::NotGraphql(
+                "graphql.persisted_queries is true or false".into(),
+            ));
+        }
+    };
     let mut imported = crate::import::import_value(openapi)?;
     imported.definition.source_format = SOURCE_FORMAT.into();
     imported.definition.actions.clear();
+    imported.definition.graphql = Some(Profile { persisted_queries });
     for warning in &mut imported.warnings {
         if let Some(rest) = warning.pointer.strip_prefix("/components/securitySchemes") {
             warning.pointer = format!("/graphql/auth{rest}");
@@ -137,7 +160,13 @@ fn scope_map(scopes: &[String]) -> Map<String, Json> {
 }
 
 /// The document for a new GraphQL API.
-pub fn document(url: &str, title: &str, description: Option<&str>, auth: &GraphqlAuth) -> Json {
+pub fn document(
+    url: &str,
+    title: &str,
+    description: Option<&str>,
+    auth: &GraphqlAuth,
+    persisted_queries: bool,
+) -> Json {
     let schemes = match auth {
         GraphqlAuth::None => Json::Null,
         GraphqlAuth::Bearer => json!({ "token": { "type": "http", "scheme": "bearer" } }),
@@ -170,7 +199,26 @@ pub fn document(url: &str, title: &str, description: Option<&str>, auth: &Graphq
     if !schemes.is_null() {
         graphql["auth"] = schemes;
     }
+    if persisted_queries {
+        graphql["persisted_queries"] = json!(true);
+    }
     json!({ "graphql": graphql })
+}
+
+/// An API's document with persisted queries turned on or off: the rest
+/// is kept as it is. `None` when it isn't a GraphQL API document.
+pub fn with_persisted_queries(document: &Json, on: bool) -> Option<Json> {
+    if !is_document(document) {
+        return None;
+    }
+    let mut document = document.clone();
+    let graphql = document["graphql"].as_object_mut()?;
+    if on {
+        graphql.insert("persisted_queries".into(), json!(true));
+    } else {
+        graphql.remove("persisted_queries");
+    }
+    Some(document)
 }
 
 /// A GraphQL API a workflow in some organization can call: for pickers.
@@ -286,6 +334,7 @@ mod tests {
             "Example",
             Some("Tickets"),
             &GraphqlAuth::Bearer,
+            false,
         );
         let imported = crate::import_value(doc).unwrap();
         let d = &imported.definition;
@@ -296,18 +345,55 @@ mod tests {
         assert!(d.actions.is_empty(), "{:?}", d.actions);
         assert!(matches!(d.auth_schemes[0].kind, AuthKind::Bearer { .. }));
         assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+        assert_eq!(d.graphql, Some(Profile::default()));
+    }
+
+    #[test]
+    fn persisted_queries_are_a_setting_of_the_document() {
+        let doc = document(
+            "https://x.example/graphql",
+            "X",
+            None,
+            &GraphqlAuth::None,
+            true,
+        );
+        assert_eq!(doc["graphql"]["persisted_queries"], true);
+        let on = crate::import_value(doc.clone()).unwrap().definition;
+        assert!(on.graphql.unwrap().persisted_queries);
+        let off = with_persisted_queries(&doc, false).unwrap();
+        assert!(off["graphql"].get("persisted_queries").is_none());
+        assert_eq!(off["graphql"]["url"], "https://x.example/graphql");
+        assert!(
+            !crate::import_value(off)
+                .unwrap()
+                .definition
+                .graphql
+                .unwrap()
+                .persisted_queries
+        );
+        assert!(with_persisted_queries(&json!({ "openapi": "3.1.0" }), true).is_none());
+        assert!(matches!(
+            crate::import("graphql: { url: 'https://x.example', persisted_queries: 'yes' }"),
+            Err(ImportError::NotGraphql(_))
+        ));
     }
 
     #[test]
     fn every_auth_kind_imports() {
         let kind = |auth: GraphqlAuth| {
-            crate::import_value(document("https://x.example/graphql", "X", None, &auth))
-                .unwrap()
-                .definition
-                .auth_schemes
-                .into_iter()
-                .map(|s| s.kind)
-                .collect::<Vec<_>>()
+            crate::import_value(document(
+                "https://x.example/graphql",
+                "X",
+                None,
+                &auth,
+                false,
+            ))
+            .unwrap()
+            .definition
+            .auth_schemes
+            .into_iter()
+            .map(|s| s.kind)
+            .collect::<Vec<_>>()
         };
         let none = kind(GraphqlAuth::None);
         assert!(none.is_empty(), "{none:?}");

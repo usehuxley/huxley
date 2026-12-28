@@ -252,9 +252,11 @@ impl Engine {
                 self.marketing_process_bounce(org_id, input).await.into()
             }
             Step::AgentGetEvidence(_) => self.agent_get_evidence(org_id, input).await.into(),
-            Step::HttpRequest(_) => crate::pages::request_step(&self.egress, input, false)
-                .await
-                .into(),
+            Step::HttpRequest(_) => {
+                crate::pages::request_step(&self.egress, input, crate::pages::Wire::Http)
+                    .await
+                    .into()
+            }
             Step::GraphqlRequest(_) => match self.graphql_step(run_id, org_id, input).await {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),

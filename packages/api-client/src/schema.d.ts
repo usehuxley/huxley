@@ -10094,6 +10094,29 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/graphql/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Sends `{ __typename }` through the connection a workflow in the
+		 *     organization would use, as a GraphQL request step with `api` does
+		 *     (credentials, egress policy, persisted queries). It calls the API with
+		 *     the connection's credentials, as a test run could, so it needs
+		 *     `workflow:write` or `connection:manage` there.
+		 */
+		post: operations['test_graphql_api'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/mcp': {
 		parameters: {
 			query?: never;
@@ -10317,6 +10340,26 @@ export interface paths {
 		 *     later one after rolling back.
 		 */
 		put: operations['set_integration_version'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/{id}/graphql/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Changes a GraphQL API's settings (`integration:manage`): its document
+		 *     is imported again with them, as the next version.
+		 */
+		put: operations['set_graphql_settings'];
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -25686,6 +25729,7 @@ export interface components {
 			 *     overlay's `events`.
 			 */
 			events?: Record<string, never> | null;
+			graphql?: components['schemas']['GraphqlProfile'] | null;
 			servers: components['schemas']['Server'][];
 			/** @description Which format it came from: `3.1.0`, `3.0.3`, `2.0`, … */
 			sourceFormat: string;
@@ -27953,6 +27997,8 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId: string;
+			/** @description Send automatic persisted queries (a query's hash first). */
+			persistedQueries?: boolean;
 			/** @description The API's endpoint, e.g. `https://api.example.com/graphql`. */
 			url: string;
 		};
@@ -28010,6 +28056,15 @@ export interface components {
 			/** @description The template's variables: each argument, `null` to fill in. */
 			variables: Record<string, never>;
 		};
+		/** @description How a GraphQL API's requests are sent (`Definition::graphql`). */
+		GraphqlProfile: {
+			/**
+			 * @description Automatic persisted queries (sc-375): each request first sends only
+			 *     the query's SHA-256 hash, and the query itself only when the server
+			 *     hasn't seen it yet (Apollo's `persistedQuery` extension).
+			 */
+			persistedQueries?: boolean;
+		};
 		/** @description A schema's operations, for the editor. */
 		GraphqlSchema: {
 			/**
@@ -28021,6 +28076,51 @@ export interface components {
 			queries: components['schemas']['GraphqlOperation'][];
 			/** @description More operations than were kept. */
 			truncated: boolean;
+		};
+		/** @description A GraphQL API's settings. */
+		GraphqlSettingsRequest: {
+			/**
+			 * Format: int32
+			 * @description The version the change was made against: if the integration has
+			 *     moved on since, nothing is applied (409).
+			 */
+			baseVersion?: number | null;
+			/**
+			 * @description Send automatic persisted queries: a query's SHA-256 hash first,
+			 *     and the query itself only when the server hasn't seen it.
+			 */
+			persistedQueries: boolean;
+		};
+		/** @description Which connection to test. */
+		GraphqlTestRequest: {
+			/** @description The GraphQL API's integration key. */
+			api: string;
+			/** @description A connection key; default the nearest the organization can use. */
+			connection?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The organization whose workflows would call it.
+			 */
+			orgId: string;
+		};
+		/** @description How a test went. */
+		GraphqlTestResult: {
+			/**
+			 * Format: uuid
+			 * @description The connection it went through.
+			 */
+			connectionId?: string | null;
+			/**
+			 * @description Why not: the error's kind (`egress`, `auth`, `graphql`, …) and
+			 *     message.
+			 */
+			kind?: string | null;
+			message?: string | null;
+			/** Format: int64 */
+			millis?: number | null;
+			ok: boolean;
+			/** @description The query type's name the API answered with, e.g. `Query`. */
+			typename?: string | null;
 		};
 		GrcVendor: {
 			criticality: components['schemas']['GrcVendorCriticality'];
@@ -60045,6 +60145,29 @@ export interface operations {
 			};
 		};
 	};
+	test_graphql_api: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlTestRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GraphqlTestResult'];
+				};
+			};
+		};
+	};
 	create_mcp_server: {
 		parameters: {
 			query?: never;
@@ -60387,6 +60510,55 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_graphql_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlSettingsRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

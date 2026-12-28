@@ -762,7 +762,7 @@ impl Engine {
                     spec,
                     &pagination,
                     next.as_ref(),
-                    false,
+                    crate::pages::Wire::Http,
                 )
                 .await;
             }
@@ -780,7 +780,7 @@ impl Engine {
                 &pagination,
                 max_pages,
                 limit,
-                false,
+                crate::pages::Wire::Http,
             )
             .await;
         }
