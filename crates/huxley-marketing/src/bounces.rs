@@ -10,18 +10,22 @@
 //!   `<bounce mailbox>+<token>@<domain>` (the token is random; it's looked
 //!   up by its SHA-256, through a unique index), or
 //! - **Message-ID**: the report's `Original-Message-ID`, or the returned
-//!   message or headers, carry the send's own random Message-ID.
+//!   message or headers, carry the send's own random Message-ID, or
+//! - **header**: the returned message or headers carry the send's token in
+//!   `X-Huxley-Bounce-Token` (sc-376; Microsoft Graph sends have no VERP
+//!   return path, but keep the header).
 //!
 //! The failed address must be the send's (its final or original
 //! recipient), or, when the report is about exactly one send and one
 //! failed address, any (the send was forwarded and the forward failed).
 //!
-//! **Fallback**: sends made without a VERP token (through Microsoft Graph,
-//! which sends from the From mailbox, or before sc-337) can't be named that
-//! way for sure, so for them an address a campaign email went to in the
-//! last 30 days still counts, as before. Sends with a token never match
-//! that way: a forged report must carry the token or the Message-ID, which
-//! only the recipient's mail system saw.
+//! **Fallback**: sends made without a VERP return path (through Microsoft
+//! Graph, which sends from the From mailbox, or before sc-337) can't be
+//! named that way for sure: not every report returns the headers. For them
+//! an address a campaign email went to in the last 30 days still counts,
+//! as before. Sends with a VERP return path never match that way: a forged
+//! report must carry the token or the Message-ID, which only the
+//! recipient's mail system saw.
 //!
 //! A counted failure suppresses the address and marks the send and the
 //! campaign member bounced; each suppressed address raises
@@ -49,7 +53,8 @@ pub struct Report {
     pub outcome: &'static str,
     /// The addresses suppressed.
     pub bounced: Vec<String>,
-    /// How it was tied to sends: `verp`, `message_id`, `recent_recipient`.
+    /// How it was tied to sends: `verp`, `message_id`, `header`,
+    /// `recent_recipient`.
     pub matched_by: Vec<&'static str>,
 }
 
@@ -62,7 +67,23 @@ struct Send {
     address: String,
 }
 
-/// The sends a report names, by VERP token and by Message-ID.
+/// The sends with these tokens.
+async fn by_tokens(conn: &mut PgConnection, tokens: &[Vec<u8>]) -> MarketingResult<Vec<Send>> {
+    if tokens.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(
+        "SELECT s.email_id, e.campaign_id, s.contact_id, s.address \
+           FROM marketing_email_sends s JOIN marketing_emails e ON e.id = s.email_id \
+          WHERE s.bounce_token_hash = ANY($1) AND s.status = 'sent' AND s.address IS NOT NULL",
+    )
+    .bind(tokens)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The sends a report names: by VERP token, by Message-ID, and by the
+/// token in the returned headers.
 async fn named_sends(
     conn: &mut PgConnection,
     report: &huxley_mail::BounceReport,
@@ -74,19 +95,12 @@ async fn named_sends(
         .filter_map(|a| bounce_token_in(a))
         .map(bounce_token_hash)
         .collect();
-    let by_token: Vec<Send> = if tokens.is_empty() {
-        Vec::new()
-    } else {
-        sqlx::query_as(
-            "SELECT s.email_id, e.campaign_id, s.contact_id, s.address \
-               FROM marketing_email_sends s JOIN marketing_emails e ON e.id = s.email_id \
-              WHERE s.bounce_token_hash = ANY($1) AND s.status = 'sent' AND s.address IS NOT NULL",
-        )
-        .bind(&tokens)
-        .fetch_all(&mut *conn)
-        .await?
-    };
-    out.extend(by_token.into_iter().map(|s| (s, "verp")));
+    out.extend(
+        by_tokens(&mut *conn, &tokens)
+            .await?
+            .into_iter()
+            .map(|s| (s, "verp")),
+    );
     let by_id: Vec<Send> = if report.message_ids.is_empty() {
         Vec::new()
     } else {
@@ -99,12 +113,23 @@ async fn named_sends(
         .fetch_all(&mut *conn)
         .await?
     };
-    for s in by_id {
+    let headers: Vec<Vec<u8>> = report
+        .bounce_tokens
+        .iter()
+        .filter(|t| t.len() == 40)
+        .map(|t| bounce_token_hash(t))
+        .collect();
+    let by_header = by_tokens(&mut *conn, &headers).await?;
+    let found = by_id
+        .into_iter()
+        .map(|s| (s, "message_id"))
+        .chain(by_header.into_iter().map(|s| (s, "header")));
+    for (s, how) in found {
         if !out
             .iter()
             .any(|(o, _)| o.email_id == s.email_id && o.contact_id == s.contact_id)
         {
-            out.push((s, "message_id"));
+            out.push((s, how));
         }
     }
     Ok(out)
@@ -160,13 +185,13 @@ pub async fn process(
         }
         let fallback: Vec<Send>;
         if sends.is_empty() {
-            // Sends that can't carry a VERP token: an address a campaign
+            // Sends without a VERP return path: an address a campaign
             // email went to lately.
             fallback = sqlx::query_as(
                 "SELECT s.email_id, e.campaign_id, s.contact_id, s.address \
                    FROM marketing_email_sends s JOIN marketing_emails e ON e.id = s.email_id \
                   WHERE lower(s.address) = $1 AND s.status = 'sent' \
-                    AND s.bounce_token_hash IS NULL \
+                    AND NOT s.verp \
                     AND s.sent_at > now() - interval '30 days'",
             )
             .bind(&r.address)

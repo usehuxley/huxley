@@ -12,6 +12,10 @@
 //!   selector you give) and DMARC TXT records of the sender's domain and
 //!   says what's missing. Only TXT lookups, only for a domain Huxley
 //!   already sends or receives for, rate limited per user.
+//! - `/marketing/settings/plus-check` (sc-376): sends a probe to
+//!   `<bounce mailbox>+<token>@<domain>` and says whether it arrived in
+//!   the bounce mailbox, i.e. whether VERP return paths work. Rate
+//!   limited per user.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -20,6 +24,7 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::OrgScope;
 use huxley_marketing::dns::{self, Check};
+use huxley_marketing::plus_check::{self, PlusCheck};
 use huxley_marketing::settings;
 use huxley_marketing::{MODULE, MarketingError};
 use serde::Deserialize;
@@ -33,24 +38,35 @@ use crate::marketing_routes::{mailer_from, scoped};
 use crate::module_routes::require_module;
 use crate::{ApiError, ApiResult, AppState};
 
-/// The DNS check's rate limit (per user) and resolver.
+/// The DNS check's rate limit (per user) and resolver, and the
+/// plus-addressing check's rate limit.
 #[derive(Debug)]
 pub struct DnsCheck {
     limiter: crate::rate_limit::RateLimiter,
     dns: dns::Dns,
+    probes: crate::rate_limit::RateLimiter,
 }
+
+/// Plus-addressing probes each person may send a minute.
+const PROBES_PER_MINUTE: u32 = 3;
 
 impl DnsCheck {
     /// Looking records up with `dns` (fixed answers in tests).
     pub fn new(db: sqlx::PgPool, dns: dns::Dns) -> Self {
         Self {
             limiter: crate::rate_limit::RateLimiter::new(
-                db,
+                db.clone(),
                 "marketing_dns_check",
                 crate::DNS_CHECKS_PER_MINUTE,
                 std::time::Duration::from_secs(60),
             ),
             dns,
+            probes: crate::rate_limit::RateLimiter::new(
+                db,
+                "marketing_plus_check",
+                PROBES_PER_MINUTE,
+                std::time::Duration::from_secs(60),
+            ),
         }
     }
 }
@@ -65,6 +81,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/marketing/mailer/test", post(test_marketing_mailer))
         .route("/marketing/settings/dns-check", post(check_sender_dns))
+        .route(
+            "/marketing/settings/plus-check",
+            get(get_plus_check).post(start_plus_check),
+        )
 }
 
 async fn configurer(state: &AppState, authed: &Authed) -> ApiResult<()> {
@@ -248,6 +268,98 @@ pub async fn check_sender_dns(
         .with_detail("Wait a minute and try again."));
     }
     Ok(Json(
-        dns::check(&state.dns_check.dns, &domain, selector.as_deref()).await,
+        state
+            .dns_check
+            .dns
+            .check(&domain, selector.as_deref())
+            .await,
     ))
+}
+
+/// The latest plus-addressing check and where it stands: `waiting` for
+/// the probe, `passed` (it arrived in the bounce mailbox) or `failed` (a
+/// bounce report came back for it, or it didn't arrive within 30
+/// minutes). 404 if none was sent.
+#[utoipa::path(get, path = "/api/v1/marketing/settings/plus-check", operation_id = "get_marketing_plus_check", tag = "marketing",
+    responses((status = 200, body = PlusCheck),
+              (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn get_plus_check(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<PlusCheck>> {
+    configurer(&state, &authed).await?;
+    let keeps = state.auth.marketing_mailer().keeps_return_path();
+    scoped(&state, &OrgScope::System, async |tx| {
+        plus_check::latest(tx, keeps).await
+    })
+    .await?
+    .map(Json)
+    .ok_or_else(ApiError::not_found)
+}
+
+/// Checks that the bounce mailbox takes plus addresses, which VERP return
+/// paths need: sends a probe through the marketing mailer to
+/// `<bounce mailbox>+<token>@<domain>`. Get the result with
+/// `GET /api/v1/marketing/settings/plus-check`: it passes once Huxley
+/// fetches the probe from the mailbox. 3 a minute per person.
+#[utoipa::path(post, path = "/api/v1/marketing/settings/plus-check", operation_id = "start_marketing_plus_check", tag = "marketing",
+    responses((status = 200, body = PlusCheck),
+              (status = 422, body = ApiError, content_type = "application/problem+json"),
+              (status = 429, body = ApiError, content_type = "application/problem+json")))]
+pub async fn start_plus_check(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<PlusCheck>> {
+    configurer(&state, &authed).await?;
+    let mailer = state.auth.marketing_mailer();
+    if !mailer.enabled() {
+        return Err(ApiError::validation().with_detail("Set up email first (Settings → Email)."));
+    }
+    let (saved, mailbox_id, mailbox) = scoped(&state, &OrgScope::System, async |tx| {
+        let saved = settings::get(&mut *tx).await?;
+        match (
+            saved.bounce_mailbox_id,
+            saved.bounce_mailbox_address.clone(),
+        ) {
+            (Some(id), Some(address)) => Ok((saved, id, address)),
+            _ => Err(MarketingError::Invalid(
+                "bounceMailboxId",
+                "choose a bounce mailbox and save first".into(),
+            )),
+        }
+    })
+    .await?;
+    if !state
+        .dns_check
+        .probes
+        .check_key(&authed.user.auth.user.id.to_string())
+        .await
+    {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate-limited",
+            "Too many checks",
+        )
+        .with_detail("Wait a minute and try again."));
+    }
+    let from = settings::sender(&saved)
+        .and_then(|s| huxley_email::parse_from(&s.from).ok())
+        .map(|m| m.email.to_string())
+        .or_else(|| mailer.from_address());
+    let probe =
+        plus_check::Probe::new(&mailbox, from.as_deref()).map_err(crate::marketing_routes::map)?;
+    mailer
+        .send(probe.message(&saved, &mailbox, mailer.from_address().as_deref()))
+        .await
+        .map_err(|e| ApiError::validation().with_detail(format!("The mail server said: {e}")))?;
+    let user = authed.user.auth.user.id;
+    let keeps = mailer.keeps_return_path();
+    scoped(&state, &OrgScope::System, async |tx| {
+        plus_check::record(&mut *tx, mailbox_id, &probe, Some(user)).await?;
+        plus_check::latest(&mut *tx, keeps)
+            .await?
+            .ok_or(MarketingError::NotFound)
+    })
+    .await
+    .map(Json)
 }

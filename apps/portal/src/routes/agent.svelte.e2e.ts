@@ -1,5 +1,5 @@
 import { expect, request, test } from '@playwright/test';
-import { portalLinkIn, signInApi } from '@usehuxley/e2e';
+import { portalLinkIn, reloadHydrated, signInApi } from '@usehuxley/e2e';
 
 // Full-stack with real email: a client admin opens the Huxley Agent page,
 // with its CA fingerprints to check devices against. The API runs with
@@ -70,6 +70,11 @@ async function setUp(stamp: string): Promise<string> {
 		data: { relays: ['10.30.0.5:8445'] }
 	});
 	expect(siteList.status(), await siteList.text()).toBe(200);
+	// Its provider opts it in to network discovery (ADR-158).
+	const discovery = await api.put(`/api/v1/discovery/settings/${clientId}`, {
+		data: { enabled: true }
+	});
+	expect(discovery.status(), await discovery.text()).toBe(200);
 	await api.dispose();
 	return email;
 }
@@ -96,5 +101,16 @@ test.describe('Huxley Agent in the portal', () => {
 		await expect(page.getByText('10.20.0.5:8445')).toBeVisible();
 		await expect(page.getByText('At Plant 2, your devices try these instead:')).toBeVisible();
 		await expect(page.getByText('10.30.0.5:8445')).toBeVisible();
+
+		// Network discovery: on, until the client switches it off, which wins.
+		await expect(page.getByText('0 devices can scan here.')).toBeVisible();
+		const allowed = page.getByRole('checkbox', { name: 'Allow network discovery on our networks' });
+		await expect(allowed).toBeChecked();
+		await allowed.uncheck();
+		await allowed.locator('xpath=ancestor::form').getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText(/^Network discovery is off\./)).toBeVisible();
+		await reloadHydrated(page);
+		await expect(page.getByText('Switched Off by You')).toBeVisible();
+		await expect(allowed).not.toBeChecked();
 	});
 });

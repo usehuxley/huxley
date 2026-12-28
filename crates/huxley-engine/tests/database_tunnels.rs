@@ -71,6 +71,8 @@ struct World {
     client: Uuid,
     other_client: Uuid,
     device: Uuid,
+    /// The agent's state folder (its local log is there).
+    agent_state: std::path::PathBuf,
     stop: CancellationToken,
     net_stop: CancellationToken,
 }
@@ -295,6 +297,7 @@ async fn world(prefix: &str, allow: &[String]) -> Option<World> {
         allow,
     );
     let socket = config.socket.clone();
+    let agent_state = config.state_dir.clone();
     let core = Arc::new(
         Core::open(config)
             .unwrap()
@@ -351,6 +354,7 @@ async fn world(prefix: &str, allow: &[String]) -> Option<World> {
         client,
         other_client,
         device,
+        agent_state,
         stop,
         net_stop,
     })
@@ -431,6 +435,60 @@ impl World {
         .execute(&self.pools.owner)
         .await
         .unwrap();
+    }
+
+    /// Runs a one-step workflow (`sql.query` step `s` on `database`
+    /// through `connection`) in `org`: its outputs, or its error.
+    async fn run_sql(
+        &self,
+        org: Uuid,
+        database: &str,
+        connection: &str,
+    ) -> (Uuid, Result<Json, Json>) {
+        let yaml = format!(
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: t, name: T }}\nspec:\n  steps:\n    - {{ id: s, type: sql.query, database: {database}, connection: {connection}, sql: \"SELECT 41 + 1 AS n\" }}\n    - {{ id: done, type: return, outputs: {{ out: \"{{{{ steps.s.output }}}}\" }} }}\n"
+        );
+        let document = serde_json::to_value(huxley_hwf::parse_yaml(&yaml).unwrap()).unwrap();
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let run = self
+            .engine
+            .start_run(
+                &mut tx,
+                StartRun {
+                    org_id: org,
+                    workflow_id: None,
+                    version: None,
+                    document: Some(document),
+                    trigger_type: "manual".into(),
+                    trigger: json!({}),
+                    inputs: json!({}),
+                    actor_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.engine.drain("test", 50).await.unwrap();
+            let (status, outputs, error): (RunStatus, Option<Json>, Option<Json>) =
+                sqlx::query_as("SELECT status, outputs, error FROM runs WHERE id = $1")
+                    .bind(run)
+                    .fetch_one(&self.pools.owner)
+                    .await
+                    .unwrap();
+            if status.is_finished() {
+                return if status == RunStatus::Succeeded {
+                    (run, Ok(outputs.unwrap()))
+                } else {
+                    (run, Err(error.unwrap_or(Json::Null)))
+                };
+            }
+            assert!(Instant::now() < deadline, "the run didn't finish");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     fn via(&self) -> String {
@@ -550,51 +608,37 @@ async fn database_steps_go_through_the_agent_and_only_as_allowed() {
         "{opened:?}"
     );
 
-    // A step in a run: the run's ID travels with the tunnel.
-    let ctx = RequestContext::system(Via::System);
-    let yaml = "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: { key: t, name: T }\nspec:\n  steps:\n    - { id: s, type: sql.query, database: pg-db, sql: \"SELECT 41 + 1 AS n\" }\n    - { id: done, type: return, outputs: { out: \"{{ steps.s.output }}\" } }\n";
-    let _ = &ctx;
-    let document = serde_json::to_value(huxley_hwf::parse_yaml(yaml).unwrap()).unwrap();
-    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
-    let run = w
-        .engine
-        .start_run(
-            &mut tx,
-            StartRun {
-                org_id: w.client,
-                workflow_id: None,
-                version: None,
-                document: Some(document),
-                trigger_type: "manual".into(),
-                trigger: json!({}),
-                inputs: json!({}),
-                actor_id: None,
-            },
-        )
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let outputs: Json = loop {
-        w.engine.drain("test", 50).await.unwrap();
-        let (status, outputs, error): (RunStatus, Option<Json>, Option<Json>) =
-            sqlx::query_as("SELECT status, outputs, error FROM runs WHERE id = $1")
-                .bind(run)
-                .fetch_one(&w.pools.owner)
-                .await
-                .unwrap();
-        if status.is_finished() {
-            assert_eq!(status, RunStatus::Succeeded, "{error:?}");
-            break outputs.unwrap();
-        }
-        assert!(Instant::now() < deadline, "the run didn't finish");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
+    // A step in a run: the run's and step's IDs travel with the tunnel,
+    // signed, into the server's audit and the device's own log.
+    let pg_ours = format!("pg-db-{}", &w.client.simple().to_string()[24..]);
+    let (run, out) = w.run_sql(w.client, "pg-db", &pg_ours).await;
+    let outputs = out.unwrap();
     assert_eq!(outputs["out"]["rows"][0]["n"], 42, "{outputs}");
     let audits = w.tunnel_audits().await;
-    assert!(
-        audits.iter().any(|d| d["run"] == json!(run)),
+    let ran: Vec<&Json> = audits.iter().filter(|d| d["run"] == json!(run)).collect();
+    assert_eq!(
+        ran.len(),
+        1,
         "the run's tunnel is audited with its run: {audits:?}"
+    );
+    assert_eq!(ran[0]["step"], "s", "{ran:?}");
+    let log = std::fs::read_to_string(w.agent_state.join("audit.log")).unwrap();
+    assert!(
+        log.lines().any(|l| l.contains("tunnel.allowed")
+            && l.contains(&run.to_string())
+            && l.contains(r#""stepId":"s""#)),
+        "the device logs the step: {log}"
+    );
+    // The next run reuses the pooled session (through the same device):
+    // no new tunnel.
+    let (again, out) = w.run_sql(w.client, "pg-db", &pg_ours).await;
+    assert!(out.is_ok(), "{out:?}");
+    assert!(
+        !w.tunnel_audits()
+            .await
+            .iter()
+            .any(|d| d["run"] == json!(again)),
+        "a pooled session was reused"
     );
 
     // Another client can't route through this client's agent, even with a
@@ -612,7 +656,6 @@ async fn database_steps_go_through_the_agent_and_only_as_allowed() {
 
     // Without the opt-out, a routed connection's TLS must verify: refused
     // when the step runs (and when it's saved: see the other test).
-    let pg_ours = format!("pg-db-{}", &w.client.simple().to_string()[24..]);
     sqlx::query(
         "UPDATE connections SET settings = settings - 'allow_unverified_tls_over_tunnel' \
           WHERE org_id = $1 AND key = $2",
@@ -688,6 +731,22 @@ async fn database_steps_go_through_the_agent_and_only_as_allowed() {
         .add("elsewhere-db", &doc, &elsewhere, w.client, &w.via())
         .await;
     assert_route(&w.test(w.client, "elsewhere-db", &c).await, "not_allowed");
+    // In a run, the gateway's own record of the refusal names the step.
+    let (refused_run, out) = w.run_sql(w.client, "elsewhere-db", &c).await;
+    assert!(out.is_err(), "{out:?}");
+    let events: Vec<Json> = sqlx::query_scalar(
+        "SELECT detail FROM agent_device_events WHERE device_id = $1 \
+          AND kind = 'agent.tunnel_refused' AND detail->>'runId' = $2",
+    )
+    .bind(w.device)
+    .bind(refused_run.to_string())
+    .fetch_all(&w.pools.owner)
+    .await
+    .unwrap();
+    assert!(
+        !events.is_empty() && events.iter().all(|e| e["stepId"] == "s"),
+        "{events:?}"
+    );
 
     // Without a route, the same database is refused by the egress policy.
     let direct = w.add("pg-db", &pg_doc, &pg, w.client, "").await;
@@ -706,6 +765,14 @@ async fn database_steps_go_through_the_agent_and_only_as_allowed() {
     tx.commit().await.unwrap();
     let ours = format!("pg-db-{}", &w.client.simple().to_string()[24..]);
     assert_route(&w.test(w.client, "pg-db", &ours).await, "disabled");
+    // A pooled session through the device isn't reused either: its device
+    // may no longer be used, so the step asks again and is refused.
+    let (_, out) = w.run_sql(w.client, "pg-db", &ours).await;
+    let error = out.unwrap_err().to_string();
+    assert!(
+        error.contains("route") && error.contains("disabled"),
+        "{error}"
+    );
     let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
     huxley_agent_gateway::tunnel_state::set_enabled(&mut tx, &ctx, w.device, true)
         .await

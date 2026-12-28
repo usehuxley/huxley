@@ -346,7 +346,13 @@ impl Engine {
         let profile_rows = u64::from(target.profile.max_rows);
         let key = target.pool_key();
         let conn = match self.databases.mongo.take(&key) {
-            Some(conn) => conn,
+            Some(conn) => {
+                // Its proxy's tunnels are this step's from now.
+                if let Some(socks) = &conn.socks {
+                    socks.retag(target);
+                }
+                conn
+            }
             None => match Box::pin(connect(self, target)).await {
                 Ok(conn) => conn,
                 Err(failure) => return Err(failure),

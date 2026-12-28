@@ -3,7 +3,7 @@ import { gotoHydrated, reloadHydrated, signInApi, signInPage } from '@usehuxley/
 
 // Full-stack (ADR-079): modules send their notices and run their
 // automations from required packs (sc-333). Each page says when its pack
-// isn't set up, and puts it back (sc-349, sc-363). Needs the service-desk
+// isn't set up, and puts it back (sc-349, sc-363, sc-374). Needs the service-desk
 // preset or fuller.
 const ownerEmail = process.env.E2E_EMAIL;
 const ownerPassword = process.env.E2E_PASSWORD;
@@ -104,6 +104,31 @@ const CASES = [
 		name: 'Client health',
 		workflow: 'health-daily',
 		says: 'Client health isn’t scored'
+	},
+	// sc-374
+	{
+		module: 'contracts',
+		path: '/agreements',
+		pack: 'huxley/contract-renewals',
+		name: 'Agreement renewals',
+		workflow: 'renewal-due',
+		says: 'Nobody is reminded when an agreement is due to renew'
+	},
+	{
+		module: 'projects',
+		path: '/projects',
+		pack: 'huxley/project-budget-alerts',
+		name: 'Project budget alerts',
+		workflow: 'budget-threshold',
+		says: 'Project managers aren’t told when a project reaches a budget threshold'
+	},
+	{
+		module: 'knowledge',
+		path: '/knowledge',
+		pack: 'huxley/knowledge-reviews',
+		name: 'Knowledge base reviews',
+		workflow: 'review-requested',
+		says: 'Nobody is told when an article is submitted for review'
 	}
 ] as const;
 

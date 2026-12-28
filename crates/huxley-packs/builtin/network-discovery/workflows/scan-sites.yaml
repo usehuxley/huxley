@@ -1,0 +1,36 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: scan-sites
+  name: Scan clients' networks
+  description: >-
+    Every night at 2:00, scans the networks of each turned-on discovery
+    profile, with its first collector that's ready, for the clients you
+    opted in that haven't switched discovery off. What each scan finds is
+    matched when it finishes. Change the time in this workflow's schedule.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 2 * * *"
+    - type: manual
+  steps:
+    - id: profiles
+      type: core.discovery.list_profiles
+      with:
+        enabled: true
+        allowed: true
+    - id: scan
+      type: foreach
+      items: "{{ steps.profiles.output.profiles }}"
+      as: profile
+      steps:
+        # A profile whose collectors are all offline or busy is skipped, and
+        # the rest still scan.
+        - id: start
+          type: core.discovery.scan
+          continue_on_error: true
+          with:
+            profile_id: "{{ profile.id }}"
+            wait: false
+  outputs:
+    profiles: "{{ steps.profiles.output.profiles | length }}"
