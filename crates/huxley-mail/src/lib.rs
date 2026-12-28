@@ -307,7 +307,14 @@ pub struct BounceReport {
     /// the report's `Original-Message-ID` (or `X-Original-Message-ID`)
     /// fields, and the `Message-ID` of the returned message or headers.
     pub message_ids: Vec<String>,
+    /// `X-Huxley-Bounce-Token` values in the returned message or headers,
+    /// lower-cased (campaign email's bounce token, sc-376): only from the
+    /// returned part, never the report's own header.
+    pub bounce_tokens: Vec<String>,
 }
+
+/// The header campaign email carries its bounce token in (sc-376).
+const BOUNCE_TOKEN_HEADER: &str = "x-huxley-bounce-token";
 
 /// Reads a delivery status notification. `None` if the message isn't one.
 pub fn bounce_report(raw: &[u8]) -> Option<BounceReport> {
@@ -348,9 +355,13 @@ pub fn bounce_report(raw: &[u8]) -> Option<BounceReport> {
     }
     // The returned message (`message/rfc822`) or its headers
     // (`text/rfc822-headers`).
+    let mut tokens = Vec::new();
     for m in message.messages().skip(1) {
         if let Some(id) = m.message_id() {
             ids.push(id.to_owned());
+        }
+        if let Some(token) = header(&m, "X-Huxley-Bounce-Token") {
+            tokens.push(token);
         }
     }
     for p in message.parts() {
@@ -359,8 +370,20 @@ pub fn bounce_report(raw: &[u8]) -> Option<BounceReport> {
             for (name, value) in header_fields(header_block(&returned)) {
                 if name == "message-id" {
                     ids.push(value);
+                } else if name == BOUNCE_TOKEN_HEADER {
+                    tokens.push(value);
                 }
             }
+        }
+    }
+    for token in tokens {
+        let token = token.trim().to_ascii_lowercase();
+        if !token.is_empty()
+            && token.len() <= 100
+            && token.bytes().all(|b| b.is_ascii_alphanumeric())
+            && !report.bounce_tokens.contains(&token)
+        {
+            report.bounce_tokens.push(token);
         }
     }
     for id in ids {
@@ -651,6 +674,7 @@ Content-Type: text/rfc822-headers\r\n\
 From: News <news@example.com>\r\n\
 To: old@example.org\r\n\
 Message-ID: <hxm.abc@example.com>\r\n\
+x-huxley-bounce-token: 0123ABCD\r\n\
 Subject: Hello\r\n\
 --b1--\r\n";
         let r = bounce_report(raw.as_bytes()).unwrap();
@@ -662,6 +686,7 @@ Subject: Hello\r\n\
         assert!(!r.recipients[0].names("other@example.org"));
         assert_eq!(r.addressed_to, ["bounces+0123abcd@example.com"]);
         assert_eq!(r.message_ids, ["orig-1@example.com", "hxm.abc@example.com"]);
+        assert_eq!(r.bounce_tokens, ["0123abcd"]);
 
         // The whole message returned, as message/rfc822.
         let raw = "From: MAILER-DAEMON@mx.example.net\r\n\
@@ -682,6 +707,7 @@ Content-Type: message/rfc822\r\n\
 From: news@example.com\r\n\
 To: gone@example.org\r\n\
 Message-ID: <hxm.def@example.com>\r\n\
+X-Huxley-Bounce-Token: 00ff\r\n\
 Subject: Hello\r\n\
 \r\n\
 Body\r\n\
@@ -689,6 +715,15 @@ Body\r\n\
         let r = bounce_report(raw.as_bytes()).unwrap();
         assert_eq!(r.addressed_to, ["bounces@example.com"]);
         assert_eq!(r.message_ids, ["hxm.def@example.com"]);
+        assert_eq!(r.bounce_tokens, ["00ff"]);
         assert_eq!(r.recipients[0].original, None);
+        // The report's own header doesn't count: only the returned part.
+        let forged = raw.replacen(
+            "Subject: Undelivered\r\n",
+            "Subject: Undelivered\r\nX-Huxley-Bounce-Token: beef\r\n",
+            1,
+        );
+        let r = bounce_report(forged.as_bytes()).unwrap();
+        assert_eq!(r.bounce_tokens, ["00ff"]);
     }
 }

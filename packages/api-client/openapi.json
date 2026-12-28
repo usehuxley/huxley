@@ -31683,6 +31683,67 @@
 				}
 			}
 		},
+		"/api/v1/marketing/settings/plus-check": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "The latest plus-addressing check and where it stands: `waiting` for\nthe probe, `passed` (it arrived in the bounce mailbox) or `failed` (a\nbounce report came back for it, or it didn't arrive within 30\nminutes). 404 if none was sent.",
+				"operationId": "get_marketing_plus_check",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingPlusCheck"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Checks that the bounce mailbox takes plus addresses, which VERP return\npaths need: sends a probe through the marketing mailer to\n`<bounce mailbox>+<token>@<domain>`. Get the result with\n`GET /api/v1/marketing/settings/plus-check`: it passes once Huxley\nfetches the probe from the mailbox. 3 a minute per person.",
+				"operationId": "start_marketing_plus_check",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingPlusCheck"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/me/ui-preferences/{key}": {
 			"get": {
 				"tags": ["auth"],
@@ -77670,6 +77731,62 @@
 			"MarketingListKind": {
 				"type": "string",
 				"enum": ["static", "dynamic"]
+			},
+			"MarketingPlusCheck": {
+				"type": "object",
+				"description": "The latest plus-addressing check.",
+				"required": [
+					"id",
+					"address",
+					"mailboxId",
+					"mailboxName",
+					"mailboxAddress",
+					"sentAt",
+					"status",
+					"advice"
+				],
+				"properties": {
+					"address": {
+						"type": "string",
+						"description": "The plus address the probe went to."
+					},
+					"advice": {
+						"type": "string",
+						"description": "What it means, and what to do."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"mailboxAddress": {
+						"type": "string"
+					},
+					"mailboxId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The bounce mailbox it should arrive in."
+					},
+					"mailboxName": {
+						"type": "string"
+					},
+					"sentAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"settledAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When it arrived (passed) or the bounce report did (failed)."
+					},
+					"status": {
+						"$ref": "#/components/schemas/MarketingPlusCheckStatus"
+					}
+				}
+			},
+			"MarketingPlusCheckStatus": {
+				"type": "string",
+				"description": "Where the check stands.",
+				"enum": ["waiting", "passed", "failed"]
 			},
 			"MarketingSettings": {
 				"type": "object",
