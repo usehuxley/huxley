@@ -19,7 +19,7 @@ trap 'rm -rf "$root" "$parts"' EXIT
 install -d "$root/usr/local/libexec" "$root/Library/LaunchDaemons"
 install -m 0755 "$binary" "$root/usr/local/libexec/huxley-agent"
 install -m 0644 "$here"/com.usehuxley.agent.core.plist "$here"/com.usehuxley.agent.net.plist "$here"/com.usehuxley.agent.exec.plist \
-    "$here"/com.usehuxley.agent.relay.plist \
+    "$here"/com.usehuxley.agent.relay.plist "$here"/com.usehuxley.agent.scan.plist \
     "$root/Library/LaunchDaemons/"
 
 pkgbuild \

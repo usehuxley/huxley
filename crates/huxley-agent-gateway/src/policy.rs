@@ -172,6 +172,8 @@ pub async fn draft(
             policy.ceilings.per_client = controls.ceilings;
             policy.adhoc.per_client = controls.adhoc;
             policy.adhoc.enabled = rules.adhoc_enabled;
+            policy.discovery.per_client = controls.discovery;
+            policy.discovery.enabled = rules.discovery_enabled;
             policy
                 .approvals
                 .cli_only_scripts
@@ -214,6 +216,10 @@ pub async fn draft(
         adhoc: huxley_agent_proto::policy::AdHoc {
             enabled: rules.adhoc_enabled,
             per_client: controls.adhoc,
+        },
+        discovery: huxley_agent_proto::policy::Discovery {
+            enabled: rules.discovery_enabled,
+            per_client: controls.discovery,
         },
     })
 }

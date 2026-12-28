@@ -86,6 +86,7 @@ fn world(approvers: usize, quorum: u32) -> World {
             per_client: std::collections::BTreeMap::new(),
         },
         adhoc: AdHoc::default(),
+        discovery: huxley_agent_proto::policy::Discovery::default(),
     };
     let statement = serde_json::to_vec(&ScriptStatement {
         kind: "script".into(),

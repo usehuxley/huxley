@@ -1,0 +1,6 @@
+[
+  { "IPAddress": "192.168.10.5", "PrefixLength": 24 },
+  { "IPAddress": "fe80::1c2b:3a4d:5e6f:7081%12", "PrefixLength": 64 },
+  { "IPAddress": "127.0.0.1", "PrefixLength": 8 },
+  { "IPAddress": "::1", "PrefixLength": 128 }
+]

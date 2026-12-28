@@ -68,6 +68,10 @@ pub struct State {
     /// request opens one tunnel, once.
     #[serde(default)]
     pub tunnel_nonces: std::collections::BTreeMap<String, i64>,
+    /// Discovery job nonces seen, with when they expire (ADR-158): a job
+    /// runs once.
+    #[serde(default)]
+    pub scan_nonces: std::collections::BTreeMap<String, i64>,
     /// The tunnel allowlist Huxley pushed for this device's client, as
     /// verified (its version only ever goes up).
     #[serde(default)]

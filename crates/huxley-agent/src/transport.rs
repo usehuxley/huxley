@@ -8,7 +8,8 @@
 //!   so nothing else on the machine (or off it) can open it. The clients
 //!   also check who the server is, against pipe squatting: the network and
 //!   exec processes that the core's pipes are the core's (sc-300), the
-//!   relay process that the relay pipe is the network service's (sc-288).
+//!   relay process that the relay pipe is the network service's (sc-288),
+//!   the scan process that the results pipe is (ADR-158).
 //!   See [`check_server_is_core`].
 
 use std::path::Path;
@@ -18,6 +19,7 @@ pub const CORE_SERVICE: &str = "HuxleyAgentCore";
 pub const NET_SERVICE: &str = "HuxleyAgentNet";
 pub const EXEC_SERVICE: &str = "HuxleyAgentExec";
 pub const RELAY_SERVICE: &str = "HuxleyAgentRelay";
+pub const SCAN_SERVICE: &str = "HuxleyAgentScan";
 
 /// A service's SID (`NT SERVICE\<name>`): S-1-5-80 followed by the SHA-1
 /// of the upper-cased name in UTF-16LE, as five little-endian integers.
@@ -53,6 +55,19 @@ pub fn pipe_sddl(net_service_sid: &str) -> String {
 /// network logons refused. The relay service can't open the core's pipe.
 pub fn relay_pipe_sddl(net_service_sid: &str, relay_service_sid: &str) -> String {
     format!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;{net_service_sid})(A;;GRGW;;;{relay_service_sid})")
+}
+
+/// The core's scan pipe (ADR-158): SYSTEM in full, read/write for the
+/// scan service, network logons refused. Not the network service's.
+pub fn scan_pipe_sddl(scan_service_sid: &str) -> String {
+    format!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GRGW;;;{scan_service_sid})")
+}
+
+/// The results pipe, which the network process creates: SYSTEM and the
+/// network service in full, read/write for the scan service, network
+/// logons refused.
+pub fn results_pipe_sddl(net_service_sid: &str, scan_service_sid: &str) -> String {
+    format!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;{net_service_sid})(A;;GRGW;;;{scan_service_sid})")
 }
 
 #[cfg(unix)]
@@ -138,6 +153,56 @@ mod imp {
             inner,
             peer_uid: relay_uid,
         })
+    }
+
+    /// Binds the core's scan socket (ADR-158): 0600 and owned by the scan
+    /// process's user, so only it (and root) can connect, and only `scan_uid`
+    /// (and our own uid) may talk on it. The directory, the core's, becomes
+    /// 0751 so the scan process can reach the socket: every socket in it
+    /// has its own permissions and peer check.
+    pub fn bind_scan(path: &Path, scan_uid: Option<u32>) -> std::io::Result<Listener> {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = rustix::process::geteuid().is_root();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+            if root {
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o751))?;
+            }
+        }
+        let _ = std::fs::remove_file(path);
+        let inner = UnixListener::bind(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        if root && let Some(uid) = scan_uid {
+            rustix::fs::chown(path, Some(rustix::fs::Uid::from_raw(uid)), None)?;
+        }
+        Ok(Listener {
+            inner,
+            peer_uid: scan_uid,
+        })
+    }
+
+    /// Binds the network process's results socket (ADR-158), as the relay
+    /// socket: 0666 in a directory the scan process can reach, but only
+    /// `scan_uid` (and our own uid) may talk on it.
+    pub fn bind_scan_results(path: &Path, scan_uid: Option<u32>) -> std::io::Result<Listener> {
+        bind_relay(path, scan_uid)
+    }
+
+    /// For the scan process, whether the results socket is the network
+    /// process's: its peer runs as `net_uid` or as us (tests, development).
+    pub fn check_server_is_net(stream: &Stream, net_uid: Option<u32>) -> std::io::Result<()> {
+        let me = rustix::process::geteuid().as_raw();
+        match stream.peer_cred() {
+            Ok(cred) if cred.uid() == me || net_uid.is_some_and(|u| cred.uid() == u) => Ok(()),
+            Ok(cred) => Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "the results socket is served by uid {}, not the network process's: not using it",
+                    cred.uid()
+                ),
+            )),
+            Err(e) => Err(e),
+        }
     }
 
     /// Whether the process at the other end of `stream` runs as us or as
@@ -251,6 +316,40 @@ mod imp {
         Ok(Listener { inner })
     }
 
+    /// Creates the core's scan pipe (see [`super::scan_pipe_sddl`]).
+    pub fn bind_scan(path: &Path, _scan_uid: Option<u32>) -> std::io::Result<Listener> {
+        let sddl = super::scan_pipe_sddl(&super::service_sid(super::SCAN_SERVICE));
+        listen(path, &sddl)
+    }
+
+    /// Creates the results pipe (see [`super::results_pipe_sddl`]).
+    pub fn bind_scan_results(path: &Path, _scan_uid: Option<u32>) -> std::io::Result<Listener> {
+        let sddl = super::results_pipe_sddl(
+            &super::service_sid(super::NET_SERVICE),
+            &super::service_sid(super::SCAN_SERVICE),
+        );
+        listen(path, &sddl)
+    }
+
+    fn listen(path: &Path, sddl: &str) -> std::io::Result<Listener> {
+        let wide = widestring::U16CString::from_str(sddl)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        let descriptor = SecurityDescriptor::deserialize(&wide)?;
+        let mut options = PipeListenerOptions::new().path(path);
+        options.security_descriptor = Some(descriptor);
+        options.accept_remote = false;
+        let inner = options.create_tokio_duplex::<pipe_mode::Bytes>()?;
+        Ok(Listener { inner })
+    }
+
+    /// For the scan process, whether the results pipe's server is the
+    /// network service (against pipe squatting, as for the relay).
+    pub fn check_server_is_net(stream: &Stream, _net_uid: Option<u32>) -> std::io::Result<()> {
+        let owners = [super::service_sid(super::NET_SERVICE)];
+        server_is(stream, super::NET_SERVICE, &owners, true)
+            .map_err(|why| std::io::Error::new(std::io::ErrorKind::PermissionDenied, why))
+    }
+
     /// SYSTEM, and the Administrators group: owners a standard account
     /// can't give a pipe it creates. The core runs as SYSTEM; a pipe made by
     /// SYSTEM (or an elevated administrator) is owned by one of these.
@@ -351,8 +450,8 @@ mod imp {
 }
 
 pub use imp::{
-    BlockingStream, Listener, Stream, bind, bind_exec, bind_relay, check_server_is_core, connect,
-    connect_blocking, peer_is,
+    BlockingStream, Listener, Stream, bind, bind_exec, bind_relay, bind_scan, bind_scan_results,
+    check_server_is_core, check_server_is_net, connect, connect_blocking, peer_is,
 };
 
 #[cfg(test)]
@@ -379,6 +478,32 @@ mod tests {
         let relay = service_sid(RELAY_SERVICE);
         assert!(relay_pipe_sddl("S-1-5-80-1", &relay).ends_with(&format!("(A;;GRGW;;;{relay})")));
         assert!(!pipe_sddl(&service_sid(NET_SERVICE)).contains(&relay));
+        // The scan service reaches the core's scan pipe and the results
+        // pipe, read/write only; the network service isn't on the scan
+        // pipe, and the scan service isn't on the core's.
+        let scan = service_sid(SCAN_SERVICE);
+        let net = service_sid(NET_SERVICE);
+        assert!(scan_pipe_sddl(&scan).ends_with(&format!("(A;;GRGW;;;{scan})")));
+        assert!(!scan_pipe_sddl(&scan).contains(&net));
+        assert!(results_pipe_sddl(&net, &scan).ends_with(&format!("(A;;GRGW;;;{scan})")));
+        assert!(!pipe_sddl(&net).contains(&scan));
+    }
+
+    /// The core's scan socket is the scan user's alone (ADR-158).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_scan_socket_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scan.sock");
+        let mut listener = bind_scan(&path, None).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let accept = tokio::spawn(async move { listener.accept().await.map(|(_, ok)| ok) });
+        let stream = connect(&path).await.unwrap();
+        check_server_is_core(&stream).unwrap();
+        check_server_is_net(&stream, None).unwrap();
+        assert!(accept.await.unwrap().unwrap(), "our own uid may talk");
     }
 
     #[cfg(unix)]

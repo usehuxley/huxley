@@ -1,14 +1,24 @@
 #!/bin/sh
-# The network and relay processes' users, then the services. They start once
-# /etc/huxley-agent/agent.toml exists (ConditionPathExists).
+# The network, relay and scan processes' users, then the services. They
+# start once /etc/huxley-agent/agent.toml exists (ConditionPathExists).
+#
+# HUXLEY_AGENT_DISCOVERY_ALLOW="192.168.10.0/24,10.20.0.0/16" (and
+# optionally HUXLEY_AGENT_DISCOVERY_EXCLUDE) lets Huxley ask this device to
+# scan those networks (ADR-158): `huxley-agent setup --discovery-allow`.
 set -e
 systemd-sysusers /usr/lib/sysusers.d/huxley-agent.conf || true
+if [ -n "${HUXLEY_AGENT_DISCOVERY_ALLOW:-}" ]; then
+    /usr/bin/huxley-agent setup --config /etc/huxley-agent/agent.toml \
+        --discovery-allow="$HUXLEY_AGENT_DISCOVERY_ALLOW" \
+        --discovery-exclude="${HUXLEY_AGENT_DISCOVERY_EXCLUDE:-}" \
+        || echo "huxley-agent: HUXLEY_AGENT_DISCOVERY_ALLOW wasn't taken (see above)"
+fi
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
-    systemctl enable huxley-agent-core.service huxley-agent-net.service huxley-agent-exec.service huxley-agent-relay.service || true
+    systemctl enable huxley-agent-core.service huxley-agent-net.service huxley-agent-exec.service huxley-agent-relay.service huxley-agent-scan.service || true
     # On upgrade, or when the config is already in place: (re)start.
     if [ -f /etc/huxley-agent/agent.toml ]; then
-        systemctl restart huxley-agent-core.service huxley-agent-net.service huxley-agent-exec.service huxley-agent-relay.service || true
+        systemctl restart huxley-agent-core.service huxley-agent-net.service huxley-agent-exec.service huxley-agent-relay.service huxley-agent-scan.service || true
     fi
 fi
 
