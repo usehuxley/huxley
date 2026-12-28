@@ -45,6 +45,11 @@ pub(crate) fn integration_keys(workflow: &Workflow) -> BTreeSet<String> {
             if let Step::McpCall(s) = step {
                 out.insert(s.server.clone());
             }
+            if let Step::GraphqlRequest(s) = step
+                && let Some(api) = &s.api
+            {
+                out.insert(api.clone());
+            }
             if let Some((_, database, _)) = step.database_target() {
                 out.insert(database.to_owned());
             }

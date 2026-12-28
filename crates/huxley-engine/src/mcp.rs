@@ -988,6 +988,41 @@ fn endpoint(
     })
 }
 
+/// What an [`Endpoint`] is for: the integration kind it must be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EndpointKind {
+    Mcp,
+    Graphql,
+}
+
+impl EndpointKind {
+    fn source_format(self) -> &'static str {
+        match self {
+            Self::Mcp => huxley_integrations::mcp::SOURCE_FORMAT,
+            Self::Graphql => huxley_integrations::graphql::SOURCE_FORMAT,
+        }
+    }
+
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Mcp => "MCP server",
+            Self::Graphql => "GraphQL API",
+        }
+    }
+
+    fn wrong_kind(self, key: &str) -> String {
+        match self {
+            Self::Mcp => format!(
+                "{key:?} is an API, not an MCP server: call its actions with integration.action"
+            ),
+            Self::Graphql => format!(
+                "{key:?} isn't a GraphQL API: add one under Integrations (Add a GraphQL API), \
+                 or give the step a url"
+            ),
+        }
+    }
+}
+
 impl Engine {
     /// The endpoint `server` (an MCP server's integration key) and
     /// `connection` mean from `org_id`, for a run (`run_id`, its pinned
@@ -1001,6 +1036,30 @@ impl Engine {
         server: &str,
         connection: Option<&str>,
     ) -> EngineResult<Result<Endpoint, Json>> {
+        self.integration_endpoint(
+            run_id,
+            workflow_id,
+            org_id,
+            server,
+            connection,
+            EndpointKind::Mcp,
+        )
+        .await
+    }
+
+    /// The endpoint `key` (an MCP server's or a GraphQL API's integration
+    /// key, as `kind` says) and `connection` mean from `org_id`: its URL
+    /// and the connection's credentials, as headers (and query
+    /// parameters, in the URL).
+    pub(crate) async fn integration_endpoint(
+        &self,
+        run_id: Option<Uuid>,
+        workflow_id: Option<Uuid>,
+        org_id: Uuid,
+        server: &str,
+        connection: Option<&str>,
+        kind: EndpointKind,
+    ) -> EngineResult<Result<Endpoint, Json>> {
         let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
         let found = match run_id {
             Some(run_id) => crate::action::pinned(&mut tx, run_id, org_id, server).await?,
@@ -1010,7 +1069,7 @@ impl Engine {
             tx.commit().await?;
             return Ok(Err(error(
                 "definition",
-                format!("no MCP server {server:?} here or above"),
+                format!("no {} {server:?} here or above", kind.noun()),
             )));
         };
         let (source_format,): (String,) = sqlx::query_as(
@@ -1021,14 +1080,9 @@ impl Engine {
         .bind(version)
         .fetch_one(&mut *tx)
         .await?;
-        if source_format != huxley_integrations::mcp::SOURCE_FORMAT {
+        if source_format != kind.source_format() {
             tx.commit().await?;
-            return Ok(Err(error(
-                "definition",
-                format!(
-                    "{server:?} is an API, not an MCP server: call its actions with integration.action"
-                ),
-            )));
+            return Ok(Err(error("definition", kind.wrong_kind(server))));
         }
         let workflow_id = match workflow_id {
             Some(id) => Some(id),
@@ -1221,7 +1275,7 @@ impl Engine {
         Ok(fetched_at)
     }
 
-    async fn touch_connection(&self, connection_id: Uuid) -> EngineResult<()> {
+    pub(crate) async fn touch_connection(&self, connection_id: Uuid) -> EngineResult<()> {
         let mut tx = begin_scoped(self.db(), &OrgScope::System).await?;
         connections::touch_used(&mut tx, connection_id)
             .await

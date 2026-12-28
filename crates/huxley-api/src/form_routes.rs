@@ -701,6 +701,19 @@ pub struct CreateLinkRequest {
     pub org_id: Option<Uuid>,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub expires_at: Option<OffsetDateTime>,
+    /// Also a marketing sign-up (sc-337): people who tick the sign-up
+    /// form's consent box are signed up on it, with its double opt-in.
+    /// Needs `marketing:manage` where the sign-up form is.
+    #[serde(default)]
+    pub signup: Option<LinkSignup>,
+}
+
+/// A sign-up form, and which of this form's fields it takes.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LinkSignup {
+    pub form_id: Uuid,
+    pub fields: huxley_forms::SignupFields,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -739,6 +752,17 @@ pub async fn create_link(
         .require_at(&state, permissions::FORM_MANAGE, org_id)
         .await?;
     in_tree(&state, &form, org_id).await?;
+    if let Some(signup) = &body.signup {
+        // The sign-up form must be one the caller manages marketing for.
+        let at = crate::marketing_routes::org_of(&state, async |tx| {
+            huxley_marketing::forms::org_of(tx, signup.form_id).await
+        })
+        .await
+        .map_err(|_| {
+            ApiError::validation().with_field_error("signup/formId", "not a sign-up form")
+        })?;
+        crate::marketing_routes::manager_at(&state, &authed, at).await?;
+    }
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
@@ -749,6 +773,7 @@ pub async fn create_link(
         org_id,
         &body.name,
         body.expires_at,
+        body.signup.as_ref().map(|s| (s.form_id, &s.fields)),
     )
     .await
     .map_err(map_err)?;

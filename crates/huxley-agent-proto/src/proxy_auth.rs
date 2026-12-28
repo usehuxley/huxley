@@ -10,6 +10,14 @@
 //! gets those instead. Of the schemes both sides can do, the platform's
 //! best goes first; if its first token can't be made (no Kerberos ticket),
 //! the next one is tried (sc-335).
+//!
+//! Once a token has been sent, the scheme is kept: a proxy that answers a
+//! Kerberos token with another `407` doesn't get NTLM (sc-360). Anyone who
+//! can make the proxy (or something in front of it) answer `407` could
+//! otherwise push the agent from Kerberos down to NTLM, whose responses can
+//! be cracked offline or relayed. The error says why Kerberos may have
+//! failed instead (the proxy's service principal, the clock), never the
+//! tokens.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -67,6 +75,19 @@ const MAX_LEGS: usize = 4;
 
 /// The largest `407` body the agent reads past to keep the connection.
 const MAX_BODY: usize = 64 * 1024;
+
+/// What to check when the proxy refuses a Kerberos token it took
+/// (sc-360), and why NTLM isn't tried next. Names the service principal
+/// the token was for; nothing secret.
+fn kerberos_hint(proxy_host: &str) -> String {
+    format!(
+        "the ticket was for HTTP/{proxy_host}: check that the proxy's service account has that \
+         service principal (name the proxy in `proxy` by it, usually its full DNS name), that \
+         this device's clock is within 5 minutes of the domain controllers', and that the \
+         account may use the proxy. NTLM isn't tried after a refused Kerberos token, so a \
+         forced 407 can't downgrade the agent"
+    )
+}
 
 /// A response head.
 #[derive(Debug)]
@@ -361,11 +382,17 @@ where
             return Err(TunnelError::Refused(head.status));
         }
         let Some(challenge) = head.challenge(scheme) else {
-            return Err(TunnelError::Refused(format!(
-                "{} (the proxy refused this device's {} credentials)",
-                head.status,
-                scheme.name()
-            )));
+            return Err(TunnelError::Refused(match scheme {
+                Scheme::Negotiate => format!(
+                    "{} (the proxy refused this device's Negotiate (Kerberos) token; {})",
+                    head.status,
+                    kerberos_hint(proxy_host)
+                ),
+                Scheme::Ntlm => format!(
+                    "{} (the proxy refused this device's NTLM credentials)",
+                    head.status
+                ),
+            }));
         };
         if !skip_body(&mut stream, &head).await {
             return Err(TunnelError::Refused(format!(
@@ -374,7 +401,18 @@ where
                 scheme.name()
             )));
         }
-        (exchange, token) = step(exchange, Some(challenge)).await?;
+        (exchange, token) = match step(exchange, Some(challenge)).await {
+            // The proxy's reply token says why (KRB_AP_ERR_SKEW, an unknown
+            // principal…): GSSAPI or SSPI turns it into the error.
+            Err(TunnelError::Refused(why)) if scheme == Scheme::Negotiate => {
+                return Err(TunnelError::Refused(format!(
+                    "{} ({why}; {})",
+                    head.status,
+                    kerberos_hint(proxy_host)
+                )));
+            }
+            other => other?,
+        };
     }
     Err(TunnelError::Refused(format!(
         "{} took more than {MAX_LEGS} round trips",
@@ -627,8 +665,101 @@ mod tests {
             .unwrap_err();
         assert!(
             err.to_string()
-                .contains("refused this device's Negotiate credentials"),
+                .contains("refused this device's Negotiate (Kerberos) token"),
             "{err}"
         );
+    }
+
+    /// Records the schemes it was asked to start.
+    #[derive(Debug, Default)]
+    struct Recording(std::sync::Mutex<Vec<Scheme>>);
+
+    impl ProxyAuth for Recording {
+        fn schemes(&self) -> Vec<Scheme> {
+            vec![Scheme::Negotiate, Scheme::Ntlm]
+        }
+        fn start(&self, scheme: Scheme, _: &str) -> Result<Box<dyn AuthExchange>, String> {
+            self.0.lock().unwrap().push(scheme);
+            Ok(Box::new(FakeExchange))
+        }
+    }
+
+    /// A proxy that offers both and refuses the Kerberos token it took
+    /// (a wrong SPN, clock skew, or someone forcing a 407) doesn't get
+    /// NTLM, on this connection or a new one (sc-360); the error says what
+    /// to check, and holds no token.
+    #[tokio::test]
+    async fn a_refused_kerberos_token_is_not_followed_by_ntlm() {
+        let recording = Arc::new(Recording::default());
+        let auth: Arc<dyn ProxyAuth> = recording.clone();
+        let both = "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Negotiate\r\nProxy-Authenticate: NTLM\r\nContent-Length: 0\r\n\r\n";
+        let (stream, proxy) = proxy(vec![both.into(), both.into(), both.into()]);
+        let once = std::sync::Mutex::new(Some(stream));
+        let connects = std::sync::atomic::AtomicUsize::new(0);
+        let connect = || {
+            connects.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let s = once.lock().unwrap().take();
+            async move { s.ok_or_else(|| std::io::Error::other("connected twice")) }
+        };
+        let err = open(connect, "gw:8444", "proxy.corp.example", None, Some(&auth))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert_eq!(*recording.0.lock().unwrap(), [Scheme::Negotiate]);
+        assert_eq!(connects.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let seen = proxy.await.unwrap();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen.iter().all(|h| !h.contains("NTLM")), "{seen:?}");
+        assert!(
+            err.contains("refused this device's Negotiate (Kerberos) token"),
+            "{err}"
+        );
+        assert!(err.contains("HTTP/proxy.corp.example"), "{err}");
+        assert!(err.contains("clock"), "{err}");
+        assert!(err.contains("NTLM isn't tried"), "{err}");
+        assert!(!err.contains(&b64("one")), "{err}");
+    }
+
+    /// The proxy's reply token turned into an error (here, clock skew)
+    /// fails the same way, with the reason and the hint, and no NTLM.
+    #[tokio::test]
+    async fn a_kerberos_error_token_is_explained_without_ntlm() {
+        struct Skewed;
+        impl AuthExchange for Skewed {
+            fn step(&mut self, challenge: Option<&[u8]>) -> Result<Vec<u8>, String> {
+                match challenge {
+                    None => Ok(b"one".to_vec()),
+                    Some(_) => Err("Clock skew too great".into()),
+                }
+            }
+        }
+        #[derive(Debug)]
+        struct SkewedAuth;
+        impl ProxyAuth for SkewedAuth {
+            fn schemes(&self) -> Vec<Scheme> {
+                vec![Scheme::Negotiate, Scheme::Ntlm]
+            }
+            fn start(&self, scheme: Scheme, _: &str) -> Result<Box<dyn AuthExchange>, String> {
+                assert_eq!(scheme, Scheme::Negotiate, "NTLM was started");
+                Ok(Box::new(Skewed))
+            }
+        }
+        let auth: Arc<dyn ProxyAuth> = Arc::new(SkewedAuth);
+        let (stream, proxy) = proxy(vec![
+            "HTTP/1.1 407 x\r\nProxy-Authenticate: Negotiate\r\nProxy-Authenticate: NTLM\r\nContent-Length: 0\r\n\r\n".into(),
+            format!("HTTP/1.1 407 x\r\nProxy-Authenticate: Negotiate {}\r\nContent-Length: 0\r\n\r\n", b64("krb-error")),
+        ]);
+        let once = std::sync::Mutex::new(Some(stream));
+        let connect = || {
+            let s = once.lock().unwrap().take();
+            async move { s.ok_or_else(|| std::io::Error::other("connected twice")) }
+        };
+        let err = open(connect, "gw:8444", "proxy.corp", None, Some(&auth))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Clock skew too great"), "{err}");
+        assert!(err.contains("NTLM isn't tried"), "{err}");
+        assert!(proxy.await.unwrap().iter().all(|h| !h.contains("NTLM")));
     }
 }

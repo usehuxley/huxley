@@ -125,6 +125,8 @@ A public link lets anyone fill the form in without signing in, for example from 
 
 **Turn Off** next to a link stops it at once. Each link is for one organization, the runs act as each workflow's run-as service account, and the person submitting only sees that their answers were sent.
 
+**Also sign people up for marketing email.** With [Marketing](marketing.md) on, a link can also be a [sign-up form](marketing.md#signup-forms), so one form both starts its workflows and records marketing consent (for example an event registration). When you make the link, choose a **Marketing Sign-Up** form, and which of this form's text fields hold the **Email**, and optionally the first name, last name and company. The public page then shows the sign-up form's consent text by an unticked box. People who tick it are signed up exactly as on the sign-up form's own page: with **Email a confirmation link first** on they're emailed a link and nothing is recorded until they follow it, and the sign-up keeps what they agreed to, when, and their IP address and browser. People who don't tick it only send their answers. Making such a link needs **Manage marketing** where the sign-up form is.
+
 ::: warning
 A public link can be used by anyone who has it. Don't ask for anything on a public form that you wouldn't accept from a stranger.
 :::

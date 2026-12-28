@@ -184,6 +184,18 @@
 	let versionsOpen = $state(false);
 	let submissionsOpen = $state(false);
 	let linksOpen = $state(false);
+	let signupFormId = $state('');
+	/** The published form's text fields, which a sign-up can take its values from. */
+	let textFields = $derived.by(() => {
+		const props = (
+			item.schema as { properties?: Record<string, { type?: unknown; title?: unknown }> }
+		)?.properties;
+		return Object.entries(props ?? {})
+			.filter(
+				([, p]) => p.type === 'string' || (Array.isArray(p.type) && p.type.includes('string'))
+			)
+			.map(([name, p]) => ({ value: name, label: typeof p.title === 'string' ? p.title : name }));
+	});
 	let moreOpen = $state(false);
 	let renameOpen = $state(false);
 	let deleteOpen = $state(false);
@@ -663,6 +675,53 @@
 				<Field label="Expires (optional)" for="link-expires">
 					<Input id="link-expires" name="expiresAt" type="datetime-local" />
 				</Field>
+				{#if data.signupForms.length}
+					<Field
+						label="Marketing Sign-Up (optional)"
+						for="link-signup"
+						hint="Also shows this sign-up form's consent text by a box to tick. People who tick it are signed up for marketing email, with its confirmation email."
+					>
+						<Select
+							id="link-signup"
+							name="signupFormId"
+							bind:value={signupFormId}
+							options={[{ value: '', label: 'None' }, ...data.signupForms]}
+						/>
+					</Field>
+					{#if signupFormId}
+						<div class="grid gap-3 sm:grid-cols-2">
+							<Field label="Email Field" for="link-signup-email" required>
+								<Select
+									id="link-signup-email"
+									name="signupEmail"
+									options={textFields}
+									value={textFields.find((f) => /e-?mail/i.test(f.value))?.value ?? ''}
+								/>
+							</Field>
+							<Field label="First Name Field" for="link-signup-first">
+								<Select
+									id="link-signup-first"
+									name="signupFirstName"
+									options={[{ value: '', label: 'None' }, ...textFields]}
+								/>
+							</Field>
+							<Field label="Last Name Field" for="link-signup-last">
+								<Select
+									id="link-signup-last"
+									name="signupLastName"
+									options={[{ value: '', label: 'None' }, ...textFields]}
+								/>
+							</Field>
+							<Field label="Company Field" for="link-signup-company">
+								<Select
+									id="link-signup-company"
+									name="signupCompany"
+									options={[{ value: '', label: 'None' }, ...textFields]}
+								/>
+							</Field>
+						</div>
+					{/if}
+				{/if}
 				<div><Button type="submit" variant="secondary">Make a Link</Button></div>
 			</form>
 		{/if}

@@ -32,7 +32,11 @@ export type FieldKind =
 	| 'sql'
 	/** A storage step's integration and connection, together (ADR-142). */
 	| 'storage'
-	| 'storageConnection';
+	| 'storageConnection'
+	/** A GraphQL request's API and connection, together, with its
+	 * operations to browse (sc-356). */
+	| 'graphqlApi'
+	| 'graphqlConnection';
 
 export interface FieldSpec {
 	/** Dotted path within the step, e.g. `with.url`. */
@@ -248,11 +252,19 @@ export const STEPS: StepSpec[] = [
 	{
 		type: 'graphql.request',
 		label: 'GraphQL request',
-		description: 'Query or change data through a GraphQL API.',
+		description:
+			'Query or change data through a GraphQL API: one added under Integrations, or any endpoint URL.',
 		group: 'Actions',
 		template: { with: { url: 'https://', query: 'query {\n  \n}' } },
 		fields: [
-			{ path: 'with.url', label: 'Endpoint URL', kind: 'expression' },
+			{ path: 'api', label: 'GraphQL API', kind: 'graphqlApi' },
+			{ path: 'connection', label: 'Connection', kind: 'graphqlConnection' },
+			{
+				path: 'with.url',
+				label: 'Endpoint URL',
+				kind: 'expression',
+				hint: 'Without a GraphQL API. Credentials go in Headers'
+			},
 			{ path: 'with.query', label: 'Query', kind: 'expression', lines: 10 },
 			{
 				path: 'with.variables',
@@ -3363,6 +3375,7 @@ export function summary(step: Step): string {
 		case 'http.request':
 			return `${text(getField(step, 'with.method') ?? 'GET')} ${text(getField(step, 'with.url'))}`;
 		case 'graphql.request':
+			return text(step.api) || text(getField(step, 'with.url'));
 		case 'feed.read':
 			return text(getField(step, 'with.url'));
 		case 'core.notify':

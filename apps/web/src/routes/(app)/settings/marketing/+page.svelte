@@ -2,11 +2,48 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { toasted } from '#lib/compliance/enhance.ts';
-	import { Button, Card, Field, Input, Select, Switch } from '@usehuxley/ui';
+	import EmailSettingsForm from '#lib/email/EmailSettingsForm.svelte';
+	import type { EmailFormResult } from '#lib/email/form.ts';
+	import type { components } from '@usehuxley/api-client';
+	import { Badge, Button, Card, Field, Input, Select, Switch, type BadgeTone } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	type DnsCheck = components['schemas']['MarketingDnsCheck'];
+	type DnsRecord = components['schemas']['MarketingDnsRecord'];
+
+	let { data, form }: PageProps = $props();
 	let s = $derived(data.settings);
+	let mailerResult = $derived(
+		form && 'mailer' in form ? (form.mailer as EmailFormResult) : undefined
+	);
+	let dns = $derived(
+		form && 'dns' in form
+			? (form.dns as { selector: string; check?: DnsCheck; error?: string })
+			: undefined
+	);
+	let checking = $state(false);
+
+	const tones: Record<DnsRecord['status'], BadgeTone> = {
+		ok: 'success',
+		warning: 'warning',
+		missing: 'danger',
+		error: 'danger'
+	};
+	const labels: Record<DnsRecord['status'], string> = {
+		ok: 'Set up',
+		warning: 'Check',
+		missing: 'Missing',
+		error: 'Problem'
+	};
+	let rows = $derived(
+		dns?.check
+			? ([
+					['SPF', dns.check.spf],
+					['DKIM', dns.check.dkim],
+					['DMARC', dns.check.dmarc]
+				] as [string, DnsRecord | null | undefined][])
+			: []
+	);
 </script>
 
 <PageTitle title="Marketing · Settings" />
@@ -112,4 +149,105 @@
 		</Field>
 		<div class="md:col-span-2"><Button type="submit" variant="primary">Save</Button></div>
 	</form>
+
+	<section
+		class="mt-6 flex flex-col gap-3 border-t border-border pt-4"
+		aria-labelledby="dns-check-title"
+	>
+		<h3 id="dns-check-title" class="text-sm font-semibold text-fg">Check DNS</h3>
+		<p class="-mt-2 text-xs text-fg-muted">
+			Looks up the SPF, DKIM and DMARC records of the saved From address’s domain and says what’s
+			missing. Save the sender first.
+		</p>
+		<form
+			method="POST"
+			action="?/dns"
+			class="flex flex-wrap items-end gap-3"
+			use:enhance={() => {
+				checking = true;
+				return async ({ update }) => {
+					await update({ reset: false });
+					checking = false;
+				};
+			}}
+		>
+			<Field
+				label="DKIM Selector"
+				for="dkimSelector"
+				hint="From your mail provider, e.g. selector1. Leave blank to skip DKIM."
+			>
+				<Input
+					id="dkimSelector"
+					name="dkimSelector"
+					maxlength={100}
+					autocomplete="off"
+					value={dns?.selector ?? ''}
+				/>
+			</Field>
+			<Button type="submit" disabled={checking}>{checking ? 'Checking…' : 'Check DNS'}</Button>
+		</form>
+		{#if dns?.error}
+			<p role="alert" class="text-sm text-danger">{dns.error}</p>
+		{:else if dns?.check}
+			<ul class="flex flex-col divide-y divide-border text-sm" aria-label="DNS records">
+				{#each rows as [label, record] (label)}
+					<li class="flex flex-col gap-1 py-2">
+						<div class="flex items-center gap-2">
+							<span class="w-14 font-medium text-fg">{label}</span>
+							{#if record}
+								<Badge tone={tones[record.status]}>{labels[record.status]}</Badge>
+								<code class="text-xs text-fg-muted">{record.name}</code>
+							{:else}
+								<span class="text-xs text-fg-muted">Not checked: no selector.</span>
+							{/if}
+						</div>
+						{#if record}
+							{#each record.found as found (found)}
+								<code class="ml-16 block text-xs break-all text-fg">{found}</code>
+							{/each}
+							{#if record.advice}
+								<p class="ml-16 text-xs text-fg-muted">{record.advice}</p>
+							{/if}
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
 </Card>
+
+{#if data.mailer}
+	<Card
+		title="Marketing Mailer"
+		description="An SMTP server or Microsoft 365 account just for marketing email: campaign email and sign-up confirmations. Bulk sends then don’t affect the reputation of the system email. Without one, marketing email goes through the system email (Settings → Email)."
+	>
+		<div class="flex max-w-2xl flex-col gap-4">
+			{#if data.mailer.configured}
+				<p class="text-sm text-fg-muted" data-testid="marketing-mailer-status">
+					Marketing email goes through this account.{#if data.mailer.updatedAt}
+						Last changed {new Date(data.mailer.updatedAt).toLocaleString()}.{/if}
+				</p>
+			{:else}
+				<p class="text-sm text-fg-muted" data-testid="marketing-mailer-status">
+					Not set up: marketing email goes through the system email.
+				</p>
+			{/if}
+			<EmailSettingsForm
+				saved={data.mailer.configured ? data.mailer : null}
+				result={mailerResult}
+				testTo={data.email}
+				saveAction="?/mailerSave"
+				saveLabel="Save Mailer"
+				testAction="?/mailerTest"
+			>
+				{#snippet before()}
+					{#if data.mailer?.configured}
+						<Button type="submit" variant="danger" formaction="?/mailerRemove" formnovalidate>
+							Remove
+						</Button>
+					{/if}
+				{/snippet}
+			</EmailSettingsForm>
+		</div>
+	</Card>
+{/if}

@@ -7,6 +7,11 @@
 //! Every process runs one live mailer ([`huxley_email::Mailer::live`]): the
 //! API process that saves new settings swaps them in at once, and the others
 //! notice `updated_at` change ([`watch`]).
+//!
+//! Marketing email may have an account of its own (sc-337), kept the same
+//! way in the `marketing_mailer` row (purpose `marketing_mailer`), so bulk
+//! sends don't affect the system mailer's reputation; without one,
+//! marketing email goes through the system mailer ([`Slot`]).
 
 use std::time::Duration as StdDuration;
 
@@ -26,8 +31,39 @@ use zeroize::Zeroizing;
 
 use crate::{AuthError, AuthResult, AuthService};
 
-/// The binding purpose of the sealed secret.
-const PURPOSE: &str = "system_email";
+/// Which mailer account: the instance's own, or marketing email's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    /// `system_email`: everything the instance sends (ADR-121).
+    System,
+    /// `marketing_mailer`: campaign email and sign-up confirmations, when
+    /// set (sc-337).
+    Marketing,
+}
+
+impl Slot {
+    fn table(self) -> &'static str {
+        match self {
+            Self::System => "system_email",
+            Self::Marketing => "marketing_mailer",
+        }
+    }
+
+    /// The binding purpose of the sealed secret.
+    fn purpose(self) -> &'static str {
+        match self {
+            Self::System => "system_email",
+            Self::Marketing => "marketing_mailer",
+        }
+    }
+
+    fn audit_action(self) -> &'static str {
+        match self {
+            Self::System => "instance.email_updated",
+            Self::Marketing => "marketing.mailer_updated",
+        }
+    }
+}
 
 /// The settings, without the secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +115,7 @@ pub struct Stored {
     pub has_secret: bool,
     pub updated_at: OffsetDateTime,
     secret: Option<(Uuid, Vec<u8>)>,
+    slot: Slot,
 }
 
 #[derive(sqlx::FromRow)]
@@ -93,10 +130,17 @@ struct Row {
 
 /// The saved settings, if email is set up. Needs system scope.
 pub async fn get(conn: &mut PgConnection) -> AuthResult<Option<Stored>> {
-    let row: Option<Row> = sqlx::query_as(
+    get_slot(conn, Slot::System).await
+}
+
+/// The saved settings of a mailer account, if it's set up. Needs system
+/// scope.
+pub async fn get_slot(conn: &mut PgConnection, slot: Slot) -> AuthResult<Option<Stored>> {
+    let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT transport, from_address, settings, secret_id, secret_sealed, updated_at \
-           FROM system_email",
-    )
+           FROM {}",
+        slot.table()
+    )))
     .fetch_optional(conn)
     .await?;
     let Some(row) = row else { return Ok(None) };
@@ -111,6 +155,7 @@ pub async fn get(conn: &mut PgConnection) -> AuthResult<Option<Stored>> {
         has_secret: secret.is_some(),
         updated_at: row.updated_at,
         secret,
+        slot,
     }))
 }
 
@@ -129,7 +174,7 @@ async fn open(crypto: &Crypto, stored: &Stored) -> AuthResult<Option<Zeroizing<S
     let plain = crypto
         .decrypt(
             Binding {
-                purpose: PURPOSE,
+                purpose: stored.slot.purpose(),
                 record: *id,
             },
             sealed,
@@ -203,8 +248,17 @@ async fn resolve_secret(
 /// The instance's mailer from the saved settings (disabled when there are
 /// none, or they can't be used), and when they were saved.
 pub async fn load(db: &PgPool, crypto: &Crypto) -> AuthResult<(Option<OffsetDateTime>, Mailer)> {
+    load_slot(db, crypto, Slot::System).await
+}
+
+/// [`load`] for a mailer account.
+pub async fn load_slot(
+    db: &PgPool,
+    crypto: &Crypto,
+    slot: Slot,
+) -> AuthResult<(Option<OffsetDateTime>, Mailer)> {
     let mut tx = begin_scoped(db, &OrgScope::System).await?;
-    let stored = get(&mut tx).await?;
+    let stored = get_slot(&mut tx, slot).await?;
     tx.commit().await?;
     let Some(stored) = stored else {
         return Ok((None, Mailer::disabled()));
@@ -218,11 +272,14 @@ pub async fn load(db: &PgPool, crypto: &Crypto) -> AuthResult<(Option<OffsetDate
     Ok((Some(stored.updated_at), mailer))
 }
 
-async fn saved_at(db: &PgPool) -> AuthResult<Option<OffsetDateTime>> {
+async fn saved_at(db: &PgPool, slot: Slot) -> AuthResult<Option<OffsetDateTime>> {
     let mut tx = begin_scoped(db, &OrgScope::System).await?;
-    let at: Option<(OffsetDateTime,)> = sqlx::query_as("SELECT updated_at FROM system_email")
-        .fetch_optional(&mut *tx)
-        .await?;
+    let at: Option<(OffsetDateTime,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT updated_at FROM {}",
+        slot.table()
+    )))
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(at.map(|(at,)| at))
 }
@@ -236,14 +293,36 @@ pub async fn watch(
     every: StdDuration,
     stop: impl std::future::Future<Output = ()>,
 ) {
+    watch_slot(db, crypto, live, Slot::System, every, stop).await;
+}
+
+/// What a mailer account whose saved settings can't be used sends with:
+/// nothing for the system mailer; for the marketing mailer, a mailer that
+/// fails, so marketing email doesn't fall back to the system mailer.
+pub fn unusable(slot: Slot, error: &AuthError) -> Mailer {
+    match slot {
+        Slot::System => Mailer::disabled(),
+        Slot::Marketing => Mailer::broken(&format!("the marketing mailer can't be used: {error}")),
+    }
+}
+
+/// [`watch`] for a mailer account.
+pub async fn watch_slot(
+    db: PgPool,
+    crypto: Crypto,
+    live: LiveMailer,
+    slot: Slot,
+    every: StdDuration,
+    stop: impl std::future::Future<Output = ()>,
+) {
     let mut loaded: Option<Option<OffsetDateTime>> = None;
     let mut stop = std::pin::pin!(stop);
     loop {
-        match saved_at(&db).await {
+        match saved_at(&db, slot).await {
             Ok(at) if loaded == Some(at) => {}
-            Ok(_) => match load(&db, &crypto).await {
+            Ok(_) => match load_slot(&db, &crypto, slot).await {
                 Ok((at, mailer)) => {
-                    if at.is_none() {
+                    if at.is_none() && slot == Slot::System {
                         tracing::warn!(
                             "email isn't set up: set it up in Settings → Email to send password resets, invitations and notifications"
                         );
@@ -252,9 +331,9 @@ pub async fn watch(
                     loaded = Some(at);
                 }
                 Err(error) => {
-                    tracing::error!(%error, "the saved email settings can't be used");
-                    live.set(Mailer::disabled());
-                    loaded = Some(saved_at(&db).await.ok().flatten());
+                    tracing::error!(%error, table = slot.table(), "the saved email settings can't be used");
+                    live.set(unusable(slot, &error));
+                    loaded = Some(saved_at(&db, slot).await.ok().flatten());
                 }
             },
             Err(error) => tracing::warn!(%error, "checking the email settings failed"),
@@ -301,7 +380,66 @@ impl AuthService {
         user: Option<Uuid>,
         change: Change,
     ) -> AuthResult<Stored> {
-        let stored = self.email_settings().await?;
+        self.save_slot(ctx, user, change, Slot::System).await
+    }
+
+    /// The marketing mailer's saved settings, if it's set up (sc-337).
+    pub async fn marketing_mailer_settings(&self) -> AuthResult<Option<Stored>> {
+        let mut tx = begin_scoped(&self.db, &OrgScope::System).await?;
+        let stored = get_slot(&mut tx, Slot::Marketing).await?;
+        tx.commit().await?;
+        Ok(stored)
+    }
+
+    /// Checks and saves the marketing mailer; marketing email goes through
+    /// it from now on.
+    pub async fn save_marketing_mailer(
+        &self,
+        ctx: &RequestContext,
+        user: Option<Uuid>,
+        change: Change,
+    ) -> AuthResult<Stored> {
+        self.save_slot(ctx, user, change, Slot::Marketing).await
+    }
+
+    /// Removes the marketing mailer: marketing email goes through the
+    /// system mailer again. True if there was one.
+    pub async fn remove_marketing_mailer(&self, ctx: &RequestContext) -> AuthResult<bool> {
+        let mut tx = begin_scoped(&self.db, &OrgScope::System).await?;
+        let gone = sqlx::query("DELETE FROM marketing_mailer")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            > 0;
+        if gone {
+            audit::record(&mut tx, ctx, AuditRecord::new("marketing.mailer_removed")).await?;
+        }
+        tx.commit().await?;
+        if let Some(m) = &self.marketing {
+            m.1.set(Mailer::disabled());
+        }
+        Ok(gone)
+    }
+
+    /// [`Self::test_email_settings`] for the marketing mailer: a missing
+    /// secret is its saved one.
+    pub async fn test_marketing_mailer(&self, change: Change, to: &str) -> AuthResult<()> {
+        self.test_slot(change, to, Slot::Marketing).await
+    }
+
+    async fn save_slot(
+        &self,
+        ctx: &RequestContext,
+        user: Option<Uuid>,
+        change: Change,
+        slot: Slot,
+    ) -> AuthResult<Stored> {
+        let stored = {
+            let mut tx = begin_scoped(&self.db, &OrgScope::System).await?;
+            let stored = get_slot(&mut tx, slot).await?;
+            tx.commit().await?;
+            stored
+        };
         let secret = resolve_secret(
             &self.crypto,
             stored.as_ref(),
@@ -339,7 +477,7 @@ impl AuthService {
                     .encrypt(
                         root,
                         Binding {
-                            purpose: PURPOSE,
+                            purpose: slot.purpose(),
                             record: id,
                         },
                         secret.as_bytes(),
@@ -348,14 +486,15 @@ impl AuthService {
                 Some((root, id, sealed))
             }
         };
-        sqlx::query(
-            "INSERT INTO system_email (transport, from_address, settings, secret_org_id, secret_id, \
-                                       secret_sealed, updated_by, updated_at) \
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {} (transport, from_address, settings, secret_org_id, secret_id, \
+                             secret_sealed, updated_by, updated_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, now()) \
              ON CONFLICT (id) DO UPDATE SET transport = $1, from_address = $2, settings = $3, \
                  secret_org_id = $4, secret_id = $5, secret_sealed = $6, updated_by = $7, \
                  updated_at = now()",
-        )
+            slot.table()
+        )))
         .bind(change.settings.transport())
         .bind(&from)
         .bind(&settings)
@@ -372,7 +511,7 @@ impl AuthService {
         audit::record(
             &mut tx,
             ctx,
-            AuditRecord::new("instance.email_updated").details(json!({
+            AuditRecord::new(slot.audit_action()).details(json!({
                 "transport": change.settings.transport(),
                 "from": from,
                 "settings": settings,
@@ -380,9 +519,15 @@ impl AuthService {
             })),
         )
         .await?;
-        let saved = get(&mut tx).await?.ok_or(AuthError::EmailNotConfigured)?;
+        let saved = get_slot(&mut tx, slot)
+            .await?
+            .ok_or(AuthError::EmailNotConfigured)?;
         tx.commit().await?;
-        if let Some(live) = &self.live {
+        let live = match slot {
+            Slot::System => self.live.as_ref(),
+            Slot::Marketing => self.marketing.as_ref().map(|m| &m.1),
+        };
+        if let Some(live) = live {
             live.set(mailer);
         }
         Ok(saved)
@@ -392,7 +537,16 @@ impl AuthService {
     /// sends a test message to `to`. A missing secret is the saved one.
     /// Errors are for showing to the person testing.
     pub async fn test_email_settings(&self, change: Change, to: &str) -> AuthResult<()> {
-        let stored = self.email_settings().await?;
+        self.test_slot(change, to, Slot::System).await
+    }
+
+    async fn test_slot(&self, change: Change, to: &str, slot: Slot) -> AuthResult<()> {
+        let stored = {
+            let mut tx = begin_scoped(&self.db, &OrgScope::System).await?;
+            let stored = get_slot(&mut tx, slot).await?;
+            tx.commit().await?;
+            stored
+        };
         let secret = resolve_secret(
             &self.crypto,
             stored.as_ref(),
@@ -412,9 +566,14 @@ impl AuthService {
             Settings::Smtp(s) => format!("the SMTP server {}:{}", s.host.trim(), s.port),
             Settings::Graph(_) => "Microsoft Graph".to_owned(),
         };
-        let body = format!(
-            "This is a test message from Huxley, sent through {how}. If you can read it, Huxley can send email."
-        );
+        let body = match slot {
+            Slot::System => format!(
+                "This is a test message from Huxley, sent through {how}. If you can read it, Huxley can send email."
+            ),
+            Slot::Marketing => format!(
+                "This is a test message from Huxley's marketing mailer, sent through {how}. If you can read it, Huxley can send marketing email with it."
+            ),
+        };
         mailer
             .send(Email {
                 to: to.clone(),
@@ -428,6 +587,7 @@ impl AuthService {
                 attachments: Vec::new(),
                 sender: None,
                 list_unsubscribe: None,
+                message_id: None,
             })
             .await
             .map_err(fail)

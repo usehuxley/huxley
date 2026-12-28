@@ -42,6 +42,9 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
     if crate::mcp::is_document(&doc) {
         return crate::mcp::import(&doc);
     }
+    if crate::graphql::is_document(&doc) {
+        return crate::graphql::import(&doc);
+    }
     if crate::ai::is_document(&doc) {
         return crate::ai::import(&doc);
     }

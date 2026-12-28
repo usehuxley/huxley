@@ -118,7 +118,7 @@ pub struct EmailSettingsView {
 }
 
 impl EmailSettingsView {
-    fn new(stored: Option<Stored>, enabled: bool) -> Self {
+    pub(crate) fn new(stored: Option<Stored>, enabled: bool) -> Self {
         let Some(stored) = stored else {
             return Self {
                 configured: false,
@@ -184,7 +184,7 @@ pub struct EmailSettingsRequest {
 }
 
 impl EmailSettingsRequest {
-    fn change(self) -> ApiResult<Change> {
+    pub(crate) fn change(self) -> ApiResult<Change> {
         let settings = match self.transport {
             EmailTransportKind::Smtp => {
                 let s = self.smtp.ok_or_else(|| {

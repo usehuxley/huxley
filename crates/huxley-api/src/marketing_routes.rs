@@ -765,6 +765,17 @@ pub async fn set_consent(
 
 // ---------- settings ----------
 
+/// The From addresses of the system mailer and the marketing mailer,
+/// whose domains the marketing sender may use.
+pub(crate) fn mailer_from(state: &AppState) -> Vec<String> {
+    let mut out: Vec<String> = [state.auth.mailer(), state.auth.marketing_mailer()]
+        .iter()
+        .filter_map(|m| m.from_address())
+        .collect();
+    out.dedup();
+    out
+}
+
 #[utoipa::path(get, path = "/api/v1/marketing/settings", operation_id = "get_marketing_settings", tag = "marketing",
     responses((status = 200, body = Settings)))]
 pub async fn get_settings(
@@ -796,10 +807,10 @@ pub async fn update_settings(
     require_module(&state, MODULE).await?;
     authed.require_instance(permissions::MARKETING_CONFIGURE)?;
     let ctx = authed.user.ctx.clone();
-    let system_from = state.auth.mailer().from_address();
+    let mailer_from = mailer_from(&state);
     Ok(Json(
         scoped(&state, &OrgScope::System, async |tx| {
-            settings::update(tx, &ctx, &body, system_from.as_deref()).await
+            settings::update(tx, &ctx, &body, &mailer_from).await
         })
         .await?,
     ))

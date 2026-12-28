@@ -6,9 +6,10 @@
 //! - `vault:reveal`: reveal a secret, or download an item's file (sc-344).
 //!   Each is logged, audited and raised as `vault.secret_revealed` or
 //!   `vault.file_revealed`; the response isn't cached.
-//! - `vault:manage`: add, change and delete items and their secrets.
+//! - `vault:manage`: add, change and delete items and their secrets, and
+//!   put a file on an item (sc-359).
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -34,6 +35,13 @@ pub fn routes() -> Router<AppState> {
                 .delete(delete_vault_item),
         )
         .route("/items/{id}/reveal", post(reveal_vault_secret))
+        .route(
+            "/items/{id}/file",
+            // The file, plus room for the form around it.
+            post(upload_vault_file).layer(DefaultBodyLimit::max(
+                huxley_vault::MAX_FILE_BYTES + 64 * 1024,
+            )),
+        )
         .route("/items/{id}/file/reveal", post(reveal_vault_file))
         .route("/items/{id}/reveals", get(list_item_reveals))
         .route("/reveals", get(list_vault_reveals))
@@ -221,6 +229,76 @@ pub async fn update_vault_item(
     let crypto = state.crypto.clone();
     let item = scoped(&state, &scope, async |tx| {
         huxley_vault::update(tx, &ctx, &crypto, id, &body).await
+    })
+    .await?;
+    Ok(Json(view(&state, &authed, item).await?))
+}
+
+/// A multipart upload that couldn't be read: too large (over the route's
+/// limit), or malformed.
+fn upload_err(e: &axum::extract::multipart::MultipartError) -> ApiError {
+    if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too-large", "File too large")
+            .with_detail(format!(
+                "A vault file can be up to {} MiB.",
+                huxley_vault::MAX_FILE_BYTES / 1024 / 1024
+            ));
+    }
+    ApiError::bad_request(e.body_text())
+}
+
+/// Puts a file on an item (`vault:manage`, sc-359), replacing any it held:
+/// multipart, with the file in `file`. Sealed with the organization's
+/// data key like a secret request's file (at most 10 MiB); the audit
+/// record has its name and size, never its bytes.
+#[utoipa::path(post, path = "/api/v1/vault/items/{id}/file", tag = "vault", params(("id" = Uuid, Path)),
+    request_body(content_type = "multipart/form-data", description = "`file`: the file"),
+    responses((status = 200, body = VaultItemView), (status = 404, body = ApiError, content_type = "application/problem+json"),
+              (status = 413, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn upload_vault_file(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    mut multipart: Multipart,
+) -> ApiResult<Json<VaultItemView>> {
+    // Checked before the body is read: no one without the permission gets
+    // to send 10 MiB.
+    let scope = item_access(&state, &authed, id, permissions::VAULT_MANAGE).await?;
+    let mut file = None;
+    while let Some(field) = multipart.next_field().await.map_err(|e| upload_err(&e))? {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let name = field.file_name().unwrap_or("file").to_owned();
+        let content_type = field
+            .content_type()
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let data = field.bytes().await.map_err(|e| upload_err(&e))?;
+        file = Some((name, content_type, data));
+    }
+    let Some((name, content_type, data)) = file else {
+        return Err(ApiError::validation().with_field_error("/file", "choose a file"));
+    };
+    if data.is_empty() {
+        return Err(ApiError::validation().with_field_error("/file", "the file is empty"));
+    }
+    let ctx = authed.user.ctx.clone();
+    let crypto = state.crypto.clone();
+    let item = scoped(&state, &scope, async |tx| {
+        huxley_vault::set_file(
+            tx,
+            &ctx,
+            &crypto,
+            id,
+            huxley_vault::NewFile {
+                name: &name,
+                content_type: &content_type,
+                data: &data,
+            },
+        )
+        .await
     })
     .await?;
     Ok(Json(view(&state, &authed, item).await?))

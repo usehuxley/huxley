@@ -18,6 +18,7 @@ pub mod database;
 pub mod detect;
 pub mod diff;
 pub mod events;
+pub mod graphql;
 mod import;
 pub mod mcp;
 pub mod oauth;
@@ -56,6 +57,8 @@ pub enum ImportError {
     NotAi(String),
     #[error("not a valid MCP server document: {0}")]
     NotMcp(String),
+    #[error("not a valid GraphQL API document: {0}")]
+    NotGraphql(String),
     #[error("not a valid database document: {0}")]
     NotDatabase(String),
     #[error("not a valid storage document: {0}")]
