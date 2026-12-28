@@ -558,3 +558,144 @@ async fn persisted_queries_send_the_hash_first() {
     assert_eq!(seen.len(), 4, "{seen:?}");
     assert_eq!(seen.iter().filter(|(_, q)| q.starts_with('#')).count(), 3);
 }
+
+impl Harness {
+    /// Makes the API's operations its actions, read through its connection.
+    async fn generate_actions(&self, key: &str) {
+        let schema = self
+            .engine
+            .graphql_schema(self.msp, key, None)
+            .await
+            .unwrap()
+            .unwrap();
+        let operations = schema.operation_docs(None);
+        let ctx = RequestContext::system(Via::System);
+        let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
+            .await
+            .unwrap();
+        let id: Uuid = sqlx::query_scalar("SELECT id FROM integrations WHERE key = $1")
+            .bind(key)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        let (_, spec) = store::current_spec(&mut tx, id).await.unwrap();
+        let spec = huxley_integrations::graphql::with_operations(&spec, &operations).unwrap();
+        store::update(&mut tx, &ctx, id, &spec.to_string(), None)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        self.seen();
+    }
+}
+
+#[tokio::test]
+async fn operations_become_actions_workflows_call() {
+    let Some(h) = harness().await else { return };
+    h.add_api_with("helpdesk", "localhost", "gql-123", true)
+        .await;
+    h.generate_actions("helpdesk").await;
+    let (_, run) = h
+        .run(
+            h.client,
+            r#"    - id: get
+      type: integration.action
+      action: helpdesk/ticket
+      with: { id: "7" }
+    - id: all
+      type: integration.action
+      action: helpdesk/tickets
+      all_pages: true
+  outputs:
+    subject: "{{ steps.get.output.data.ticket.subject }}"
+    count: "{{ steps.all.output.items | length }}"
+"#,
+        )
+        .await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    let outputs = run.outputs.unwrap();
+    assert_eq!(outputs["subject"], "Printer");
+    assert_eq!(outputs["count"], 5, "{outputs}");
+    // Through the connection, as persisted queries: each query is missed
+    // once and then sent by its hash.
+    let seen = h.seen();
+    assert!(seen.iter().all(|(auth, _)| auth == TOKEN), "{seen:?}");
+    assert_eq!(seen.iter().filter(|(_, q)| !q.starts_with('#')).count(), 2);
+
+    // Errors fail the call, as they fail a GraphQL request step.
+    let (id, run) = h
+        .run(
+            h.client,
+            "    - { id: get, type: integration.action, action: helpdesk/ticket, with: { id: \"0\" } }\n",
+        )
+        .await;
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    let error = h.step_error(id, "get").await;
+    assert_eq!(error["kind"], "graphql", "{error}");
+    // The inputs are checked against the variables' types.
+    let (id, _) = h
+        .run(
+            h.client,
+            "    - { id: get, type: integration.action, action: helpdesk/ticket, with: {} }\n",
+        )
+        .await;
+    assert_eq!(h.step_error(id, "get").await["kind"], "inputs");
+    // A query looks things up (a form's choices); it's read-only.
+    let looked = h
+        .engine
+        .lookup_action(
+            h.client,
+            &json!({ "action": "helpdesk/ticket", "inputs": { "id": "7" } }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(looked["data"]["ticket"]["subject"], "Printer");
+}
+
+#[tokio::test]
+async fn a_read_schema_is_kept_per_organization_and_connection() {
+    let Some(h) = harness().await else { return };
+    h.add_api("helpdesk", "localhost", "gql-123").await;
+    assert!(
+        h.engine
+            .cached_graphql_schema(h.client, "helpdesk", None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let read = h
+        .engine
+        .graphql_schema(h.client, "helpdesk", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(read.query_type.as_deref(), Some("Query"));
+    assert_eq!(read.types["Ticket"]["id"], "ID!");
+    assert_eq!(read.types["TicketConnection"]["nodes"], "[Ticket]");
+    assert_eq!(h.seen().len(), 1);
+    let kept = h
+        .engine
+        .cached_graphql_schema(h.client, "helpdesk", Some("main"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.read_at, read.read_at);
+    assert!(h.seen().is_empty(), "kept: the API isn't called");
+    // The MSP uses the same shared connection, but the client's read
+    // isn't the MSP's: nothing kept for it.
+    assert!(
+        h.engine
+            .cached_graphql_schema(h.msp, "helpdesk", None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Nor for a connection that isn't there.
+    assert!(
+        h.engine
+            .cached_graphql_schema(h.client, "helpdesk", Some("other"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

@@ -10081,9 +10081,11 @@ export interface paths {
 		/**
 		 * A GraphQL API's queries and mutations, introspected now through the
 		 *     connection a workflow in the organization would use, each with a
-		 *     template to start from. It calls the API with the connection's
-		 *     credentials, so it needs `workflow:write` there, as a test run would.
-		 *     Never cached: what a schema shows can depend on the connection.
+		 *     template to start from, and its types' fields for autocomplete. It
+		 *     calls the API with the connection's credentials, so it needs
+		 *     `workflow:write` there, as a test run would. What's read is kept in
+		 *     memory for an hour for `cachedOnly`, for this organization and
+		 *     connection only: what a schema shows can depend on both.
 		 */
 		get: operations['read_graphql_schema'];
 		put?: never;
@@ -10340,6 +10342,30 @@ export interface paths {
 		 *     later one after rolling back.
 		 */
 		put: operations['set_integration_version'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/{id}/graphql/operations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Makes a GraphQL API's queries and mutations its actions, one each, as
+		 *     an OpenAPI integration's endpoints are (`integration:manage`): its
+		 *     schema is read through a connection of the API's own organization, and
+		 *     the operations are written into its document as the next version.
+		 *     Workflows then call them with `integration.action`, with their
+		 *     variables as inputs. `remove` takes them away again.
+		 */
+		put: operations['set_graphql_operations'];
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -20229,6 +20255,7 @@ export interface components {
 			body?: components['schemas']['Body'] | null;
 			deprecated: boolean;
 			description?: string | null;
+			graphql?: components['schemas']['GraphqlCall'] | null;
 			/** @description The first tag, for grouping. */
 			group?: string | null;
 			/** @description Hidden by the integration's overlay: not offered, still callable. */
@@ -28041,11 +28068,27 @@ export interface components {
 					/** @enum {string} */
 					type: 'oauth2';
 			  };
+		/**
+		 * @description What a GraphQL API's action sends (`Action::graphql`): the query, and
+		 *     which operation in it. The action's inputs are its variables.
+		 */
+		GraphqlCall: {
+			kind: components['schemas']['GraphqlOperationKind'];
+			operationName?: string | null;
+			query: string;
+		};
 		/** @description One root field: a query or a mutation. */
 		GraphqlOperation: {
 			args: components['schemas']['GraphqlArgument'][];
 			description?: string | null;
 			name: string;
+			/** @description A JSON schema of the template's response, `{ data: { <name>: … } }`. */
+			output: Record<string, never>;
+			/**
+			 * @description For a Relay connection with an `after` argument: how to follow its
+			 *     pages (`style: relay`).
+			 */
+			paginate?: Record<string, never> | null;
 			/** @description What it returns, in GraphQL notation, e.g. `[Issue!]!`. */
 			returns: string;
 			/**
@@ -28056,6 +28099,32 @@ export interface components {
 			/** @description The template's variables: each argument, `null` to fill in. */
 			variables: Record<string, never>;
 		};
+		/**
+		 * @description Whether an operation reads or changes things.
+		 * @enum {string}
+		 */
+		GraphqlOperationKind: 'query' | 'mutation';
+		/** @description Which operations become actions. */
+		GraphqlOperationsRequest: {
+			/**
+			 * Format: int32
+			 * @description The version the change was made against: if the integration has
+			 *     moved on since, nothing is applied (409).
+			 */
+			baseVersion?: number | null;
+			/**
+			 * @description Read the schema through this connection (a key); default the
+			 *     nearest one the API's own organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * @description Only these: a query's name, or `mutation.<name>`. Default all (up
+			 *     to 2,000).
+			 */
+			only?: string[] | null;
+			/** @description Take every action away instead. */
+			remove?: boolean;
+		};
 		/** @description How a GraphQL API's requests are sent (`Definition::graphql`). */
 		GraphqlProfile: {
 			/**
@@ -28065,17 +28134,32 @@ export interface components {
 			 */
 			persistedQueries?: boolean;
 		};
-		/** @description A schema's operations, for the editor. */
+		/**
+		 * @description A schema's operations, for the editor, and its object types' fields
+		 *     for autocomplete.
+		 */
 		GraphqlSchema: {
 			/**
 			 * Format: uuid
 			 * @description The connection it was read through.
 			 */
 			connectionId: string;
+			mutationType?: string | null;
 			mutations: components['schemas']['GraphqlOperation'][];
 			queries: components['schemas']['GraphqlOperation'][];
-			/** @description More operations than were kept. */
+			/** @description The root types' names. */
+			queryType?: string | null;
+			/** @description When it was read from the API (RFC 3339). */
+			readAt: string;
+			subscriptionType?: string | null;
+			/** @description More operations (or types) than were kept. */
 			truncated: boolean;
+			/**
+			 * @description Each object and interface type's fields, by name, with their types
+			 *     in GraphQL notation (`{ Issue: { id: "ID!", labels: "[Label]" } }`):
+			 *     what a query's selection gives, for `output.data` autocomplete.
+			 */
+			types: Record<string, never>;
 		};
 		/** @description A GraphQL API's settings. */
 		GraphqlSettingsRequest: {
@@ -60120,6 +60204,11 @@ export interface operations {
 				api: string;
 				/** @description A connection key; default the nearest the organization can use. */
 				connection?: string;
+				/**
+				 * @description Don't call the API: the schema last read for this organization
+				 *     through that connection, if it's still kept (404 otherwise).
+				 */
+				cachedOnly?: boolean;
 			};
 			header?: never;
 			path?: never;
@@ -60133,6 +60222,14 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['GraphqlSchema'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 			422: {
@@ -60510,6 +60607,55 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_graphql_operations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlOperationsRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

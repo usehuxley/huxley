@@ -169,7 +169,43 @@ Turn them on when adding the API, or later on its page with **Turn On Persisted 
 
 A response with `errors` fails the step (`kind: graphql`). Tick **Keep going when it returns errors** (`allow_errors: true`) to keep the partial `data` and the `errors` instead, and check `{{ steps.ticket.output.errors }}` yourself.
 
-Browse Operations calls the API each time and keeps nothing: organizations sharing an API can see different schemas. If the API has introspection turned off, it says so, and you can still type the query.
+Browse Operations calls the API each time you click it. If the API has introspection turned off, it says so, and you can still type the query.
+
+### Autocomplete of a GraphQL step's output
+
+Once the schema has been read, later steps autocomplete what the query selects. Type `{{ steps.ticket.output.data.` and you're offered `ticket`, then `ticket.id` and `ticket.subject`, each with its GraphQL type. The names follow the query itself (aliases, fragments and all) as deep as it goes, stopping at lists: read a list's items with a loop or a filter such as `| map(attribute='id')`. Before the schema is read, only the query's top-level fields are offered. A paged step offers `output.items`.
+
+What Browse Operations reads is kept in the server's memory for an hour, so opening the workflow again completes without calling the API. It's kept under the organization the workflow is in and the connection it was read through, and only used for that pair. Organizations sharing an API can see different schemas (per-client credentials, role-based schemas), so one client's schema never completes another's workflow, even through the same shared connection. It isn't saved anywhere, and runs never use it.
+
+### Actions from a GraphQL API's operations
+
+An OpenAPI integration has one action per endpoint. A GraphQL API can have one action per query and mutation too, so workflows can call them with **Integration action** steps (`integration.action`) and form fields can look things up with its queries:
+
+1. On the API's page, under **GraphQL API**, click **Make Actions from Operations** (pick **Read through** first if the API's organization has several connections).
+2. Huxley reads the schema through that connection and writes one operation per query and mutation into the API's document, as a new version. Each has the query **Browse Operations** would write, its arguments as typed inputs, and an output schema. Relay connections with an `after` argument page with `all_pages: true`.
+3. The actions are listed below, with the same **Edit** (name, group, hide, pagination) as an OpenAPI integration's. Click **Refresh Actions** after the API changes, or **Remove Actions** to take them away.
+
+```yaml
+- id: ticket
+  type: integration.action
+  action: helpdesk/ticket        # <api key>/<operation>
+  with: { id: "{{ inputs.ticket_id }}" }   # the variables
+```
+
+The call goes to the API's URL through the connection, as a GraphQL request step would: credentials, egress policy, persisted queries, and `errors` failing the step (`kind: graphql`). The output is the response body, `{ data, … }`. Only the API's own organization's connections (and shared ones above it) are used to read the schema, never a client's below it, whose view could differ. You can also write operations into the document by hand:
+
+```yaml
+graphql:
+  url: https://api.example.com/graphql
+  operations:
+    - key: ticket                  # optional: from the name
+      description: One ticket
+      query: "query Ticket($id: ID!) { ticket(id: $id) { id subject } }"
+      variables: { id: "ID!" }     # the inputs, by GraphQL type
+      # output: a JSON schema of the response; paginate: as on a step
+```
+
+Subscriptions can't be actions.
 
 ## Add a database
 
@@ -586,7 +622,7 @@ An MCP server's versions have the source format `mcp` and no actions; `integrati
 
 ### Calling GraphQL APIs
 
-A GraphQL API's versions have the source format `graphql` and no actions; `integration.action` can't call them. A `graphql.request` step with `api` finds the integration from the run's organization up and a connection as `integration.action` does (failing with `kind: connection` if none fits). It sends the query as a POST to the integration's URL with the connection's credentials as headers, replacing any of the same name in `with.headers`; a step with `api` can't also give `with.url`. The request then goes through the same address rules, redirect checks, size limit and retries as `http.request`, and so does each Relay page. With persisted queries on, each request is sent first with only `extensions.persistedQuery` (`{version: 1, sha256Hash}`) and again with the query when the answer's errors say `PersistedQueryNotFound` or `PersistedQueryNotSupported` (or their `PERSISTED_QUERY_…` codes). **Test Connection** (`POST /api/v1/integrations/graphql/test`) sends `{ __typename }` the same way. Introspection (**Browse Operations**, `GET /api/v1/integrations/graphql/schema`) uses the standard introspection query through the same rules, with a size limit of at least 8 MiB, needs `workflow:write` in the organization, and is never cached. A workflow naming an API that isn't there, or isn't a GraphQL API, gets a problem on its `api` when saved.
+A GraphQL API's versions have the source format `graphql`, and actions only for the `operations` in its document: each is a POST of its query to the API's URL with the step's inputs as `variables`, sent like a `graphql.request` step's (persisted queries, `errors` failing it); a query counts as read-only for lookups. A `graphql.request` step with `api` finds the integration from the run's organization up and a connection as `integration.action` does (failing with `kind: connection` if none fits). It sends the query as a POST to the integration's URL with the connection's credentials as headers, replacing any of the same name in `with.headers`; a step with `api` can't also give `with.url`. The request then goes through the same address rules, redirect checks, size limit and retries as `http.request`, and so does each Relay page. With persisted queries on, each request is sent first with only `extensions.persistedQuery` (`{version: 1, sha256Hash}`) and again with the query when the answer's errors say `PersistedQueryNotFound` or `PersistedQueryNotSupported` (or their `PERSISTED_QUERY_…` codes). **Test Connection** (`POST /api/v1/integrations/graphql/test`) sends `{ __typename }` the same way. Introspection (**Browse Operations**, `GET /api/v1/integrations/graphql/schema`) uses the standard introspection query through the same rules, with a size limit of at least 8 MiB, and needs `workflow:write` in the organization. What it reads is kept in memory for an hour under the organization and connection (`cachedOnly=true` reads only that), for autocomplete; never in the database, and never for runs. A workflow naming an API that isn't there, or isn't a GraphQL API, gets a problem on its `api` when saved.
 
 ### Calling storage
 
@@ -725,7 +761,8 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
 | `POST /api/v1/integrations/graphql` | Add a GraphQL API (`{ "orgId", "key"?, "name", "description"?, "url", "auth", "persistedQueries"? }`, `auth` being `{ "type": "none" }`, `bearer`, `basic`, `header` with `name`, `oauth2ClientCredentials` with `tokenUrl` and `scopes`, or `oauth2` with `authorizationUrl`, `tokenUrl` and `scopes`); needs `integration:manage` |
 | `GET /api/v1/integrations/graphql/apis?orgId=` | The GraphQL APIs an organization's workflows can call, with the connections they'd use (needs `workflow:read` there) |
-| `GET /api/v1/integrations/graphql/schema?orgId=&api=&connection=` | The API's queries and mutations, by introspection through that connection, with a query template for each (needs `workflow:write` there; never cached; `422 graphql-schema-failed` when it can't be read) |
+| `GET /api/v1/integrations/graphql/schema?orgId=&api=&connection=&cachedOnly=` | The API's queries and mutations, by introspection through that connection, with a query template, output schema and Relay paging for each, and its types' fields (needs `workflow:write` there; `422 graphql-schema-failed` when it can't be read). `cachedOnly=true` doesn't call the API: what was read for that organization and connection in the last hour, or `404 graphql-schema-not-read` |
+| `PUT /api/v1/integrations/{id}/graphql/operations` | Make the API's queries and mutations its actions (`{ "connection"?, "only"?, "remove"?, "baseVersion"? }`; `only` names queries, or `mutation.<name>`), reading the schema through a connection of the API's own organization, as a new version; `remove: true` takes them away. Needs `integration:manage` |
 | `POST /api/v1/integrations/graphql/test` | Send `{ __typename }` through a connection (`{ "orgId", "api", "connection"? }`): `{ ok, typename, millis, connectionId }`, or `{ ok: false, kind, message }`. Needs `workflow:write` or `connection:manage` there |
 | `PUT /api/v1/integrations/{id}/graphql/settings` | Turn persisted queries on or off (`{ "persistedQueries", "baseVersion"? }`), as a new version; `409` if `baseVersion` isn't current. Needs `integration:manage` |
 | `POST /api/v1/integrations/storage` | Add a storage integration (`{ "orgId", "key"?, "provider", "title"?, "description"?, "url"?, "region"?, "pathStyle"?, "account"?, "bucket"?, "credentials"?, "connectionName"?, "shared"? }`); `credentials` makes its first connection: `{ "type": "keys", "accessKeyId", "secretAccessKey" }` (S3), `{ "type": "shared_key", "accountKey" }` or `{ "type": "sas", "token" }` (Azure). Needs `integration:manage`, and `connection:manage` with credentials |

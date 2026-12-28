@@ -178,6 +178,29 @@ export const actions: Actions = {
 		}
 		return { graphqlSettingsSaved: true };
 	},
+	/** Makes a GraphQL API's operations its actions (or takes them away). */
+	graphqlOperations: async (event) => {
+		const form = await event.request.formData();
+		const baseVersion = Number(formString(form, 'baseVersion')) || null;
+		const connection = formString(form, 'connection').trim();
+		const { error: problem, response } = await api(event).PUT(
+			'/api/v1/integrations/{id}/graphql/operations',
+			{
+				params: { path: { id: event.params.id } },
+				body: {
+					connection: connection || null,
+					remove: formString(form, 'remove') === 'on',
+					baseVersion
+				}
+			}
+		);
+		if (!response.ok) {
+			return fail(response.status, {
+				graphqlOperationsMessage: problemMessage(problem, 'Could not make the actions.')
+			});
+		}
+		return { graphqlOperationsSaved: true };
+	},
 	listTools: async (event) => {
 		const client = api(event);
 		const integration = await client.GET('/api/v1/integrations/{id}', {

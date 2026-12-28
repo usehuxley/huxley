@@ -340,6 +340,27 @@ struct Target {
     /// The parameter that carries the connection's tenant, if the
     /// integration has one (`x-huxley-tenant`).
     tenant_parameter: Option<String>,
+    /// A GraphQL API's: send automatic persisted queries (sc-375).
+    persisted_queries: bool,
+}
+
+/// Whether an action only reads: a GET, or a GraphQL query.
+fn reads_only(action: &Action) -> bool {
+    match &action.graphql {
+        Some(call) => call.kind == huxley_integrations::graphql::OperationKind::Query,
+        None => action.method.eq_ignore_ascii_case("get"),
+    }
+}
+
+/// What an action's request is sent as.
+fn wire_of(target: &Target) -> crate::pages::Wire {
+    if target.action.graphql.is_some() {
+        crate::pages::Wire::Graphql {
+            persisted: target.persisted_queries,
+        }
+    } else {
+        crate::pages::Wire::Http
+    }
 }
 
 async fn target(
@@ -382,6 +403,10 @@ async fn target(
     overlay.apply(&mut definition, &aliases);
     let rate_limit = overlay.rate_limit;
     let tenant_parameter = definition.tenant.as_ref().map(|t| t.parameter.clone());
+    let persisted_queries = definition
+        .graphql
+        .as_ref()
+        .is_some_and(|g| g.persisted_queries);
     let key = aliases[action_key].as_str().unwrap_or(action_key);
     let Some(action) = definition.actions.into_iter().find(|a| a.key == key) else {
         return Ok(Err(error(
@@ -410,6 +435,7 @@ async fn target(
         connection_id,
         rate_limit,
         tenant_parameter,
+        persisted_queries,
     }))
 }
 
@@ -558,6 +584,31 @@ fn request(
     if !cookies.is_empty() {
         headers.insert("Cookie".into(), Json::String(cookies.join("; ")));
     }
+    if let Some(call) = &action.graphql {
+        // A GraphQL API's operation: its query, with the inputs as variables.
+        let variables: Map<String, Json> = inputs.as_object().map_or_else(Map::new, |m| {
+            m.iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        });
+        let mut body = json!({ "query": call.query, "variables": variables });
+        if let Some(name) = &call.operation_name {
+            body["operationName"] = json!(name);
+        }
+        if !headers.keys().any(|k| k.eq_ignore_ascii_case("accept")) {
+            headers.insert("Accept".into(), json!(crate::graphql::ACCEPT));
+        }
+        return Ok(json!({
+            "method": "POST",
+            "url": base_url,
+            "headers": headers,
+            "query": query,
+            "body": body,
+            "body_type": "json",
+            "allow_error_status": true,
+        }));
+    }
     let mut spec = json!({
         "method": action.method,
         "url": format!("{base_url}{path}"),
@@ -596,8 +647,8 @@ impl Engine {
         org_id: Uuid,
         input: &Json,
     ) -> EngineResult<Result<Json, Json>> {
-        self.call_action_in(Some(run_id), org_id, input, Mode::Run)
-            .await
+        // Boxed: the call's future is large, and runs nest it deep.
+        Box::pin(self.call_action_in(Some(run_id), org_id, input, Mode::Run)).await
     }
 
     /// Calls an action for a poll trigger: no run, so the integration's
@@ -654,11 +705,11 @@ impl Engine {
             }
         };
         tx.commit().await?;
-        if read_only && !target.action.method.eq_ignore_ascii_case("get") {
+        if read_only && !reads_only(&target.action) {
             return Ok(Err(error(
                 "definition",
                 format!(
-                    "{} isn't a read-only (GET) action, so it can't be used to look things up",
+                    "{} isn't a read-only action (a GET or a GraphQL query), so it can't be used to look things up",
                     target.action.key
                 ),
             )));
@@ -762,7 +813,7 @@ impl Engine {
                     spec,
                     &pagination,
                     next.as_ref(),
-                    crate::pages::Wire::Http,
+                    wire_of(target),
                 )
                 .await;
             }
@@ -780,11 +831,24 @@ impl Engine {
                 &pagination,
                 max_pages,
                 limit,
-                crate::pages::Wire::Http,
+                wire_of(target),
             )
             .await;
         }
-        let response = crate::http::request(&self.egress, &spec).await?;
+        let response = if action.graphql.is_some() {
+            // Boxed: two requests' worth of future.
+            let response = Box::pin(crate::graphql::send(
+                &self.egress,
+                &spec,
+                target.persisted_queries,
+            ))
+            .await?;
+            // `errors` fail the call, as they do a GraphQL request step.
+            crate::graphql::interpret(&response, false)?;
+            response
+        } else {
+            crate::http::request(&self.egress, &spec).await?
+        };
         if mode == Mode::Probe {
             return Ok(json!({
                 "status": response["status"],

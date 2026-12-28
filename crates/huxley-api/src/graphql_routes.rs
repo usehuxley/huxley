@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/graphql/schema", get(graphql_schema))
         .route("/graphql/test", post(test_graphql))
         .route("/{id}/graphql/settings", put(graphql_settings))
+        .route("/{id}/graphql/operations", put(graphql_operations))
 }
 
 fn db_err(e: impl std::fmt::Display) -> ApiError {
@@ -180,16 +181,23 @@ pub struct GraphqlSchemaQuery {
     pub api: String,
     /// A connection key; default the nearest the organization can use.
     pub connection: Option<String>,
+    /// Don't call the API: the schema last read for this organization
+    /// through that connection, if it's still kept (404 otherwise).
+    #[serde(default)]
+    pub cached_only: bool,
 }
 
 /// A GraphQL API's queries and mutations, introspected now through the
 /// connection a workflow in the organization would use, each with a
-/// template to start from. It calls the API with the connection's
-/// credentials, so it needs `workflow:write` there, as a test run would.
-/// Never cached: what a schema shows can depend on the connection.
+/// template to start from, and its types' fields for autocomplete. It
+/// calls the API with the connection's credentials, so it needs
+/// `workflow:write` there, as a test run would. What's read is kept in
+/// memory for an hour for `cachedOnly`, for this organization and
+/// connection only: what a schema shows can depend on both.
 #[utoipa::path(get, path = "/api/v1/integrations/graphql/schema", operation_id = "read_graphql_schema", tag = "integrations",
     params(GraphqlSchemaQuery),
     responses((status = 200, body = huxley_engine::GraphqlSchema),
+              (status = 404, body = ApiError, content_type = "application/problem+json"),
               (status = 422, body = ApiError, content_type = "application/problem+json")))]
 pub async fn graphql_schema(
     State(state): State<AppState>,
@@ -200,6 +208,21 @@ pub async fn graphql_schema(
         .require_at(&state, permissions::WORKFLOW_WRITE, query.org_id)
         .await?;
     let connection = query.connection.as_deref().filter(|c| !c.is_empty());
+    if query.cached_only {
+        return state
+            .engine
+            .cached_graphql_schema(query.org_id, &query.api, connection)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .map(Json)
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "graphql-schema-not-read",
+                    "The schema hasn't been read here lately",
+                )
+            });
+    }
     let schema = state
         .engine
         .graphql_schema(query.org_id, &query.api, connection)
@@ -339,6 +362,104 @@ pub async fn graphql_settings(
         .map_err(db_err)?;
     let (version, spec) = store::current_spec(&mut tx, id).await.map_err(map_store)?;
     let Some(spec) = graphql::with_persisted_queries(&spec, body.persisted_queries) else {
+        return Err(
+            ApiError::validation().with_detail("this integration isn't a GraphQL API".to_owned())
+        );
+    };
+    let detail = store::update(
+        &mut tx,
+        &authed.user.ctx,
+        id,
+        &spec.to_string(),
+        Some(body.base_version.unwrap_or(version)),
+    )
+    .await
+    .map_err(map_store)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(detail))
+}
+
+/// Which operations become actions.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GraphqlOperationsRequest {
+    /// Read the schema through this connection (a key); default the
+    /// nearest one the API's own organization can use.
+    #[serde(default)]
+    pub connection: Option<String>,
+    /// Only these: a query's name, or `mutation.<name>`. Default all (up
+    /// to 2,000).
+    #[serde(default)]
+    pub only: Option<Vec<String>>,
+    /// Take every action away instead.
+    #[serde(default)]
+    pub remove: bool,
+    /// The version the change was made against: if the integration has
+    /// moved on since, nothing is applied (409).
+    pub base_version: Option<i32>,
+}
+
+/// Makes a GraphQL API's queries and mutations its actions, one each, as
+/// an OpenAPI integration's endpoints are (`integration:manage`): its
+/// schema is read through a connection of the API's own organization, and
+/// the operations are written into its document as the next version.
+/// Workflows then call them with `integration.action`, with their
+/// variables as inputs. `remove` takes them away again.
+#[utoipa::path(put, path = "/api/v1/integrations/{id}/graphql/operations", operation_id = "set_graphql_operations", tag = "integrations",
+    params(("id" = Uuid, Path)), request_body = GraphqlOperationsRequest,
+    responses((status = 200, body = IntegrationDetail),
+              (status = 404, body = ApiError, content_type = "application/problem+json"),
+              (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn graphql_operations(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<GraphqlOperationsRequest>,
+) -> ApiResult<Json<IntegrationDetail>> {
+    let summary =
+        crate::integration_routes::authorize(&state, &authed, permissions::INTEGRATION_MANAGE, id)
+            .await?;
+    let operations = if body.remove {
+        Vec::new()
+    } else {
+        // Through the API's own organization's connection: never one of a
+        // client's below it, whose schema could differ.
+        let schema = state
+            .engine
+            .graphql_schema(
+                summary.org_id,
+                &summary.key,
+                crate::database_routes::trimmed(body.connection.as_deref()),
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .map_err(|failure| {
+                ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "graphql-schema-failed",
+                    "Couldn't read the API's schema",
+                )
+                .with_detail(
+                    failure["message"]
+                        .as_str()
+                        .unwrap_or("the API couldn't be reached")
+                        .to_owned(),
+                )
+            })?;
+        let operations = schema.operation_docs(body.only.as_deref());
+        if operations.is_empty() {
+            return Err(ApiError::validation().with_detail(
+                "the schema has no queries or mutations to make actions of".to_owned(),
+            ));
+        }
+        operations
+    };
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    let (version, spec) = store::current_spec(&mut tx, id).await.map_err(map_store)?;
+    let Some(spec) = graphql::with_operations(&spec, &operations) else {
         return Err(
             ApiError::validation().with_detail("this integration isn't a GraphQL API".to_owned())
         );
